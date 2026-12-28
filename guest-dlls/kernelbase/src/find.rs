@@ -43,6 +43,8 @@ impl SearchHandle {
 /// A search, by what it finds.
 enum Search {
     Files(Files),
+    /// A DOS device, which is all that its search finds.
+    Device,
     Streams(Streams),
     Names(Names),
 }
@@ -122,10 +124,17 @@ fn translate(p: &[u16]) -> R<Units> {
 const LONGEST: usize = 255;
 /// `\\?\`.
 const EXTENDED: [u16; 4] = [0x5C, 0x5C, 0x3F, 0x5C];
+/// `\\.\`.
+const DEVICES: [u16; 4] = [0x5C, 0x5C, 0x2E, 0x5C];
 
 impl Files {
     /// The files of the pattern `name`, a directory and an expression, and the first.
     pub fn new(name: &[u16], class: u32) -> R<(Files, Entry)> {
+        // A device by its name, which is no directory's file (run B31).
+        let device = name.strip_prefix(&EXTENDED).or_else(|| name.strip_prefix(&DEVICES));
+        if device.is_some_and(|device| !device.contains(&0x5C)) {
+            return Err(Win32::INVALID_NAME);
+        }
         // The directory ends with the last separator.
         let separator = |&unit: &u16| matches!(unit, 0x5C | 0x2F | 0x3A);
         let (directory, expression) = name.split_at(name.iter().rposition(separator).map_or(0, |i| i + 1));
@@ -234,7 +243,7 @@ const NAME: usize = 260;
 const ALTERNATE: usize = 14;
 
 /// `WIN32_FIND_DATA` before the names.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct FindHead {
     attributes: u32,
@@ -267,6 +276,18 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    /// The DOS device that `path` names, if it names one: `nul`, `C:\folder\nul` or `con`
+    /// (run B31).
+    fn of_device(path: &Text) -> Option<Entry> {
+        let found = ntdll::RtlIsDosDeviceName_U(path.ptr());
+        let (at, length) = ((found >> 16) as usize / 2, (found & 0xFFFF) as usize / 2);
+        let device = path.units().get(at..at + length).filter(|name| !name.is_empty())?;
+        let head = FindHead { attributes: attribute::ARCHIVE, ..FindHead::default() };
+        let mut entry = Entry { head, name: [0; NAME], length };
+        entry.name.get_mut(..length)?.copy_from_slice(device);
+        Some(entry)
+    }
+
     pub fn name(&self) -> &[u16] {
         &self.name[..self.length]
     }
@@ -315,9 +336,14 @@ fn first_file<T: Char>(
     named(name)?;
     FindData::touch(data);
     let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
-    let (files, first) = Files::new(Text::new(name)?.units(), class)?;
+    let name = Text::new(name)?;
+    let (search, first) = match Files::new(name.units(), class) {
+        Ok((files, first)) => (Search::Files(files), first),
+        Err(Win32::FILE_NOT_FOUND) => (Search::Device, Entry::of_device(&name).ok_or(Win32::FILE_NOT_FOUND)?),
+        Err(e) => return Err(e),
+    };
     FindData::put(data, &first)?;
-    keep(Search::Files(files))
+    keep(search)
 }
 
 /// `HANDLE FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevelId,
@@ -363,6 +389,7 @@ pub extern "system" fn FindFirstFileA(name: GuestPtr<u8>, data: GuestPtr<FindDat
 fn next_file<T: Char>(h: SearchHandle, data: GuestPtr<FindData<T>>) -> R<()> {
     let next = match &mut *lend(h)? {
         Search::Files(files) => files.next(),
+        Search::Device => Err(of_status(NtStatus::NO_MORE_FILES)),
         _ => Err(Win32::INVALID_HANDLE),
     };
     FindData::put(data, &next?)

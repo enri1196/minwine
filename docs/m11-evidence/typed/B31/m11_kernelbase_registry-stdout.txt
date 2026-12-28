@@ -1,0 +1,1066 @@
+K-names: RegSetValueExW, 16383: 0
+K-names: RegQueryValueExW, 16383: 0
+K-names: RegGetValueW, 16383: 0
+K-names: RegDeleteValueW, 16383: 0
+K-names: RegSetValueExA, 16383: 0
+K-names: RegDeleteValueA, 16383: 0
+K-names: RegSetValueExW, 16384: 87
+K-names: RegQueryValueExW, 16384: 2
+K-names: RegGetValueW, 16384: 2
+K-names: RegDeleteValueW, 16384: 2
+K-names: RegSetValueExA, 16384: 87
+K-names: RegDeleteValueA, 16384: 2
+K-names: RegSetValueExW, 32766: 87
+K-names: RegQueryValueExW, 32766: 2
+K-names: RegGetValueW, 32766: 2
+K-names: RegDeleteValueW, 32766: 2
+K-names: RegSetValueExA, 32766: 87
+K-names: RegDeleteValueA, 32766: 2
+K-names: RegSetValueExW, 32767: 206
+K-names: RegQueryValueExW, 32767: 206
+K-names: RegGetValueW, 32767: 206
+K-names: RegDeleteValueW, 32767: 206
+K-names: RegSetValueExA, 32767: 8
+K-names: RegDeleteValueA, 32767: 8
+K-names: RegSetValueExW, 32768: 87
+K-names: RegQueryValueExW, 32768: 206
+K-names: RegGetValueW, 32768: 206
+K-names: RegDeleteValueW, 32768: 206
+K-names: RegSetValueExA, 32768: 8
+K-names: RegDeleteValueA, 32768: 8
+K-names: RegSetValueExW, 32769: 87
+K-names: RegQueryValueExW, 32769: 206
+K-names: RegGetValueW, 32769: 206
+K-names: RegDeleteValueW, 32769: 206
+K-names: RegSetValueExA, 32769: 8
+K-names: RegDeleteValueA, 32769: 8
+K-names: RegSetValueExW, 65535: 87
+K-names: RegQueryValueExW, 65535: 206
+K-names: RegGetValueW, 65535: 206
+K-names: RegDeleteValueW, 65535: 206
+K-names: RegSetValueExA, 65535: 8
+K-names: RegDeleteValueA, 65535: 8
+K-names: RegCreateKeyExW, 255: 0
+K-names: RegOpenKeyExW, 255: 0
+K-names: RegOpenKeyExA, 255: 0
+K-names: RegDeleteKeyExW, 255: 0
+K-names: RegDeleteTreeW, 255: 2
+K-names: RegCreateKeyExW, 256: 0
+K-names: RegOpenKeyExW, 256: 0
+K-names: RegOpenKeyExA, 256: 0
+K-names: RegDeleteKeyExW, 256: 0
+K-names: RegDeleteTreeW, 256: 2
+K-names: RegCreateKeyExW, 32767: 206
+K-names: RegOpenKeyExW, 32767: 206
+K-names: RegOpenKeyExA, 32767: 8
+K-names: RegDeleteKeyExW, 32767: 206
+K-names: RegDeleteTreeW, 32767: 8
+K-names: RegCreateKeyExW, 32768: 206
+K-names: RegOpenKeyExW, 32768: 206
+K-names: RegOpenKeyExA, 32768: 8
+K-names: RegDeleteKeyExW, 32768: 206
+K-names: RegDeleteTreeW, 32768: 8
+K-names: RegCreateKeyExW, 32769: 206
+K-names: RegOpenKeyExW, 32769: 206
+K-names: RegOpenKeyExA, 32769: 8
+K-names: RegDeleteKeyExW, 32769: 206
+K-names: RegDeleteTreeW, 32769: 8
+K-utf8: RegQueryValueExA, room 0: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 0: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 0: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 2: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 2: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 3: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 3: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 3: 234, size 3, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 4: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 4: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 4: 234, size 4, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 5: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 5: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 5: 234, size 5, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 6: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 6: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 6: 234, size 6, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 7: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 7: 234, size 7, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 8: 234, size 10, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 8: 234, size 11, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 8: 234, size 8, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 9: 234, size 10, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 9: 234, size 11, bytes AC 20 AC 20 AC 20 00 00 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 9: 234, size 9, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 10: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 10: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 11: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 11: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA, room 12: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA, room 12: 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumValueA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: without a place: 0, size 10
+K-utf8: RegGetValueA without a place: 0, size 11
+K-utf8: RegEnumKeyExA, room 0: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 0: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 1: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 2: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 2: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 3: 234, size 3, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 3: 234, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 4: 234, size 4, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 4: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 5: 234, size 5, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 5: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 6: 234, size 6, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 6: 234, size 3, bytes E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 7: 234, size 7, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 7: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 8: 234, size 8, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 8: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 9: 234, size 9, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 9: 234, size 6, bytes E2 82 AC E2 82 AC 00 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 10: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 11: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegEnumKeyExA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryInfoKeyA, room 12: 0, size 9, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryMultipleValuesA: 0, size 4, bytes E2 82 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: its length 3
+K-utf8: the longest key 3, class 3, name 3, data 8
+K-utf8: RegQueryValueExA(multi): 0, size 21, bytes E2 82 AC E2 82 AC E2 82 AC 00 E2 82 AC E2
+K-utf8: RegGetValueA(multi): 0, size 21, bytes E2 82 AC E2 82 AC E2 82 AC 00 E2 82 AC E2
+K-utf8: RegQueryValueExA(open): 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegGetValueA(open): 0, size 10, bytes E2 82 AC E2 82 AC E2 82 AC 00 2D 2D 2D 2D
+K-utf8: RegQueryValueExA(odd): 0, size 0, bytes AC 20 AC 20 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-utf8: RegGetValueA(odd): 0, size 1, bytes 00 20 AC 20 AC 2D 2D 2D 2D 2D 2D 2D 2D 2D
+  1463920 reads, 0 said that the buffer is too small, 0 something else
+K-self: RegCopyTreeW: 87
+K-self: 1 keys below each other
+RegOpenKeyExW(no place): 87
+RegOpenKeyExW(nowhere): exception 0xC0000005
+RegOpenKeyExW(name nowhere): exception 0xC0000005
+RegOpenKeyExA(name nowhere): exception 0xC0000005
+RegOpenKeyExW(missing): 2
+K-answers: the key is then NULL
+RegOpenKeyExW("\\x"): 161
+K-answers: the key is then NULL
+RegOpenKeyExW(NULL key): 6
+RegOpenKeyExW(no such key): 6
+RegOpenKeyExW(access 0): 5
+RegOpenKeyExW(options 0x100): 0
+RegOpenKeyExW(0x80000008): 6
+RegCreateKeyExW(no place): 1010
+RegCreateKeyExW(nowhere): exception 0xC0000005
+RegCreateKeyExW(disposition nowhere): exception 0xC0000005
+RegCreateKeyExW(attributes nowhere): exception 0xC0000005
+RegCreateKeyExW(no name): 1010
+RegCreateKeyExW(""): 0
+RegCreateKeyExW(reserved 1): 87
+RegCreateKeyExW(options 0x100): 87
+RegCreateKeyExW("a\\\\b"): 0
+RegOpenKeyExW("a\\b"): 0
+RegOpenKeyExW("a\\b\\"): 0
+RegCloseKey(NULL): 6
+RegCloseKey(no such key): 6
+RegOverridePredefKey(no predefined one): 6
+RegOverridePredefKey(no such key): 6
+RegOpenCurrentUser(no place): 87
+RegOpenCurrentUser(nowhere): 998
+RegDeleteKeyExW(NULL): 87
+RegDeleteKeyExW(missing): 2
+RegDeleteKeyExW(reserved 1): 87
+RegDeleteKeyExW(with keys below): 5
+RegDeleteTreeW(missing): 2
+RegDeleteValueW(missing): 2
+RegDeleteValueW(nowhere): exception 0xC0000005
+RegSetValueExW(no data): 998
+RegSetValueExW(data nowhere): 998
+RegSetValueExW(text nowhere): exception 0xC0000005
+RegSetValueExA(text nowhere): exception 0xC0000005
+RegSetValueExW(name nowhere): exception 0xC0000005
+RegSetValueExW(reserved 1): 87
+RegSetKeyValueW(data nowhere): 998
+RegSetValueExW(short text): 0
+K-answers: its size is 10
+RegSetValueExA(short text): 0
+K-answers: its size is 10
+RegQueryValueExW(no size): 87
+RegQueryValueExW(size nowhere): exception 0xC0000005
+RegQueryValueExW(data nowhere): exception 0xC0000005
+K-answers: the size is then 100
+RegQueryValueExA(data nowhere): exception 0xC0000005
+K-answers: the size is then 100
+RegQueryValueExW(type nowhere): exception 0xC0000005
+RegQueryValueExW(reserved): 87
+RegQueryValueExW(missing): 2
+K-answers: the size is then 100, the type 0
+RegQueryValueExW(room 3): 234
+K-answers: the size is then 10
+RegQueryValueExA(room 3): 234
+K-answers: the size is then 5
+RegGetValueW(flags 0): 87
+RegGetValueW(both views): 87
+RegGetValueW(data nowhere): exception 0xC0000005
+RegGetValueW(expanded to nowhere): exception 0xC0000005
+RegGetValueW(type nowhere): exception 0xC0000005
+RegGetValueW(size nowhere): exception 0xC0000005
+RegGetValueW(another type): 1630
+K-answers: the size is then 10, the type 1, the data there
+K-answers: %SystemRoot%\x in room for 0: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 1: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 2: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 3: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 4: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 5: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 6: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 7: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 8: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 9: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 10: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 11: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 12: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 13: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 14: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 234, size 15, first 0x2D2D
+K-answers: %SystemRoot%\x in room for 15: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 16: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 17: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 18: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 19: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 20: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 21: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 22: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 23: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 24: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 25: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 26: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 27: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 28: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 29: 234, size 30, first 0x2D2D
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 30: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 31: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 32: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 33: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 34: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 35: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 36: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 37: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 38: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+K-answers: %SystemRoot%\x in room for 39: 0, size 30, first 0x43
+K-answers: in ANSI: 0, size 15, first 0x3A43
+RegEnumKeyExW(nowhere): exception 0xC0000005
+RegEnumKeyExA(nowhere): exception 0xC0000005
+RegEnumKeyExW(size nowhere): exception 0xC0000005
+RegEnumKeyExW(time nowhere): exception 0xC0000005
+RegEnumKeyExW(room 1): 234
+K-answers: the size is then 1, the first unit as it was
+RegEnumKeyExW(class without room): 234
+RegEnumKeyExW(class without a size): 87
+RegEnumKeyExW(9): 259
+RegEnumValueW(room 1): 234
+K-answers: the size is then 1, the first unit as it was, the data's 10
+RegEnumValueA(room 1): 234
+K-answers: the size is then 1, the first byte 0, the data's 5
+RegEnumValueW(data in 1): 234
+K-answers: the size is then 1, the data's 10
+RegEnumValueW(nowhere): exception 0xC0000005
+RegEnumValueW(data nowhere): exception 0xC0000005
+RegQueryInfoKeyW(class without room): 0
+K-answers: the size is then 0, the first unit as it was
+RegQueryInfoKeyW(class in 3): 234
+K-answers: the size is then 5, the first unit as it was
+RegQueryInfoKeyW(class without a size): 87
+RegQueryInfoKeyW(nowhere): exception 0xC0000005
+RegQueryInfoKeyW(time nowhere): exception 0xC0000005
+RegQueryMultipleValuesW: 0
+K-answers: the size is then 10, the value's 10, type 1
+RegQueryMultipleValuesW(one missing): 2
+RegQueryMultipleValuesW(room 3): 234
+K-answers: the size is then 10
+RegQueryMultipleValuesW(count 0): 0
+RegQueryMultipleValuesW(no buffer): 234
+RegQueryMultipleValuesW(nowhere): 998
+RegQueryMultipleValuesW(list nowhere): exception 0xC0000005
+RegQueryMultipleValuesW(no size): 234
+RegNotifyChangeKeyValue(no event): 87
+RegNotifyChangeKeyValue(filter 0): 6
+RegNotifyChangeKeyValue(no such event): 6
+RegGetKeySecurity(room 0): 122
+RegGetKeySecurity(no size): 87
+RegGetKeySecurity(size nowhere): exception 0xC0000005
+RegSetKeySecurity(NULL): 87
+RegSetKeySecurity(nowhere): 87
+RegLoadAppKeyW(no file): 87
+RegLoadAppKeyW(""): 87
+RegLoadAppKeyW(options 2): 0
+RegCopyTreeW(missing): 2
+RegCopyTreeW(no such key): 6
+RegFlushKey(no such key): 6
+RegFlushKey(NULL): 6
+K-more: v: 0, type 1, size 10
+K-more: RegGetValueA(v, -1), type 1: 0, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, -1), type 1: 0, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, -1), type 1: 0, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 0), type 1: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 0), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 0), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 1), type 1: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 1), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 1), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 2), type 1: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 2), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 2), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 3), type 1: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 3), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 3), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 4), type 1: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 4), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 4), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 5), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 5), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 5), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 6), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 6), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 6), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 7), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 7), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 7), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 8), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 8), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 8), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 9), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(v, 9), type 1: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 9), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(v, 10), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(v, 10), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 10), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(v, 11), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(v, 11), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 11), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(v, 12), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(v, 12), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 12), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(v, 13), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(v, 13), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(v, 13), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 00 00 2D 2D 2D 2D
+K-more: open: 0, type 1, size 8
+K-more: RegGetValueA(open, -1), type 1: 0, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, -1), type 1: 0, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, -1), type 1: 0, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 0), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 0), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 0), type 1: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 1), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 1), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 1), type 1: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 2), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 2), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 2), type 1: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 3), type 1: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 3), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 3), type 1: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 4), type 1: 234, size 5, bytes 74 65 78 74 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 4), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 4), type 1: 0, size 4, bytes 74 65 78 74 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 5), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 5), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 5), type 1: 0, size 4, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 6), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 6), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 6), type 1: 0, size 4, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 7), type 1: 0, size 5, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 7), type 1: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 7), type 1: 0, size 4, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 8), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 8), type 1: 234, size 10, bytes 74 00 65 00 78 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 8), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 9), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 9), type 1: 234, size 10, bytes 74 00 65 00 78 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 9), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 10), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 10), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 10), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 11), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 11), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 11), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 12), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 12), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 12), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(open, 13), type 1: 0, size 5, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(open, 13), type 1: 0, size 10, bytes 74 00 65 00 78 00 74 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(open, 13), type 1: 0, size 4, bytes 74 65 78 74 00 00 74 00 2D 2D 2D 2D 2D 2D
+K-more: multi: 0, type 7, size 10
+K-more: RegGetValueA(multi, -1), type 7: 0, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, -1), type 7: 0, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, -1), type 7: 0, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 0), type 7: 234, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 0), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 0), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 1), type 7: 234, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 1), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 1), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 2), type 7: 234, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 2), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 2), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 3), type 7: 234, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 3), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 3), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 4), type 7: 234, size 7, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 4), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 4), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 5), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 5), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 5), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 6), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 6), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 6), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 7), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 7), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 7), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 8), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 8), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 8), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 9), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 9), type 7: 234, size 14, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 9), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 10), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 10), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 10), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 11), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 11), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 11), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 12), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 12), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 12), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueA(multi, 13), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegGetValueW(multi, 13), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi, 13), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 00 00 2D 2D 2D 2D
+K-more: multi1: 0, type 7, size 8
+K-more: RegGetValueA(multi1, -1), type 7: 0, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, -1), type 7: 0, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, -1), type 7: 0, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 0), type 7: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 0), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 0), type 7: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 1), type 7: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 1), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 1), type 7: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 2), type 7: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 2), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 2), type 7: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 3), type 7: 234, size 6, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 3), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 3), type 7: 234, size 4, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 4), type 7: 234, size 5, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 4), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 4), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 5), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 5), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 5), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 6), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 6), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 6), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 7), type 7: 0, size 5, bytes 61 00 62 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 7), type 7: 234, size 12, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 7), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 8), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 8), type 7: 234, size 10, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 8), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 9), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 9), type 7: 234, size 10, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 9), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 10), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 10), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 10), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 11), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 11), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 11), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 12), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 12), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 12), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi1, 13), type 7: 0, size 5, bytes 61 00 62 00 00 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi1, 13), type 7: 0, size 10, bytes 61 00 00 00 62 00 00 00 00 00 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi1, 13), type 7: 0, size 4, bytes 61 00 62 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: multi0: 0, type 7, size 6
+K-more: RegGetValueA(multi0, -1), type 7: 0, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, -1), type 7: 0, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, -1), type 7: 0, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 0), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 0), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 0), type 7: 234, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 1), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 1), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 1), type 7: 234, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 2), type 7: 234, size 5, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 2), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 2), type 7: 234, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 3), type 7: 234, size 4, bytes 61 00 62 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 3), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 3), type 7: 0, size 3, bytes 61 00 62 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 4), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 4), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 4), type 7: 0, size 3, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 5), type 7: 0, size 4, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 5), type 7: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 5), type 7: 0, size 3, bytes 61 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 6), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 6), type 7: 234, size 8, bytes 61 00 00 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 6), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 7), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 7), type 7: 234, size 8, bytes 61 00 00 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 7), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 8), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 8), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 8), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 9), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 9), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 9), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 10), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 10), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 10), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 11), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 11), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 11), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 12), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 12), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 12), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(multi0, 13), type 7: 0, size 4, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(multi0, 13), type 7: 0, size 8, bytes 61 00 00 00 62 00 00 00 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(multi0, 13), type 7: 0, size 3, bytes 61 00 62 00 62 00 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: e: 0, type 2, size 22
+K-more: RegGetValueA(e, -1), type 1: 0, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, -1), type 1: 0, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, -1), type 2: 0, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 0), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 0), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 0), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 1), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 1), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 1), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 2), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 2), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 2), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 3), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 3), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 3), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 4), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 4), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 4), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 5), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 5), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 5), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 6), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 6), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 6), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 7), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 7), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 7), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 8), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 8), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 8), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 9), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 9), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 9), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 10), type 1: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(e, 10), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 10), type 2: 234, size 11, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(e, 11), type 1: 234, size 12, bytes 00 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: RegGetValueW(e, 11), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 11), type 2: 0, size 11, bytes 25 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: RegGetValueA(e, 12), type 1: 0, size 11, bytes 25 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: RegGetValueW(e, 12), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 12), type 2: 0, size 11, bytes 25 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: RegGetValueA(e, 13), type 1: 0, size 11, bytes 25 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: RegGetValueW(e, 13), type 1: 234, size 22, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(e, 13), type 2: 0, size 11, bytes 25 6E 6F 2D 73 75 63 68 25 78 00 2D 2D 2D
+K-more: empty: 0, type 1, size 0
+K-more: RegGetValueA(empty, -1), type 1: 0, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, -1), type 1: 0, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, -1), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 0), type 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 0), type 1: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 0), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 1), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 1), type 1: 234, size 2, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 1), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 2), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 2), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 2), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 3), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 3), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 3), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 4), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 4), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 4), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 5), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 5), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 5), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 6), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 6), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 6), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 7), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 7), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 7), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 8), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 8), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 8), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 9), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 9), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 9), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 10), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 10), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 10), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 11), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 11), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 11), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 12), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 12), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 12), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(empty, 13), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(empty, 13), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(empty, 13), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: one: 0, type 1, size 1
+K-more: RegGetValueA(one, -1), type 1: 0, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, -1), type 1: 0, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, -1), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 0), type 1: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 0), type 1: 234, size 3, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 0), type 1: 0, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 1), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 1), type 1: 234, size 2, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 1), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 2), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 2), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 2), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 3), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 3), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 3), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 4), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 4), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 4), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 5), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 5), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 5), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 6), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 6), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 6), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 7), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 7), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 7), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 8), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 8), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 8), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 9), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 9), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 9), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 10), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 10), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 10), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 11), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 11), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 11), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 12), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 12), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 12), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueA(one, 13), type 1: 0, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegGetValueW(one, 13), type 1: 0, size 2, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryValueExA(one, 13), type 1: 0, size 0, bytes 78 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegSetValueExW("text", 8): 0
+K-more: its size is 10
+K-more: RegSetValueExW("text", 7): 0
+K-more: its size is 7
+K-more: RegSetValueExW("textX", 8): 0
+K-more: its size is 8
+K-more: RegSetValueExW(at the end of a page, 8): 0
+K-more: its size is 8
+K-more: RegSetValueExW(expand, 8): 0
+K-more: its size is 10
+K-more: RegSetValueExW(multi, 8): 0
+K-more: its size is 10
+K-more: RegSetValueExW(link, 8): 0
+K-more: its size is 8
+K-more: RegSetValueExW("text", 0): 0
+K-more: its size is 0
+K-more: RegSetValueExW(NULL, 0): 0
+K-more: its size is 0
+K-more: RegSetKeyValueW("text", 8): 0
+K-more: its size is 10
+K-more: RegSetValueExA("text", 4): 0
+K-more: its size is 10
+K-more: RegSetValueExA("textX", 4): 0
+K-more: its size is 8
+K-more: RegSetValueExA("text", 3): 0
+K-more: its size is 6
+K-more: RegSetValueExA(multi, 4): 0
+K-more: its size is 10
+K-more: RegSetValueExA("", 0): 0
+K-more: its size is 0
+K-more: RegSetKeyValueA("text", 4): 0
+K-more: its size is 10
+K-more: RegSetKeyValueA("textX", 4): 0
+K-more: its size is 8
+K-more: RegCopyTreeW(onto itself): 0
+K-more: RegCopyTreeW(below itself): 87
+K-more: the value is copied
+K-more: RegCopyTreeW(above itself): 0
+K-more: RegCopyTreeW(beside itself): 0
+K-more: RegCopyTreeW(a subkey, to its parent): 87
+K-more: RegCopyTreeW(a subkey, onto itself): 0
+K-more: RegOpenKeyExA(nowhere): 998
+K-more: RegOpenKeyExA(no place): 87
+K-more: RegCreateKeyExA(no place): 1010
+K-more: RegCreateKeyExW("\x"): 161
+K-more: the key is then NULL
+K-more: RegQueryMultipleValuesA(0), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(1), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(2), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(3), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(4), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(5), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(6), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(7), 99 and 99: 234, size 16, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(8), 5 and 99: 13, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(9), 5 and 99: 13, size 9, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-more: RegQueryMultipleValuesA(10), 5 and 4: 0, size 12, bytes 74 65 78 74 00 2D 2D 2D 05 00 00 00 2D 2D
+K-more: RegQueryMultipleValuesA(11), 5 and 4: 0, size 12, bytes 74 65 78 74 00 2D 2D 2D 05 00 00 00 2D 2D
+K-more: RegQueryMultipleValuesA(12), 5 and 4: 0, size 12, bytes 74 65 78 74 00 2D 2D 2D 05 00 00 00 2D 2D
+K-more: RegQueryMultipleValuesA(13), 5 and 4: 0, size 12, bytes 74 65 78 74 00 2D 2D 2D 05 00 00 00 2D 2D
+K-more: RegQueryMultipleValuesA(no buffer): exception 0xC0000005
+K-more: RegQueryMultipleValuesA(no size): 234
+K-more: RegQueryMultipleValuesA(count 0x7FFFFFFF): 14
+K-more: RegQueryMultipleValuesA(one missing): 2
+K-classes: a key below the open one: 0
+K-classes: the class below the other root: 2
+K-link: a link below a key that is not there: 2
+FAIL K-link a link (error 0)
+K-link: the key above it: 2
+FAIL K-link the key above it is no link (error 0)
+K-link: its value SymbolicLinkValue: 6
+K-link: the link below it: 2
+FAIL K-link the key above it leads nowhere else (error 0)
+K-link: the link, which leads nowhere: 2
+K-link: the link itself: 2
+FAIL K-user a hive (error 2)
+K-user: the test's key below HKEY_CURRENT_USER: 0
+K-ask: RegCreateKeyExW(options 0x100): 87
+K-ask: the key is then NULL
+K-ask: RegCreateKeyExW(a long name): 87
+K-ask: the key is then NULL
+K-ask: RegCreateKeyExW(reserved 1): 87
+K-ask: the key is then as it was
+K-ask: RegCreateKeyExW(no such key): 6
+K-ask: the key is then NULL
+K-ask: RegQueryValueExW(missing, nowhere): 2
+K-ask: RegQueryValueExA(missing, nowhere): 2
+K-ask: RegGetValueW(a missing key): 2
+K-ask: the type is then 9, the size 10
+K-ask: RegGetValueW(a missing value): 2
+K-ask: the type is then 0, the size 10
+K-ask: RegGetValueA(e, -1), type 1: 0, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, -1), type 1: 0, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 0), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 0), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 1), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 1), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 2), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 2), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 3), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 3), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 4), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 4), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 5), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 5), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 6), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 6), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 7), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 7), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 8), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 8), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 9), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 9), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 10), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 10), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 11), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 11), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 12), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(e, 12), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 13), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(e, 13), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 14), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(e, 14), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 15), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(e, 15), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(e, 16), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 16), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 17), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 17), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 18), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 18), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 19), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 19), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 20), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 20), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 21), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 21), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(e, 22), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 22), type 1: 234, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(e, 23), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 23), type 1: 234, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(e, 24), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 24), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(e, 25), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 25), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(e, 26), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 26), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(e, 27), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(e, 27), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, -1), type 1: 0, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, -1), type 1: 0, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 0), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 0), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 1), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 1), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 2), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 2), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 3), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 3), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 4), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 4), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 5), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 5), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 6), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 6), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 7), type 1: 234, size 13, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 7), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 8), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 8), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 9), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 9), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 10), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 10), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 11), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 11), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 12), type 1: 234, size 13, bytes 00 4D 31 31 58 25 7A 00 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueW(f, 12), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 13), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(f, 13), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 14), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(f, 14), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 15), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 2D 2D
+K-ask: RegGetValueW(f, 15), type 1: 234, size 24, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegGetValueA(f, 16), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 16), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 17), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 17), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 18), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 18), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 19), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 19), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 20), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 20), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 21), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 21), type 1: 234, size 24, bytes 00 00 4D 00 31 00 31 00 58 00 25 00 7A 00
+K-ask: RegGetValueA(f, 22), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 22), type 1: 234, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, 23), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 23), type 1: 234, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, 24), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 24), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, 25), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 25), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, 26), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 26), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegGetValueA(f, 27), type 1: 0, size 12, bytes 30 31 32 33 34 35 36 37 38 39 7A 00 7A 00
+K-ask: RegGetValueW(f, 27), type 1: 0, size 24, bytes 30 00 31 00 32 00 33 00 34 00 35 00 36 00
+K-ask: RegEnumValueW(name in 0), type 2, data's size 16, first 0x2D: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 0), type 2, data's size 8, first 0x2D: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueW(name in 1), type 2, data's size 16, first 0x2D: 234, size 1, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 1), type 2, data's size 8, first 0x25: 234, size 1, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueW(name in 2), type 2, data's size 16, first 0x25: 0, size 1, bytes 65 00 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 2), type 2, data's size 8, first 0x25: 0, size 1, bytes 65 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueW(name in 3), type 2, data's size 16, first 0x25: 0, size 1, bytes 65 00 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 3), type 2, data's size 8, first 0x25: 0, size 1, bytes 65 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueW(name in 4), type 2, data's size 16, first 0x25: 0, size 1, bytes 65 00 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 4), type 2, data's size 8, first 0x25: 0, size 1, bytes 65 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueW(name in 5), type 2, data's size 16, first 0x25: 0, size 1, bytes 65 00 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumValueA(name in 5), type 2, data's size 8, first 0x25: 0, size 1, bytes 65 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 0), the name's size 5, first 0x61: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 0), the name's size 40, first 0x2D2D: 234, size 0, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 1), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 1), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 2), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 2), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 3), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 3), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 4), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 4), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 5), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 5), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 6), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 6), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExA(class in 7), the name's size 5, first 0x61: 0, size 0, bytes 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegEnumKeyExW(class in 7), the name's size 5, first 0x61: 0, size 0, bytes 00 00 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(0), 99: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(1), 99: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(2), 99: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(3), 99: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(4), 99: 234, size 10, bytes 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(5), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(6), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(7), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(8), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(9), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(10), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesA(11), 5: 0, size 8, bytes 74 65 78 74 00 2D 2D 2D 2D 2D 2D 2D 2D 2D
+K-ask: RegQueryMultipleValuesW(4096 values): 0
+K-ask: the size is then 49150
+K-ask: RegQueryMultipleValuesW(4097 values): 0
+K-ask: the size is then 49162
+K-ask: RegQueryMultipleValuesW(5000 values): 0
+K-ask: the size is then 59998
+K-ask: RegQueryMultipleValuesW(65536 values): 14
+K-ask: the size is then 700000
+K-ask: RegQueryMultipleValuesW(65537 values): 14
+K-ask: the size is then 700000
+K-ask: RegQueryMultipleValuesW(70000 values): 14
+K-ask: the size is then 700000
+K-ask: RegCopyTreeW(the key, to a\c\d): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, to the key): 6
+K-ask: there are then 1 keys and 3 values
+K-ask: RegCopyTreeW(a\c, to the key): 6
+K-ask: there are then 1 keys and 3 values
+K-ask: RegCopyTreeW(a\c, to a): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, onto itself): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(g without keys, to the key): 6
+K-ask: there are then 1 keys and 3 values
+K-ask: RegCopyTreeW(g without keys, as a subkey, to the key): 2
+K-ask: there are then 1 keys and 3 values
+K-ask: RegCopyTreeW(a, as a subkey, to the key): 2
+K-ask: there are then 1 keys and 3 values
+K-ask: RegCopyTreeW(a, as a subkey, to a): 2
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, as a subkey, to ab): 2
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(ab, to a): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, to ab): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, to a\c): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: RegCopyTreeW(a, to a\new): 6
+K-ask: there are then 0 keys and 0 values
+K-ask: GetComputerNameW(no size): exception 0xC0000005
+K-ask: GetComputerNameW(size nowhere): exception 0xC0000005
+K-ask: GetComputerNameW(no buffer): exception 0xC0000005
+K-ask: the size is then as it was
+K-ask: GetComputerNameW(nowhere): exception 0xC0000005
+K-ask: GetComputerNameA(nowhere): exception 0xC0000005
+K-ask: GetComputerNameExW(no type 99): error 87
+K-ask: GetComputerNameExW(size nowhere): exception 0xC0000005
+m11_kernelbase_registry asked failed, 8 of 10 parts
+FAIL U-close ends with 0xC0000374
+told: U-close differs
+  SHRegGetUSValueW (name): 100 calls leave 100 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegGetUSValueW (data): 100 calls leave 100 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegGetUSValueA (data): 100 calls leave 200 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegGetBoolUSValueW: 100 calls leave 100 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegSetUSValueW (name): 100 calls leave 100 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegSetUSValueW (data): 100 calls leave 100 blocks and 100 handles
+FAIL L-uskey (error 259)
+  SHRegSetUSValueA (data): 100 calls leave 200 blocks and 100 handles
+FAIL L-uskey (error 259)
+told: L-uskey differs
+  1972187 reads, 0 of no key (error 0)
+told: K-override holds
+K-count: 14
+K-count: 14
+K-count: 14
+K-count: 14
+K-count: 14
+told: K-count holds
+observe L-registry: RegOpenKeyExA raises nothing
+observe L-registry: RegCreateKeyExW (disposition) raises nothing
+observe L-registry: RegOpenCurrentUser raises nothing
+  RegQueryValueExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegGetValueW: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegGetValueA: 100 calls leave 100 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegEnumKeyExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegEnumValueA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegQueryMultipleValuesW: 100 calls leave 200 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegQueryMultipleValuesA: 100 calls leave 400 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegSetValueExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegSetKeyValueW: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegDeleteKeyValueA: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+  RegCreateKeyExA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegLoadKeyA: 100 calls leave 100 blocks and 0 handles
+FAIL L-registry (error 259)
+  RegCopyTreeW: 100 calls leave 200 blocks and 0 handles
+FAIL L-registry (error 259)
+  GetComputerNameW: 100 calls leave 0 blocks and 100 handles
+FAIL L-registry (error 259)
+told: L-registry differs

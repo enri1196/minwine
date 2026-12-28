@@ -13,8 +13,8 @@
 //! - [`pool`]: the thread pool (M6);
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
-//! - [`registry`], [`registry_a`]: the `Reg*` functions of the registry
-//!   API sets (M9 Task 19, D307);
+//! - [`registry`]: the `Reg*` functions of the registry API sets (M9 Task 19, D307,
+//!   D1447);
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
@@ -90,7 +90,6 @@ pub mod psapi;
 pub mod pss;
 mod ptr;
 pub mod registry;
-pub mod registry_a;
 pub mod residency;
 pub mod resource;
 pub mod search;

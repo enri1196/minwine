@@ -1,0 +1,229 @@
+observe Q-devices: GetFileAttributesW("nul"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("nul"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("nul"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("nul"): error 1
+observe Q-devices: DeleteFileW("nul"): error 87
+observe Q-devices: FindFirstFileW("nul"): ok
+observe Q-devices: found "nul", attributes 0x20
+observe Q-devices: GetFileAttributesW("NUL"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("NUL"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("NUL"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("NUL"): error 1
+observe Q-devices: DeleteFileW("NUL"): error 87
+observe Q-devices: FindFirstFileW("NUL"): ok
+observe Q-devices: found "NUL", attributes 0x20
+observe Q-devices: GetFileAttributesW("nul.txt"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesA("nul.txt"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesExW("nul.txt"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("nul.txt"): error 2
+observe Q-devices: DeleteFileW("nul.txt"): error 2
+observe Q-devices: FindFirstFileW("nul.txt"): error 2
+observe Q-devices: GetFileAttributesW("nul "): 0x20, error 777
+observe Q-devices: GetFileAttributesA("nul "): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("nul "): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("nul "): error 1
+observe Q-devices: DeleteFileW("nul "): error 87
+observe Q-devices: FindFirstFileW("nul "): ok
+observe Q-devices: found "nul", attributes 0x20
+observe Q-devices: GetFileAttributesW("nul."): 0x20, error 777
+observe Q-devices: GetFileAttributesA("nul."): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("nul."): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("nul."): error 1
+observe Q-devices: DeleteFileW("nul."): error 87
+observe Q-devices: FindFirstFileW("nul."): ok
+observe Q-devices: found "nul", attributes 0x20
+observe Q-devices: GetFileAttributesW("nul:"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("nul:"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("nul:"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("nul:"): error 1
+observe Q-devices: DeleteFileW("nul:"): error 87
+observe Q-devices: FindFirstFileW("nul:"): ok
+observe Q-devices: found "nul", attributes 0x20
+observe Q-devices: GetFileAttributesW("con"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("con"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("con"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("con"): error 87
+observe Q-devices: DeleteFileW("con"): error 5
+observe Q-devices: FindFirstFileW("con"): ok
+observe Q-devices: found "con", attributes 0x20
+observe Q-devices: GetFileAttributesW("con.txt"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesA("con.txt"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesExW("con.txt"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("con.txt"): error 2
+observe Q-devices: DeleteFileW("con.txt"): error 2
+observe Q-devices: FindFirstFileW("con.txt"): error 2
+observe Q-devices: GetFileAttributesW("com9"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("com9"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("com9"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("com9"): error 2
+observe Q-devices: DeleteFileW("com9"): error 2
+observe Q-devices: FindFirstFileW("com9"): ok
+observe Q-devices: found "com9", attributes 0x20
+observe Q-devices: GetFileAttributesW("aux"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("aux"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("aux"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("aux"): error 2
+observe Q-devices: DeleteFileW("aux"): error 2
+observe Q-devices: FindFirstFileW("aux"): ok
+observe Q-devices: found "aux", attributes 0x20
+observe Q-devices: GetFileAttributesW("prn"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("prn"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("prn"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("prn"): error 2
+observe Q-devices: DeleteFileW("prn"): error 2
+observe Q-devices: FindFirstFileW("prn"): ok
+observe Q-devices: found "prn", attributes 0x20
+observe Q-devices: GetFileAttributesW("lpt1"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("lpt1"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("lpt1"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("lpt1"): error 2
+observe Q-devices: DeleteFileW("lpt1"): error 2
+observe Q-devices: FindFirstFileW("lpt1"): ok
+observe Q-devices: found "lpt1", attributes 0x20
+observe Q-devices: GetFileAttributesW("conin$"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("conin$"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("conin$"): error 1
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("conin$"): error 1
+observe Q-devices: DeleteFileW("conin$"): error 5
+observe Q-devices: FindFirstFileW("conin$"): ok
+observe Q-devices: found "conin$", attributes 0x20
+observe Q-devices: GetFileAttributesW("conout$"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("conout$"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("conout$"): error 1
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("conout$"): error 1
+observe Q-devices: DeleteFileW("conout$"): error 5
+observe Q-devices: FindFirstFileW("conout$"): ok
+observe Q-devices: found "conout$", attributes 0x20
+observe Q-devices: GetFileAttributesW("C:\Windows\nul"): 0x20, error 777
+observe Q-devices: GetFileAttributesA("C:\Windows\nul"): 0x20, error 777
+observe Q-devices: GetFileAttributesExW("C:\Windows\nul"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("C:\Windows\nul"): error 1
+observe Q-devices: DeleteFileW("C:\Windows\nul"): error 87
+observe Q-devices: FindFirstFileW("C:\Windows\nul"): ok
+observe Q-devices: found "nul", attributes 0x20
+observe Q-devices: GetFileAttributesW("C:\no-such-folder\nul"): 0xFFFFFFFF, error 3
+observe Q-devices: GetFileAttributesA("C:\no-such-folder\nul"): 0xFFFFFFFF, error 3
+observe Q-devices: GetFileAttributesExW("C:\no-such-folder\nul"): error 3
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("C:\no-such-folder\nul"): error 3
+observe Q-devices: DeleteFileW("C:\no-such-folder\nul"): error 3
+observe Q-devices: FindFirstFileW("C:\no-such-folder\nul"): error 3
+observe Q-devices: GetFileAttributesW("C:\Windows\con"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesA("C:\Windows\con"): 0xFFFFFFFF, error 2
+observe Q-devices: GetFileAttributesExW("C:\Windows\con"): error 2
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("C:\Windows\con"): error 2
+observe Q-devices: DeleteFileW("C:\Windows\con"): error 2
+observe Q-devices: FindFirstFileW("C:\Windows\con"): error 2
+observe Q-devices: GetFileAttributesW("\\.\nul"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesA("\\.\nul"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesExW("\\.\nul"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("\\.\nul"): error 1
+observe Q-devices: DeleteFileW("\\.\nul"): error 87
+observe Q-devices: FindFirstFileW("\\.\nul"): error 123
+observe Q-devices: GetFileAttributesW("\\?\nul"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesA("\\?\nul"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesExW("\\?\nul"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("\\?\nul"): error 1
+observe Q-devices: DeleteFileW("\\?\nul"): error 87
+observe Q-devices: FindFirstFileW("\\?\nul"): error 123
+observe Q-devices: GetFileAttributesW("\\.\con"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesA("\\.\con"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesExW("\\.\con"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: SetFileAttributesW(0x80)("\\.\con"): error 87
+observe Q-devices: DeleteFileW("\\.\con"): error 5
+observe Q-devices: FindFirstFileW("\\.\con"): error 123
+observe Q-devices: GetFileAttributesW("\\.\C:"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesA("\\.\C:"): 0xFFFFFFFF, error 87
+observe Q-devices: GetFileAttributesExW("\\.\C:"): error 87
+observe Q-devices: its attributes are then 0x2D2D2D2D, its size 757935405
+observe Q-devices: FindFirstFileW("\\.\C:"): error 123
+observe Q-devices: GetFileAttributesW("\\.\C:\"): 0x16, error 777
+observe Q-devices: GetFileAttributesA("\\.\C:\"): 0x16, error 777
+observe Q-devices: GetFileAttributesExW("\\.\C:\"): ok
+observe Q-devices: its attributes are then 0x16, its size 12288
+observe Q-devices: FindFirstFileW("\\.\C:\"): error 2
+observe Q-files: CreateFileW(OPEN_EXISTING)(" "): error 3
+observe Q-files: GetFileAttributesW(" "): error 3
+observe Q-files: CreateDirectoryW(" "): error 3
+observe Q-files: GetFullPathNameW(" "): none, error 123
+observe Q-files: CreateFileW(OPEN_EXISTING)(""): error 3
+observe Q-files: GetFileAttributesW(""): error 3
+observe Q-files: CreateDirectoryW(""): error 3
+observe Q-files: GetFullPathNameW(""): none, error 123
+observe Q-files: CreateFileW(OPEN_EXISTING)("  x"): error 2
+observe Q-files: GetFileAttributesW("  x"): error 2
+observe Q-files: CreateDirectoryW("  x"): ok
+observe Q-files: GetFullPathNameW("  x"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("x  "): error 2
+observe Q-files: GetFileAttributesW("x  "): error 2
+observe Q-files: CreateDirectoryW("x  "): ok
+observe Q-files: GetFullPathNameW("x  "): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("."): error 5
+observe Q-files: GetFileAttributesW("."): ok
+observe Q-files: CreateDirectoryW("."): error 183
+observe Q-files: GetFullPathNameW("."): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)(".."): error 5
+observe Q-files: GetFileAttributesW(".."): ok
+observe Q-files: CreateDirectoryW(".."): error 183
+observe Q-files: GetFullPathNameW(".."): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("\"): error 3
+observe Q-files: GetFileAttributesW("\"): ok
+observe Q-files: CreateDirectoryW("\"): error 5
+observe Q-files: GetFullPathNameW("\"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("C:"): error 5
+observe Q-files: GetFileAttributesW("C:"): ok
+observe Q-files: CreateDirectoryW("C:"): error 5
+observe Q-files: GetFullPathNameW("C:"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("a\"): error 2
+observe Q-files: GetFileAttributesW("a\"): error 2
+observe Q-files: CreateDirectoryW("a\"): ok
+observe Q-files: GetFullPathNameW("a\"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("a?b"): error 123
+observe Q-files: GetFileAttributesW("a?b"): error 123
+observe Q-files: CreateDirectoryW("a?b"): error 123
+observe Q-files: GetFullPathNameW("a?b"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("a|b"): error 123
+observe Q-files: GetFileAttributesW("a|b"): error 123
+observe Q-files: CreateDirectoryW("a|b"): error 123
+observe Q-files: GetFullPathNameW("a|b"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("a:b"): error 3
+observe Q-files: GetFileAttributesW("a:b"): error 3
+observe Q-files: CreateDirectoryW("a:b"): error 3
+observe Q-files: GetFullPathNameW("a:b"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)(":"): error 123
+observe Q-files: GetFileAttributesW(":"): error 123
+observe Q-files: CreateDirectoryW(":"): error 123
+observe Q-files: GetFullPathNameW(":"): a path, error 777
+observe Q-files: CreateFileW(OPEN_EXISTING)("*"): error 123
+observe Q-files: GetFileAttributesW("*"): error 123
+observe Q-files: CreateDirectoryW("*"): error 123
+observe Q-files: GetFullPathNameW("*"): a path, error 777
+observe Q-files: C: is "C:\Windows"
+observe Q-files: with =C: set to the folder below, "C:\Windows"
+observe Q-files: with =D: set, D:x is "D:\x"
+observe Q-sockets: WSACleanup: 0
+observe Q-sockets: 6 handles fewer
+Q-sockets: GetHandleInformation after WSACleanup: error 6
+observe Q-sockets: closesocket: -1, error 10093
+observe Q-sockets: after WSAStartup again, getsockname: -1, error 10038
+observe Q-sockets: closesocket: -1, error 10038
+m11_kernelbase_questions2 asked ok, 3 of 3 parts

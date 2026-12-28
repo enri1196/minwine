@@ -6,336 +6,479 @@
 //! The functions of the group that no API set names are shlwapi's own
 //! (`reg.rs` there), over the same block.
 
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use guest_common::{exports, exports_aw, field};
-use nt_types::{SPtr, narrow, wide_s};
-use shell::text::Text;
-use shell::uskey::{self, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, Roots, UsKey};
+use guest_common::{field, handle_types};
+use nt_types::registry::{access as ka, value_type as ty};
+use nt_types::{narrow, wide};
+use shell::uskey::{self, Roots, UsKey};
 
+use crate::answer::*;
+use crate::env;
+use crate::handle::HKey;
 use crate::imports::HeapBlock;
-use crate::registry as reg;
-use crate::registry_a as ansi;
-use crate::shl_path::widened;
-use crate::shl_str::g;
+use crate::ptr::{GuestPtr, GuestSlice};
+use crate::registry::key::{Key, New, OpenKey, Predefined, below, joined};
+use crate::registry::list::{self, Room};
+use crate::registry::value::{self, Form, Given, Value};
+use crate::registry::{self, open_key};
+use crate::text::*;
+use crate::touch;
 
-const SUCCESS: u32 = 0;
-const FILE_NOT_FOUND: u32 = 2;
-const INVALID_HANDLE: u32 = 6;
-const NOT_ENOUGH_MEMORY: u32 = 8;
-const INVALID_PARAMETER: u32 = 87;
-const MORE_DATA: u32 = 234;
+handle_types! {
+    /// `HUSKEY`: a [`UsKey`] block, or a predefined `HKEY`.
+    HUsKey;
+}
 
-const KEY_QUERY_VALUE: u32 = 1;
-const KEY_SET_VALUE: u32 = 2;
+impl HUsKey {
+    /// The key itself, when the handle is a predefined one.
+    fn predefined(self) -> Option<HKey> {
+        let key = HKey::from_wide(self.wide());
+        Predefined::of(key).map(|_| key)
+    }
 
-/// The keys of an `HUSKEY` under the two roots, 0 for one that is not there.
+    /// The block of a handle that is open.
+    fn block(self) -> R<GuestPtr<UsKey>> {
+        let block = GuestPtr::new(self.wide());
+        if block.is_null() || field!(block, UsKey.magic).read() != UsKey::MAGIC {
+            return Err(Win32::INVALID_HANDLE);
+        }
+        Ok(block)
+    }
+
+    /// Its keys. A predefined `HKEY` stands for itself under both roots (Learn allows them
+    /// for `SHRegQueryUSValue`).
+    fn keys(self) -> R<Keys> {
+        if let Some(key) = self.predefined() {
+            return Ok(Keys { user: key, machine: key });
+        }
+        self.block().map(Keys::of)
+    }
+
+    /// The path that it was opened with.
+    fn path(self) -> R<Units> {
+        if self.is_null() || self.predefined().is_some() {
+            return with_room(0);
+        }
+        let path = GuestPtr::<u16>::new(wide(field!(self.block()?, UsKey.path).read()));
+        copy_in(GuestSlice::new(path, u16::length(path)), 0)
+    }
+}
+
+/// The keys of an `HUSKEY` under the two roots, NULL for one that is not there.
 #[derive(Clone, Copy)]
 struct Keys {
-    user: u64,
-    machine: u64,
+    user: HKey,
+    machine: HKey,
 }
 
-/// The keys of a handle. A predefined `HKEY` stands for itself under both
-/// roots (Learn allows them for `SHRegQueryUSValue`).
-fn keys(h: u64) -> Result<Keys, u32> {
-    if h == 0 {
-        return Err(INVALID_HANDLE);
+impl Keys {
+    const ROOTS: Keys = Keys { user: HKey::CURRENT_USER, machine: HKey::LOCAL_MACHINE };
+
+    fn of(block: GuestPtr<UsKey>) -> Keys {
+        let key = |key| HKey::from_wide(nt_types::wide_s(key));
+        Keys { user: key(field!(block, UsKey.user).read()), machine: key(field!(block, UsKey.machine).read()) }
     }
-    if (0xFFFF_FFFF_8000_0000..=0xFFFF_FFFF_8000_00FF).contains(&h) {
-        return Ok(Keys { user: h, machine: h });
+
+    /// Those that a value is looked for in, the user's first.
+    fn searched(self, ignore_user: bool) -> impl Iterator<Item = HKey> {
+        [if ignore_user { HKey::NULL } else { self.user }, self.machine].into_iter().filter(|key| !key.is_null())
     }
-    let p = GuestPtr::<UsKey>::new(h);
-    if field!(p, UsKey.magic).read() != UsKey::MAGIC {
-        return Err(INVALID_HANDLE);
-    }
-    Ok(Keys { user: wide_s(field!(p, UsKey.user).read()), machine: wide_s(field!(p, UsKey.machine).read()) })
 }
 
-fn close(key: u64) -> u32 {
-    if key == 0 { SUCCESS } else { reg::RegCloseKey(narrow(key)) }
+/// A path opened below the two roots: closed when dropped, unless it becomes a handle.
+struct Pair {
+    user: Option<OpenKey>,
+    machine: Option<OpenKey>,
 }
 
-/// Open `path` below `root`: the key, 0 when it cannot be, and the error.
-fn open_below(root: u64, path: u64, sam: u32) -> (u64, u32) {
-    if root == 0 {
-        return (0, FILE_NOT_FOUND);
-    }
-    let mut key: SPtr = 0;
-    let r = reg::RegOpenKeyExW(narrow(root), narrow(path), 0, sam, narrow(addr_of(&mut key)));
-    (if r == SUCCESS { wide_s(key) } else { 0 }, r)
-}
-
-/// `path` in UTF-16 opened below the roots, or below `relative`'s keys. It is
-/// open when one of the two is; the error of none is the machine's (inferred).
-fn open(path: u64, sam: u32, relative: u64, ignore_user: bool) -> Result<(Keys, HeapBlock), u32> {
-    let (roots, base) = match relative {
-        0 => (Keys { user: HKEY_CURRENT_USER, machine: HKEY_LOCAL_MACHINE }, 0),
-        h => {
-            let k = keys(h)?;
-            let own = wide_s(narrow(h)) < 0xFFFF_FFFF_8000_0000;
-            (k, if own { nt_types::wide(field!(GuestPtr::<UsKey>::new(h), UsKey.path).read()) } else { 0 })
+impl Pair {
+    /// `path` opened below the roots, or below `relative`'s keys. It is open when one of the
+    /// two is; the error of none is the machine's (inferred).
+    fn open(path: &[u16], access: u32, relative: HUsKey, ignore_user: bool) -> R<Pair> {
+        let roots = if relative.is_null() { Keys::ROOTS } else { relative.keys()? };
+        let open = |root: HKey| {
+            if root.is_null() { Err(Win32::FILE_NOT_FOUND) } else { open_key(root, path, 0, access) }
+        };
+        let user = if ignore_user { None } else { open(roots.user).ok() };
+        match open(roots.machine) {
+            Err(e) if user.is_none() => Err(e),
+            machine => Ok(Pair { user, machine: machine.ok() }),
         }
-    };
-    let (user, _) = if ignore_user { (0, SUCCESS) } else { open_below(roots.user, path, sam) };
-    let (machine, r) = open_below(roots.machine, path, sam);
-    if user == 0 && machine == 0 {
-        return Err(r);
     }
-    let units = |p: u64| (0..if p == 0 { 0 } else { g(p, true).len() }).map(move |i| g(p, true).at(i));
-    let sep = (units(base).next().is_some() && units(path).next().is_some()).then_some(u16::from(b'\\'));
-    let Some(full) = HeapBlock::from_units(units(base).chain(sep).chain(units(path))) else {
-        close(user);
-        close(machine);
-        return Err(NOT_ENOUGH_MEMORY);
+
+    fn keys(&self) -> Keys {
+        let key = |key: &Option<OpenKey>| key.as_ref().map_or(HKey::NULL, OpenKey::handle);
+        Keys { user: key(&self.user), machine: key(&self.machine) }
+    }
+
+    /// The program's handle of the keys, whose path below the roots is `path`.
+    fn into_handle(self, path: &[u16]) -> R<HUsKey> {
+        let path = joined(&[path, &[0]])?;
+        let text = HeapBlock::new(size_of_val(&path[..]) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        let handle = HeapBlock::new(size_of::<UsKey>() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        put(GuestPtr::new(text.addr()), &path);
+        let block = GuestPtr::<UsKey>::new(handle.addr());
+        let raw = |key: Option<OpenKey>| narrow(key.map_or(0, |key| key.into_handle().wide()));
+        field!(block, UsKey.magic).write(UsKey::MAGIC);
+        field!(block, UsKey.user).write(raw(self.user));
+        field!(block, UsKey.machine).write(raw(self.machine));
+        field!(block, UsKey.path).write(narrow(text.into_raw()));
+        Ok(HUsKey::from_wide(handle.into_raw()))
+    }
+}
+
+/// `LONG SHRegCloseUSKey(HUSKEY hUSKey)`: a predefined key stays open. Of two threads that
+/// close one handle, one does it, and the other is told `ERROR_INVALID_HANDLE`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegCloseUSKey(key: HUsKey) -> Win32 {
+    let close = || {
+        if key.predefined().is_some() {
+            return Ok(());
+        }
+        let block = key.block()?;
+        if field!(block, UsKey.magic).swap(0) != UsKey::MAGIC {
+            return Err(Win32::INVALID_HANDLE);
+        }
+        let Keys { user, machine } = Keys::of(block);
+        drop(HeapBlock::from_raw(wide(field!(block, UsKey.path).read())));
+        drop(HeapBlock::from_raw(key.wide()));
+        let close = |key: HKey| if key.is_null() { Win32::SUCCESS } else { registry::RegCloseKey(key) };
+        let (user, machine) = (close(user), close(machine));
+        [user, machine].into_iter().find(|e| !e.is_success()).map_or(Ok(()), Err)
     };
-    Ok((Keys { user, machine }, full))
+    close().into()
 }
 
-/// The value `name` by `RegQueryValueEx`, of the user's key unless `ignore_user`
-/// and else of the machine's, or the default data (Learn).
-struct Query {
-    name: u64,
-    kind: u64,
-    data: u64,
-    size: u64,
-    default: u64,
-    default_size: u32,
-    wide: bool,
+fn open<T: Form>(path: GuestPtr<T>, access: u32, relative: HUsKey, out: GuestPtr<HUsKey>, ignore_user: bool) -> R<()> {
+    given(out)?.write(HUsKey::NULL);
+    let path = given(path)?;
+    touch!(path);
+    let path = value::name(path)?;
+    let full = below(&relative.path()?, path.units())?;
+    out.write(Pair::open(path.units(), access, relative, ignore_user)?.into_handle(&full)?);
+    Ok(())
 }
 
-impl Query {
-    fn from(&self, k: Keys, ignore_user: bool) -> u32 {
-        let had = if self.size == 0 { 0 } else { ptr::read_u32(self.size) };
-        let mut r = FILE_NOT_FOUND;
-        for key in [if ignore_user { 0 } else { k.user }, k.machine] {
-            if key == 0 {
-                continue;
-            }
-            if self.size != 0 {
-                ptr::write_u32(self.size, had);
-            }
-            let f = if self.wide { reg::RegQueryValueExW } else { ansi::RegQueryValueExA };
-            r = f(narrow(key), narrow(self.name), 0, narrow(self.kind), narrow(self.data), narrow(self.size));
-            if r != FILE_NOT_FOUND {
+/// `LONG SHRegOpenUSKeyA(PCSTR pszPath, REGSAM samDesired, HUSKEY hRelativeUSKey,
+/// HUSKEY *phNewUSKey, BOOL fIgnoreHKCU)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegOpenUSKeyA(
+    path: GuestPtr<u8>,
+    access: u32,
+    relative: HUsKey,
+    out: GuestPtr<HUsKey>,
+    ignore: u32,
+) -> Win32 {
+    open(path, access, relative, out, ignore != 0).into()
+}
+
+/// `LONG SHRegOpenUSKeyW(PCWSTR pwzPath, REGSAM samDesired, HUSKEY hRelativeUSKey,
+/// HUSKEY *phNewUSKey, BOOL fIgnoreHKCU)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegOpenUSKeyW(
+    path: GuestPtr<u16>,
+    access: u32,
+    relative: HUsKey,
+    out: GuestPtr<HUsKey>,
+    ignore: u32,
+) -> Win32 {
+    open(path, access, relative, out, ignore != 0).into()
+}
+
+fn enum_key<T: Form>(key: HUsKey, index: u32, name: GuestPtr<T>, size: GuestPtr<u32>, flags: u32) -> R<()> {
+    let keys = key.keys()?;
+    let read = uskey::reads(flags, keys.user.wide(), keys.machine.wide()).ok_or(Win32::INVALID_PARAMETER)?;
+    if read == 0 {
+        return Err(Win32::FILE_NOT_FOUND);
+    }
+    let room = Room { name, name_size: size, class: GuestPtr::null(), class_size: GuestPtr::null() };
+    list::enum_key(HKey::from_wide(read), index, room, GuestPtr::null(), GuestPtr::null())
+}
+
+/// `LONG SHRegEnumUSKeyA(HUSKEY hUSKey, DWORD dwIndex, PSTR pszName, LPDWORD pcchName,
+/// SHREGENUM_FLAGS enumRegFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegEnumUSKeyA(
+    key: HUsKey,
+    index: u32,
+    name: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    flags: u32,
+) -> Win32 {
+    enum_key(key, index, name, size, flags).into()
+}
+
+/// `LONG SHRegEnumUSKeyW(HUSKEY hUSKey, DWORD dwIndex, PWSTR pszName, LPDWORD pcchName,
+/// SHREGENUM_FLAGS enumRegFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegEnumUSKeyW(
+    key: HUsKey,
+    index: u32,
+    name: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+    flags: u32,
+) -> Win32 {
+    enum_key(key, index, name, size, flags).into()
+}
+
+fn delete<T: Form>(key: HUsKey, name: GuestPtr<T>, flags: u32) -> R<()> {
+    touch!(name);
+    let (keys, name) = (key.keys()?, value::name(name)?);
+    let delete = |key: HKey| {
+        if key.is_null() { Err(Win32::FILE_NOT_FOUND) } else { Key::of(key)?.delete_value(name.units()) }
+    };
+    match uskey::roots(flags).ok_or(Win32::INVALID_PARAMETER)? {
+        Roots::User => delete(keys.user),
+        Roots::Machine => delete(keys.machine),
+        Roots::Either => match delete(keys.user) {
+            Err(Win32::FILE_NOT_FOUND) => delete(keys.machine),
+            deleted => deleted,
+        },
+        Roots::Both => match (delete(keys.user), delete(keys.machine)) {
+            (Err(Win32::FILE_NOT_FOUND), other) | (other, Err(Win32::FILE_NOT_FOUND)) => other,
+            (user, machine) => user.and(machine),
+        },
+    }
+}
+
+/// `LONG SHRegDeleteUSValueA(HUSKEY hUSKey, PCSTR pszValue, SHREGDEL_FLAGS delRegFlags)`:
+/// from both, it succeeds when one had it (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegDeleteUSValueA(key: HUsKey, name: GuestPtr<u8>, flags: u32) -> Win32 {
+    delete(key, name, flags).into()
+}
+
+/// `LONG SHRegDeleteUSValueW(HUSKEY hUSKey, PCWSTR pwzValue, SHREGDEL_FLAGS delRegFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegDeleteUSValueW(key: HUsKey, name: GuestPtr<u16>, flags: u32) -> Win32 {
+    delete(key, name, flags).into()
+}
+
+/// The value `name` by `RegQueryValueEx`, of the user's key unless it is ignored and else of
+/// the machine's, or the default data (Learn).
+#[derive(Clone, Copy)]
+struct Query<T> {
+    name: GuestPtr<T>,
+    kind: GuestPtr<u32>,
+    data: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    ignore_user: bool,
+    default: GuestSlice<u8>,
+}
+
+impl<T: Form> Query<T> {
+    /// Fault at a place that cannot be, before anything is opened.
+    fn touch(self) -> Self {
+        touch!(self.name);
+        touch_out(self.kind);
+        touch_out(self.size);
+        touch_room(value::room_of(self.data, self.size));
+        if !self.default.is_empty() {
+            self.default.ptr().read_once();
+        }
+        self
+    }
+
+    fn from(self, keys: Keys) -> R<()> {
+        let had = if self.size.is_null() { 0 } else { self.size.read() };
+        let mut answer = Err(Win32::FILE_NOT_FOUND);
+        for key in keys.searched(self.ignore_user) {
+            value::tell(self.size, had);
+            answer = value::query(key, self.name, GuestPtr::null(), self.kind, self.data, self.size);
+            if answer != Err(Win32::FILE_NOT_FOUND) {
                 break;
             }
         }
-        if r == SUCCESS { r } else { self.otherwise(r, had) }
+        answer.or_else(|e| self.otherwise(e, had))
     }
 
-    /// The default data for the error `r`, when there is one.
-    fn otherwise(&self, r: u32, had: u32) -> u32 {
-        if self.default == 0 || self.default_size == 0 || (self.size == 0 && self.data != 0) {
-            return r;
+    /// The default data for the error `e`, when there is one.
+    fn otherwise(self, e: Win32, had: u32) -> R<()> {
+        if self.default.is_empty() || (self.size.is_null() && !self.data.is_null()) {
+            return Err(e);
         }
-        if self.size != 0 {
-            ptr::write_u32(self.size, self.default_size);
+        value::tell(self.size, self.default.len() as u32);
+        if self.data.is_null() {
+            return Ok(());
         }
-        if self.data == 0 {
-            return SUCCESS;
+        if (had as usize) < self.default.len() {
+            return Err(Win32::MORE_DATA);
         }
-        if had < self.default_size {
-            return MORE_DATA;
+        put(self.data, &copy_in(self.default, 0)?);
+        Ok(())
+    }
+
+    /// The value of the key `path` below the roots.
+    fn of_path(self, path: GuestPtr<T>) -> R<()> {
+        let path = given(path)?;
+        touch!(path);
+        let query = self.touch();
+        let path = value::name(path)?;
+        match Pair::open(path.units(), ka::QUERY_VALUE, HUsKey::NULL, query.ignore_user) {
+            Ok(pair) => query.from(pair.keys()),
+            Err(e) => query.otherwise(e, if query.size.is_null() { 0 } else { query.size.read() }),
         }
-        ptr::copy(self.data, self.default, u64::from(self.default_size));
-        SUCCESS
     }
 }
 
-/// Set a value of `path` under one of the roots, or leave one that is there
-/// when it is not `force`d; the key is made (inferred).
+/// `LONG SHRegQueryUSValueA(HUSKEY hUSKey, PCSTR pszValue, DWORD *pdwType, void *pvData,
+/// DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData, DWORD dwDefaultDataSize)`
+#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-fn store(root: u64, path: u64, name: u64, kind: u32, data: u64, size: u32, force: bool, wide: bool) -> u32 {
-    let mut key: SPtr = 0;
-    let sam = KEY_QUERY_VALUE | KEY_SET_VALUE;
-    let r = reg::RegCreateKeyExW(narrow(root), narrow(path), 0, 0, 0, sam, 0, narrow(addr_of(&mut key)), 0);
-    if r != SUCCESS {
-        return r;
-    }
-    let query = if wide { reg::RegQueryValueExW } else { ansi::RegQueryValueExA };
-    let set = if wide { reg::RegSetValueExW } else { ansi::RegSetValueExA };
-    let there = !force && query(key, narrow(name), 0, 0, 0, 0) == SUCCESS;
-    let r = if there { SUCCESS } else { set(key, narrow(name), 0, kind, narrow(data), size) };
-    reg::RegCloseKey(key);
-    r
+pub extern "system" fn SHRegQueryUSValueA(
+    key: HUsKey,
+    name: GuestPtr<u8>,
+    kind: GuestPtr<u32>,
+    data: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    ignore: u32,
+    default: GuestPtr<u8>,
+    default_size: u32,
+) -> Win32 {
+    let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
+    key.keys().and_then(|keys| query.touch().from(keys)).into()
 }
 
-/// The truth of a value under `key`: a string's, or whether a number is not 0
-/// (inferred).
-fn truth_of(key: u64, name: u64, wide: bool) -> Option<bool> {
-    const ANY: u32 = 0xFFFF;
-    if key == 0 {
-        return None;
-    }
-    let (mut data, mut kind, mut size) = ([0u16; 16], 0u32, 32u32);
-    let get = if wide { reg::RegGetValueW } else { ansi::RegGetValueA };
-    let (kind_at, data_at, size_at) = (addr_of(&mut kind), addr_of(&mut data), addr_of(&mut size));
-    if get(narrow(key), 0, narrow(name), ANY, narrow(kind_at), narrow(data_at), narrow(size_at)) != SUCCESS {
-        return None;
-    }
-    match kind {
-        1 => uskey::truth(&g(data_at, wide)),
-        3 | 4 if size <= 4 => Some(data[0] | data[1] != 0),
+/// `LONG SHRegQueryUSValueW(HUSKEY hUSKey, PCWSTR pszValue, DWORD *pdwType, void *pvData,
+/// DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData, DWORD dwDefaultDataSize)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn SHRegQueryUSValueW(
+    key: HUsKey,
+    name: GuestPtr<u16>,
+    kind: GuestPtr<u32>,
+    data: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    ignore: u32,
+    default: GuestPtr<u8>,
+    default_size: u32,
+) -> Win32 {
+    let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
+    key.keys().and_then(|keys| query.touch().from(keys)).into()
+}
+
+/// `LONG SHRegGetUSValueA(PCSTR pszSubKey, PCSTR pszValue, DWORD *pdwType, void *pvData,
+/// DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData, DWORD dwDefaultDataSize)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn SHRegGetUSValueA(
+    path: GuestPtr<u8>,
+    name: GuestPtr<u8>,
+    kind: GuestPtr<u32>,
+    data: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    ignore: u32,
+    default: GuestPtr<u8>,
+    default_size: u32,
+) -> Win32 {
+    let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
+    query.of_path(path).into()
+}
+
+/// `LONG SHRegGetUSValueW(PCWSTR pwzSubKey, PCWSTR pwzValue, DWORD *pdwType, void *pvData,
+/// DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData, DWORD dwDefaultDataSize)`
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn SHRegGetUSValueW(
+    path: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    kind: GuestPtr<u32>,
+    data: GuestPtr<u8>,
+    size: GuestPtr<u32>,
+    ignore: u32,
+    default: GuestPtr<u8>,
+    default_size: u32,
+) -> Win32 {
+    let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
+    query.of_path(path).into()
+}
+
+/// The truth of a value: a string's, or whether a number is not 0 (inferred).
+fn truth_of(value: &Value) -> Option<bool> {
+    match value.kind {
+        ty::SZ => uskey::truth(value.text()),
+        ty::EXPAND_SZ => uskey::truth(env::expanded(value.text()).ok()?.units()),
+        ty::BINARY | ty::DWORD if value.bytes().len() <= 4 => Some(value.bytes().iter().any(|&byte| byte != 0)),
         _ => None,
     }
 }
 
-exports! {
-    /// `LONG SHRegCloseUSKey(HUSKEY hUSKey)`
-    fn SHRegCloseUSKey(key: SPtr) -> u32 {
-        let k = match keys(key) {
-            Ok(k) => k,
-            Err(e) => return e,
-        };
-        // A predefined key stays open.
-        if k.user == key {
-            return SUCCESS;
-        }
-        let p = GuestPtr::<UsKey>::new(key);
-        field!(p, UsKey.magic).write(0);
-        drop(HeapBlock::from_raw(nt_types::wide(field!(p, UsKey.path).read())));
-        drop(HeapBlock::from_raw(key));
-        let r = close(k.user);
-        let s = close(k.machine);
-        if r != SUCCESS { r } else { s }
+/// The truth of the value `name` of the key `path` below the roots, if it has one.
+fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool) -> Option<bool> {
+    if path.is_null() {
+        return None;
     }
+    touch!(path, name);
+    let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
+    let pair = Pair::open(path.units(), ka::QUERY_VALUE, HUsKey::NULL, ignore_user).ok()?;
+    let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
+    pair.keys().searched(false).filter_map(value).find_map(|value| truth_of(&value))
 }
 
-exports_aw! {
-    /// `LONG SHRegOpenUSKey(PCTSTR pszPath, REGSAM samDesired, HUSKEY
-    /// hRelativeUSKey, HUSKEY *phNewUSKey, BOOL fIgnoreHKCU)`
-    fn SHRegOpenUSKeyA/SHRegOpenUSKeyW(path: Ptr, sam: u32, relative: SPtr, out: Ptr, ignore: u32; wide) -> u32 {
-        if out == 0 {
-            return INVALID_PARAMETER;
-        }
-        ptr::write_ptr(out, 0);
-        if path == 0 {
-            return INVALID_PARAMETER;
-        }
-        let Some((path, _w)) = widened(path, wide) else { return NOT_ENOUGH_MEMORY };
-        let (k, full) = match open(path, sam, relative, ignore != 0) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        let Some(block) = HeapBlock::new(size_of::<UsKey>() as u64) else {
-            close(k.user);
-            close(k.machine);
-            return NOT_ENOUGH_MEMORY;
-        };
-        let p = GuestPtr::<UsKey>::new(block.addr());
-        field!(p, UsKey.magic).write(UsKey::MAGIC);
-        field!(p, UsKey.user).write(narrow(k.user));
-        field!(p, UsKey.machine).write(narrow(k.machine));
-        field!(p, UsKey.path).write(narrow(full.into_raw()));
-        ptr::write_ptr(out, block.into_raw());
-        SUCCESS
+/// `BOOL SHRegGetBoolUSValueA(PCSTR pszSubKey, PCSTR pszValue, BOOL fIgnoreHKCU,
+/// BOOL fDefault)`: a value that is no Boolean counts as none (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegGetBoolUSValueA(path: GuestPtr<u8>, name: GuestPtr<u8>, ignore: u32, default: u32) -> u32 {
+    truth(path, name, ignore != 0).map_or(default, u32::from)
+}
+
+/// `BOOL SHRegGetBoolUSValueW(PCWSTR pszSubKey, PCWSTR pszValue, BOOL fIgnoreHKCU,
+/// BOOL fDefault)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegGetBoolUSValueW(
+    path: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    ignore: u32,
+    default: u32,
+) -> u32 {
+    truth(path, name, ignore != 0).map_or(default, u32::from)
+}
+
+/// Set a value of the key `path` below the roots that `flags` name, or leave one that is
+/// there where they do not force it; the key is made (inferred). The first error of two is
+/// returned.
+fn set<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, data: Given, flags: u32) -> R<()> {
+    let roots = uskey::writes(flags).ok_or(Win32::INVALID_PARAMETER)?;
+    let path = given(path)?;
+    touch!(path, name);
+    let data = data.look()?;
+    let (path, name) = (value::name(path)?, value::name(name)?);
+    let new = New { access: ka::QUERY_VALUE | ka::SET_VALUE, ..New::default() };
+    let mut result = Ok(());
+    for (root, force) in roots.into_iter().flatten() {
+        let stored = registry::create_key(HKey::from_wide(root), path.units(), &new).and_then(|(key, _)| {
+            let there = !force && Value::read(key.handle(), name.units()).is_ok();
+            if there { Ok(()) } else { data.store::<T>(key.handle(), name.units()) }
+        });
+        result = result.and(stored);
     }
-    /// `LONG SHRegEnumUSKey(HUSKEY hUSKey, DWORD dwIndex, PTSTR pszName, DWORD
-    /// *pcchName, SHREGENUM_FLAGS enumRegFlags)`
-    fn SHRegEnumUSKeyA/SHRegEnumUSKeyW(key: SPtr, index: u32, name: Ptr, cch: Ptr, flags: u32; wide) -> u32 {
-        let k = match keys(key) {
-            Ok(k) => k,
-            Err(e) => return e,
-        };
-        match uskey::reads(flags, k.user, k.machine) {
-            None => INVALID_PARAMETER,
-            Some(0) => FILE_NOT_FOUND,
-            Some(k) => {
-                let f = if wide { reg::RegEnumKeyExW } else { ansi::RegEnumKeyExA };
-                f(narrow(k), index, narrow(name), narrow(cch), 0, 0, 0, 0)
-            }
-        }
-    }
-    /// `LONG SHRegDeleteUSValue(HUSKEY hUSKey, PCTSTR pszValue,
-    /// SHREGDEL_FLAGS delRegFlags)`: from both, it succeeds when one had it
-    /// (inferred).
-    fn SHRegDeleteUSValueA/SHRegDeleteUSValueW(key: SPtr, name: Ptr, flags: u32; wide) -> u32 {
-        let k = match keys(key) {
-            Ok(k) => k,
-            Err(e) => return e,
-        };
-        let delete = |key: u64| match key {
-            0 => FILE_NOT_FOUND,
-            _ if wide => reg::RegDeleteValueW(narrow(key), narrow(name)),
-            _ => ansi::RegDeleteValueA(narrow(key), narrow(name)),
-        };
-        match uskey::roots(flags) {
-            None => INVALID_PARAMETER,
-            Some(Roots::User) => delete(k.user),
-            Some(Roots::Machine) => delete(k.machine),
-            Some(Roots::Either) => match delete(k.user) {
-                FILE_NOT_FOUND => delete(k.machine),
-                r => r,
-            },
-            Some(Roots::Both) => match (delete(k.user), delete(k.machine)) {
-                (FILE_NOT_FOUND, r) | (r, FILE_NOT_FOUND) => r,
-                (SUCCESS, r) => r,
-                (r, _) => r,
-            },
-        }
-    }
-    /// `LONG SHRegQueryUSValue(HUSKEY hUSKey, PCTSTR pszValue, DWORD *pdwType,
-    /// void *pvData, DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData,
-    /// DWORD dwDefaultDataSize)`
-    fn SHRegQueryUSValueA/SHRegQueryUSValueW(
-        key: SPtr, name: Ptr, kind: Ptr, data: Ptr, size: Ptr, ignore: u32, default: Ptr, default_size: u32; wide
-    ) -> u32 {
-        match keys(key) {
-            Ok(k) => Query { name, kind, data, size, default, default_size, wide }.from(k, ignore != 0),
-            Err(e) => e,
-        }
-    }
-    /// `LONG SHRegGetUSValue(PCTSTR pszSubKey, PCTSTR pszValue, DWORD *pdwType,
-    /// void *pvData, DWORD *pcbData, BOOL fIgnoreHKCU, void *pvDefaultData,
-    /// DWORD dwDefaultDataSize)`
-    fn SHRegGetUSValueA/SHRegGetUSValueW(
-        path: Ptr, name: Ptr, kind: Ptr, data: Ptr, size: Ptr, ignore: u32, default: Ptr, default_size: u32; wide
-    ) -> u32 {
-        if path == 0 {
-            return INVALID_PARAMETER;
-        }
-        let Some((path, _w)) = widened(path, wide) else { return NOT_ENOUGH_MEMORY };
-        let q = Query { name, kind, data, size, default, default_size, wide };
-        match open(path, KEY_QUERY_VALUE, 0, ignore != 0) {
-            Ok((k, _path)) => {
-                let r = q.from(k, ignore != 0);
-                close(k.user);
-                close(k.machine);
-                r
-            }
-            Err(r) => q.otherwise(r, if size == 0 { 0 } else { ptr::read_u32(size) }),
-        }
-    }
-    /// `BOOL SHRegGetBoolUSValue(PCTSTR pszSubKey, PCTSTR pszValue, BOOL
-    /// fIgnoreHKCU, BOOL fDefault)`: a value that is no Boolean counts as none
-    /// (inferred).
-    fn SHRegGetBoolUSValueA/SHRegGetBoolUSValueW(path: Ptr, name: Ptr, ignore: u32, default: u32; wide) -> u32 {
-        if path == 0 {
-            return default;
-        }
-        let Some((path, _w)) = widened(path, wide) else { return default };
-        let Ok((k, _path)) = open(path, KEY_QUERY_VALUE, 0, ignore != 0) else { return default };
-        let found = truth_of(k.user, name, wide).or_else(|| truth_of(k.machine, name, wide));
-        close(k.user);
-        close(k.machine);
-        found.map_or(default, u32::from)
-    }
-    /// `LONG SHRegSetUSValue(PCTSTR pszSubKey, PCTSTR pszValue, DWORD dwType,
-    /// const void *pvData, DWORD cbData, DWORD dwFlags)`: Learn wants `REG_SZ`;
-    /// any type is stored (inferred). No root is `ERROR_INVALID_PARAMETER`
-    /// (inferred); the first error of two is returned.
-    fn SHRegSetUSValueA/SHRegSetUSValueW(
-        path: Ptr, name: Ptr, kind: u32, data: Ptr, size: u32, flags: u32; wide
-    ) -> u32 {
-        let Some(roots) = uskey::writes(flags).filter(|_| path != 0) else { return INVALID_PARAMETER };
-        let Some((path, _w)) = widened(path, wide) else { return NOT_ENOUGH_MEMORY };
-        let mut result = SUCCESS;
-        for (root, force) in roots.into_iter().flatten() {
-            let r = store(root, path, name, kind, data, size, force, wide);
-            if result == SUCCESS {
-                result = r;
-            }
-        }
-        result
-    }
+    result
+}
+
+/// `LONG SHRegSetUSValueA(PCSTR pszSubKey, PCSTR pszValue, DWORD dwType, const void *pvData,
+/// DWORD cbData, DWORD dwFlags)`: Learn wants `REG_SZ`; any type is stored (inferred). No
+/// root is `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegSetUSValueA(
+    path: GuestPtr<u8>,
+    name: GuestPtr<u8>,
+    kind: u32,
+    data: GuestPtr<u8>,
+    size: u32,
+    flags: u32,
+) -> Win32 {
+    set(path, name, Given { kind, at: data, size }, flags).into()
+}
+
+/// `LONG SHRegSetUSValueW(PCWSTR pwzSubKey, PCWSTR pwzValue, DWORD dwType,
+/// const void *pvData, DWORD cbData, DWORD dwFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn SHRegSetUSValueW(
+    path: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    kind: u32,
+    data: GuestPtr<u8>,
+    size: u32,
+    flags: u32,
+) -> Win32 {
+    set(path, name, Given { kind, at: data, size }, flags).into()
 }

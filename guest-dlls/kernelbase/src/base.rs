@@ -1,9 +1,8 @@
 //! What every kernelbase function shares: last-error handling, the PEB
-//! and process parameters, heap buffers, NT paths, object attributes and
-//! the ANSI <-> UTF-16 conversions of the `*A` functions.
+//! and process parameters, heap buffers, object attributes and the ANSI <-> UTF-16 conversions of the `*A` functions.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, write_u16};
 use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
@@ -15,12 +14,9 @@ pub mod err {
     pub const SUCCESS: u32 = 0;
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
-    pub const NOT_SUPPORTED: u32 = 50;
     pub const INVALID_PARAMETER: u32 = 87;
     pub const CALL_NOT_IMPLEMENTED: u32 = 120;
-    pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
-    pub const MORE_DATA: u32 = 234;
     pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
     pub const INVALID_FLAGS: u32 = 1004;
@@ -76,45 +72,6 @@ pub fn params() -> GuestPtr<RtlUserProcessParameters> {
 
 pub use guest_common::heap::process_heap;
 
-pub use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
-
-/// A `UNICODE_STRING` over the NUL-terminated string at `s` (no copy); an
-/// empty one for NULL.
-pub fn unicode_string(s: u64) -> UnicodeString {
-    if s == 0 { UnicodeString::default() } else { UnicodeString::terminated(BuffPtr::new(s), ptr::wcslen(s)) }
-}
-
-/// An NT path from `RtlDosPathNameToNtPathName_U`, freed on drop.
-pub struct NtPath {
-    pub us: UnicodeString,
-}
-
-impl NtPath {
-    /// The NT path of the NUL-terminated DOS path at `dos`.
-    pub fn new(dos: u64) -> Result<NtPath, u32> {
-        if dos == 0 {
-            return Err(NtStatus::OBJECT_NAME_INVALID.to_raw());
-        }
-        let mut p = NtPath { us: UnicodeString::default() };
-        let s = imports::RtlDosPathNameToNtPathName_U_WithStatus(dos, addr_of(&mut p.us), 0, 0);
-        if s != 0 {
-            p.us.buffer = BuffPtr::null();
-            return Err(s);
-        }
-        Ok(p)
-    }
-}
-
-impl Drop for NtPath {
-    fn drop(&mut self) {
-        if !self.us.buffer.is_null() {
-            imports::RtlFreeUnicodeString(addr_of(&mut self.us));
-        }
-    }
-}
-
-/// `OBJ_CASE_INSENSITIVE`, `OBJ_INHERIT`.
-pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 pub const OBJ_INHERIT: u32 = 0x02;
 
 /// `bInheritHandle` of the `SECURITY_ATTRIBUTES` at `sa` (NULL: none), as
@@ -122,11 +79,6 @@ pub const OBJ_INHERIT: u32 = 0x02;
 pub fn inherit(sa: u64) -> u32 {
     let sa = GuestPtr::<SecurityAttributes>::new(sa);
     if !sa.is_null() && field!(sa, SecurityAttributes.inherit_handle).read() != 0 { OBJ_INHERIT } else { 0 }
-}
-
-/// Close a handle, ignoring errors.
-pub fn close(h: u64) {
-    imports::NtClose(h);
 }
 
 /// The current process's pseudo-handle.
