@@ -63,18 +63,17 @@ pub fn narrow_at<S: Crt>(_st: S, ctype: Locale, c: i32, mask: u32) -> i32 {
 /// locale's letters have no alphabetic bit, the other locales' bytes all have
 /// [`DEFINED`], and above 0x7F UTF-8 has only its lead bytes.
 fn byte_class(ctype: Locale, b: u8) -> u32 {
-    match (ctype, letter_of(ctype, b)) {
-        (Locale::C, _) => class(b.into()) & !ALPHABETIC,
-        (Locale::Utf8, _) if b >= 0x80 => {
+    match ctype {
+        Locale::C => class(b.into()) & !ALPHABETIC,
+        _ if b < 0x80 => class(b.into()) | if b == 0x09 { BLANK | DEFINED } else { DEFINED },
+        Locale::Utf8 => {
             if matches!(b, 0xc2..=0xf4) {
                 LEADBYTE
             } else {
                 0
             }
         }
-        (_, Some(0x09)) => class(0x09) | BLANK | DEFINED,
-        (_, Some(u)) => wide_class(u.into()) | DEFINED,
-        (_, None) => class(b.into()) | if b == 0x09 { BLANK | DEFINED } else { DEFINED },
+        Locale::Ansi | Locale::Oem => letter_of(ctype, b).map_or(0, |u| wide_class(u.into())) | DEFINED,
     }
 }
 

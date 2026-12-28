@@ -19,6 +19,22 @@ __declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(unsigned);
 __declspec(dllimport) HANDLE __stdcall CreateThread(void *, size_t, void *, void *, DWORD, DWORD *);
 __declspec(dllimport) DWORD __stdcall WaitForSingleObject(HANDLE, DWORD);
 __declspec(dllimport) int __stdcall CloseHandle(HANDLE);
+__declspec(dllimport) char *__stdcall GetCommandLineA(void);
+__declspec(dllimport) DWORD __stdcall GetModuleFileNameA(HANDLE, char *, DWORD);
+typedef struct {
+    DWORD cb;
+    void *names[3];
+    DWORD numbers[8];
+    unsigned short show, reserved;
+    void *more, *in, *out, *err;
+} STARTUPINFOA;
+typedef struct {
+    HANDLE process, thread;
+    DWORD ids[2];
+} PROCESS_INFORMATION;
+__declspec(dllimport) int __stdcall CreateProcessA(const char *, char *, void *, void *, int, DWORD, void *,
+                                                   const char *, STARTUPINFOA *, PROCESS_INFORMATION *);
+__declspec(dllimport) int __stdcall GetExitCodeProcess(HANDLE, DWORD *);
 __declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(DWORD);
 __declspec(dllimport) void *__stdcall AddVectoredExceptionHandler(DWORD, void *);
 __declspec(dllimport) HANDLE __stdcall LoadLibraryA(const char *);
@@ -67,12 +83,18 @@ static unsigned rnd(void) {
 }
 static unsigned upto(unsigned n) { return rnd() % n; }
 static u64 h;
+/// Whether what is mixed is said, too.
+static int showing;
 static void mix(const void *p, size_t n) {
     const unsigned char *c = p;
     for (size_t i = 0; i < n; i++) {
         h ^= c[i];
         h *= 1099511628211ull;
     }
+    for (size_t i = 0; showing && i < n && i < 48; i++)
+        hex(c[i], 2);
+    if (showing)
+        out(" ");
 }
 static void mixv(u64 v) { mix(&v, 8); }
 static HANDLE mod;
@@ -995,6 +1017,8 @@ static const char *const parts[] = {"printf", "wprintf", "scanf",     "wscanf", 
 // ---------------------------------------------------------------- the calls
 #define CALLS 256
 #define BLOCK 32
+#define FUNCTIONS ((int)(sizeof T / sizeof *T) - 1)
+#define PARTS ((int)(sizeof parts / sizeof *parts) - 1)
 static Fn function;
 static const char *spec_of;
 static int id, round_of, first, done;
@@ -1037,48 +1061,112 @@ static void each(const char *dll, const char *name, Fn f, const char *spec) {
         if (done < BLOCK)
             out(waited ? "?" : "!");
         out(".");
+        // What a fast fail in a later block ends has this much to say.
+        flush();
         if (waited)
             break;
     }
     out("\n"), flush();
 }
 
-void entry(void) {
+/// Calls to be told in full: a function, the round and the call.
+static const struct {
+    const char *name;
+    int round, call;
+} told[] = {
+    {"_wcsncoll", 0, 0},  {"_wcsncoll", 0, 1},   {"wcsncmp", 0, 0},     {"wcsncmp", 0, 1},   {"memcmp", 0, 0},
+    {"memcmp", 0, 1},     {"strtok_s", 0, 7},    {"strtok_s", 0, 25},   {"strxfrm", 0, 0},   {"strxfrm", 0, 1},
+    {"wcsxfrm", 0, 0},    {"wcsxfrm", 0, 1},     {"strerror", 0, 35},   {"strerror", 0, 48}, {"_wcserror", 0, 22},
+    {"_wcserror", 0, 51}, {"strerror_s", 0, 44}, {"strerror_s", 0, 48},
+};
+
+static int same(const char *a, const char *b) {
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+static void tell(const char *name, Fn f, const char *spec) {
+    for (unsigned i = 0; i < sizeof told / sizeof *told; i++) {
+        if (told[i].round != round_of || !same(told[i].name, name))
+            continue;
+        out("told "), out(name), out(" "), hex((u64)round_of, 1), out(" "), hex((u64)told[i].call, 2), out(": ");
+        function = f, spec_of = spec, first = told[i].call, done = BLOCK - 1, showing = 1;
+        HANDLE t = CreateThread(0, 0, (void *)block, 0, 0, 0);
+        WaitForSingleObject(t, 5000);
+        CloseHandle(t);
+        showing = 0;
+        out("\n"), flush();
+    }
+}
+
+/// The three rounds of function or part `k` of a runtime.
+static void rounds(int d, int k) {
     static const char *const dlls[] = {"ucrtbase.dll", "msvcrt.dll"};
     AddVectoredExceptionHandler(1, (void *)on_fault);
-    for (int d = 0; d < 2; d++) {
-        mod = LoadLibraryA(dlls[d]);
-        old = d;
-        errno_ = get("_errno");
-        void(__cdecl * handler)(void *) = get("_set_invalid_parameter_handler");
-        if (handler && !old)
-            handler(ignore);
-        int(__cdecl * _setmbcp)(int) = get("_setmbcp");
-        char *(__cdecl * setlocale)(int, const char *) = get("setlocale");
-        int(__cdecl * _putenv)(const char *) = get("_putenv");
-        void(__cdecl * _tzset)(void) = get("_tzset");
-        _putenv("TZ=EST5EDT");
-        _tzset();
-        for (round_of = 0; round_of < 3; round_of++) {
-            _setmbcp(round_of == 1 ? 932 : 0);
-            setlocale(0, round_of == 2 ? old ? ".1252" : ".UTF8" : "C");
-            for (int k = 0; T[k]; k++) {
-                char name[40];
-                int n = 0;
-                for (; T[k][n] != ' '; n++)
-                    name[n] = T[k][n];
-                name[n] = 0;
-                id = k;
-                Fn f = get(name);
-                if (f)
-                    each(dlls[d], name, f, T[k] + n + 1);
-            }
-            for (int k = 0; parts[k]; k++) {
-                id = 1000 + k;
-                each(dlls[d], parts[k], 0, 0);
-            }
+    mod = LoadLibraryA(dlls[d]);
+    old = d;
+    errno_ = get("_errno");
+    void(__cdecl * handler)(void *) = get("_set_invalid_parameter_handler");
+    if (handler && !old)
+        handler(ignore);
+    int(__cdecl * _setmbcp)(int) = get("_setmbcp");
+    char *(__cdecl * setlocale)(int, const char *) = get("setlocale");
+    int(__cdecl * _putenv)(const char *) = get("_putenv");
+    void(__cdecl * _tzset)(void) = get("_tzset");
+    _putenv("TZ=EST5EDT");
+    _tzset();
+    for (round_of = 0; round_of < 3; round_of++) {
+        _setmbcp(round_of == 1 ? 932 : 0);
+        setlocale(0, round_of == 2 ? old ? ".1252" : ".UTF8" : "C");
+        char name[40];
+        const char *const text = k < FUNCTIONS ? T[k] : parts[k - FUNCTIONS];
+        int n = 0;
+        for (; text[n] && text[n] != ' '; n++)
+            name[n] = text[n];
+        name[n] = 0;
+        id = k < FUNCTIONS ? k : 1000 + k - FUNCTIONS;
+        Fn f = k < FUNCTIONS ? get(name) : 0;
+        if (k < FUNCTIONS && !f)
+            return;
+        each(dlls[d], name, f, text + n + 1);
+        tell(name, f, text + n + 1);
+    }
+}
+
+/// Each function of each runtime in a process of its own, as a fast fail ends one.
+void entry(void) {
+    const char *line = GetCommandLineA();
+    int n = 0;
+    while (line[n])
+        n++;
+    if (n > 5 && line[n - 5] == '=') {
+        rounds(line[n - 4] - '0', (line[n - 3] - '0') * 100 + (line[n - 2] - '0') * 10 + line[n - 1] - '0');
+        ExitProcess(0);
+    }
+    for (int i = 0; i < 2 * (FUNCTIONS + PARTS); i++) {
+        char self[512], child[600];
+        int c = 0, k = i % (FUNCTIONS + PARTS);
+        GetModuleFileNameA(0, self, sizeof self);
+        child[c++] = '"';
+        for (int s = 0; self[s]; s++)
+            child[c++] = self[s];
+        child[c++] = '"', child[c++] = ' ', child[c++] = '=';
+        child[c++] = (char)('0' + i / (FUNCTIONS + PARTS)), child[c++] = (char)('0' + k / 100);
+        child[c++] = (char)('0' + k / 10 % 10), child[c++] = (char)('0' + k % 10), child[c] = 0;
+        STARTUPINFOA si = {0};
+        PROCESS_INFORMATION pi = {0};
+        si.cb = sizeof si;
+        DWORD code = 1000;
+        if (CreateProcessA(self, child, 0, 0, 1, 0, 0, 0, &si, &pi)) {
+            WaitForSingleObject(pi.process, 60000);
+            GetExitCodeProcess(pi.process, &code);
+            CloseHandle(pi.process), CloseHandle(pi.thread);
         }
-        setlocale(0, "C");
+        if (code) {
+            out("\nended "), hex(code, 8), out("\n");
+            flush();
+        }
     }
     ExitProcess(0);
 }

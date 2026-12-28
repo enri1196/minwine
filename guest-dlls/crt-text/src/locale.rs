@@ -135,15 +135,18 @@ pub enum NoCharacter {
 /// The character at `src`, at most `max` bytes, in the `LC_CTYPE` locale
 /// `ctype`: its UTF-16 units and bytes. In UTF-8 a byte that cannot go on with the
 /// character is found before the end of a text that cuts it (native run C17).
+#[inline]
 pub fn read_character(ctype: Locale, src: GuestPtr<u8>, max: usize) -> Result<([u16; 2], usize, usize), NoCharacter> {
     if max == 0 {
         return Err(NoCharacter::Invalid);
     }
-    let mut bytes = [0; 4];
-    bytes[0] = src.read();
+    let first = src.read();
+    if first < 0x80 {
+        return Ok(([first.into(), 0], 1, 1));
+    }
+    let mut bytes = [first, 0, 0, 0];
     let n = if ctype == Locale::Utf8 {
-        match bytes[0] {
-            0..=0x7f => 1,
+        match first {
             0xc0..=0xdf => 2,
             0xe0..=0xef => 3,
             0xf0..=0xf7 => 4,
@@ -648,8 +651,12 @@ pub fn mbstowcs_s_l_in(
 /// The next character of the UTF-16 string at `src` (a surrogate pair is
 /// one in UTF-8) in the locale's code page: its bytes and the units it
 /// took, or `None`. The terminator is the only one whose first byte is 0.
+#[inline]
 pub fn next_wide(ctype: Locale, src: GuestPtr<u16>) -> Option<([u8; 4], usize, usize)> {
     let u = src.read();
+    if u < 0x80 {
+        return Some(([u as u8, 0, 0, 0], 1, 1));
+    }
     if (0xd800..=0xdbff).contains(&u) && ctype == Locale::Utf8 {
         let low = src.add(1).read();
         if !(0xdc00..=0xdfff).contains(&low) {

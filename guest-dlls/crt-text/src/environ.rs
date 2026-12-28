@@ -485,22 +485,22 @@ struct Key<S: Crt, U> {
 impl<S: Crt, U: Unit> Key<S, U> {
     /// `None` with `ENOMEM` for a long name when there is no memory.
     fn new(st: S, name: GuestPtr<U>) -> Option<Self> {
-        let len = U::length(name);
         let mut short = [U::NUL; SHORT];
-        let long = if len > SHORT { Some(own_text(st, name)?) } else { None };
-        if long.is_none() {
-            copy_units(GuestPtr::of(&mut short).cast(), name, len);
+        for len in 0..SHORT {
+            let unit = name.add(len).read();
+            if unit == U::NUL {
+                return Some(Key { len, short, long: None });
+            }
+            short[len] = unit;
         }
-        Some(Key { len, short, long })
-    }
-
-    fn unit(&self, i: usize) -> u16 {
-        self.long.as_ref().map_or_else(|| self.short[i], |long| long.ptr().add(i).read()).code()
+        let long = own_text(st, name)?;
+        Some(Key { len: U::length(long.ptr()), short, long: Some(long) })
     }
 
     /// The value of the variable in `table`.
     fn value(&self, table: Table<U>) -> Option<GuestPtr<U>> {
-        find(table, self.len, |i| self.unit(i)).map(|entry| entry.add(self.len + 1))
+        let name = self.long.as_ref().map_or(ptr::start_of(&self.short), |long| long.ptr());
+        find(table, self.len, |i| name.add(i).read().code()).map(|entry| entry.add(self.len + 1))
     }
 }
 
