@@ -89,17 +89,19 @@ fn load(path: &Wide) -> Result<Use, u32> {
 }
 
 /// Free each server DLL whose `DllCanUnloadNow` answers `S_OK`. It is asked
-/// with no lock held, and the answer counts if no activation began since.
+/// with no lock held, and the answer counts if no activation was in the DLL then
+/// or began since (D1496): one may have made an object that is not counted yet.
 pub fn free_unused() {
     let mut last = 0;
     loop {
         let next = {
             let all = MODULES.read();
-            all.iter().filter(|m| m.id > last).min_by_key(|m| m.id).cloned()
+            // Nobody begins one while this lock is held.
+            let idle = all.iter().filter(|m| m.id > last && m.running.load(Ordering::Acquire) == 0);
+            idle.min_by_key(|m| m.id).map(|m| (m.clone(), m.started.load(Ordering::Relaxed)))
         };
-        let Some(module) = next else { break };
+        let Some((module, started)) = next else { break };
         last = module.id;
-        let started = module.started.load(Ordering::Relaxed);
         type CanUnload = extern "system" fn() -> u32;
         let can_unload = export::<CanUnload>(module.dll.handle(), c"DllCanUnloadNow");
         if can_unload.is_none_or(|f| f.call(()) != hr::S_OK) {

@@ -14,6 +14,7 @@
 // D2, 52150303458): it hangs or crashes where the program does what they do,
 // or keeps an object that minwine releases.
 #include "m11_typed.h"
+#include "m11_typed_unload_server.h"
 
 // ------------------------------------------------------------ an object that counts
 
@@ -742,6 +743,52 @@ static void unload(void) {
 }
 #endif
 
+#ifdef _WIN64
+#define UNLOAD_SERVER L"m11_typed_unload_server.dll"
+#else
+#define UNLOAD_SERVER L"m11_wow64_typed_unload_server.dll"
+#endif
+DEFINE_GUID(CLSID_Unload, 0x6d770002, 0, 0x4d77, 0x80, 0, 0, 0, 0, 0, 0, 1);
+#define UNLOAD_KEY L"Software\\Classes\\CLSID\\{6d770002-0000-4d77-8000-000000000001}"
+static HRESULT slowly_made;
+static DWORD WINAPI makes_slowly(void *unused UNUSED) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    slowly_made = CoCreateInstance(&CLSID_Unload, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&got[0]);
+    set(IS_MADE);
+    CoUninitialize();
+    return 0;
+}
+/// A server is asked whether it can go while it makes its first object, which it has not
+/// counted yet. The object is there when the answer comes: the server stays.
+static void asked_meanwhile(void) {
+    WCHAR path[MAX_PATH];
+    HKEY k;
+    HANDLE all[SERVER_EVENTS];
+    // They are there as long as this process.
+    for (int i = 0; i < SERVER_EVENTS; i++) all[i] = server_event(i);
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    wcscpy(wcsrchr(path, '\\') + 1, UNLOAD_SERVER);
+    RegCreateKeyExW(HKEY_LOCAL_MACHINE, UNLOAD_KEY L"\\InprocServer32", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    RegSetValueExW(k, NULL, 0, REG_SZ, (BYTE *)path, (DWORD)(2 * wcslen(path) + 2));
+    RegSetValueExW(k, L"ThreadingModel", 0, REG_SZ, (BYTE *)L"Both", 10), RegCloseKey(k);
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    HANDLE t = start(makes_slowly, NULL);
+    expect("it-is-being-made", WaitForSingleObject(all[IN_CREATE], 8000) == WAIT_OBJECT_0);
+    CoFreeUnusedLibraries();
+    // When the server was not asked at all.
+    SetEvent(all[CAN_COUNT]);
+    expect("ended", ends(t)), result("made", slowly_made, S_OK);
+    const int there = GetModuleHandleW(UNLOAD_SERVER) != NULL;
+    expect("the-server-stays", there);
+    if (there) {
+        expect("the-object-works", refs(got[0]) == 1);
+        DROP(got[0]);
+        // Windows waits some minutes before it unloads one.
+        CoFreeUnusedLibraries(), ours("goes-afterwards", !GetModuleHandleW(UNLOAD_SERVER));
+    }
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, UNLOAD_KEY L"\\InprocServer32"), RegDeleteKeyW(HKEY_LOCAL_MACHINE, UNLOAD_KEY);
+}
+
 // ------------------------------------------------------------ the parts
 
 // ------------------------------------------------------------ PROPVARIANTs
@@ -911,6 +958,7 @@ static const Part parts[] = {
     {"one-host", one_host, 0},
     {"unload", unload, 0},
 #endif
+    {"asked-meanwhile", asked_meanwhile, 0},
 };
 
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }
