@@ -4,5 +4,8 @@
 //! fail-fast there.
 
 guest_common::imports! { "minwine_user32", raw_user32;
-    fn EnumDisplayDevicesA(device: u64, index: u32, dd: u64, flags: u32) -> u32;
+    fn EnumDisplayDevicesA(
+        device: (guest_common::ptr::GuestPtr<u8>), index: u32, dd: (guest_common::ptr::GuestPtr<crate::ptr::DisplayDeviceA>),
+        flags: u32,
+    ) -> u32;
 }

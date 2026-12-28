@@ -10,14 +10,17 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-use nt_types::Ptr;
-use nt_types::SPtr;
 mod imports;
+mod ptr;
 
 use controls::dwm::{self, Effect, Refusal};
 use core::sync::atomic::{AtomicU32, Ordering};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::field;
+use guest_common::hwnd::Hwnd;
+use guest_common::ptr::GuestPtr;
 use imports as im;
+use nt_types::abi::DevModeW;
+use ptr::{Margins, Ratio, TimingInfo};
 
 guest_common::dll_entry!();
 
@@ -73,17 +76,15 @@ fn restriction(row: &str, what: &str) {
 /// E_INVALIDARG. The attributes are not kept: none has an effect here and
 /// minwine has no DwmGetWindowAttribute.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmSetWindowAttribute(hwnd: SPtr, attribute: u32, value: Ptr, size: u32) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let value = nt_types::wide(value);
+pub extern "system" fn DwmSetWindowAttribute(hwnd: Hwnd, attribute: u32, value: GuestPtr<u32>, size: u32) -> u32 {
     if im::IsWindow(hwnd) == 0 {
         return E_HANDLE;
     }
-    if value == 0 {
+    if value.is_null() {
         return E_INVALIDARG;
     }
     let name = dwm::name(attribute).unwrap_or("");
-    match dwm::set_attribute(attribute, size, || ptr::read_u32(value)) {
+    match dwm::set_attribute(attribute, size, || value.read()) {
         Err(Refusal::InvalidArg) => E_INVALIDARG,
         Err(Refusal::TooSmall) => E_INSUFFICIENT_BUFFER,
         Ok(Effect::None) => S_OK,
@@ -111,19 +112,15 @@ pub extern "system" fn DwmSetWindowAttribute(hwnd: SPtr, attribute: u32, value: 
 /// the frame is the compositor's (D437). A window that does not exist is
 /// E_HANDLE, NULL margins E_INVALIDARG.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: SPtr, margins: Ptr) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let margins = nt_types::wide(margins);
+pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: Hwnd, margins: GuestPtr<Margins>) -> u32 {
     if im::IsWindow(hwnd) == 0 {
         return E_HANDLE;
     }
-    if margins == 0 {
+    if margins.is_null() {
         return E_INVALIDARG;
     }
-    // MARGINS: four ints, left, right, top and bottom.
-    let m = GuestPtr::<i32>::new(margins);
-    let m = [0, 1, 2, 3].map(|i| m.add(i).read());
-    if dwm::extends_frame(m) {
+    let Margins { left, right, top, bottom } = margins.read();
+    if dwm::extends_frame([left, right, top, bottom]) {
         restriction("dwm-frame-extend", "DwmExtendFrameIntoClientArea");
     }
     S_OK
@@ -134,22 +131,17 @@ pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: SPtr, margins: Ptr) ->
 /// an opaque blend (D606, amending D437's 0xC40078D7); a NULL output is
 /// E_POINTER.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmGetColorizationColor(color: Ptr, opaque: Ptr) -> u32 {
-    let color = nt_types::wide(color);
-    let opaque = nt_types::wide(opaque);
-    if color == 0 || opaque == 0 {
+pub extern "system" fn DwmGetColorizationColor(color: GuestPtr<u32>, opaque: GuestPtr<u32>) -> u32 {
+    if color.is_null() || opaque.is_null() {
         return E_POINTER;
     }
     let (c, o) = dwm::COLORIZATION;
-    ptr::write_u32(color, c);
-    ptr::write_u32(opaque, u32::from(o));
+    color.write(c);
+    opaque.write(o.into());
     S_OK
 }
 
 // ------------------------------------------------------------ composition timing (D905)
-
-/// `sizeof(DWM_TIMING_INFO)`: dwmapi.h packs it to 1 byte.
-const TIMING_INFO_SIZE: usize = 292;
 
 /// The display's refresh: its rate in hertz (the current mode of the
 /// primary display, 60 when there is none) and the QPC frequency.
@@ -161,19 +153,19 @@ struct Refresh {
 
 impl Refresh {
     fn now() -> Refresh {
-        let mut dm = nt_types::abi::DevModeW {
-            size: size_of::<nt_types::abi::DevModeW>() as u16,
-            ..nt_types::abi::DevModeW::default()
-        };
-        let hz = if im::EnumDisplaySettingsW(0, u32::MAX, ptr::addr_of(&mut dm)) != 0 && dm.display_frequency > 1 {
+        // ENUM_CURRENT_SETTINGS of the primary display.
+        let mut dm = DevModeW { size: size_of::<DevModeW>() as u16, ..DevModeW::default() };
+        let hz = if im::EnumDisplaySettingsW(GuestPtr::null(), u32::MAX, GuestPtr::of(&mut dm)) != 0
+            && dm.display_frequency > 1
+        {
             dm.display_frequency
         } else {
             60
         };
         let mut frequency = 0i64;
-        im::RtlQueryPerformanceFrequency(ptr::addr_of(&mut frequency));
+        im::RtlQueryPerformanceFrequency(GuestPtr::of(&mut frequency));
         let mut now = 0i64;
-        im::RtlQueryPerformanceCounter(ptr::addr_of(&mut now));
+        im::RtlQueryPerformanceCounter(GuestPtr::of(&mut now));
         Refresh { hz, frequency: (frequency as u64).max(1), now: now as u64 }
     }
 
@@ -194,12 +186,11 @@ impl Refresh {
 /// since Windows 8 composition is always on and cannot be turned off. A
 /// NULL pointer is E_INVALIDARG (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmIsCompositionEnabled(enabled: Ptr) -> u32 {
-    let enabled = nt_types::wide(enabled);
-    if enabled == 0 {
+pub extern "system" fn DwmIsCompositionEnabled(enabled: GuestPtr<u32>) -> u32 {
+    if enabled.is_null() {
         return E_INVALIDARG;
     }
-    ptr::write_u32(enabled, 1);
+    enabled.write(1);
     S_OK
 }
 
@@ -217,7 +208,7 @@ pub extern "system" fn DwmFlush() -> u32 {
     let interval = (u128::from(ticks) * 10_000_000).div_ceil(u128::from(r.frequency)) as i64;
     if interval > 0 {
         let mut relative = -interval;
-        im::NtDelayExecution(0, ptr::addr_of(&mut relative));
+        im::NtDelayExecution(0, GuestPtr::of(&mut relative));
     }
     S_OK
 }
@@ -232,30 +223,24 @@ pub extern "system" fn DwmFlush() -> u32 {
 /// QPC 0), and `qpcCompose` (the next blank, when the next pass would
 /// start). Every frame and present counter is 0: no DWM frame is counted.
 #[unsafe(no_mangle)]
-pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: SPtr, info: Ptr) -> u32 {
-    let hwnd = nt_types::wide_s(hwnd);
-    let info = nt_types::wide(info);
-    if hwnd != 0 || info == 0 {
-        return E_INVALIDARG;
-    }
-    if ptr::read_u32(info) as usize != TIMING_INFO_SIZE {
+pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: Hwnd, info: GuestPtr<TimingInfo>) -> u32 {
+    const SIZE: u32 = size_of::<TimingInfo>() as u32;
+    if !hwnd.is_null() || info.is_null() || field!(info, TimingInfo.size).read() != SIZE {
         return E_INVALIDARG;
     }
     let r = Refresh::now();
     let (period, count) = (r.period(), r.count());
-    let mut b = [0u8; TIMING_INFO_SIZE];
-    let mut put = |at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
-    put(0, &(TIMING_INFO_SIZE as u32).to_le_bytes());
-    // rateRefresh, qpcRefreshPeriod, rateCompose.
-    put(4, &r.hz.to_le_bytes());
-    put(8, &1u32.to_le_bytes());
-    put(12, &period.to_le_bytes());
-    put(20, &r.hz.to_le_bytes());
-    put(24, &1u32.to_le_bytes());
-    // qpcVBlank, cRefresh, then (after cDXRefresh) qpcCompose.
-    put(28, &(count * period).to_le_bytes());
-    put(36, &count.to_le_bytes());
-    put(48, &((count + 1) * period).to_le_bytes());
-    ptr::write_bytes(GuestPtr::new(info), &b);
+    let rate = Ratio { numerator: r.hz, denominator: 1 };
+    info.write(TimingInfo {
+        size: SIZE,
+        rate_refresh: rate,
+        qpc_refresh_period: period,
+        rate_compose: rate,
+        qpc_vblank: count * period,
+        refresh: count,
+        dx_refresh: 0,
+        qpc_compose: (count + 1) * period,
+        counters: [0; 236],
+    });
     S_OK
 }

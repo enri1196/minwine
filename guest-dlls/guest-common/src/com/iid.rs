@@ -162,3 +162,13 @@ const fn automation(data1: u32) -> Guid {
     let data4 = [0x8e, 0x65, 0x08, 0x00, 0x2b, 0x2b, 0xd1, 0x19];
     Fields { data1, data2: 0x547d, data3: 0x101b, data4 }.to_bytes()
 }
+
+/// `{8d536ca1-0cca-4956-a837-786963755584}` (`d3d11shader.h`, d3dcompiler_47's;
+/// D1506).
+pub const IID_ID3D11SHADERREFLECTION: Guid = Fields {
+    data1: 0x8d53_6ca1,
+    data2: 0x0cca,
+    data3: 0x4956,
+    data4: [0xa8, 0x37, 0x78, 0x69, 0x63, 0x75, 0x55, 0x84],
+}
+.to_bytes();

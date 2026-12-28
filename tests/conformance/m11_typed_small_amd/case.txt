@@ -1,0 +1,12 @@
+# M11, D1506 (tests/guest-progs/m11_typed_small.c, `amd`): atiadlxx's contexts with two threads and a bad place, on a
+# host whose one card is AMD's (as m11_gpu_driver_amd). No native run: a runner has no such card.
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_small.exe
+args = amd
+since = M11
+oracle = no
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display
+timeout-seconds = 60
+release-profiles = no-display

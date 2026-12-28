@@ -31,9 +31,16 @@
 
 mod imports;
 
+use guest_common::com::IUnknown;
+use guest_common::hwnd::Hwnd;
 use guest_common::log::Once;
-use guest_common::ptr;
+use guest_common::message::{LParam, LResult, WParam};
+use guest_common::ptr::GuestPtr;
 use imports as im;
+use nt_types::abi::Variant;
+
+/// `IRawElementProviderSimple`, of which no method is called.
+pub type Provider = IUnknown;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -64,12 +71,12 @@ pub extern "system" fn UiaClientsAreListening() -> u32 {
 /// is not a window; else `E_NOTIMPL`, a limit (no host provider object).
 /// `*ppProvider` is NULL on every failure.
 #[unsafe(no_mangle)]
-pub extern "system" fn UiaHostProviderFromHwnd(hwnd: u64, provider: u64) -> u32 {
-    if provider == 0 {
+pub extern "system" fn UiaHostProviderFromHwnd(hwnd: Hwnd, provider: GuestPtr<GuestPtr<Provider>>) -> u32 {
+    if provider.is_null() {
         return E_INVALIDARG;
     }
-    ptr::write_u64(provider, 0);
-    if hwnd == 0 || im::IsWindow(hwnd) == 0 {
+    provider.write(GuestPtr::null());
+    if hwnd.is_null() || im::IsWindow(hwnd) == 0 {
         return E_INVALIDARG;
     }
     once(1, b"UiaHostProviderFromHwnd: no host provider objects: E_NOTIMPL");
@@ -80,8 +87,8 @@ pub extern "system" fn UiaHostProviderFromHwnd(hwnd: u64, provider: u64) -> u32 
 /// EVENTID id)`: no client listens, so `S_OK` with nothing raised;
 /// `E_INVALIDARG` for a NULL provider.
 #[unsafe(no_mangle)]
-pub extern "system" fn UiaRaiseAutomationEvent(provider: u64, _id: i32) -> u32 {
-    if provider == 0 { E_INVALIDARG } else { S_OK }
+pub extern "system" fn UiaRaiseAutomationEvent(provider: GuestPtr<Provider>, _id: i32) -> u32 {
+    if provider.is_null() { E_INVALIDARG } else { S_OK }
 }
 
 /// `HRESULT UiaRaiseAutomationPropertyChangedEvent(IRawElementProviderSimple
@@ -89,8 +96,13 @@ pub extern "system" fn UiaRaiseAutomationEvent(provider: u64, _id: i32) -> u32 {
 /// [`UiaRaiseAutomationEvent`]. The two VARIANTs (24 bytes) arrive as
 /// pointers to the caller's copies (Win64 ABI) and are not read.
 #[unsafe(no_mangle)]
-pub extern "system" fn UiaRaiseAutomationPropertyChangedEvent(provider: u64, _id: i32, _old: u64, _new: u64) -> u32 {
-    if provider == 0 { E_INVALIDARG } else { S_OK }
+pub extern "system" fn UiaRaiseAutomationPropertyChangedEvent(
+    provider: GuestPtr<Provider>,
+    _id: i32,
+    _old: GuestPtr<Variant>,
+    _new: GuestPtr<Variant>,
+) -> u32 {
+    if provider.is_null() { E_INVALIDARG } else { S_OK }
 }
 
 /// `LRESULT UiaReturnRawElementProvider(HWND hwnd, WPARAM wParam, LPARAM
@@ -98,9 +110,14 @@ pub extern "system" fn UiaRaiseAutomationPropertyChangedEvent(provider: u64, _id
 /// Learn's answer (nothing to map, no event map to clear); for a provider
 /// it is a limit, since no client can connect to it (D858).
 #[unsafe(no_mangle)]
-pub extern "system" fn UiaReturnRawElementProvider(_hwnd: u64, _wparam: u64, _lparam: u64, el: u64) -> u64 {
-    if el != 0 {
+pub extern "system" fn UiaReturnRawElementProvider(
+    _hwnd: Hwnd,
+    _wparam: WParam,
+    _lparam: LParam,
+    el: GuestPtr<Provider>,
+) -> LResult {
+    if !el.is_null() {
         once(2, b"UiaReturnRawElementProvider: no UI Automation client can connect to the provider: 0");
     }
-    0
+    LResult::ZERO
 }

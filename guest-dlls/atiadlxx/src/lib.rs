@@ -19,13 +19,14 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+mod context;
 mod imports;
 mod ptr;
 
+use context::{AdlContext, Malloc};
 use display_class::{Adapter, MAX_ADAPTERS};
 use gpu_driver::{AMD, Text};
-use guest_common::ptr::{self as gptr, GuestPtr};
-use guest_common::sync::SpinLock;
+use guest_common::ptr::{FnPtr, GuestFn, GuestPtr, GuestSlice};
 use ptr::{
     ADL_MAX_PATH, AdapterInfo, AdapterInfoX2, DisplayDeviceA, MemoryInfo, MemoryInfo2, VersionsInfo, VersionsInfoX2,
     adl_string,
@@ -47,23 +48,6 @@ const ADL_ERR_NULL_POINTER: i32 = -9;
 /// The SDK samples' `AMDVENDORID`: ADL's `iVendorID` is 1002, decimal.
 const ADL_VENDOR_ID: i32 = 1002;
 
-const CONTEXTS: usize = 16;
-
-/// The live contexts: a context handle is the address of its marker, and
-/// its slot holds the program's `ADL_MAIN_MALLOC_CALLBACK`.
-static MARKERS: [u64; CONTEXTS] = [0; CONTEXTS];
-static CALLBACKS: SpinLock<[u64; CONTEXTS]> = SpinLock::new([0; CONTEXTS]);
-
-/// The malloc callback of the live context `ctx`.
-fn callback_of(ctx: u64) -> Option<u64> {
-    let base = MARKERS.as_ptr() as u64;
-    if ctx < base || !(ctx - base).is_multiple_of(8) || (ctx - base) / 8 >= CONTEXTS as u64 {
-        return None;
-    }
-    let cb = CALLBACKS.lock()[((ctx - base) / 8) as usize];
-    (cb != 0).then_some(cb)
-}
-
 /// The AMD adapters, in class key order: ADL's adapter indices.
 fn amd_adapters() -> ([Option<Adapter>; MAX_ADAPTERS], usize) {
     let mut a = [None; MAX_ADAPTERS];
@@ -71,9 +55,9 @@ fn amd_adapters() -> ([Option<Adapter>; MAX_ADAPTERS], usize) {
     (a, n)
 }
 
-/// The AMD adapter of index `idx` under the live context `ctx`.
-fn adapter_of(ctx: u64, idx: i32) -> Result<Adapter, i32> {
-    callback_of(ctx).ok_or(ADL_ERR_NOT_INIT)?;
+/// The AMD adapter of index `idx` under the live context `context`.
+fn adapter_of(context: AdlContext, idx: i32) -> Result<Adapter, i32> {
+    context.malloc().ok_or(ADL_ERR_NOT_INIT)?;
     let (a, n) = amd_adapters();
     usize::try_from(idx).ok().filter(|&i| i < n).and_then(|i| a[i]).ok_or(ADL_ERR_INVALID_ADL_IDX)
 }
@@ -84,7 +68,7 @@ fn primary_display() -> Text<32> {
     let mut t = Text::default();
     for i in 0..16 {
         let mut dd = DisplayDeviceA::new();
-        if imports::EnumDisplayDevicesA(0, i, GuestPtr::of(&mut dd).addr(), 0) == 0 {
+        if imports::EnumDisplayDevicesA(GuestPtr::null(), i, GuestPtr::of(&mut dd), 0) == 0 {
             break;
         }
         if dd.state_flags & PRIMARY_DEVICE != 0 {
@@ -137,51 +121,49 @@ fn adapter_info(i: usize, a: &Adapter, primary: &Text<32>) -> AdapterInfo {
     b
 }
 
-/// Allocate `size` bytes through the context's callback.
-fn allocate(callback: u64, size: usize) -> Option<u64> {
-    let p = gptr::call1(callback, size as u64);
-    (p != 0).then_some(p)
+/// An array of `n` `T`s from the context's callback; `None` without memory. No
+/// lock is held here.
+fn allocate<T>(malloc: GuestFn<Malloc>, n: usize) -> Option<GuestSlice<T>> {
+    let array = malloc.call(((n * size_of::<T>()) as i32,));
+    (!array.is_null()).then(|| GuestSlice::new(array.cast(), n))
 }
 
 /// `int ADL2_Main_Control_Create(ADL_MAIN_MALLOC_CALLBACK callback, int
 /// iEnumConnectedAdapters, ADL_CONTEXT_HANDLE *context)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Main_Control_Create(callback: u64, _connected: i32, context: u64) -> i32 {
-    if context == 0 {
+pub extern "system" fn ADL2_Main_Control_Create(
+    callback: FnPtr<Malloc>,
+    _connected: i32,
+    context: GuestPtr<AdlContext>,
+) -> i32 {
+    if context.is_null() {
         return ADL_ERR_NULL_POINTER;
     }
-    if callback == 0 {
-        return ADL_ERR_INVALID_PARAM;
-    }
-    let mut slots = CALLBACKS.lock();
-    let Some(i) = slots.iter().position(|&c| c == 0) else { return ADL_ERR };
-    slots[i] = callback;
-    drop(slots);
-    gptr::write_u64(context, MARKERS.as_ptr() as u64 + 8 * i as u64);
+    let Some(malloc) = callback.get() else { return ADL_ERR_INVALID_PARAM };
+    // A bad place crashes here, before a context is taken.
+    context.probe_write();
+    let Some(new) = AdlContext::create(malloc) else { return ADL_ERR };
+    context.write(new);
     ADL_OK
 }
 
 /// `int ADL2_Main_Control_Destroy(ADL_CONTEXT_HANDLE context)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Main_Control_Destroy(context: u64) -> i32 {
-    if callback_of(context).is_none() {
-        return ADL_ERR_NOT_INIT;
-    }
-    CALLBACKS.lock()[((context - MARKERS.as_ptr() as u64) / 8) as usize] = 0;
-    ADL_OK
+pub extern "system" fn ADL2_Main_Control_Destroy(context: AdlContext) -> i32 {
+    if context.destroy() { ADL_OK } else { ADL_ERR_NOT_INIT }
 }
 
 /// `int ADL2_Adapter_NumberOfAdapters_Get(ADL_CONTEXT_HANDLE context, int
 /// *lpNumAdapters)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Adapter_NumberOfAdapters_Get(context: u64, count: u64) -> i32 {
-    if callback_of(context).is_none() {
+pub extern "system" fn ADL2_Adapter_NumberOfAdapters_Get(context: AdlContext, count: GuestPtr<i32>) -> i32 {
+    if context.malloc().is_none() {
         return ADL_ERR_NOT_INIT;
     }
-    if count == 0 {
+    if count.is_null() {
         return ADL_ERR_NULL_POINTER;
     }
-    gptr::write_u32(count, amd_adapters().1 as u32);
+    count.write(amd_adapters().1 as i32);
     ADL_OK
 }
 
@@ -189,21 +171,25 @@ pub extern "system" fn ADL2_Adapter_NumberOfAdapters_Get(context: u64, count: u6
 /// AdapterInfo **lppAdapterInfo)`: every adapter's `AdapterInfo`, in an
 /// array the context's callback allocates.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Adapter_AdapterInfoX2_Get(context: u64, out: u64) -> i32 {
-    let Some(callback) = callback_of(context) else { return ADL_ERR_NOT_INIT };
-    if out == 0 {
+pub extern "system" fn ADL2_Adapter_AdapterInfoX2_Get(
+    context: AdlContext,
+    out: GuestPtr<GuestPtr<AdapterInfo>>,
+) -> i32 {
+    let Some(malloc) = context.malloc() else { return ADL_ERR_NOT_INIT };
+    if out.is_null() {
         return ADL_ERR_NULL_POINTER;
     }
     let (a, n) = amd_adapters();
     if n == 0 {
         return ADL_ERR;
     }
-    let Some(array) = allocate(callback, n * size_of::<AdapterInfo>()) else { return ADL_ERR };
+    out.probe_write();
+    let Some(array) = allocate::<AdapterInfo>(malloc, n) else { return ADL_ERR };
     let primary = primary_display();
-    for (i, adapter) in a.iter().flatten().enumerate() {
-        GuestPtr::<AdapterInfo>::new(array).add(i).write(adapter_info(i, adapter, &primary));
+    for (i, adapter) in a.iter().flatten().enumerate().take(n) {
+        array.set(i, adapter_info(i, adapter, &primary));
     }
-    gptr::write_u64(out, array);
+    out.write(array.ptr());
     ADL_OK
 }
 
@@ -212,9 +198,14 @@ pub extern "system" fn ADL2_Adapter_AdapterInfoX2_Get(context: u64, out: u64) ->
 /// adapter `iAdapterIndex`'s `AdapterInfoX2`, or every adapter's for -1.
 /// `iInfoMask` is 0: no information bit is claimed.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Adapter_AdapterInfoX4_Get(context: u64, index: i32, count: u64, out: u64) -> i32 {
-    let Some(callback) = callback_of(context) else { return ADL_ERR_NOT_INIT };
-    if count == 0 || out == 0 {
+pub extern "system" fn ADL2_Adapter_AdapterInfoX4_Get(
+    context: AdlContext,
+    index: i32,
+    count: GuestPtr<i32>,
+    out: GuestPtr<GuestPtr<AdapterInfoX2>>,
+) -> i32 {
+    let Some(malloc) = context.malloc() else { return ADL_ERR_NOT_INIT };
+    if count.is_null() || out.is_null() {
         return ADL_ERR_NULL_POINTER;
     }
     let (a, n) = amd_adapters();
@@ -226,104 +217,112 @@ pub extern "system" fn ADL2_Adapter_AdapterInfoX4_Get(context: u64, index: i32, 
     if range.is_empty() {
         return ADL_ERR;
     }
-    let Some(array) = allocate(callback, range.len() * size_of::<AdapterInfoX2>()) else { return ADL_ERR };
+    count.probe_write();
+    out.probe_write();
+    let Some(array) = allocate::<AdapterInfoX2>(malloc, range.len()) else { return ADL_ERR };
     let primary = primary_display();
-    for (slot, i) in range.clone().enumerate() {
-        let Some(adapter) = &a[i] else { continue };
-        let info = AdapterInfoX2 { info: adapter_info(i, adapter, &primary), info_mask: 0, info_value: 0 };
-        GuestPtr::<AdapterInfoX2>::new(array).add(slot).write(info);
+    let wanted = a.iter().flatten().enumerate().filter(|(i, _)| range.contains(i));
+    for (place, (i, adapter)) in wanted.enumerate() {
+        array.set(place, AdapterInfoX2 { info: adapter_info(i, adapter, &primary), info_mask: 0, info_value: 0 });
     }
-    gptr::write_u32(count, range.len() as u32);
-    gptr::write_u64(out, array);
+    count.write(range.len() as i32);
+    out.write(array.ptr());
     ADL_OK
 }
 
-/// `ADLMemoryInfo` / `ADLMemoryInfo2` of an adapter: the memory size of
-/// its class key. The memory type and bandwidth are not known to the host
-/// (empty, 0).
-fn memory_info(context: u64, index: i32, info: u64, second: bool) -> i32 {
-    let a = match adapter_of(context, index) {
-        Ok(a) => a,
-        Err(e) => return e,
-    };
-    if info == 0 {
-        return ADL_ERR_NULL_POINTER;
+/// The memory size of an adapter's class key. The memory type and bandwidth are
+/// not known to the host (empty, 0).
+fn memory_size(context: AdlContext, index: i32, info: bool) -> Result<i64, i32> {
+    let adapter = adapter_of(context, index)?;
+    if !info {
+        return Err(ADL_ERR_NULL_POINTER);
     }
-    let Some(bytes) = a.memory else { return ADL_ERR_NOT_SUPPORTED };
-    let size = i64::try_from(bytes).unwrap_or(i64::MAX);
-    let memory_type = [0; ADL_MAX_PATH];
-    if second {
-        GuestPtr::<MemoryInfo2>::new(info).write(MemoryInfo2 {
-            memory_size: size,
-            memory_type,
-            memory_bandwidth: 0,
-            hyper_memory_size: 0,
-            invisible_memory_size: 0,
-            visible_memory_size: size,
-        });
-    } else {
-        GuestPtr::<MemoryInfo>::new(info).write(MemoryInfo { memory_size: size, memory_type, memory_bandwidth: 0 });
-    }
-    ADL_OK
+    let bytes = adapter.memory.ok_or(ADL_ERR_NOT_SUPPORTED)?;
+    Ok(i64::try_from(bytes).unwrap_or(i64::MAX))
 }
 
 /// `int ADL2_Adapter_MemoryInfo_Get(ADL_CONTEXT_HANDLE context, int
 /// iAdapterIndex, ADLMemoryInfo *lpMemoryInfo)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Adapter_MemoryInfo_Get(context: u64, index: i32, info: u64) -> i32 {
-    memory_info(context, index, info, false)
+pub extern "system" fn ADL2_Adapter_MemoryInfo_Get(context: AdlContext, index: i32, info: GuestPtr<MemoryInfo>) -> i32 {
+    match memory_size(context, index, !info.is_null()) {
+        Ok(memory_size) => {
+            info.write(MemoryInfo { memory_size, memory_type: [0; ADL_MAX_PATH], memory_bandwidth: 0 });
+            ADL_OK
+        }
+        Err(e) => e,
+    }
 }
 
 /// `int ADL2_Adapter_MemoryInfo2_Get(ADL_CONTEXT_HANDLE context, int
 /// iAdapterIndex, ADLMemoryInfo2 *lpMemoryInfo2)`: all of it visible.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Adapter_MemoryInfo2_Get(context: u64, index: i32, info: u64) -> i32 {
-    memory_info(context, index, info, true)
+pub extern "system" fn ADL2_Adapter_MemoryInfo2_Get(
+    context: AdlContext,
+    index: i32,
+    info: GuestPtr<MemoryInfo2>,
+) -> i32 {
+    match memory_size(context, index, !info.is_null()) {
+        Ok(memory_size) => {
+            info.write(MemoryInfo2 {
+                memory_size,
+                memory_type: [0; ADL_MAX_PATH],
+                memory_bandwidth: 0,
+                hyper_memory_size: 0,
+                invisible_memory_size: 0,
+                visible_memory_size: memory_size,
+            });
+            ADL_OK
+        }
+        Err(e) => e,
+    }
 }
 
-/// The versions of the display adapter's driver (D846): `strDriverVer`,
-/// `strCatalystVersion` (empty: not published), `strCrimsonVersion` and
-/// `strCatalystWebLink` (empty) for the X2 form.
-fn versions(context: u64, info: u64, x2: bool) -> i32 {
-    if callback_of(context).is_none() {
-        return ADL_ERR_NOT_INIT;
+/// The display adapter, whose driver's versions are asked for (D846).
+fn first_adapter(context: AdlContext, info: bool) -> Result<Adapter, i32> {
+    context.malloc().ok_or(ADL_ERR_NOT_INIT)?;
+    if !info {
+        return Err(ADL_ERR_NULL_POINTER);
     }
-    if info == 0 {
-        return ADL_ERR_NULL_POINTER;
-    }
-    let (a, n) = amd_adapters();
-    let Some(adapter) = a[..n].iter().flatten().next() else { return ADL_ERR };
-    let driver_ver = adl_string(adapter.release_version.as_bytes());
-    let empty = [0; ADL_MAX_PATH];
-    if x2 {
-        GuestPtr::<VersionsInfoX2>::new(info).write(VersionsInfoX2 {
-            driver_ver,
-            catalyst_version: empty,
-            crimson_version: adl_string(adapter.software_version.as_bytes()),
-            catalyst_web_link: empty,
-        });
-    } else {
-        GuestPtr::<VersionsInfo>::new(info).write(VersionsInfo {
-            driver_ver,
-            catalyst_version: empty,
-            catalyst_web_link: empty,
-        });
-    }
-    ADL_OK
+    let (a, _) = amd_adapters();
+    a.into_iter().flatten().next().ok_or(ADL_ERR)
 }
 
 /// `int ADL2_Graphics_Versions_Get(ADL_CONTEXT_HANDLE context,
-/// ADLVersionsInfo *lpVersionsInfo)`.
+/// ADLVersionsInfo *lpVersionsInfo)`. `strCatalystVersion` (not published) and
+/// `strCatalystWebLink` are empty.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Graphics_Versions_Get(context: u64, info: u64) -> i32 {
-    versions(context, info, false)
+pub extern "system" fn ADL2_Graphics_Versions_Get(context: AdlContext, info: GuestPtr<VersionsInfo>) -> i32 {
+    match first_adapter(context, !info.is_null()) {
+        Ok(adapter) => {
+            info.write(VersionsInfo {
+                driver_ver: adl_string(adapter.release_version.as_bytes()),
+                catalyst_version: [0; ADL_MAX_PATH],
+                catalyst_web_link: [0; ADL_MAX_PATH],
+            });
+            ADL_OK
+        }
+        Err(e) => e,
+    }
 }
 
 /// `int ADL2_Graphics_VersionsX2_Get(ADL_CONTEXT_HANDLE context,
-/// ADLVersionsInfoX2 *lpVersionsInfo)`.
+/// ADLVersionsInfoX2 *lpVersionsInfo)`: as the other, with
+/// `strCrimsonVersion`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ADL2_Graphics_VersionsX2_Get(context: u64, info: u64) -> i32 {
-    versions(context, info, true)
+pub extern "system" fn ADL2_Graphics_VersionsX2_Get(context: AdlContext, info: GuestPtr<VersionsInfoX2>) -> i32 {
+    match first_adapter(context, !info.is_null()) {
+        Ok(adapter) => {
+            info.write(VersionsInfoX2 {
+                driver_ver: adl_string(adapter.release_version.as_bytes()),
+                catalyst_version: [0; ADL_MAX_PATH],
+                crimson_version: adl_string(adapter.software_version.as_bytes()),
+                catalyst_web_link: [0; ADL_MAX_PATH],
+            });
+            ADL_OK
+        }
+        Err(e) => e,
+    }
 }
 
 /// The functions AGS 6.1 looks up whose answers the host does not have:
