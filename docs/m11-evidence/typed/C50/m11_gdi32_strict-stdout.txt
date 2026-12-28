@@ -1,0 +1,43 @@
+metrics of a font that changes: FAIL (16723)
+lines of two threads on a metafile: FAIL (19)
+an object deleted while a metafile is drawn on: ok
+a metafile deleted while it is read: FAIL (20)
+a section without a place for its bits: FAIL (400)
+a bitmap of a bad BITMAPINFO: ok
+bad text: FAIL (800000)
+bad text with options: FAIL (800000)
+the extent of bad text: ok
+the glyphs of bad text: FAIL (800000)
+a bad place for a face: FAIL (25600)
+a bad place for metrics: FAIL (136800)
+a bad place for kerning pairs: FAIL (2908800)
+a bad place for a placement: FAIL (635200)
+a bad place for the old format: ok
+a bad place for a description: ok
+a bad METAFILEPICT: FAIL (400)
+records in a bad rectangle: ok
+a metafile of a bad description: FAIL (400)
+a metafile of a bad name: ok
+a bad size of a profile: ok
+a bad place for a profile: ok
+a bad profile: ok
+a bad font file: ok
+a bad device: ok
+recording after a bad comment: ok
+recording after bad corners: ok
+recording after a bad mesh: ok
+recording after bad vertices: ok
+recording after bad scans: ok
+recording after bad stretched scans: ok
+recording after bad spacing: ok
+recording after a bad box: ok
+recording after bad points: ok
+recording after bad words: ok
+recording after a bad escape: ok
+fonts whose procedure leaves: FAIL (189484800)
+records whose procedure leaves: ok
+old records whose procedure leaves: ok
+profiles whose procedure leaves: ok
+the state after records: ok
+the state after old records: ok
+failed
