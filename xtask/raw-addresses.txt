@@ -45,6 +45,7 @@ rpcrt4 12 54
 secur32 0 1
 sensapi 0 2
 setupapi 1 15
+shcore 0 25
 shell32 33 84
 shfolder 0 0
 tbs 1 11

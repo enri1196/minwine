@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1363 entries: 1350 active, 13 superseded.
+1364 entries: 1351 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1289,7 +1289,7 @@ is in `claude.md`, section "Decisions".
 | D1321 | oleaut32's type libraries, calls through them, records and property frames | active | M11 | D1491, D1493, D1497, D1498 | — | [D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md](D1321-oleaut32-type-libraries-calls-through-them-records-and-property-frames.md) |
 | D1322 | msvcrt's text functions share ucrtbase's bodies, in the crate crt-text | active | M11 | D1323, D1328, D1329, D1402, D1418 | — | [D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md](D1322-msvcrt-s-text-functions-share-ucrtbase-s-bodies-in-the-crate-crt-text.md) |
 | D1323 | msvcrt's text functions tested, and what the tests corrected | active | M11 | D1402, D1418 | — | [D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md](D1323-msvcrt-s-text-functions-tested-and-what-the-tests-corrected.md) |
-| D1324 | shlwapi's functions for programs | active | M11 | D1418 | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
+| D1324 | shlwapi's functions for programs | active | M11 | D1418, D1466 | — | [D1324-shlwapi-s-functions-for-programs.md](D1324-shlwapi-s-functions-for-programs.md) |
 | D1325 | Winsock's remaining functions | active | M11 | D1441 | — | [D1325-winsocks-remaining-functions.md](D1325-winsocks-remaining-functions.md) |
 | D1326 | A process debugs another of its prefix | active | M11 | D1411, D1417 | — | [D1326-m11-a-process-debugs-another-of-its-prefix.md](D1326-m11-a-process-debugs-another-of-its-prefix.md) |
 | D1327 | Bad pointers to the token functions | active | M11 | D1326, D1417 | — | [D1327-m11-bad-pointers-to-the-token-functions.md](D1327-m11-bad-pointers-to-the-token-functions.md) |
@@ -1344,7 +1344,7 @@ is in `claude.md`, section "Decisions".
 | D1415 | A call without an OVERLAPPED lasts until its request is over (amends D258, D260, D1412) | active | M11 | — | — | [D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md](D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md) |
 | D1416 | ntdll and kernel32 corrected by the second native run | active | M11 | D1426 | — | [D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md](D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md) |
 | D1417 | Debugging, security, crypto, services and the typed DLLs corrected by the second native run | active | M11 | D1421 | — | [D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md](D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md) |
-| D1418 | What the second native run changed in the C runtimes, text, shell functions and drawing | active | M11 | D1462, D1463, D1464 | — | [D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md](D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md) |
+| D1418 | What the second native run changed in the C runtimes, text, shell functions and drawing | active | M11 | D1462, D1463, D1464, D1466 | — | [D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md](D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md) |
 | D1419 | What the second native run changed in ole32, user32 and the typed DLLs | active | M11 | — | — | [D1419-what-the-second-native-run-changed-in-ole32-and-user32.md](D1419-what-the-second-native-run-changed-in-ole32-and-user32.md) |
 | D1420 | M11: the first small DLLs are typed, and survive changes during a call | active | M11 | D1422, D1423 | — | [D1420-m11-the-first-small-dlls-are-typed-and-survive-changes-during-a-call.md](D1420-m11-the-first-small-dlls-are-typed-and-survive-changes-during-a-call.md) |
 | D1421 | M11: advapi32 is typed, and its stores have one writer at a time | active | M11 | — | — | [D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md](D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md) |
@@ -1369,6 +1369,7 @@ is in `claude.md`, section "Decisions".
 | D1463 | ucrtbase is typed, and its descriptors, streams, exit and texts hold | active | M11 | D1464 | — | [D1463-ucrtbase-is-typed-and-its-descriptors-streams-and-texts-hold.md](D1463-ucrtbase-is-typed-and-its-descriptors-streams-and-texts-hold.md) |
 | D1464 | msvcrt is typed, and its descriptors, streams and answers hold as ucrtbase's do | active | M11 | — | — | [D1464-msvcrt-is-typed-and-shares-ucrtbases-locks-and-answers.md](D1464-msvcrt-is-typed-and-shares-ucrtbases-locks-and-answers.md) |
 | D1465 | memcmp gives -1, 0 or 1, and the letters are those of Windows' table | active | M11 | — | — | [D1465-memcmp-gives-a-sign-and-the-letter-table-is-windows.md](D1465-memcmp-gives-a-sign-and-the-letter-table-is-windows.md) |
+| D1466 | shcore is typed, and its streams, texts and thread references hold | active | M11 | — | — | [D1466-shcore-is-typed-and-its-streams-texts-and-thread-references-hold.md](D1466-shcore-is-typed-and-its-streams-texts-and-thread-references-hold.md) |
 | D1480 | M11: the two COM layers become one (amends D1319, D1334 and D321) | active | M11 | D1481 | — | [D1480-m11-the-two-com-layers-become-one.md](D1480-m11-the-two-com-layers-become-one.md) |
 | D1481 | M11: the rest of combase is typed, and what native runs D1 to D5 say (amends D318 to D321 and D1480) | active | M11 | D1486, D1496 | — | [D1481-m11-the-rest-of-combase-is-typed.md](D1481-m11-the-rest-of-combase-is-typed.md) |
 | D1482 | M11: ole32's storages and property sets are typed, and what native run D6 says (amends D1318) | active | M11 | D1486 | — | [D1482-m11-ole32s-storages-and-property-sets-are-typed.md](D1482-m11-ole32s-storages-and-property-sets-are-typed.md) |

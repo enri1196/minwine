@@ -11449,3 +11449,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # paths, searches, process parameters and DLL directories: conformance:m11_ntdll_state, conformance:m11_ntdll_state_own,
 # conformance:m11_wow64_ntdll_state, conformance:m11_wow64_ntdll_state_own; over a 32-bit heap above 2 GB and a full
 # address space: conformance:m11_wow64_ntdll_high_heap, conformance:m11_wow64_ntdll_full_heap.
+
+# Typed DLLs, agent C (D1466): shcore's lines above stand. New cases over streams, texts, registry helpers, threads and
+# scaling: conformance:m11_shcore_repairs, conformance:m11_wow64_shcore_repairs; with texts that change and bad pointers:
+# conformance:m11_shcore_races, conformance:m11_wow64_shcore_races. What the lines above call inferred of shcore is
+# as native runs C37 to C40 show it, or changed to it.

@@ -44,6 +44,8 @@ pub fn find(
 #[macro_export]
 macro_rules! late {
     ($dll:literal; $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:tt; )*) => { $(
+        // A type of more than one token is in parentheses.
+        #[allow(unused_parens)]
         pub fn $name($($arg: $crate::late!(@outer $ty)),*) -> $crate::late!(@outer $ret) {
             #[allow(unused_imports)]
             use ::nt_types::{Ptr, SPtr};
