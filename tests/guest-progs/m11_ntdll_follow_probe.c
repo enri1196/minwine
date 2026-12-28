@@ -335,6 +335,93 @@ static void path_search_answers(void) {
     SEE("a file that is not there", RtlDosSearchPath_U(L"C:\\Windows", L"m11none", NULL, 8, b, &part)); printf(", first %#x, part %s\n", b[0], part == b ? "as it was" : part ? "some" : "none");
 }
 
+/// What a short buffer, a device below a directory and a name that is too long give.
+static void path_rest(void) {
+    GET(RtlGetFullPathName_U); GET(RtlGetFullPathName_UEx); GET(RtlGetFullPathName_UstrEx); GET(RtlDosPathNameToNtPathName_U_WithStatus);
+    SetCurrentDirectoryW(L"C:\\Windows");
+    static const ULONG rooms[] = {0, 1, 2, 3, 20, 21, 22, 23, 24, 26};
+    for (int with = 0; with < 2; with++)
+        for (int i = 0; i < 10; i++) {
+            WCHAR b[32] = L"####", *part = b;
+            ULONG required = 77;
+            LONG s = 77;
+            GUARD(s = RtlGetFullPathName_UEx(L"C:\\Windows", rooms[i], with ? b : NULL, &part, &required));
+            printf("observe UEx for %lu with %s: raises %#lx, %#lx, required %lu, first %#x, part %s\n", rooms[i], with ? "a buffer" : "none", raised, s, required, b[0], part == b ? "as it was" : part ? "some" : "none");
+            fflush(stdout);
+            if (!with && rooms[i] > 20) break;
+            b[0] = L'#', part = b;
+            ULONG n = 77;
+            GUARD(n = RtlGetFullPathName_U(L"C:\\Windows", rooms[i], with ? b : NULL, &part));
+            printf("observe U for %lu with %s: raises %#lx, %lu, first %#x, part %s\n", rooms[i], with ? "a buffer" : "none", raised, n, b[0], part == b ? "as it was" : part ? "some" : "none");
+            fflush(stdout);
+        }
+    static const WCHAR *const names[] = {L"sub\\nul", L"\\nul", L"\\m11-not-there\\nul", L"C:\\Windows\\win.ini\\nul", L"C:\\Windows\\nul", L"C:\\Windows\\nul.txt", L"C:\\nul", L"C:/x/nul", L"\\\\server\\share\\nul", L".\\nul", L"System32\\nul", L"System32\\conout$"};
+    for (int i = 0; i < 12; i++) {
+        STRING16 name, fixed = {77, 64, (WCHAR[32]){0}}, *used, nt_path = {0};
+        SIZE_T prefix = 77, needs = 77;
+        BOOLEAN invalid = 77;
+        ULONG type = 77, required = 77;
+        WCHAR b[64];
+        set(&name, names[i]);
+        LONG s = RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, &prefix, &invalid, &type, &needs);
+        printf("observe \"%ls\": counted %#lx, invalid %d, type %lu", names[i], s, invalid, type);
+        s = RtlDosPathNameToNtPathName_U_WithStatus(names[i], &nt_path, NULL, NULL);
+        printf("; NT %#lx, length %u", s, nt_path.Length);
+        s = RtlGetFullPathName_UEx(names[i], sizeof b, b, NULL, &required);
+        printf("; UEx %#lx, %lu\n", s, required);
+    }
+    static WCHAR text[33000], room[33000];
+    static const int units[] = {32740, 32750, 32755, 32757, 32760, 32766, 32767, 32768, 32900};
+    for (int i = 0; i < 9; i++) {
+        for (int k = 0; k < units[i]; k++) text[k] = k % 100 == 99 ? L'\\' : L'a';
+        text[units[i] - 1] = L'a', text[units[i]] = 0;
+        for (int full = 0; full < 2; full++) {
+            if (full) text[0] = L'C', text[1] = L':', text[2] = L'\\';
+            STRING16 nt_path = {0};
+            ULONG required = 77;
+            LONG s = 77, x = 77;
+            GUARD(s = RtlDosPathNameToNtPathName_U_WithStatus(text, &nt_path, NULL, NULL));
+            printf("observe a %s name of %d: raises %#lx, NT %#lx, length %u", full ? "full" : "relative", units[i], raised, s, nt_path.Length);
+            GUARD(x = RtlGetFullPathName_UEx(text, sizeof room, room, NULL, &required));
+            printf("; UEx raises %#lx, %#lx, %lu\n", raised, x, required);
+            fflush(stdout);
+        }
+    }
+}
+
+/// A search that has two strings and no place to say which, and one with neither.
+static void path_strings(void) {
+    GET(RtlGetFullPathName_UstrEx); GET(RtlDosSearchPath_Ustr);
+    STRING16 name, path;
+    set(&name, L"C:\\Windows\\win.ini");
+    for (int which = 0; which < 8; which++) {
+        STRING16 small = {77, 4, (WCHAR[4]){0}}, dynamic = {77, 77, NULL}, *used = &name;
+        SIZE_T prefix = 77, needs = 77;
+        LONG s = 77;
+        GUARD(s = RtlGetFullPathName_UstrEx(&name, which & 1 ? &small : NULL, which & 2 ? &dynamic : NULL, which & 4 ? &used : NULL, &prefix, NULL, NULL, &needs));
+        printf("observe a full path for %d: raises %#lx, %#lx, prefix %d, needs %d, used %s, made %s\n", which, raised, s, (int)prefix, (int)needs, used == &name ? "as it was" : used == &dynamic ? "the new one" : used ? "the fixed one" : "none", dynamic.Buffer ? "yes" : "no");
+        fflush(stdout);
+        STRING16 file;
+        set(&path, L"C:\\Windows"), set(&file, L"win.ini"), dynamic.Buffer = NULL, used = &name, prefix = needs = 77;
+        GUARD(s = RtlDosSearchPath_Ustr(0, &path, &file, NULL, which & 1 ? &small : NULL, which & 2 ? &dynamic : NULL, which & 4 ? &used : NULL, &prefix, &needs));
+        printf("observe a found file for %d: raises %#lx, %#lx, prefix %d, needs %d, used %s, made %s\n", which, raised, s, (int)prefix, (int)needs, used == &name ? "as it was" : used == &dynamic ? "the new one" : used ? "the fixed one" : "none", dynamic.Buffer ? "yes" : "no");
+        fflush(stdout);
+    }
+}
+
+/// Directories that are not there, by which part of them is missing.
+static void directory_missing(void) {
+    GET(LdrAddDllDirectory);
+    static const WCHAR *const add[] = {L"C:\\m11-not-there\\sub", L"C:\\Windows\\win.ini\\sub", L"Q:\\", L"Q:\\sub", L"C:\\a<b", L"C:\\ ", L"C:\\Windows ", L"C:\\nul", L"\\\\?\\C:\\m11-not-there", L"\\\\.\\nul", L"C:\\Windows;C:\\"};
+    for (int i = 0; i < 11; i++) {
+        STRING16 dir;
+        void *cookie = NULL;
+        set(&dir, add[i]);
+        SEE("a directory added", LdrAddDllDirectory(&dir, &cookie));
+        printf(" for \"%ls\", cookie %s\n", add[i], cookie ? "some" : "none");
+    }
+}
+
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"heap-class-one", heap_class_one, FALSE},
@@ -360,6 +447,9 @@ int main(int argc, char **argv) {
         {"path-long", path_long, FALSE},
         {"path-searches", path_searches, FALSE},
         {"path-search-answers", path_search_answers, FALSE},
+        {"path-rest", path_rest, FALSE},
+        {"path-strings", path_strings, FALSE},
+        {"directory-missing", directory_missing, FALSE},
     };
     run_parts(parts, ARRAYSIZE(parts), argc, argv);
     return 0;
