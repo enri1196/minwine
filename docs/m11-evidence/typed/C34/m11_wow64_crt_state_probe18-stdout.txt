@@ -1,0 +1,419 @@
+msvcrt.dll _wtmpnam_s: s, 4 before the dot, behind it ""
+msvcrt.dll tmpnam_s: s, 4 before the dot, behind it ""
+msvcrt.dll _wtmpnam: s, 4 before the dot, behind it ""
+msvcrt.dll tmpnam: s, 4 before the dot, behind it ""
+msvcrt.dll _wtmpnam_s: s, 4 before the dot, behind it "1"
+msvcrt.dll tmpnam_s: s, 4 before the dot, behind it "1"
+msvcrt.dll _wtmpnam: s, 4 before the dot, behind it "1"
+msvcrt.dll tmpnam: s, 4 before the dot, behind it "1"
+msvcrt.dll _wtmpnam_s: s, 4 before the dot, behind it "2"
+msvcrt.dll tmpnam_s: s, 4 before the dot, behind it "2"
+msvcrt.dll _wtmpnam: s, 4 before the dot, behind it "2"
+msvcrt.dll tmpnam: s, 4 before the dot, behind it "2"
+msvcrt.dll at the start: _get_terminate NULL, _get_unexpected NULL
+msvcrt.dll in another thread: _get_terminate NULL, _get_unexpected NULL
+  set_terminate(mine) was NULL
+msvcrt.dll then: _get_terminate mine, _get_unexpected NULL
+  set_terminate(NULL) was mine
+msvcrt.dll then: _get_terminate NULL, _get_unexpected NULL
+  set_terminate(abort) was NULL
+msvcrt.dll then: _get_terminate abort, _get_unexpected NULL
+msvcrt.dll _vsprintf_p abc = 3 (77 77)
+msvcrt.dll _vsprintf_p  = 0 (77 77)
+msvcrt.dll _vsprintf_p %% = 1 (77 77)
+msvcrt.dll _vsprintf_p a%%b = 3 (77 77)
+msvcrt.dll _vsprintf_p %1$d = 2 (0 77)
+msvcrt.dll _vsprintf_p %d = 2 (0 77)
+msvcrt.dll _vsprintf_p %c = 1 (0 77)
+msvcrt.dll _vsprintf_p %5d = 5 (0 77)
+msvcrt.dll _vsprintf_p %.3d = 3 (0 77)
+msvcrt.dll _vsprintf_p %1$5d = 5 (0 77)
+msvcrt.dll _vsprintf_p abc%%%1$d = 6 (0 77)
+msvcrt.dll _fprintf_p: errno 0
+msvcrt.dll _fprintf_p without positions: errno 0
+msvcrt.dll _fprintf_p of a gap: errno 22
+msvcrt.dll fprintf: errno 77
+msvcrt.dll sprintf_s: errno 77
+msvcrt.dll _snprintf: errno 77
+msvcrt.dll _strtol_l: errno 0
+msvcrt.dll _wcstol_l: errno 0
+msvcrt.dll _strtoul_l: errno 0
+msvcrt.dll _wcstoul_l: errno 0
+msvcrt.dll _strtoi64_l: errno 77
+msvcrt.dll _wcstoi64_l: errno 77
+msvcrt.dll _strtoui64_l: errno 77
+msvcrt.dll _wcstoui64_l: errno 77
+msvcrt.dll _strtod_l: errno 0
+msvcrt.dll _wcstod_l: errno 0
+msvcrt.dll setlocale 0 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 0 .1252 done (0 77)
+msvcrt.dll setlocale 0 English done (0 77)
+msvcrt.dll setlocale 0  done (0 77)
+msvcrt.dll setlocale 0 .437 done (0 77)
+msvcrt.dll setlocale 0 English_United States.437 done (77 77)
+msvcrt.dll setlocale 1 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 1 .1252 done (0 77)
+msvcrt.dll setlocale 1 English done (0 77)
+msvcrt.dll setlocale 1  done (0 77)
+msvcrt.dll setlocale 1 .437 done (0 77)
+msvcrt.dll setlocale 1 English_United States.437 done (77 77)
+msvcrt.dll setlocale 2 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 2 .1252 done (0 77)
+msvcrt.dll setlocale 2 English done (0 77)
+msvcrt.dll setlocale 2  done (0 77)
+msvcrt.dll setlocale 2 .437 done (0 77)
+msvcrt.dll setlocale 2 English_United States.437 done (77 77)
+msvcrt.dll setlocale 3 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 3 .1252 done (0 77)
+msvcrt.dll setlocale 3 English done (0 77)
+msvcrt.dll setlocale 3  done (0 77)
+msvcrt.dll setlocale 3 .437 done (0 77)
+msvcrt.dll setlocale 3 English_United States.437 done (77 77)
+msvcrt.dll setlocale 4 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 4 .1252 done (0 77)
+msvcrt.dll setlocale 4 English done (0 77)
+msvcrt.dll setlocale 4  done (0 77)
+msvcrt.dll setlocale 4 .437 done (0 77)
+msvcrt.dll setlocale 4 English_United States.437 done (77 77)
+msvcrt.dll setlocale 5 English_United States.1252 done (77 77)
+msvcrt.dll setlocale 5 .1252 done (0 77)
+msvcrt.dll setlocale 5 English done (0 77)
+msvcrt.dll setlocale 5  done (0 77)
+msvcrt.dll setlocale 5 .437 done (0 77)
+msvcrt.dll setlocale 5 English_United States.437 done (77 77)
+msvcrt.dll scan %*c%n of "1" = 0 a count
+msvcrt.dll scan %*c%n of "x" = 0 a count
+msvcrt.dll scan %*c%n of "%" = 0 a count
+msvcrt.dll scan %*c%n of "1x" = 0 a count
+msvcrt.dll scan %*c%n of "" = -1 nothing
+msvcrt.dll scan %*c%n of "1 " = 0 a count
+msvcrt.dll scan %*c%hn of "1" = 0 a count
+msvcrt.dll scan %*c%hn of "x" = 0 a count
+msvcrt.dll scan %*c%hn of "%" = 0 a count
+msvcrt.dll scan %*c%hn of "1x" = 0 a count
+msvcrt.dll scan %*c%hn of "" = -1 nothing
+msvcrt.dll scan %*c%hn of "1 " = 0 a count
+msvcrt.dll scan %*s%n of "1" = 0 a count
+msvcrt.dll scan %*s%n of "x" = 0 a count
+msvcrt.dll scan %*s%n of "%" = 0 a count
+msvcrt.dll scan %*s%n of "1x" = 0 a count
+msvcrt.dll scan %*s%n of "" = -1 nothing
+msvcrt.dll scan %*s%n of "1 " = 0 a count
+msvcrt.dll scan %*s%hn of "1" = 0 nothing
+msvcrt.dll scan %*s%hn of "x" = 0 nothing
+msvcrt.dll scan %*s%hn of "%" = 0 nothing
+msvcrt.dll scan %*s%hn of "1x" = 0 nothing
+msvcrt.dll scan %*s%hn of "" = -1 nothing
+msvcrt.dll scan %*s%hn of "1 " = 0 a count
+msvcrt.dll scan %*[0-9]%n of "1" = 0 a count
+msvcrt.dll scan %*[0-9]%n of "x" = 0 nothing
+msvcrt.dll scan %*[0-9]%n of "%" = 0 nothing
+msvcrt.dll scan %*[0-9]%n of "1x" = 0 a count
+msvcrt.dll scan %*[0-9]%n of "" = -1 nothing
+msvcrt.dll scan %*[0-9]%n of "1 " = 0 a count
+msvcrt.dll scan %*[0-9]%hn of "1" = 0 nothing
+msvcrt.dll scan %*[0-9]%hn of "x" = 0 nothing
+msvcrt.dll scan %*[0-9]%hn of "%" = 0 nothing
+msvcrt.dll scan %*[0-9]%hn of "1x" = 0 a count
+msvcrt.dll scan %*[0-9]%hn of "" = -1 nothing
+msvcrt.dll scan %*[0-9]%hn of "1 " = 0 a count
+msvcrt.dll scan %*f%n of "1" = 0 a count
+msvcrt.dll scan %*f%n of "x" = 0 nothing
+msvcrt.dll scan %*f%n of "%" = 0 nothing
+msvcrt.dll scan %*f%n of "1x" = 0 a count
+msvcrt.dll scan %*f%n of "" = -1 nothing
+msvcrt.dll scan %*f%n of "1 " = 0 a count
+msvcrt.dll scan %*f%hn of "1" = 0 nothing
+msvcrt.dll scan %*f%hn of "x" = 0 nothing
+msvcrt.dll scan %*f%hn of "%" = 0 nothing
+msvcrt.dll scan %*f%hn of "1x" = 0 a count
+msvcrt.dll scan %*f%hn of "" = -1 nothing
+msvcrt.dll scan %*f%hn of "1 " = 0 a count
+msvcrt.dll scan %*p%hn of "1" = 0 nothing
+msvcrt.dll scan %*p%hn of "x" = 0 nothing
+msvcrt.dll scan %*p%hn of "%" = 0 nothing
+msvcrt.dll scan %*p%hn of "1x" = 0 a count
+msvcrt.dll scan %*p%hn of "" = -1 nothing
+msvcrt.dll scan %*p%hn of "1 " = 0 a count
+msvcrt.dll scan %*x%hn of "1" = 0 nothing
+msvcrt.dll scan %*x%hn of "x" = 0 nothing
+msvcrt.dll scan %*x%hn of "%" = 0 nothing
+msvcrt.dll scan %*x%hn of "1x" = 0 a count
+msvcrt.dll scan %*x%hn of "" = -1 nothing
+msvcrt.dll scan %*x%hn of "1 " = 0 a count
+msvcrt.dll scan %*d %n of "1" = 0 nothing
+msvcrt.dll scan %*d %n of "x" = 0 nothing
+msvcrt.dll scan %*d %n of "%" = 0 nothing
+msvcrt.dll scan %*d %n of "1x" = 0 a count
+msvcrt.dll scan %*d %n of "" = -1 nothing
+msvcrt.dll scan %*d %n of "1 " = 0 a count
+msvcrt.dll scan x%hn of "1" = 0 nothing
+msvcrt.dll scan x%hn of "x" = 0 a count
+msvcrt.dll scan x%hn of "%" = 0 nothing
+msvcrt.dll scan x%hn of "1x" = 0 nothing
+msvcrt.dll scan x%hn of "" = -1 nothing
+msvcrt.dll scan x%hn of "1 " = 0 nothing
+msvcrt.dll scan %%%hn of "1" = 0 nothing
+msvcrt.dll scan %%%hn of "x" = 0 nothing
+msvcrt.dll scan %%%hn of "%" = 0 a count
+msvcrt.dll scan %%%hn of "1x" = 0 nothing
+msvcrt.dll scan %%%hn of "" = -1 nothing
+msvcrt.dll scan %%%hn of "1 " = 0 nothing
+msvcrt.dll scan %*n%hn of "1" = 0 a count
+msvcrt.dll scan %*n%hn of "x" = 0 a count
+msvcrt.dll scan %*n%hn of "%" = 0 a count
+msvcrt.dll scan %*n%hn of "1x" = 0 a count
+msvcrt.dll scan %*n%hn of "" = 0 a count
+msvcrt.dll scan %*n%hn of "1 " = 0 a count
+msvcrt.dll scan %*d%*n%n of "1" = 0 nothing
+msvcrt.dll scan %*d%*n%n of "x" = 0 nothing
+msvcrt.dll scan %*d%*n%n of "%" = 0 nothing
+msvcrt.dll scan %*d%*n%n of "1x" = 0 a count
+msvcrt.dll scan %*d%*n%n of "" = -1 nothing
+msvcrt.dll scan %*d%*n%n of "1 " = 0 a count
+msvcrt.dll scan %*d%*n%hn of "1" = 0 nothing
+msvcrt.dll scan %*d%*n%hn of "x" = 0 nothing
+msvcrt.dll scan %*d%*n%hn of "%" = 0 nothing
+msvcrt.dll scan %*d%*n%hn of "1x" = 0 a count
+msvcrt.dll scan %*d%*n%hn of "" = -1 nothing
+msvcrt.dll scan %*d%*n%hn of "1 " = 0 a count
+msvcrt.dll scan %*d%*d%hn of "1" = 0 nothing
+msvcrt.dll scan %*d%*d%hn of "x" = 0 nothing
+msvcrt.dll scan %*d%*d%hn of "%" = 0 nothing
+msvcrt.dll scan %*d%*d%hn of "1x" = 0 nothing
+msvcrt.dll scan %*d%*d%hn of "" = -1 nothing
+msvcrt.dll scan %*d%*d%hn of "1 " = 0 nothing
+msvcrt.dll scan  %hn of "1" = 0 a count
+msvcrt.dll scan  %hn of "x" = 0 a count
+msvcrt.dll scan  %hn of "%" = 0 a count
+msvcrt.dll scan  %hn of "1x" = 0 a count
+msvcrt.dll scan  %hn of "" = 0 a count
+msvcrt.dll scan  %hn of "1 " = 0 a count
+msvcrt.dll scan %*2d%n of "1" = 0 a count
+msvcrt.dll scan %*2d%n of "x" = 0 nothing
+msvcrt.dll scan %*2d%n of "%" = 0 nothing
+msvcrt.dll scan %*2d%n of "1x" = 0 a count
+msvcrt.dll scan %*2d%n of "" = -1 nothing
+msvcrt.dll scan %*2d%n of "1 " = 0 a count
+msvcrt.dll scan %*2d%hn of "1" = 0 nothing
+msvcrt.dll scan %*2d%hn of "x" = 0 nothing
+msvcrt.dll scan %*2d%hn of "%" = 0 nothing
+msvcrt.dll scan %*2d%hn of "1x" = 0 a count
+msvcrt.dll scan %*2d%hn of "" = -1 nothing
+msvcrt.dll scan %*2d%hn of "1 " = 0 a count
+msvcrt.dll scan %*d%*hn%n of "1" = 0 nothing
+msvcrt.dll scan %*d%*hn%n of "x" = 0 nothing
+msvcrt.dll scan %*d%*hn%n of "%" = 0 nothing
+msvcrt.dll scan %*d%*hn%n of "1x" = 0 a count
+msvcrt.dll scan %*d%*hn%n of "" = -1 nothing
+msvcrt.dll scan %*d%*hn%n of "1 " = 0 a count
+msvcrt.dll scan %*dx%hn of "1" = 0 nothing
+msvcrt.dll scan %*dx%hn of "x" = 0 nothing
+msvcrt.dll scan %*dx%hn of "%" = 0 nothing
+msvcrt.dll scan %*dx%hn of "1x" = 0 a count
+msvcrt.dll scan %*dx%hn of "" = -1 nothing
+msvcrt.dll scan %*dx%hn of "1 " = 0 nothing
+msvcrt.dll scan %*d %hn of "1" = 0 nothing
+msvcrt.dll scan %*d %hn of "x" = 0 nothing
+msvcrt.dll scan %*d %hn of "%" = 0 nothing
+msvcrt.dll scan %*d %hn of "1x" = 0 a count
+msvcrt.dll scan %*d %hn of "" = -1 nothing
+msvcrt.dll scan %*d %hn of "1 " = 0 a count
+msvcrt.dll fscanf %*d%n = 0 a count, at the end
+msvcrt.dll fscanf %*d%hn = 0 nothing, at the end
+msvcrt.dll fscanf %*d %n = 0 nothing, at the end
+msvcrt.dll fscanf %*d%*d = 0 nothing, at the end
+msvcrt.dll fscanf %*d = 0 nothing, at the end
+ucrtbase.dll _wtmpnam_s: x, 4 before the dot, behind it "0"
+ucrtbase.dll tmpnam_s: u, 4 before the dot, behind it "0"
+ucrtbase.dll _wtmpnam: v, 4 before the dot, behind it "0"
+ucrtbase.dll tmpnam: s, 4 before the dot, behind it "0"
+ucrtbase.dll _wtmpnam_s: x, 4 before the dot, behind it "1"
+ucrtbase.dll tmpnam_s: u, 4 before the dot, behind it "1"
+ucrtbase.dll _wtmpnam: v, 4 before the dot, behind it "1"
+ucrtbase.dll tmpnam: s, 4 before the dot, behind it "1"
+ucrtbase.dll _wtmpnam_s: x, 4 before the dot, behind it "2"
+ucrtbase.dll tmpnam_s: u, 4 before the dot, behind it "2"
+ucrtbase.dll _wtmpnam: v, 4 before the dot, behind it "2"
+ucrtbase.dll tmpnam: s, 4 before the dot, behind it "2"
+ucrtbase.dll at the start: _get_terminate abort, _get_unexpected terminate
+ucrtbase.dll in another thread: _get_terminate abort, _get_unexpected terminate
+  set_terminate(mine) was abort
+ucrtbase.dll then: _get_terminate mine, _get_unexpected terminate
+  set_terminate(NULL) was mine
+ucrtbase.dll then: _get_terminate abort, _get_unexpected terminate
+  set_terminate(abort) was abort
+ucrtbase.dll then: _get_terminate abort, _get_unexpected terminate
+ucrtbase.dll _vsprintf_p abc = 3 (77 77)
+ucrtbase.dll _vsprintf_p  = 0 (77 77)
+ucrtbase.dll _vsprintf_p %% = 1 (77 77)
+ucrtbase.dll _vsprintf_p a%%b = 3 (77 77)
+ucrtbase.dll _vsprintf_p %1$d = 2 (77 77)
+ucrtbase.dll _vsprintf_p %d = 2 (77 77)
+ucrtbase.dll _vsprintf_p %c = 1 (77 77)
+ucrtbase.dll _vsprintf_p %5d = 5 (77 77)
+ucrtbase.dll _vsprintf_p %.3d = 3 (77 77)
+ucrtbase.dll _vsprintf_p %1$5d = 5 (77 77)
+ucrtbase.dll _vsprintf_p abc%%%1$d = 6 (77 77)
+ucrtbase.dll _strtol_l: errno 77
+ucrtbase.dll _wcstol_l: errno 77
+ucrtbase.dll _strtoul_l: errno 77
+ucrtbase.dll _wcstoul_l: errno 77
+ucrtbase.dll _strtoi64_l: errno 77
+ucrtbase.dll _wcstoi64_l: errno 77
+ucrtbase.dll _strtoui64_l: errno 77
+ucrtbase.dll _wcstoui64_l: errno 77
+ucrtbase.dll _strtod_l: errno 77
+ucrtbase.dll _wcstod_l: errno 77
+ucrtbase.dll scan %*c%n of "1" = 0 a count
+ucrtbase.dll scan %*c%n of "x" = 0 a count
+ucrtbase.dll scan %*c%n of "%" = 0 a count
+ucrtbase.dll scan %*c%n of "1x" = 0 a count
+ucrtbase.dll scan %*c%n of "" = -1 nothing
+ucrtbase.dll scan %*c%n of "1 " = 0 a count
+ucrtbase.dll scan %*c%hn of "1" = 0 a count
+ucrtbase.dll scan %*c%hn of "x" = 0 a count
+ucrtbase.dll scan %*c%hn of "%" = 0 a count
+ucrtbase.dll scan %*c%hn of "1x" = 0 a count
+ucrtbase.dll scan %*c%hn of "" = -1 nothing
+ucrtbase.dll scan %*c%hn of "1 " = 0 a count
+ucrtbase.dll scan %*s%n of "1" = 0 a count
+ucrtbase.dll scan %*s%n of "x" = 0 a count
+ucrtbase.dll scan %*s%n of "%" = 0 a count
+ucrtbase.dll scan %*s%n of "1x" = 0 a count
+ucrtbase.dll scan %*s%n of "" = -1 nothing
+ucrtbase.dll scan %*s%n of "1 " = 0 a count
+ucrtbase.dll scan %*s%hn of "1" = 0 a count
+ucrtbase.dll scan %*s%hn of "x" = 0 a count
+ucrtbase.dll scan %*s%hn of "%" = 0 a count
+ucrtbase.dll scan %*s%hn of "1x" = 0 a count
+ucrtbase.dll scan %*s%hn of "" = -1 nothing
+ucrtbase.dll scan %*s%hn of "1 " = 0 a count
+ucrtbase.dll scan %*[0-9]%n of "1" = 0 a count
+ucrtbase.dll scan %*[0-9]%n of "x" = 0 nothing
+ucrtbase.dll scan %*[0-9]%n of "%" = 0 nothing
+ucrtbase.dll scan %*[0-9]%n of "1x" = 0 a count
+ucrtbase.dll scan %*[0-9]%n of "" = -1 nothing
+ucrtbase.dll scan %*[0-9]%n of "1 " = 0 a count
+ucrtbase.dll scan %*[0-9]%hn of "1" = 0 a count
+ucrtbase.dll scan %*[0-9]%hn of "x" = 0 nothing
+ucrtbase.dll scan %*[0-9]%hn of "%" = 0 nothing
+ucrtbase.dll scan %*[0-9]%hn of "1x" = 0 a count
+ucrtbase.dll scan %*[0-9]%hn of "" = -1 nothing
+ucrtbase.dll scan %*[0-9]%hn of "1 " = 0 a count
+ucrtbase.dll scan %*f%n of "1" = 0 a count
+ucrtbase.dll scan %*f%n of "x" = 0 nothing
+ucrtbase.dll scan %*f%n of "%" = 0 nothing
+ucrtbase.dll scan %*f%n of "1x" = 0 a count
+ucrtbase.dll scan %*f%n of "" = -1 nothing
+ucrtbase.dll scan %*f%n of "1 " = 0 a count
+ucrtbase.dll scan %*f%hn of "1" = 0 a count
+ucrtbase.dll scan %*f%hn of "x" = 0 nothing
+ucrtbase.dll scan %*f%hn of "%" = 0 nothing
+ucrtbase.dll scan %*f%hn of "1x" = 0 a count
+ucrtbase.dll scan %*f%hn of "" = -1 nothing
+ucrtbase.dll scan %*f%hn of "1 " = 0 a count
+ucrtbase.dll scan %*p%hn of "1" = 0 a count
+ucrtbase.dll scan %*p%hn of "x" = 0 nothing
+ucrtbase.dll scan %*p%hn of "%" = 0 nothing
+ucrtbase.dll scan %*p%hn of "1x" = 0 a count
+ucrtbase.dll scan %*p%hn of "" = -1 nothing
+ucrtbase.dll scan %*p%hn of "1 " = 0 a count
+ucrtbase.dll scan %*x%hn of "1" = 0 a count
+ucrtbase.dll scan %*x%hn of "x" = 0 nothing
+ucrtbase.dll scan %*x%hn of "%" = 0 nothing
+ucrtbase.dll scan %*x%hn of "1x" = 0 a count
+ucrtbase.dll scan %*x%hn of "" = -1 nothing
+ucrtbase.dll scan %*x%hn of "1 " = 0 a count
+ucrtbase.dll scan %*d %n of "1" = 0 a count
+ucrtbase.dll scan %*d %n of "x" = 0 nothing
+ucrtbase.dll scan %*d %n of "%" = 0 nothing
+ucrtbase.dll scan %*d %n of "1x" = 0 a count
+ucrtbase.dll scan %*d %n of "" = -1 nothing
+ucrtbase.dll scan %*d %n of "1 " = 0 a count
+ucrtbase.dll scan x%hn of "1" = 0 nothing
+ucrtbase.dll scan x%hn of "x" = 0 a count
+ucrtbase.dll scan x%hn of "%" = 0 nothing
+ucrtbase.dll scan x%hn of "1x" = 0 nothing
+ucrtbase.dll scan x%hn of "" = -1 nothing
+ucrtbase.dll scan x%hn of "1 " = 0 nothing
+ucrtbase.dll scan %%%hn of "1" = 0 nothing
+ucrtbase.dll scan %%%hn of "x" = 0 nothing
+ucrtbase.dll scan %%%hn of "%" = 0 a count
+ucrtbase.dll scan %%%hn of "1x" = 0 nothing
+ucrtbase.dll scan %%%hn of "" = -1 nothing
+ucrtbase.dll scan %%%hn of "1 " = 0 nothing
+ucrtbase.dll scan %*n%hn of "1" = 0 a count
+ucrtbase.dll scan %*n%hn of "x" = 0 a count
+ucrtbase.dll scan %*n%hn of "%" = 0 a count
+ucrtbase.dll scan %*n%hn of "1x" = 0 a count
+ucrtbase.dll scan %*n%hn of "" = 0 a count
+ucrtbase.dll scan %*n%hn of "1 " = 0 a count
+ucrtbase.dll scan %*d%*n%n of "1" = 0 a count
+ucrtbase.dll scan %*d%*n%n of "x" = 0 nothing
+ucrtbase.dll scan %*d%*n%n of "%" = 0 nothing
+ucrtbase.dll scan %*d%*n%n of "1x" = 0 a count
+ucrtbase.dll scan %*d%*n%n of "" = -1 nothing
+ucrtbase.dll scan %*d%*n%n of "1 " = 0 a count
+ucrtbase.dll scan %*d%*n%hn of "1" = 0 a count
+ucrtbase.dll scan %*d%*n%hn of "x" = 0 nothing
+ucrtbase.dll scan %*d%*n%hn of "%" = 0 nothing
+ucrtbase.dll scan %*d%*n%hn of "1x" = 0 a count
+ucrtbase.dll scan %*d%*n%hn of "" = -1 nothing
+ucrtbase.dll scan %*d%*n%hn of "1 " = 0 a count
+ucrtbase.dll scan %*d%*d%hn of "1" = -1 nothing
+ucrtbase.dll scan %*d%*d%hn of "x" = 0 nothing
+ucrtbase.dll scan %*d%*d%hn of "%" = 0 nothing
+ucrtbase.dll scan %*d%*d%hn of "1x" = 0 nothing
+ucrtbase.dll scan %*d%*d%hn of "" = -1 nothing
+ucrtbase.dll scan %*d%*d%hn of "1 " = -1 nothing
+ucrtbase.dll scan  %hn of "1" = 0 a count
+ucrtbase.dll scan  %hn of "x" = 0 a count
+ucrtbase.dll scan  %hn of "%" = 0 a count
+ucrtbase.dll scan  %hn of "1x" = 0 a count
+ucrtbase.dll scan  %hn of "" = 0 a count
+ucrtbase.dll scan  %hn of "1 " = 0 a count
+ucrtbase.dll scan %*2d%n of "1" = 0 a count
+ucrtbase.dll scan %*2d%n of "x" = 0 nothing
+ucrtbase.dll scan %*2d%n of "%" = 0 nothing
+ucrtbase.dll scan %*2d%n of "1x" = 0 a count
+ucrtbase.dll scan %*2d%n of "" = -1 nothing
+ucrtbase.dll scan %*2d%n of "1 " = 0 a count
+ucrtbase.dll scan %*2d%hn of "1" = 0 a count
+ucrtbase.dll scan %*2d%hn of "x" = 0 nothing
+ucrtbase.dll scan %*2d%hn of "%" = 0 nothing
+ucrtbase.dll scan %*2d%hn of "1x" = 0 a count
+ucrtbase.dll scan %*2d%hn of "" = -1 nothing
+ucrtbase.dll scan %*2d%hn of "1 " = 0 a count
+ucrtbase.dll scan %*d%*hn%n of "1" = 0 a count
+ucrtbase.dll scan %*d%*hn%n of "x" = 0 nothing
+ucrtbase.dll scan %*d%*hn%n of "%" = 0 nothing
+ucrtbase.dll scan %*d%*hn%n of "1x" = 0 a count
+ucrtbase.dll scan %*d%*hn%n of "" = -1 nothing
+ucrtbase.dll scan %*d%*hn%n of "1 " = 0 a count
+ucrtbase.dll scan %*dx%hn of "1" = -1 nothing
+ucrtbase.dll scan %*dx%hn of "x" = 0 nothing
+ucrtbase.dll scan %*dx%hn of "%" = 0 nothing
+ucrtbase.dll scan %*dx%hn of "1x" = 0 a count
+ucrtbase.dll scan %*dx%hn of "" = -1 nothing
+ucrtbase.dll scan %*dx%hn of "1 " = 0 nothing
+ucrtbase.dll scan %*d %hn of "1" = 0 a count
+ucrtbase.dll scan %*d %hn of "x" = 0 nothing
+ucrtbase.dll scan %*d %hn of "%" = 0 nothing
+ucrtbase.dll scan %*d %hn of "1x" = 0 a count
+ucrtbase.dll scan %*d %hn of "" = -1 nothing
+ucrtbase.dll scan %*d %hn of "1 " = 0 a count
+ucrtbase.dll _strupr 66600 becomes 66560
+ucrtbase.dll _strupr 66776 stays
+ucrtbase.dll _strupr 68800 stays
+ucrtbase.dll _strupr 71872 stays
+ucrtbase.dll _strupr 125218 stays
+ucrtbase.dll _strupr 93792 stays
+ucrtbase.dll _strlwr 66560 becomes 66600
+ucrtbase.dll _strlwr 66736 stays
+ucrtbase.dll _strlwr 68736 stays
+ucrtbase.dll _strlwr 71840 stays
+ucrtbase.dll _strlwr 125184 stays
+ucrtbase.dll _strlwr 93760 stays
+ucrtbase.dll _strupr 66967 stays
+ucrtbase.dll _strlwr 66928 stays

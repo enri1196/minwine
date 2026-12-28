@@ -32,6 +32,7 @@ mfreadwrite 2 32
 mmdevapi 31 83
 mpr 0 0
 msi 1 39
+msvcrt 0 9
 ncrypt 0 0
 ntdll 533 5270
 ntdsapi 2 9

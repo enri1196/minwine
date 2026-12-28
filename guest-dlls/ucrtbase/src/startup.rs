@@ -12,7 +12,7 @@ use crt_text::block::Block;
 pub(crate) use crt_text::environ::*;
 use crt_text::initterm::{self, Initializer, InitializerE};
 use crt_text::invalid;
-use crt_text::lock::{Held, hold};
+use crt_text::lock::holding;
 use crt_text::math::MathErr;
 use crt_text::names::{CP_ACP, MAX_PATH, NameUnit, narrow_text, searchenv_s_at};
 use crt_text::unit::{Unit, copy_units};
@@ -553,9 +553,9 @@ impl OwnTable {
 /// A function that is run may do all of them.
 static TABLES_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
-/// Take [`TABLES_LOCK`].
-pub fn hold_tables() -> Held {
-    hold(&TABLES_LOCK)
+/// Run `f` with [`TABLES_LOCK`].
+pub fn holding_tables<R>(f: impl FnOnce() -> R) -> R {
+    holding(&TABLES_LOCK, f)
 }
 
 /// `int _initialize_onexit_table(_onexit_table_t *table)`
@@ -573,10 +573,11 @@ pub extern "C" fn _initialize_onexit_table(table: GuestPtr<OnexitTable>) -> i32 
 /// Append `f` to `table`, with the `ENOMEM` of a failure in `st` (D154). A
 /// NULL table is -1 and sets no `errno`.
 fn register_onexit_in(st: State, table: GuestPtr<OnexitTable>, f: FnPtr<Initializer>) -> i32 {
-    if table.is_null() {
-        return -1;
-    }
-    let _tables = hold_tables();
+    if table.is_null() { -1 } else { holding_tables(|| append(st, table, f)) }
+}
+
+/// [`register_onexit_in`]'s work, with the tables held.
+fn append(st: State, table: GuestPtr<OnexitTable>, f: FnPtr<Initializer>) -> i32 {
     loop {
         let now = table.read();
         if now.last != now.end {
@@ -612,21 +613,22 @@ twin! {
 /// (`exit`, `_cexit`) runs the others, and one that registers another function
 /// has it run next (native run C8, D1463).
 fn run_table(table: GuestPtr<OnexitTable>) {
-    let _tables = hold_tables();
-    loop {
-        let now = table.read();
-        if now.last.count_from(now.first) == 0 {
-            table.write(OnexitTable::EMPTY);
-            heap::release(now.first.cast());
-            return;
+    holding_tables(|| {
+        loop {
+            let now = table.read();
+            if now.last.count_from(now.first) == 0 {
+                table.write(OnexitTable::EMPTY);
+                heap::release(now.first.cast());
+                return;
+            }
+            let last = now.last.sub(1);
+            let f = last.read();
+            field!(table, OnexitTable.last).write(last);
+            if let Some(f) = f.get() {
+                f.call(());
+            }
         }
-        let last = now.last.sub(1);
-        let f = last.read();
-        field!(table, OnexitTable.last).write(last);
-        if let Some(f) = f.get() {
-            f.call(());
-        }
-    }
+    });
 }
 
 /// `int _execute_onexit_table(_onexit_table_t *table)`: see [`run_table`].

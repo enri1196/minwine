@@ -1,0 +1,514 @@
+msvcrt.dll _get_terminate at the start NULL, _get_unexpected NULL
+_fmode at the start 0
+setvbuf of 0 = -1, its size 0 (22 77)
+setvbuf of 1 = -1, its size 0 (22 77)
+setvbuf of 2 = 0, its size 2 (77 77)
+setvbuf of 3 = 0, its size 2 (77 77)
+setvbuf of 4 = 0, its size 4 (77 77)
+setvbuf of 5 = 0, its size 4 (77 77)
+setvbuf of 6 = 0, its size 6 (77 77)
+setvbuf of 7 = 0, its size 6 (77 77)
+setvbuf of 8 = 0, its size 8 (77 77)
+setvbuf of 9 = 0, its size 8 (77 77)
+setvbuf of 10 = 0, its size 10 (77 77)
+setvbuf of 11 = 0, its size 10 (77 77)
+msvcrt.dll fopen rww done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen rbw done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen wbw done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen rwt done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen rtw done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen wtw done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen abw done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen awb done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen rw+ done (22 131)
+  fputs = 0 (77 77)
+msvcrt.dll fopen ww+ done (22 131)
+  fputs = 0 (77 77)
+msvcrt.dll fopen aw+ done (22 131)
+  fputs = 0 (77 77)
+msvcrt.dll fopen r+w done (22 131)
+  fputs = 0 (77 77)
+msvcrt.dll fopen w+w done (22 131)
+  fputs = 0 (77 77)
+msvcrt.dll fopen rbwb done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen rwbw done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen wwb done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen rr NULL (22 77)
+msvcrt.dll fopen aa done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen ra done (77 77)
+  fputs = -1 (9 77)
+msvcrt.dll fopen wa done (77 77)
+  fputs = 0 (77 77)
+msvcrt.dll fopen ar NULL (22 77)
+msvcrt.dll _getdcwd in -1 NULL (34 77)
+msvcrt.dll _getdcwd in 0 NULL (34 77)
+msvcrt.dll _getdcwd in 1 NULL (34 77)
+msvcrt.dll _getdcwd in 2 NULL (34 77)
+msvcrt.dll localeconv after setlocale: another, its point another, its currency another $, the first object's now 
+  in another thread the same object
+  after LC_NUMERIC another, point ,, the one before has À
+  in C again the first object, digits 127
+  __lconv_init = 0, digits -1, localeconv the same object, digits -1, in English 2
+  and in C -1
+msvcrt.dll _wcslwr of pairs in C D801 DC28 0061 D801 DC00 0062 D801 0063 0000
+msvcrt.dll _wcsupr of pairs in C D801 DC28 0041 D801 DC00 0042 D801 0043 0000
+msvcrt.dll _wcslwr of pairs in English_United States.1252 D801 DC28 0061 D801 DC28 0062 D801 0063 0000
+msvcrt.dll _wcsupr of pairs in English_United States.1252 D801 DC00 0041 D801 DC00 0042 D801 0043 0000
+msvcrt.dll _tempnam with TMP C:\Windows, C:\Windows\System32, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\Windows, C:\Windows\System32, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\m11 none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP C:\m11 none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP C:\m11 none, C:\m11 none, abc: "\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP C:\m11 none, C:\m11 none, abc: "\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP C:\Windows, C:\m11 none, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\Windows, C:\m11 none, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:\m11 none, abc: "\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP none, C:\m11 none, abc: "\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP none, NULL, abc: "\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, NULL, abc: "\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\Windows, NULL, NULL: "C:\Windows\" + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\Windows, NULL, NULL: "C:\Windows\" + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:\Windows\, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:\Windows\, abc: "C:\Windows\"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:/Windows/, abc: "C:/Windows/"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP none, C:/Windows/, abc: "C:/Windows/"abc + digits (77 2)
+msvcrt.dll _tempnam with TMP C:\Windows\, NULL, a\b: "C:\Windows\a\" + digits and others (77 3)
+msvcrt.dll _tempnam with TMP C:\Windows\, NULL, a\b: "C:\Windows\a\" + digits and others (77 3)
+msvcrt.dll _tempnam with TMP "C:\Windows", C:\Windows\System32, abcdefghijkl: "C:\Windows\System32\"abcdefghijkl + digits (22 2)
+msvcrt.dll _tempnam with TMP "C:\Windows", C:\Windows\System32, abcdefghijkl: "C:\Windows\System32\"abcdefghijkl + digits (22 2)
+msvcrt.dll _tempnam with TMP C:\Windows;C:\, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (22 2)
+msvcrt.dll _tempnam with TMP C:\Windows;C:\, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (22 2)
+msvcrt.dll _tempnam with TMP none, , abc: "\"abc + digits (2 2)
+msvcrt.dll _tempnam with TMP none, , abc: "\"abc + digits (2 2)
+msvcrt.dll setlocale C done (77 77)
+msvcrt.dll setlocale English_United States.1252 done (77 77)
+msvcrt.dll setlocale English_United States.1252 done (77 77)
+msvcrt.dll setlocale English_United States.437 done (0 77)
+msvcrt.dll setlocale English_United States.1252 done (0 77)
+msvcrt.dll setlocale English done (0 77)
+msvcrt.dll setlocale English done (77 77)
+msvcrt.dll setlocale German done (0 77)
+msvcrt.dll setlocale C done (77 77)
+msvcrt.dll setlocale German done (77 77)
+msvcrt.dll setlocale .1252 done (0 77)
+msvcrt.dll setlocale .1252 done (77 77)
+msvcrt.dll setlocale .437 done (0 77)
+msvcrt.dll setlocale .437 done (77 77)
+msvcrt.dll setlocale nowhere NULL (77 77)
+msvcrt.dll setlocale German done (0 77)
+msvcrt.dll setlocale  done (0 77)
+msvcrt.dll setlocale  done (77 77)
+msvcrt.dll setlocale C done (77 77)
+msvcrt.dll setlocale C done (77 77)
+msvcrt.dll setlocale  done (77 77)
+msvcrt.dll setlocale LC_CTYPE=C done (77 77)
+msvcrt.dll setlocale LC_COLLATE=C;LC_CTYPE=German;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C done (0 77)
+msvcrt.dll _create_locale C done (77 77)
+msvcrt.dll _create_locale English_United States.1252 done (0 77)
+msvcrt.dll _create_locale English_United States.1252 done (77 77)
+msvcrt.dll _create_locale English_United States.437 done (0 77)
+msvcrt.dll _create_locale English_United States.1252 done (0 77)
+msvcrt.dll _create_locale English done (0 77)
+msvcrt.dll _create_locale English done (77 77)
+msvcrt.dll _create_locale German done (0 77)
+msvcrt.dll _atoi_l NULL = 0 (22 77)
+  wide = 0 (22 77)
+msvcrt.dll _atoi_l  = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll _atoi_l 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+msvcrt.dll _atoi_l -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+msvcrt.dll _atoi_l 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+msvcrt.dll _atoi_l -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+msvcrt.dll _atoi_l  +7x = 7 (0 77)
+  wide = 7 (0 77)
+msvcrt.dll _atol_l NULL = 0 (22 77)
+  wide = 0 (22 77)
+msvcrt.dll _atol_l  = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll _atol_l 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+msvcrt.dll _atol_l -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+msvcrt.dll _atol_l 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+msvcrt.dll _atol_l -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+msvcrt.dll _atol_l  +7x = 7 (0 77)
+  wide = 7 (0 77)
+msvcrt.dll atoi NULL = 0 (77 77)
+  wide = 0 (77 77)
+msvcrt.dll atoi  = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atoi 4294967296 = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atoi -4294967296 = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atoi 2147483648 = -2147483648 (0 77)
+  wide = -2147483648 (0 77)
+msvcrt.dll atoi -2147483649 = 2147483647 (0 77)
+  wide = 2147483647 (0 77)
+msvcrt.dll atoi  +7x = 7 (0 77)
+  wide = 7 (0 77)
+msvcrt.dll atol NULL = 0 (77 77)
+  wide = 0 (77 77)
+msvcrt.dll atol  = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atol 4294967296 = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atol -4294967296 = 0 (0 77)
+  wide = 0 (0 77)
+msvcrt.dll atol 2147483648 = -2147483648 (0 77)
+  wide = -2147483648 (0 77)
+msvcrt.dll atol -2147483649 = 2147483647 (0 77)
+  wide = 2147483647 (0 77)
+msvcrt.dll atol  +7x = 7 (0 77)
+  wide = 7 (0 77)
+_sprintf_p_l in 0 = -1 "#######" (34 77)
+  without positions = -1 "#######" (34 77)
+_snprintf_c in 0 = -1 " ######" (34 77)
+_swprintf_p_l in 0 = -1 2323 2323 2323 2323 2323 2323 2323 (34 77)
+_swprintf_c in 0 = -1 0000 2323 2323 2323 2323 2323 2323 (34 77)
+_sprintf_p_l in 1 = -1 " ######" (34 77)
+  without positions = -1 " ######" (34 77)
+_snprintf_c in 1 = -1 " ######" (34 77)
+_swprintf_p_l in 1 = -1 0000 2323 2323 2323 2323 2323 2323 (34 77)
+_swprintf_c in 1 = -1 0000 2323 2323 2323 2323 2323 2323 (34 77)
+_sprintf_p_l in 2 = -1 "c #####" (34 77)
+  without positions = -1 "a #####" (34 77)
+_snprintf_c in 2 = -1 " b#####" (34 77)
+_swprintf_p_l in 2 = -1 0063 0000 2323 2323 2323 2323 2323 (34 77)
+_swprintf_c in 2 = -1 0000 0062 2323 2323 2323 2323 2323 (34 77)
+_sprintf_p_l in 3 = -1 "cd ####" (34 77)
+  without positions = -1 "ab ####" (34 77)
+_snprintf_c in 3 = -1 " bc####" (34 77)
+_swprintf_p_l in 3 = -1 0063 0064 0000 2323 2323 2323 2323 (34 77)
+_swprintf_c in 3 = -1 0000 0062 0063 2323 2323 2323 2323 (34 77)
+_sprintf_p_l in 4 = -1 "cda ###" (34 77)
+  without positions = -1 "abc ###" (34 77)
+_snprintf_c in 4 = -1 " bcd###" (34 77)
+_swprintf_p_l in 4 = -1 0063 0064 0061 0000 2323 2323 2323 (34 77)
+_swprintf_c in 4 = -1 0000 0062 0063 0064 2323 2323 2323 (34 77)
+_sprintf_p_l in 5 = 4 "cdab ##" (0 77)
+  without positions = 4 "abcd ##" (0 77)
+_snprintf_c in 5 = 4 "abcd ##" (77 77)
+_swprintf_p_l in 5 = 4 0063 0064 0061 0062 0000 2323 2323 (0 77)
+_swprintf_c in 5 = 4 0061 0062 0063 0064 0000 2323 2323 (77 77)
+_sprintf_p_l in 6 = 4 "cdab ##" (0 77)
+  without positions = 4 "abcd ##" (0 77)
+_snprintf_c in 6 = 4 "abcd ##" (77 77)
+_swprintf_p_l in 6 = 4 0063 0064 0061 0062 0000 2323 2323 (0 77)
+_swprintf_c in 6 = 4 0061 0062 0063 0064 0000 2323 2323 (77 77)
+_sprintf_p_l %2$s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %1$s%s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %s%1$s = -1 "ab#######" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %1$s%3$s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %0$s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %100$s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %101$s = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %1$% = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %1$ = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %1$s%1$s = 4 "abab ####" (0 77)
+  its length 4 (0 77)
+_sprintf_p_l %1$n = -1 "#########" (22 77)
+  its length -1 (22 77)
+_sprintf_p_l %2$.3s%1$s = 5 "cdeab ###" (0 77)
+  its length 5 (0 77)
+_sprintf_p_l one argument as two types fails (22 77)
+_sprintf_p_l width of another argument = 5 "   ab ###" (0 77)
+_sprintf_p_l precision of another argument = 2 "ab ######" (0 77)
+sscanf %n of nothing = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %n of 12 = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %hn of nothing = 0 0 0 35 35 35 35 35 35 35 (77 77)
+sscanf %hn of 12 = 0 0 0 35 35 35 35 35 35 35 (77 77)
+sscanf %hhn of nothing = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %hhn of 12 = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %ln of nothing = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %ln of 12 = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf %lln of nothing = 0 0 0 0 0 0 0 0 0 35 (77 77)
+sscanf %lln of 12 = 0 0 0 0 0 0 0 0 0 35 (77 77)
+sscanf %I64n of nothing = 0 0 0 0 0 0 0 0 0 35 (77 77)
+sscanf %I64n of 12 = 0 0 0 0 0 0 0 0 0 35 (77 77)
+sscanf %*n of nothing = 0 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf %*n of 12 = 0 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf %d%n of nothing = -1 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf %d%n of 12 = 1 2 0 0 0 35 35 35 35 12 (77 77)
+sscanf %d%hn of nothing = -1 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf %d%hn of 12 = 1 35 35 35 35 35 35 35 35 12 (77 77)
+sscanf %d%lln of nothing = -1 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf %d%lln of 12 = 1 35 35 35 35 35 35 35 35 12 (77 77)
+sscanf  %n of nothing = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf  %n of 12 = 0 0 0 0 0 35 35 35 35 35 (77 77)
+sscanf x%n of nothing = -1 35 35 35 35 35 35 35 35 35 (77 77)
+sscanf x%n of 12 = 0 35 35 35 35 35 35 35 35 35 (77 77)
+sprintf %020a = 20 00000000x1.#INF00p+0
+sprintf %020a = 20 -0000000x1.800000p+0
+sprintf %020a = 20 00000000x1.#QNAN0p+0
+sprintf %-20a| = 21 0x1.#INF00p+0       |
+sprintf %-20a| = 21 -0x1.800000p+0      |
+sprintf %-20a| = 21 0x1.#QNAN0p+0       |
+sprintf %+a = 14 +0x1.#INF00p+0
+sprintf %+a = 14 -0x1.800000p+0
+sprintf %+a = 14 +0x1.#QNAN0p+0
+sprintf %#a = 13 0x1.#INF00p+0
+sprintf %#a = 14 -0x1.800000p+0
+sprintf %#a = 13 0x1.#QNAN0p+0
+sprintf %020.3a = 20 00000000000x1.#IOp+0
+sprintf %020.3a = 20 -0000000000x1.800p+0
+sprintf %020.3a = 20 00000000000x1.#QOp+0
+sprintf %020f = 20 0000000000001.#INF00
+sprintf %020f = 20 -000000000001.500000
+sprintf %020f = 20 0000000000001.#QNAN0
+sprintf %020e = 20 00000001.#INF00e+000
+sprintf %020e = 20 -0000001.500000e+000
+sprintf %020e = 20 00000001.#QNAN0e+000
+sprintf %020g = 20 000000000000001.#INF
+sprintf %020g = 20 -00000000000000001.5
+sprintf %020g = 20 00000000000001.#QNAN
+sprintf %+020f = 20 +000000000001.#INF00
+sprintf %+020f = 20 -000000000001.500000
+sprintf %+020f = 20 +000000000001.#QNAN0
+sprintf % 020a = 20  0000000x1.#INF00p+0
+sprintf % 020a = 20 -0000000x1.800000p+0
+sprintf % 020a = 20  0000000x1.#QNAN0p+0
+sprintf %.0a = 6 0x1p+0
+sprintf %.0a = 7 -0x1p+0
+sprintf %.0a = 6 0x1p+0
+sprintf %#.0a = 7 0x1.p+0
+sprintf %#.0a = 8 -0x1.p+0
+sprintf %#.0a = 7 0x1.p+0
+sprintf %20.15a = 22 0x1.#INF00000000000p+0
+sprintf %20.15a = 23 -0x1.800000000000000p+0
+sprintf %20.15a = 22 0x1.#QNAN0000000000p+0
+msvcrt.dll L0  ends with -1073741819
+msvcrt.dll L8 = 4 "ABÄ #" (77 77)
+  ends with 3
+msvcrt.dll L1  ends with -1073741819
+msvcrt.dll L9 = 0 "#####" (77 77)
+  ends with 3
+msvcrt.dll L2  ends with -1073741819
+msvcrt.dll L10 = 0 "#####" (77 77)
+  ends with 3
+msvcrt.dll L3  ends with -1073741819
+msvcrt.dll L11 = 4 "ABÄ #" (77 77)
+  ends with 3
+msvcrt.dll L4  ends with -1073741819
+msvcrt.dll L12 = 4 "ABÄ #" (77 77)
+  ends with 3
+msvcrt.dll L5  ends with -1073741819
+msvcrt.dll L13 = 0 "#####" (77 77)
+  ends with 3
+msvcrt.dll R0 done
+  ends with 3
+msvcrt.dll R1 done
+  ends with 3
+msvcrt.dll R2 done
+  ends with 3
+msvcrt.dll R3  ends with -1073741819
+msvcrt.dll E0msvcrt.dll _cexit:
+  atexit in another thread waits
+  registered
+  _cexit is done
+  the late one runs
+  ends with 6
+msvcrt.dll E1msvcrt.dll exit:
+  atexit in another thread waits
+  registered
+  ends with 5
+msvcrt.dll S0msvcrt.dll beside a stream that waits for input: fflush(NULL) waits, fopen waits, after it all end
+  ends with 4
+ucrtbase.dll _get_terminate at the start a function, abort, _get_unexpected a function
+ucrtbase.dll fopen rww NULL (22 77)
+ucrtbase.dll fopen rbw NULL (22 77)
+ucrtbase.dll fopen wbw NULL (22 77)
+ucrtbase.dll fopen rwt NULL (22 77)
+ucrtbase.dll fopen rtw NULL (22 77)
+ucrtbase.dll fopen wtw NULL (22 77)
+ucrtbase.dll fopen abw NULL (22 77)
+ucrtbase.dll fopen awb NULL (22 77)
+ucrtbase.dll fopen rw+ NULL (22 77)
+ucrtbase.dll fopen ww+ NULL (22 77)
+ucrtbase.dll fopen aw+ NULL (22 77)
+ucrtbase.dll fopen r+w NULL (22 77)
+ucrtbase.dll fopen w+w NULL (22 77)
+ucrtbase.dll fopen rbwb NULL (22 77)
+ucrtbase.dll fopen rwbw NULL (22 77)
+ucrtbase.dll fopen wwb NULL (22 77)
+ucrtbase.dll fopen rr NULL (22 77)
+ucrtbase.dll fopen aa NULL (22 77)
+ucrtbase.dll fopen ra NULL (22 77)
+ucrtbase.dll fopen wa NULL (22 77)
+ucrtbase.dll fopen ar NULL (22 77)
+ucrtbase.dll _getdcwd in -1 NULL (22 77)
+ucrtbase.dll _getdcwd in 0 NULL (22 77)
+ucrtbase.dll _getdcwd in 1 NULL (34 77)
+ucrtbase.dll _getdcwd in 2 NULL (34 77)
+ucrtbase.dll localeconv after setlocale: another, its point another, its currency another $, the first object's now 
+  in another thread the same object
+  after LC_NUMERIC another, point ,, the one before has la€aaä
+  in C again the first object, digits 127
+  a thread's own locale: another thread has another, currency |$
+ucrtbase.dll _wcslwr of pairs in C D801 DC28 0061 D801 DC00 0062 D801 0063 0000
+ucrtbase.dll _wcsupr of pairs in C D801 DC28 0041 D801 DC00 0042 D801 0043 0000
+ucrtbase.dll _wcslwr of pairs in English_United States.1252 D801 DC28 0061 D801 DC28 0062 D801 0063 0000
+ucrtbase.dll _wcsupr of pairs in English_United States.1252 D801 DC00 0041 D801 DC00 0042 D801 0043 0000
+ucrtbase.dll _tempnam with TMP C:\Windows, C:\Windows\System32, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\Windows, C:\Windows\System32, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\m11 none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP C:\m11 none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP C:\m11 none, C:\m11 none, abc: "\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP C:\m11 none, C:\m11 none, abc: "\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP C:\Windows, C:\m11 none, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\Windows, C:\m11 none, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:\m11 none, abc: "\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP none, C:\m11 none, abc: "\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP none, NULL, abc: "\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, NULL, abc: "\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\Windows, NULL, NULL: "C:\Windows\" + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\Windows, NULL, NULL: "C:\Windows\" + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:\Windows\, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:\Windows\, abc: "C:\Windows\"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:/Windows/, abc: "C:/Windows/"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP none, C:/Windows/, abc: "C:/Windows/"abc + digits (77 2)
+ucrtbase.dll _tempnam with TMP C:\Windows\, NULL, a\b: "C:\Windows\a\" + digits and others (77 3)
+ucrtbase.dll _tempnam with TMP C:\Windows\, NULL, a\b: "C:\Windows\a\" + digits and others (77 3)
+ucrtbase.dll _tempnam with TMP "C:\Windows", C:\Windows\System32, abcdefghijkl: "C:\Windows\"abcdefghijkl + digits (22 2)
+ucrtbase.dll _tempnam with TMP "C:\Windows", C:\Windows\System32, abcdefghijkl: "C:\Windows\"abcdefghijkl + digits (22 2)
+ucrtbase.dll _tempnam with TMP C:\Windows;C:\, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (22 2)
+ucrtbase.dll _tempnam with TMP C:\Windows;C:\, C:\Windows\System32, abc: "C:\Windows\System32\"abc + digits (22 2)
+ucrtbase.dll _tempnam with TMP none, , abc: "\"abc + digits (2 2)
+ucrtbase.dll _tempnam with TMP none, , abc: "\"abc + digits (2 2)
+ucrtbase.dll setlocale C done (77 77)
+ucrtbase.dll setlocale English_United States.1252 done (77 77)
+ucrtbase.dll setlocale English_United States.1252 done (77 77)
+ucrtbase.dll setlocale English_United States.437 done (77 77)
+ucrtbase.dll setlocale English_United States.1252 done (77 77)
+ucrtbase.dll setlocale English done (77 77)
+ucrtbase.dll setlocale English done (77 77)
+ucrtbase.dll setlocale German done (77 77)
+ucrtbase.dll setlocale C done (77 77)
+ucrtbase.dll setlocale German done (77 77)
+ucrtbase.dll setlocale .1252 done (77 77)
+ucrtbase.dll setlocale .1252 done (77 77)
+ucrtbase.dll setlocale .437 done (77 77)
+ucrtbase.dll setlocale .437 done (77 77)
+ucrtbase.dll setlocale nowhere NULL (77 77)
+ucrtbase.dll setlocale German done (77 77)
+ucrtbase.dll setlocale  done (77 77)
+ucrtbase.dll setlocale  done (77 77)
+ucrtbase.dll setlocale C done (77 77)
+ucrtbase.dll setlocale C done (77 77)
+ucrtbase.dll setlocale  done (77 77)
+ucrtbase.dll setlocale LC_CTYPE=C done (77 77)
+ucrtbase.dll setlocale LC_COLLATE=C;LC_CTYPE=German;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C done (77 77)
+ucrtbase.dll _create_locale C done (77 77)
+ucrtbase.dll _create_locale English_United States.1252 done (77 77)
+ucrtbase.dll _create_locale English_United States.1252 done (77 77)
+ucrtbase.dll _create_locale English_United States.437 done (77 77)
+ucrtbase.dll _create_locale English_United States.1252 done (77 77)
+ucrtbase.dll _create_locale English done (77 77)
+ucrtbase.dll _create_locale English done (77 77)
+ucrtbase.dll _create_locale German done (77 77)
+ucrtbase.dll _atoi_l NULL = 0 (22 77)
+  wide = 0 (22 77)
+ucrtbase.dll _atoi_l  = 0 (77 77)
+  wide = 0 (77 77)
+ucrtbase.dll _atoi_l 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll _atoi_l -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll _atoi_l 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll _atoi_l -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll _atoi_l  +7x = 7 (77 77)
+  wide = 7 (77 77)
+ucrtbase.dll _atol_l NULL = 0 (22 77)
+  wide = 0 (22 77)
+ucrtbase.dll _atol_l  = 0 (77 77)
+  wide = 0 (77 77)
+ucrtbase.dll _atol_l 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll _atol_l -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll _atol_l 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll _atol_l -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll _atol_l  +7x = 7 (77 77)
+  wide = 7 (77 77)
+ucrtbase.dll atoi NULL = 0 (22 77)
+  wide = 0 (22 77)
+ucrtbase.dll atoi  = 0 (77 77)
+  wide = 0 (77 77)
+ucrtbase.dll atoi 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll atoi -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll atoi 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll atoi -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll atoi  +7x = 7 (77 77)
+  wide = 7 (77 77)
+ucrtbase.dll atol NULL = 0 (22 77)
+  wide = 0 (22 77)
+ucrtbase.dll atol  = 0 (77 77)
+  wide = 0 (77 77)
+ucrtbase.dll atol 4294967296 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll atol -4294967296 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll atol 2147483648 = 2147483647 (34 77)
+  wide = 2147483647 (34 77)
+ucrtbase.dll atol -2147483649 = -2147483648 (34 77)
+  wide = -2147483648 (34 77)
+ucrtbase.dll atol  +7x = 7 (77 77)
+  wide = 7 (77 77)
+ucrtbase.dll R0 done
+  ends with 3
+ucrtbase.dll R1 done
+  ends with 3
+ucrtbase.dll R2 done
+  ends with 3
+ucrtbase.dll R3  ends with -1073741819
+ucrtbase.dll E0ucrtbase.dll _cexit:
+  atexit in another thread waits
+  registered
+  _cexit is done
+  the late one runs
+  ends with 6
+ucrtbase.dll E1ucrtbase.dll exit:
+  atexit in another thread waits
+  registered
+  ends with 5
+ucrtbase.dll S0ucrtbase.dll beside a stream that waits for input: fflush(NULL) ends, fopen ends, after it all end
+  ends with 4

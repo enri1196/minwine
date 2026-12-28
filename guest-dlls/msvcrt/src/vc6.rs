@@ -7,16 +7,19 @@
 
 use core::sync::atomic::AtomicI32;
 
+use guest_common::atomic::variable;
+use guest_common::ptr::GuestPtr;
+
 /// `int *__p__fmode(void)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__fmode() -> u64 {
-    crate::lowio::_fmode.as_ptr() as u64
+pub extern "C" fn __p__fmode() -> GuestPtr<i32> {
+    variable(&crate::lowio::_fmode)
 }
 
 /// `int *__p__commode(void)`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __p__commode() -> u64 {
-    crate::startup::_commode.as_ptr() as u64
+pub extern "C" fn __p__commode() -> GuestPtr<i32> {
+    variable(&crate::startup::_commode)
 }
 
 /// `_adjust_fdiv` (`int`): whether the processor has the Pentium's FDIV

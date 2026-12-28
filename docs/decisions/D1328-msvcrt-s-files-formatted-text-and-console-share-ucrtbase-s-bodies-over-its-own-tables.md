@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1418
+- **Amended by:** D1418, D1464
 - **Superseded by:** —
 
 msvcrt exports 270 more names in both widths: the printf and scanf families,

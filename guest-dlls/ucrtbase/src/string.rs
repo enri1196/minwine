@@ -22,7 +22,7 @@ pub(crate) use crt_text::string::*;
 use crt_text::unit::{clear_units, copy_units};
 
 use crate::errno::{self, State};
-use crate::ptr::{cstr, span, strlen};
+use crate::ptr::{cstr, span};
 
 /// The tables of `__pctype_func`, indexed from -128 to 255 as UCRT's, both from
 /// [`narrow_at`]'s classes, by locale ([`table_of`]). Entry -1 (EOF) and the negative
@@ -308,8 +308,7 @@ pub extern "C" fn __strncnt(s: GuestPtr<u8>, count: usize) -> usize {
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    copy_units(dst, src, strlen(src) + 1);
-    dst
+    crt_text::string::strcpy(dst, src)
 }
 
 /// `char *strncpy(char *dst, const char *src, size_t n)`: pads with NULs.
@@ -324,8 +323,7 @@ pub extern "C" fn strncpy(dst: GuestPtr<u8>, src: GuestPtr<u8>, n: usize) -> Gue
 /// `char *strcat(char *dst, const char *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strcat(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
-    strcpy(dst.add(strlen(dst)), src);
-    dst
+    crt_text::string::strcat(dst, src)
 }
 
 /// `char *strncat(char *dst, const char *src, size_t n)`
@@ -626,8 +624,7 @@ twin! {
 /// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscpy(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
-    crt_text::unit::copy_units(dst, src, wlen(src) + 1);
-    dst
+    crt_text::string::wcscpy(dst, src)
 }
 
 /// `wchar_t *wcsncpy(wchar_t *dst, const wchar_t *src, size_t n)`

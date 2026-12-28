@@ -86,7 +86,8 @@ impl Slot {
                 return None;
             }
             let handle = self.handle.load();
-            if self.flags() == flags {
+            // Both again: a new file may have the same flags.
+            if self.flags() == flags && self.handle.load() == handle {
                 return Some((FileHandle::of(handle), flags));
             }
         }
