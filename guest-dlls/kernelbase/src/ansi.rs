@@ -32,8 +32,16 @@ pub fn decode(src: u64, n: usize, f: impl FnMut(u16)) {
 
 /// [`decode`] in UTF-8 (`utf8`) or code page 1252, whatever the process's
 /// ANSI code page is.
-pub fn decode_as(utf8: bool, src: u64, n: usize, mut f: impl FnMut(u16)) {
-    let bytes = ptr::bytes(src, n);
+pub fn decode_as(utf8: bool, src: u64, n: usize, f: impl FnMut(u16)) {
+    widen_as(utf8, ptr::bytes(src, n), f)
+}
+
+/// [`decode`] of bytes of our own.
+pub fn widen(bytes: &[u8], f: impl FnMut(u16)) {
+    widen_as(utf8(), bytes, f)
+}
+
+fn widen_as(utf8: bool, bytes: &[u8], mut f: impl FnMut(u16)) {
     if !utf8 {
         bytes.iter().for_each(|&b| f(cp1252::to_unicode(b)));
         return;

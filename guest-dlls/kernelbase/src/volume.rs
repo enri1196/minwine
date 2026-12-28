@@ -1,16 +1,19 @@
 //! The C:/Z: drives (D97), with the existing virtual volume information (D58):
 //! the logical drives, volume information and volume paths.
 
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u32, write_u64};
+use nt_types::NtStatus;
 use nt_types::abi::Overlapped;
-use nt_types::file::fs_class;
+use nt_types::file::{device, fs_class, fsctl};
 
+use crate::answer::*;
 use crate::base::{self, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
 use crate::dosdev;
 use crate::fileops::volume_handle;
+use crate::handle::FileHandle;
 use crate::imports;
 use crate::imports::ProcessHeap;
+use crate::io::{self, Control};
 use alloc::vec::Vec;
 use nt_types::{Ptr, SPtr};
 
@@ -30,7 +33,7 @@ pub(crate) fn full_size(root: u64) -> Result<[u64; 4], u32> {
 }
 
 fn with_volume<R>(root: u64, f: impl FnOnce(u64) -> Result<R, u32>) -> Result<R, u32> {
-    let h = volume_handle(root)?;
+    let h = volume_handle(GuestPtr::new(root)).map_err(|status| status.to_raw())?.into_handle().wide();
     let r = f(h);
     base::close(h);
     r
@@ -151,7 +154,7 @@ pub extern "system" fn GetDriveTypeW(root: Ptr) -> u32 {
     } else if !ends_with_separator(path) {
         return DRIVE_NO_ROOT_DIR;
     }
-    if volume_handle(root).map(base::close).is_ok() { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
+    if volume_handle(GuestPtr::new(root)).is_ok() { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
 }
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
@@ -303,7 +306,7 @@ fn information_of_root(root: u64, to: &Wanted, ansi: bool) -> Result<(), u32> {
     if root != 0 && !ends_with_separator(given) {
         return Err(if given.is_empty() { err::PATH_NOT_FOUND } else { err::INVALID_NAME });
     }
-    let h = volume_handle(root).map_err(dos)?;
+    let h = volume_handle(GuestPtr::new(root)).map_err(|status| dos(status.to_raw()))?.into_handle().wide();
     let r = if root == 0 || is_root(root) { information(h, to, ansi) } else { Err(err::DIR_NOT_ROOT) };
     base::close(h);
     r
@@ -537,50 +540,26 @@ pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: Ptr, out: Ptr, siz
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DeviceIoControl(
-    device: SPtr,
+    device: FileHandle,
     code: u32,
-    input: Ptr,
-    in_len: u32,
-    output: Ptr,
-    out_len: u32,
-    returned: Ptr,
-    overlapped: Ptr,
+    input: GuestPtr<u8>,
+    input_len: u32,
+    output: GuestPtr<u8>,
+    output_len: u32,
+    returned: GuestPtr<u32>,
+    ov: GuestPtr<Overlapped>,
 ) -> u32 {
-    let device = nt_types::wide_s(device);
-    let input = nt_types::wide(input);
-    let output = nt_types::wide(output);
-    let returned = nt_types::wide(returned);
-    let overlapped = nt_types::wide(overlapped);
-    use crate::file::{STATUS_PENDING, settle, unwritten};
-    const ERROR_IO_PENDING: u32 = 997;
-    let control = match code >> 16 {
-        nt_types::file::fsctl::DEVICE_FILE_SYSTEM => imports::NtFsControlFile,
-        nt_types::file::device::SERIAL_PORT => imports::NtDeviceIoControlFile,
-        _ => return fail(err::INVALID_PARAMETER),
-    };
-    let not_error = |s: u32| s >> 30 != 3;
-    if overlapped != 0 {
-        let o = GuestPtr::<Overlapped>::new(overlapped);
-        let event = field!(o, Overlapped.event).read();
-        let ctx = if event & 1 != 0 { 0 } else { overlapped };
-        field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
-        let s = control(device, nt_types::wide(event), 0, ctx, overlapped, code, input, in_len, output, out_len);
-        if s == STATUS_PENDING {
-            return fail(ERROR_IO_PENDING);
-        }
-        if returned != 0 && not_error(s) {
-            write_u32(returned, field!(o, Overlapped.internal_high).read() as u32);
-        }
-        return bool_of(s);
+    if !matches!(code >> 16, fsctl::DEVICE_FILE_SYSTEM | device::SERIAL_PORT) {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    let mut iosb = unwritten();
-    let mut s = control(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
-    if s == STATUS_PENDING {
-        // An asynchronous handle with no OVERLAPPED.
-        s = settle(device, &mut iosb);
+    let (input, output) = (GuestSlice::new(input, input_len as usize), GuestSlice::new(output, output_len as usize));
+    let control = Control { file: device, code, input, output };
+    let (status, bytes) = if ov.is_null() { control.wait() } else { (control.begin(ov), 0) };
+    if status == NtStatus::PENDING {
+        return boolean(Err(IO_PENDING));
     }
-    if returned != 0 && not_error(s) {
-        write_u32(returned, nt_types::wide(iosb.information) as u32);
+    if !returned.is_null() && !status.is_error() {
+        returned.write(if ov.is_null() { bytes } else { io::count(ov) });
     }
-    bool_of(s)
+    boolean(check(status))
 }

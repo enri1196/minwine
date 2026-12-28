@@ -1,7 +1,10 @@
 //! Version-file APIs (D181): raw PE reads, never load/execute the target.
+use crate::answer::*;
 use crate::base::{self, Wide, err};
+use crate::file;
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::{file, process};
+use crate::owned::File;
+use crate::text::{Bytes, Text, zeroed};
 use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32};
 use nt_types::Ptr;
@@ -19,62 +22,19 @@ pub(crate) fn read_whole(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> 
 /// drive) is looked for in the standard search order and is
 /// `ERROR_FILE_NOT_FOUND` when no directory has it (D902); any other name,
 /// and every name without `search`, is opened as it is.
-fn with_file<T>(name: u64, flags: u32, search: bool, f: impl FnOnce(u64) -> Option<T>) -> Option<T> {
-    if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return None;
-    }
-    let found = if search && rtl::path::is_bare_name(ptr::wide_str(GuestPtr::new(name)).iter()) {
-        let Some(b) = HeapBlock::new(2 * 32800) else {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            return None;
+fn with_file<T>(name: u64, flags: u32, search: bool, f: impl FnOnce(&File) -> R<T>) -> Option<T> {
+    let find = || {
+        let name =
+            Text::optional(GuestPtr::<u16>::new(name))?.filter(|name| !name.units().is_empty() && flags & !7 == 0);
+        let name = name.ok_or(Win32::INVALID_PARAMETER)?;
+        let found = if search && rtl::path::is_bare_name(name.units().iter().copied()) {
+            crate::search::standard(name.units())?
+        } else {
+            name
         };
-        let n = crate::fileops::search_standard(name, 32800, b.addr());
-        if n == 0 || n >= 32800 {
-            base::set_error(err::FILE_NOT_FOUND);
-            return None;
-        }
-        Some(b)
-    } else {
-        None
+        f(&file::open_to_read(found.ptr())?)
     };
-    let name = found.as_ref().map_or(name, |b| b.addr());
-    let h = file::CreateFileW(nt_types::narrow(name), 0x80000000, 7, 0, 3, 0, 0);
-    if h == u64::MAX {
-        return None;
-    }
-    let result = f(h);
-    let e = ptr::last_error();
-    process::CloseHandle(nt_types::narrow(h));
-    base::set_error(e);
-    result
-}
-
-/// Fill `buf` from offset `at` of the file `h`; a short read is
-/// `ERROR_HANDLE_EOF` (38).
-fn read_at(h: u64, at: u64, buf: &mut [u8]) -> Option<()> {
-    if buf.is_empty() {
-        return Some(());
-    }
-    if file::SetFilePointerEx(nt_types::narrow(h), at as i64, 0, 0) == 0 {
-        return None;
-    }
-    let mut read = 0u32;
-    if file::ReadFile(
-        nt_types::narrow(h),
-        nt_types::narrow(buf.as_mut_ptr() as u64),
-        buf.len() as u32,
-        nt_types::narrow(addr_of(&mut read)),
-        0,
-    ) == 0
-    {
-        return None;
-    }
-    if read as usize != buf.len() {
-        base::set_error(38);
-        return None;
-    }
-    Some(())
+    find().map_err(set_last).ok()
 }
 
 /// The first bytes of an image read for its headers, and the most read
@@ -96,46 +56,35 @@ const RESOURCE_MAX: u32 = 256 * 1024 * 1024;
 /// file.
 fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     with_file(name, flags, true, |h| {
-        let mut len = 0u64;
-        if file::GetFileSizeEx(nt_types::narrow(h), nt_types::narrow(addr_of(&mut len))) == 0 {
-            return None;
-        }
-        let zeros = |n: usize| {
-            let b = base::zeros::<u8>(n);
-            if b.is_none() {
-                base::set_error(err::NOT_ENOUGH_MEMORY);
-            }
-            b
-        };
+        let len = file::size(h.handle())?;
         let mut want = HEAD;
         loop {
             let n = len.min(want) as usize;
-            let mut head = zeros(n)?;
-            read_at(h, 0, &mut head)?;
+            let mut head = zeroed(n)?;
+            file::read_at(h, 0, &mut head)?;
             let r = match resource_file::resource_ranges(&head) {
                 Err(resource_file::PeError::Truncated) if (n as u64) < len && want < HEAD_MAX => {
                     want = HEAD_MAX;
                     continue;
                 }
-                Err(_) => return Some(head),
+                Err(_) => return Ok(head),
                 Ok(r) => r,
             };
             let Some(s) = r.section else {
                 head.truncate(r.headers);
-                return Some(head);
+                return Ok(head);
             };
             if s.size > RESOURCE_MAX {
-                base::set_error(err::NOT_ENOUGH_MEMORY);
-                return None;
+                return Err(Win32::NOT_ENOUGH_MEMORY);
             }
             // The data the file has; a section cut short stays short, and
             // the lookup fails on it as on the whole file.
             let data = len.saturating_sub(u64::from(s.offset)).min(u64::from(s.size)) as usize;
-            let mut b = zeros(r.headers + data)?;
+            let mut b: Bytes = zeroed(r.headers + data)?;
             b[..r.headers].copy_from_slice(&head[..r.headers]);
-            read_at(h, u64::from(s.offset), &mut b[r.headers..])?;
+            file::read_at(h, u64::from(s.offset), &mut b[r.headers..])?;
             b[s.pointer_at..s.pointer_at + 4].copy_from_slice(&(r.headers as u32).to_le_bytes());
-            return Some(b);
+            return Ok(b);
         }
     })
 }
@@ -145,39 +94,15 @@ fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
 /// No search: `CreateActCtx` (D315) and `GetFileMUIInfo` open the name as
 /// given.
 fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
-    with_file(name, flags, false, |h| {
-        let mut len = 0u64;
-        if file::GetFileSizeEx(nt_types::narrow(h), nt_types::narrow(addr_of(&mut len))) == 0 {
-            return None;
-        }
+    with_file(name, flags, false, |file| {
+        let len = file::size(file.handle())?;
         // An explicit implementation limit, not a Windows file-size limit.
         if len > 256 * 1024 * 1024 {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            return None;
+            return Err(Win32::NOT_ENOUGH_MEMORY);
         }
-        // At least one byte, so an empty file's `ReadFile` still gets a heap
-        // address.
-        let Some(mut b) = base::zeros::<u8>(len.max(1) as usize) else {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            return None;
-        };
-        b.truncate(len as usize);
-        let mut read = 0u32;
-        if file::ReadFile(
-            nt_types::narrow(h),
-            nt_types::narrow(b.as_mut_ptr() as u64),
-            len as u32,
-            nt_types::narrow(addr_of(&mut read)),
-            0,
-        ) == 0
-        {
-            return None;
-        }
-        if read as u64 != len {
-            base::set_error(38);
-            return None;
-        }
-        Some(b)
+        let mut bytes = zeroed(len as usize)?;
+        file::read_at(file, 0, &mut bytes)?;
+        Ok(bytes)
     })
 }
 /// `f` of the file's `VS_VERSIONINFO` block (its `wLength` bytes), or
@@ -392,7 +317,7 @@ fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64,
     ptr::copy(path.addr(), app, 2 * n as u64);
     GuestPtr::<u16>::new(path.addr()).add(n).write(92);
     ptr::copy(path.addr() + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
-    let exists = crate::fileops::GetFileAttributesW(nt_types::narrow(path.addr())) != u32::MAX;
+    let exists = crate::fileops::GetFileAttributesW(GuestPtr::new(path.addr())) != u32::MAX;
     let empty = [0u16];
     let cp = if exists { app } else { empty.as_ptr() as u64 };
     let cc = read_u32(cur_len);

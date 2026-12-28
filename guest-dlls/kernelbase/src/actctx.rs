@@ -8,9 +8,11 @@ use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, installed, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW, Peb, Win32FindDataW};
+use nt_types::abi::{ActCtxA, ActCtxW, Peb};
+use nt_types::file::info_class as ic;
 
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
+use crate::find::Files;
 use crate::imports::{self, HeapBlock, ProcessHeap};
 use alloc::vec::Vec;
 use nt_types::{Ptr, SPtr};
@@ -103,30 +105,20 @@ struct Installed;
 
 impl installed::Store for Installed {
     fn list(&mut self, prefix: &str, f: &mut dyn FnMut(&str)) {
-        let mut path = [0u8; PATH];
-        let mut pattern = [0u16; PATH];
-        for (d, u) in pattern[..PATH - 1]
-            .iter_mut()
-            .zip(joined(&mut path, store::DIR, prefix).encode_utf16().chain([u16::from(b'*')]))
-        {
-            *d = u;
-        }
-        let Some(data) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return };
-        let name = field!(GuestPtr::<Win32FindDataW>::new(data.addr()), Win32FindDataW.file_name).addr();
-        let to = nt_types::narrow(data.addr());
-        let find = crate::find::FindFirstFileW(nt_types::narrow(addr_of(&mut pattern)), to);
-        if find == base::INVALID_HANDLE_VALUE {
-            return;
-        }
+        let (mut path, mut pattern) = ([0u8; PATH], [0u16; PATH]);
+        let units = joined(&mut path, store::DIR, prefix).encode_utf16().chain([u16::from(b'*')]);
+        let length = pattern.iter_mut().zip(units).map(|(to, unit)| *to = unit).count();
+        let class = ic::FILE_FULL_DIRECTORY_INFORMATION;
+        let Ok((mut files, mut file)) = Files::new(&pattern[..length], class) else { return };
         loop {
             let mut text = [0u8; PATH];
-            let n = utf8_of(name, &mut text);
+            let n = utf8(file.name().iter().copied(), &mut text);
             f(as_str(&text[..n]));
-            if crate::find::FindNextFileW(nt_types::narrow(find), to) == 0 {
-                break;
-            }
+            file = match files.next() {
+                Ok(next) => next,
+                Err(_) => return,
+            };
         }
-        crate::find::FindClose(nt_types::narrow(find));
     }
 
     fn text(&mut self, name: &str, f: &mut dyn FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
@@ -277,7 +269,11 @@ impl Source for GuestSource {
 
 /// A NUL-terminated wide string as UTF-8 in `out`.
 fn utf8_of(w: u64, out: &mut [u8; PATH]) -> usize {
-    let units = ptr::wide_str(GuestPtr::new(w)).iter();
+    utf8(ptr::wide_str(GuestPtr::new(w)).iter(), out)
+}
+
+/// `units` as UTF-8 in `out`, as much as it has room for.
+fn utf8(units: impl Iterator<Item = u16>, out: &mut [u8; PATH]) -> usize {
     let mut k = 0;
     for c in char::decode_utf16(units) {
         let mut t = [0u8; 4];
@@ -315,7 +311,12 @@ fn create(actctx: u64) -> Result<u64, u32> {
     // The full path of the source, and its directory for private
     // assemblies (or lpAssemblyDirectory).
     let full = HeapBlock::new(2 * 32768).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let n = crate::fileops::GetFullPathNameW(source, 32768, nt_types::narrow(full.addr()), 0);
+    let n = crate::fileops::GetFullPathNameW(
+        GuestPtr::new(nt_types::wide(source)),
+        32768,
+        GuestPtr::new(full.addr()),
+        GuestPtr::null(),
+    );
     if n == 0 || n >= 32768 {
         return Err(ptr::last_error());
     }

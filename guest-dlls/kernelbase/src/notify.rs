@@ -1,93 +1,81 @@
-//! Directory change notifications (M9 Task 16, D297):
+//! Directory change notifications (M9 Task 16, D297, D1444):
 //! `ReadDirectoryChangesW`/`ExW` and the change-notification handles of
 //! `FindFirstChangeNotification`, over `NtNotifyChangeDirectoryFileEx`.
 
 use core::sync::atomic::AtomicU64;
 
-use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, write_u32};
 use nt_types::NtStatus;
-use nt_types::abi::Overlapped;
-use nt_types::file::{access as acc, notify as n, options as opt};
+use nt_types::abi::{IoStatusBlock, Overlapped};
+use nt_types::file::{access as acc, disposition, notify as n, options as opt, share};
 
-use crate::base::{
-    self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, err,
-};
-use crate::file::{STATUS_PENDING, io_completion, nt_is_error, settle, unwritten};
-use crate::imports;
-use nt_types::{Ptr, SPtr};
+use crate::answer::*;
+use crate::handle::{FileHandle, Handle};
+use crate::io;
+use crate::nt::{self, Completion, IoApc, IoContext, OBJ_CASE_INSENSITIVE, imports as ntdll};
+use crate::ptr::{FnPtr, GuestPtr, GuestSlice, start_of};
+use crate::text::Char;
 
 /// The `IO_STATUS_BLOCK` of every change-notification handle's request
 /// (D297): the handle's own event reports the change, so no one reads it.
 static CHANGE_IOSB: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 
-fn change_iosb() -> u64 {
-    CHANGE_IOSB.as_ptr() as u64
+/// A watch of a directory.
+#[derive(Clone, Copy)]
+struct Watch {
+    directory: FileHandle,
+    /// Where the changes go.
+    buffer: GuestSlice<u8>,
+    tree: bool,
+    /// `FILE_NOTIFY_CHANGE_*`.
+    filter: u32,
+    /// The records' form.
+    class: u32,
 }
 
-/// `ReadDirectoryChangesW` and `ExW`: without an `OVERLAPPED`, the call and
-/// a wait on the handle if it pends; with one, its `Internal` is the
-/// request's `IO_STATUS_BLOCK` and its `hEvent` the event (D260), or the
-/// completion routine is queued as `ReadFileEx`'s is.
-#[allow(clippy::too_many_arguments)]
-fn read_changes(
-    h: u64,
-    buffer: u64,
-    length: u32,
-    subtree: u32,
-    filter: u32,
-    returned: u64,
-    ov: u64,
-    routine: u64,
-    class: u32,
-) -> u32 {
-    let tree = (subtree != 0) as u8;
-    if ov == 0 {
-        let mut iosb = unwritten();
-        let mut s =
-            imports::NtNotifyChangeDirectoryFileEx(h, 0, 0, 0, addr_of(&mut iosb), buffer, length, filter, tree, class);
-        if s == STATUS_PENDING {
-            // An asynchronous handle with no OVERLAPPED.
-            s = settle(h, &mut iosb);
-        }
-        if !NtStatus(s).is_success() {
-            base::nt_error(s);
-            return FALSE;
-        }
-        // An overflow is TRUE with 0 bytes (documented).
-        if returned != 0 {
-            write_u32(returned, nt_types::wide(iosb.information) as u32);
-        }
-        return TRUE;
+impl Watch {
+    fn ask(self, event: Handle, apc: FnPtr<IoApc>, context: IoContext, iosb: GuestPtr<IoStatusBlock>) -> NtStatus {
+        ntdll::NtNotifyChangeDirectoryFileEx(
+            self.directory,
+            event,
+            apc,
+            context,
+            iosb,
+            self.buffer.ptr(),
+            self.buffer.len() as u32,
+            self.filter,
+            self.tree.into(),
+            self.class,
+        )
     }
-    let (event, apc, ctx) = if routine != 0 {
-        (0, io_completion as extern "system" fn(nt_types::Ptr, nt_types::Ptr, nt_types::Ptr) as usize as u64, routine)
-    } else {
-        let event = field!(GuestPtr::<Overlapped>::new(ov), Overlapped.event).read();
-        // The completion-port context, unless the event's low bit asks for
-        // no packet (D267).
-        (event, 0, if event & 1 != 0 { 0 } else { ov })
-    };
-    field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
-    let s = imports::NtNotifyChangeDirectoryFileEx(
-        h,
-        nt_types::wide(event),
-        apc,
-        ctx,
-        ov,
-        buffer,
-        length,
-        filter,
-        tree,
-        class,
-    );
-    if nt_is_error(s) {
-        base::nt_error(s);
-        return FALSE;
+
+    /// `ReadDirectoryChangesW` and `ExW`: without an `OVERLAPPED`, the call and
+    /// a wait on the handle if it pends; with one, its `Internal` is the
+    /// request's `IO_STATUS_BLOCK` and its `hEvent` the event (D260), or the
+    /// completion routine is queued as `ReadFileEx`'s is.
+    fn read(self, returned: GuestPtr<u32>, ov: GuestPtr<Overlapped>, routine: FnPtr<Completion>) -> R<()> {
+        if ov.is_null() {
+            let (status, bytes) =
+                io::waited(self.directory, |iosb| self.ask(Handle::NULL, FnPtr::null(), IoContext::NONE, iosb));
+            check(status)?;
+            // An overflow is TRUE with 0 bytes (documented).
+            if !returned.is_null() {
+                returned.write(bytes);
+            }
+            return Ok(());
+        }
+        let status = if routine.is_null() {
+            io::overlapped(ov, |event, context, iosb| self.ask(event, FnPtr::null(), context, iosb))
+        } else {
+            io::begin(ov);
+            self.ask(Handle::NULL, FnPtr::of(io::completed as IoApc), IoContext::routine(routine), ov.cast())
+        };
+        if status.is_error() {
+            return Err(of_status(status));
+        }
+        // Queued, or complete already: the bytes come from the OVERLAPPED.
+        set_last(Win32::SUCCESS);
+        Ok(())
     }
-    // Queued, or complete already: the bytes come from the OVERLAPPED.
-    base::set_error(err::SUCCESS);
-    TRUE
 }
 
 /// `BOOL ReadDirectoryChangesW(HANDLE hDirectory, LPVOID lpBuffer, DWORD nBufferLength,
@@ -96,21 +84,17 @@ fn read_changes(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ReadDirectoryChangesW(
-    h: SPtr,
-    buffer: Ptr,
+    directory: FileHandle,
+    buffer: GuestPtr<u8>,
     length: u32,
     subtree: u32,
     filter: u32,
-    returned: Ptr,
-    ov: Ptr,
-    routine: Ptr,
+    returned: GuestPtr<u32>,
+    ov: GuestPtr<Overlapped>,
+    routine: FnPtr<Completion>,
 ) -> u32 {
-    let h = nt_types::wide_s(h);
-    let buffer = nt_types::wide(buffer);
-    let returned = nt_types::wide(returned);
-    let ov = nt_types::wide(ov);
-    let routine = nt_types::wide(routine);
-    read_changes(h, buffer, length, subtree, filter, returned, ov, routine, n::CLASS_INFORMATION)
+    let class = n::CLASS_INFORMATION;
+    ReadDirectoryChangesExW(directory, buffer, length, subtree, filter, returned, ov, routine, class)
 }
 
 /// `BOOL ReadDirectoryChangesExW(..., LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine,
@@ -120,108 +104,68 @@ pub extern "system" fn ReadDirectoryChangesW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ReadDirectoryChangesExW(
-    h: SPtr,
-    buffer: Ptr,
+    directory: FileHandle,
+    buffer: GuestPtr<u8>,
     length: u32,
     subtree: u32,
     filter: u32,
-    returned: Ptr,
-    ov: Ptr,
-    routine: Ptr,
+    returned: GuestPtr<u32>,
+    ov: GuestPtr<Overlapped>,
+    routine: FnPtr<Completion>,
     class: u32,
 ) -> u32 {
-    let h = nt_types::wide_s(h);
-    let buffer = nt_types::wide(buffer);
-    let returned = nt_types::wide(returned);
-    let ov = nt_types::wide(ov);
-    let routine = nt_types::wide(routine);
-    read_changes(h, buffer, length, subtree, filter, returned, ov, routine, class)
+    let buffer = GuestSlice::new(buffer, length as usize);
+    boolean(Watch { directory, buffer, tree: subtree != 0, filter, class }.read(returned, ov, routine))
 }
 
 /// A zero-length request on a change-notification handle: its completion
 /// sets the handle's own event (D260, D297).
-fn arm(h: u64, subtree: u32, filter: u32) -> u32 {
-    imports::NtNotifyChangeDirectoryFileEx(
-        h,
-        0,
-        0,
-        0,
-        change_iosb(),
-        0,
-        0,
-        filter,
-        (subtree != 0) as u8,
-        n::CLASS_INFORMATION,
-    )
+fn arm(directory: FileHandle, tree: bool, filter: u32) -> R<()> {
+    let buffer = GuestSlice::new(GuestPtr::null(), 0);
+    let watch = Watch { directory, buffer, tree, filter, class: n::CLASS_INFORMATION };
+    check(watch.ask(Handle::NULL, FnPtr::null(), IoContext::NONE, start_of(&CHANGE_IOSB).cast()))
+}
+
+/// The directory, opened asynchronously for listing, with its first request (D297).
+fn watched<T: Char>(path: GuestPtr<T>, tree: bool, filter: u32) -> R<FileHandle> {
+    // Every share mode; no synchronous option: the handle is a waitable
+    // asynchronous file object.
+    let open = nt::Create {
+        access: acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE,
+        attributes: 0,
+        share: share::VALID,
+        disposition: disposition::FILE_OPEN,
+        options: opt::FILE_DIRECTORY_FILE,
+    };
+    let (directory, _) = open.file(&mut T::path(path)?.attributes(OBJ_CASE_INSENSITIVE)).map_err(of_status)?;
+    arm(directory.handle(), tree, filter)?;
+    Ok(directory.into_handle())
 }
 
 /// `HANDLE FindFirstChangeNotificationW(LPCWSTR lpPathName, BOOL bWatchSubtree,
-/// DWORD dwNotifyFilter)`: the directory, opened asynchronously for
-/// listing, with its first request (D297).
+/// DWORD dwNotifyFilter)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstChangeNotificationW(path: Ptr, subtree: u32, filter: u32) -> u64 {
-    let path = nt_types::wide(path);
-    let mut p = match NtPath::new(path) {
-        Ok(p) => p,
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
-        }
-    };
-    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
-    // Every share mode; no synchronous option: the handle is a waitable
-    // asynchronous file object.
-    let s = imports::NtOpenFile(
-        addr_of(&mut h),
-        acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE,
-        addr_of(&mut oa),
-        addr_of(&mut iosb),
-        7,
-        opt::FILE_DIRECTORY_FILE,
-    );
-    if s != 0 {
-        base::nt_error(s);
-        return INVALID_HANDLE_VALUE;
-    }
-    let s = arm(h, subtree, filter);
-    if !NtStatus(s).is_success() {
-        imports::NtClose(h);
-        base::nt_error(s);
-        return INVALID_HANDLE_VALUE;
-    }
-    h
+pub extern "system" fn FindFirstChangeNotificationW(path: GuestPtr<u16>, subtree: u32, filter: u32) -> FileHandle {
+    or_invalid(watched(path, subtree != 0, filter))
 }
 
 /// `HANDLE FindFirstChangeNotificationA(LPCSTR lpPathName, BOOL bWatchSubtree,
 /// DWORD dwNotifyFilter)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstChangeNotificationA(path: Ptr, subtree: u32, filter: u32) -> u64 {
-    let path = nt_types::wide(path);
-    let Some(w) = Wide::from_ansi(path) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return INVALID_HANDLE_VALUE;
-    };
-    FindFirstChangeNotificationW(nt_types::narrow(w.ptr()), subtree, filter)
+pub extern "system" fn FindFirstChangeNotificationA(path: GuestPtr<u8>, subtree: u32, filter: u32) -> FileHandle {
+    or_invalid(watched(path, subtree != 0, filter))
 }
 
 /// `BOOL FindNextChangeNotification(HANDLE hChangeHandle)`: the next request;
 /// the watch keeps the first call's filter and subtree (D297), so the
 /// filter passed here is not used.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextChangeNotification(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let s = arm(h, 0, n::CHANGE_FILE_NAME);
-    if !NtStatus(s).is_success() {
-        base::nt_error(s);
-        return FALSE;
-    }
-    TRUE
+pub extern "system" fn FindNextChangeNotification(directory: FileHandle) -> u32 {
+    boolean(arm(directory, false, n::CHANGE_FILE_NAME))
 }
 
 /// `BOOL FindCloseChangeNotification(HANDLE hChangeHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindCloseChangeNotification(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    base::bool_of(imports::NtClose(h))
+pub extern "system" fn FindCloseChangeNotification(directory: FileHandle) -> u32 {
+    boolean(check(ntdll::NtClose(directory.into())))
 }

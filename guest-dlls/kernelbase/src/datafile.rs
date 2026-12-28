@@ -20,16 +20,18 @@
 //! a data-file flag with `LOAD_LIBRARY_AS_IMAGE_RESOURCE` maps an image and
 //! falls back to a data file ("the loader chooses", Learn).
 
-use guest_common::ptr::{self, GuestPtr, addr_of, last_error, read_u16};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16};
 use guest_common::sync::SpinLock;
 use nt_types::NtStatus;
 use nt_types::file::{access, options as opt, share};
 use nt_types::memory::PAGE_READONLY;
 use nt_types::section::{self, sec};
 
+use crate::answer::{R, Win32, check};
 use crate::base::{self, CURRENT_PROCESS, NtPath, err};
-use crate::fileops::{TryDir, search_with};
-use crate::imports::{self, HeapBlock};
+use crate::imports;
+use crate::search::Search;
+use crate::text::{Text, Units, copy_in, with_room};
 
 /// The handle's tags: a data file, an image resource
 /// (`LDR_IS_DATAFILE`, `LDR_IS_IMAGEMAPPING`).
@@ -57,9 +59,6 @@ static EXCLUSIVE: SpinLock<[(u64, u64); EXCLUSIVE_SLOTS]> = SpinLock::new([(0, 0
 /// `ERROR_EXE_MACHINE_TYPE_MISMATCH`.
 const ERROR_EXE_MACHINE_TYPE_MISMATCH: u32 = 216;
 
-/// The units of a path buffer.
-const PATH_UNITS: u32 = 32800;
-
 /// Load `name` as `kind` says, looking for a name without a full path as
 /// `search` (`LOAD_LIBRARY_SEARCH_*`, 0: the standard order) says: the
 /// tagged handle, or the Win32 error.
@@ -67,26 +66,24 @@ pub(crate) fn load(name: u64, kind: Kind, search: u32) -> Result<u64, u32> {
     if read_u16(name) == 0 {
         return Err(err::INVALID_PARAMETER);
     }
-    let mut us = base::unicode_string(name);
+    let text = Text::new(GuestPtr::<u16>::new(name)).map_err(|e| e.0)?;
+    let mut us = base::unicode_string(text.ptr().addr());
     let mut module = 0u64;
     if imports::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut module)) == 0
         && imports::LdrAddRefDll(0, module) == 0
     {
         return Ok(module);
     }
-    // The search leaves the error of each directory without the file.
-    let before = last_error();
-    let path = HeapBlock::new(2 * u64::from(PATH_UNITS)).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let mut dll = [b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0];
-    let relative = is_relative(name);
-    let n = search_with(name, addr_of(&mut dll), PATH_UNITS, path.addr(), 0, |try_dir| {
-        if relative { search_dirs(name, search, try_dir) } else { try_dir(name, 0) }
-    });
-    if n == 0 || n >= PATH_UNITS {
-        return Err(err::FILE_NOT_FOUND);
-    }
-    base::set_error(before);
-    let file = open(path.addr(), kind.exclusive)?;
+    let dll = b".dll".map(u16::from);
+    let what = Search::new(text.units(), &dll);
+    let found = if is_relative(text.ptr().addr()) {
+        let directories = directories(&text, search).map_err(|_| err::FILE_NOT_FOUND)?;
+        what.in_list(&directories)
+    } else {
+        what.in_directory(&[])
+    };
+    let path = found.map_err(|e| e.0)?.ok_or(err::FILE_NOT_FOUND)?;
+    let file = open(path.ptr().addr(), kind.exclusive)?;
     let made = map(file, kind);
     let keep = match made {
         Ok(h) if kind.exclusive => EXCLUSIVE.with(|slots| {
@@ -125,34 +122,31 @@ fn is_relative(name: u64) -> bool {
     dots == 0 || !sep(at(dots))
 }
 
-/// Try the directories a load of `name` with `search` looks in, which ntdll
-/// knows (D1277).
-fn search_dirs(name: u64, search: u32, try_dir: TryDir<'_>) -> Option<u32> {
-    let mut dirs = 0u64;
-    let s = imports::minwine_dll_directories(name, search, addr_of(&mut dirs));
-    if s != 0 {
-        base::nt_error(s);
-        return Some(0);
-    }
-    // Strings one after another, an empty one at the end. Windows makes one
-    // text of them for a data file, so a `;` in a directory's name ends it (run
-    // 52106714478, D1416).
-    let mut found = None;
-    let mut dir = GuestPtr::<u16>::new(dirs);
-    while found.is_none() && dir.read() != 0 {
-        let n = ptr::wcslen(dir.addr());
-        let mut from = 0;
-        while found.is_none() && from < n {
-            let end = (from..n).find(|&i| dir.add(i).read() == u16::from(b';')).unwrap_or(n);
-            if end > from {
-                found = try_dir(dir.add(from).addr(), end - from);
-            }
-            from = end + 1;
+/// The directories that a load of `name` with `search` looks in, which ntdll
+/// knows (D1277), with a `;` behind each. Windows makes one text of them for a
+/// data file, so a `;` in a directory's name ends it (run 52106714478, D1416).
+fn directories(name: &Text, search: u32) -> R<Units> {
+    /// ntdll's strings, one after another, an empty one at the end; given back when
+    /// dropped.
+    struct List(u64);
+    impl Drop for List {
+        fn drop(&mut self) {
+            imports::RtlReleasePath(self.0);
         }
-        dir = dir.add(n + 1);
     }
-    imports::RtlReleasePath(dirs);
-    found
+    let mut dirs = 0u64;
+    check(NtStatus(imports::minwine_dll_directories(name.ptr().addr(), search, addr_of(&mut dirs))))?;
+    let list = List(dirs);
+    let mut from = GuestPtr::<u16>::new(list.0);
+    let mut all = with_room(0)?;
+    while from.read() != 0 {
+        let directory = copy_in(ptr::wide_str(from), 0)?;
+        all.try_reserve(directory.len() + 1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        all.extend_from_slice(&directory);
+        all.push(u16::from(b';'));
+        from = from.add(directory.len() + 1);
+    }
+    Ok(all)
 }
 
 fn open(path: u64, exclusive: bool) -> Result<u64, u32> {

@@ -214,8 +214,8 @@ fn load_indirect<R>(
     raw[n + part.len()] = 0;
     let mut path = [0u16; 1024];
     let k = crate::env::ExpandEnvironmentStringsW(
-        nt_types::narrow(addr_of(&mut raw[0])),
-        nt_types::narrow(addr_of(&mut path[0])),
+        GuestPtr::new(addr_of(&mut raw[0])),
+        GuestPtr::new(addr_of(&mut path[0])),
         path.len() as u32,
     );
     if k == 0 || k as usize > path.len() {
@@ -224,13 +224,13 @@ fn load_indirect<R>(
     let mut found = [0u16; 1024];
     let relative = !path.iter().take_while(|&&u| u != 0).any(|&u| u == u16::from(b'\\') || u == u16::from(b':'));
     let at = if search && relative {
-        let m = crate::fileops::SearchPathW(
-            0,
-            nt_types::narrow(addr_of(&mut path[0])),
-            0,
+        let m = crate::search::SearchPathW(
+            GuestPtr::null(),
+            GuestPtr::new(addr_of(&mut path[0])),
+            GuestPtr::null(),
             found.len() as u32,
-            nt_types::narrow(addr_of(&mut found[0])),
-            0,
+            GuestPtr::new(addr_of(&mut found[0])),
+            GuestPtr::null(),
         );
         if m == 0 || m as usize >= found.len() { addr_of(&mut path[0]) } else { addr_of(&mut found[0]) }
     } else {
@@ -368,8 +368,8 @@ pub extern "system" fn RegLoadMUIStringW(
     end.add(1).write(0);
     let Some(mut text) = base::zeros::<u16>(4096) else { return err::NOT_ENOUGH_MEMORY };
     let k = crate::env::ExpandEnvironmentStringsW(
-        nt_types::narrow(data.addr()),
-        nt_types::narrow(text.as_mut_ptr() as u64),
+        GuestPtr::new(data.addr()),
+        GuestPtr::new(text.as_mut_ptr() as u64),
         4096,
     );
     if k == 0 || k > 4096 {

@@ -106,9 +106,10 @@ fn is_space(c: u16) -> bool {
 /// `SearchPathW(NULL, name, ".exe")` (the unsafe mode's) into `out` (32,768 units): the full
 /// path's length, or 0.
 fn search(name: u64, out: u64) -> u32 {
-    let ext = [b'.' as u16, b'e' as u16, b'x' as u16, b'e' as u16, 0];
-    let mut ext = ext;
-    let n = crate::fileops::search_program(name, addr_of(&mut ext), 32768, out);
+    let found =
+        crate::text::Text::new(GuestPtr::<u16>::new(name)).and_then(|name| crate::search::program(name.units()));
+    let room = guest_common::ptr::GuestSlice::new(GuestPtr::<u16>::new(out), 32768);
+    let n = crate::answer::or_zero(found.and_then(|path| crate::text::answer(path.units(), room)));
     if n >= 32768 { 0 } else { n }
 }
 
@@ -158,11 +159,9 @@ fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
 fn environment(env: u64, unicode: bool) -> Option<Units> {
     let mut u = Units::new();
     if env == 0 {
-        imports::RtlAcquirePebLock();
-        let (b, n) = crate::env::block();
-        let ok = u.extend_from(b, n);
-        imports::RtlReleasePebLock();
-        return ok.then_some(u);
+        let lock = crate::nt::PebLock::take();
+        let block = crate::env::block(&lock);
+        return u.extend_from(block.ptr().addr(), block.len()).then_some(u);
     }
     if unicode {
         let mut i = 0usize;
@@ -184,7 +183,7 @@ fn environment(env: u64, unicode: bool) -> Option<Units> {
 
 /// Is `p` an existing directory?
 fn is_directory(p: u64) -> bool {
-    let a = crate::fileops::GetFileAttributesW(nt_types::narrow(p));
+    let a = crate::fileops::GetFileAttributesW(GuestPtr::new(p));
     a != u32::MAX && a & nt_types::file::attribute::DIRECTORY != 0
 }
 
@@ -373,7 +372,8 @@ fn create(
     let image_len = if app != 0 {
         // As given, completed from the current directory; no search, no
         // default extension.
-        match crate::fileops::GetFullPathNameW(nt_types::narrow(app), 32768, nt_types::narrow(image.addr()), 0) {
+        match crate::fileops::GetFullPathNameW(GuestPtr::new(app), 32768, GuestPtr::new(image.addr()), GuestPtr::null())
+        {
             0 => return Err(ptr::last_error()),
             n if n >= 32768 => return Err(err::FILENAME_EXCED_RANGE),
             n => n,
@@ -394,9 +394,9 @@ fn create(
         if !is_directory(cwd) {
             return Err(267); // ERROR_DIRECTORY
         }
-        crate::fileops::GetFullPathNameW(nt_types::narrow(cwd), 32768, nt_types::narrow(dir.addr()), 0)
+        crate::fileops::GetFullPathNameW(GuestPtr::new(cwd), 32768, GuestPtr::new(dir.addr()), GuestPtr::null())
     } else {
-        crate::fileops::GetCurrentDirectoryW(32768, nt_types::narrow(dir.addr()))
+        crate::fileops::GetCurrentDirectoryW(32768, GuestPtr::new(dir.addr()))
     } as usize;
     if dir_len == 0 || dir_len >= 32768 {
         return Err(267);

@@ -20,16 +20,13 @@ pub mod err {
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const NO_MORE_FILES: u32 = 18;
     pub const BAD_LENGTH: u32 = 24;
-    pub const HANDLE_EOF: u32 = 38;
     pub const NOT_SUPPORTED: u32 = 50;
-    pub const FILE_EXISTS: u32 = 80;
     pub const INVALID_PARAMETER: u32 = 87;
     pub const CALL_NOT_IMPLEMENTED: u32 = 120;
     pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const INVALID_NAME: u32 = 123;
     pub const MOD_NOT_FOUND: u32 = 126;
-    pub const NEGATIVE_SEEK: u32 = 131;
     pub const DIR_NOT_ROOT: u32 = 144;
     pub const DISCARDED: u32 = 157;
     pub const NOT_LOCKED: u32 = 158;

@@ -13,7 +13,7 @@ use nt_types::abi::ProcessMemoryCountersEx;
 use nt_types::create_process::PROTECTION_LEVEL_NONE;
 use nt_types::procinfo::{self as pi, ProcessorPerformance, QuotaLimitsEx};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, bool_of, err, fail};
+use crate::base::{self, FALSE, TRUE, bool_of, err, fail};
 use crate::imports;
 
 /// `NtQueryInformationProcess` of a fixed-size class into `out`.
@@ -350,34 +350,18 @@ pub(crate) fn file_machine(path: u64) -> Result<u16, u32> {
 
 /// The four bytes at `offset` from the NT headers of the file `path` names.
 fn nt_word(path: u64, offset: u64) -> Result<u32, u32> {
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const SHARE_ALL: u32 = 7;
-    const OPEN_EXISTING: u32 = 3;
-    let f = crate::file::CreateFileW(nt_types::narrow(path), GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
-    if f == INVALID_HANDLE_VALUE {
-        return Err(guest_common::ptr::last_error());
-    }
+    let file = crate::file::open_to_read(GuestPtr::new(path)).map_err(|e| e.0)?;
     let word_at = |at: u64| {
-        let (mut v, mut n) = (0u32, 0u32);
-        (crate::file::SetFilePointerEx(nt_types::narrow(f), at as i64, 0, 0) != 0
-            && crate::file::ReadFile(
-                nt_types::narrow(f),
-                nt_types::narrow(addr_of(&mut v)),
-                4,
-                nt_types::narrow(addr_of(&mut n)),
-                0,
-            ) != 0
-            && n == 4)
-            .then_some(v)
+        let mut word = [0; 4];
+        crate::file::read_at(&file, at, &mut word).ok().map(|()| u32::from_le_bytes(word))
     };
-    let word = word_at(0)
+    word_at(0)
         .filter(|v| v & 0xFFFF == 0x5A4D)
         .and_then(|_| word_at(E_LFANEW))
         .map(u64::from)
         .filter(|&nt| word_at(nt) == Some(0x4550))
-        .and_then(|nt| word_at(nt + offset));
-    base::close(f);
-    word.ok_or(ERROR_BAD_EXE_FORMAT)
+        .and_then(|nt| word_at(nt + offset))
+        .ok_or(ERROR_BAD_EXE_FORMAT)
 }
 
 /// `DWORD GetProcessVersion(DWORD ProcessId)`: the subsystem version of the
