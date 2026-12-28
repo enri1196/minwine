@@ -33,7 +33,7 @@ pub const EDEADLOCK: i32 = 36;
 pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
-    #[layout(size = 2352, x86 = 2320, no_padding)]
+    #[layout(size = 2424, x86 = 2384, no_padding)]
     /// The per-thread block, minwine's own layout: a zeroed process-heap block a heap walk or
     /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
     /// it (`_errno`, `__doserrno`, the `tm` conversions, `setlocale`'s query)
@@ -80,8 +80,12 @@ nt_types::abi_struct! {
         pub tmpnam_buf: [u8; 16] = 2312 | 2288,
         /// The thread's own signal handlers (D1461).
         pub signals: ThreadHandlers = 2328 | 2304,
-        /// Keeps the block a multiple of 8 bytes on x86 too; zero.
-        pub _pad1: [u32; nt_types::pick(0, 1)] = 2352 | 2316,
+        /// The last name of up to 64 bytes that `setlocale` found a locale for, and its
+        /// code page; zero for none.
+        pub last_locale: [u8; 64] = 2352 | 2316,
+        pub last_codepage: u32 = 2416 | 2380,
+        /// Keeps the block a multiple of 8 bytes; zero.
+        pub _pad1: [u32; nt_types::pick(1, 0)] = 2420 | 2384,
     }
 }
 

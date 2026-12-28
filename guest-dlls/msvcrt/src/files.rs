@@ -3,23 +3,13 @@
 //! [`crt_text::names`]. Narrow names are converted with the ANSI code page. An OS error
 //! is reported through `_doserrno` and `errno`.
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
 use crt::abi::{Stat64, Utimbuf32, Utimbuf64};
-use crt_text::block::Block;
-use crt_text::environ::{own_text, with_value};
 use crt_text::files::*;
 use crt_text::lowio::fstat_in;
-use crt_text::names::{getcwd_in, narrow_text, widen_in};
-use crt_text::unit::{Unit, copy_units};
-use guest_common::ptr::{GuestPtr, start_of};
+use crt_text::names::{getcwd_in, tempnam_in};
+use guest_common::ptr::GuestPtr;
 
-use crate::errno::{self, EINVAL};
-use crate::imports::{GetCurrentProcessId, GetEnvironmentVariableW, GetFileAttributesW};
-use crate::text::{Msvcrt, Vc};
-
-const INVALID_ATTRIBUTES: u32 = u32::MAX;
-const DIRECTORY: u32 = 0x10;
+use crate::text::Vc;
 
 text! {
     /// `int _unlink(const char *path)`
@@ -140,93 +130,10 @@ utimes! {
 
 // ---------------------------------------------------------------- _tempnam
 
-type Name = Block<Msvcrt, u16>;
-
-/// `char *_tempnam(const char *dir, const char *prefix)`: see [`tempnam`]. The
-/// caller frees the block.
-#[unsafe(no_mangle)]
-pub extern "C" fn _tempnam(dir: GuestPtr<u8>, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
-    // A name that cannot be widened is no directory.
-    let widen = |text: GuestPtr<u8>| if text.is_null() { None } else { widen_in(Vc, text) };
-    // A copy: another thread may change the variable once this returns.
-    let tmp = with_value::<u8, _>(Vc, b"TMP", |value| value.and_then(|value| own_text(Vc, value)));
-    let tmp = tmp.and_then(|tmp| widen_in(Vc, tmp.ptr()));
-    let (dir, prefix) = (widen(dir), widen(prefix));
-    let at = |text: &Option<Name>| text.as_ref().map_or(GuestPtr::null(), Block::ptr);
-    tempnam([at(&tmp), at(&dir)], at(&prefix))
-        .and_then(|name| narrow_text(Vc, crate::locale::file_codepage(), name.ptr()))
-        .map_or(GuestPtr::null(), Block::into_raw)
-}
-
-/// `wchar_t *_wtempnam(const wchar_t *dir, const wchar_t *prefix)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wtempnam(dir: GuestPtr<u16>, prefix: GuestPtr<u16>) -> GuestPtr<u16> {
-    let tmp = variable(start_of(crate::wide!(b"TMP")));
-    // The program's own texts are copied, for they may change before the name is made.
-    let own = |text: GuestPtr<u16>| if text.is_null() { None } else { own_text(Vc, text) };
-    let (dir, prefix) = (own(dir), own(prefix));
-    let at = |text: &Option<Name>| text.as_ref().map_or(GuestPtr::null(), Block::ptr);
-    tempnam([at(&tmp), at(&dir)], at(&prefix)).map_or(GuestPtr::null(), Block::into_raw)
-}
-
-/// The value of the environment variable `name`; `None` when it is not defined.
-/// The process's, which `_putenv` keeps in step with msvcrt's own table.
-pub fn variable(name: GuestPtr<u16>) -> Option<Name> {
-    let mut size = 0;
-    loop {
-        let value = if size == 0 { None } else { Some(Name::new(Vc, size as usize)?) };
-        let at = value.as_ref().map_or(GuestPtr::null(), Block::ptr);
-        let n = GetEnvironmentVariableW(name, at, size);
-        if n == 0 {
-            return None;
-        }
-        if n < size {
-            return value;
-        }
-        // One more, so that a value that fits is always shorter.
-        size = n + 1;
-    }
-}
-
-/// A name nothing has yet, in the directory `TMP` names, else the caller's,
-/// whichever of `dirs` is there first (Learn, "_tempnam"), else `P_tmpdir` (the
-/// root of the current drive); when both are named and neither is there, it
-/// fails (Learn), with `EINVAL` as ucrtbase's (D1272, inferred). The number after the
-/// prefix counts from the process id (inferred). All are NULL for none.
-fn tempnam(dirs: [GuestPtr<u16>; 2], prefix: GuestPtr<u16>) -> Option<Name> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    static NOTHING: [u16; 1] = [0];
-    let is_directory = |path: &GuestPtr<u16>| {
-        let attributes = if path.is_null() { INVALID_ATTRIBUTES } else { GetFileAttributesW(*path) };
-        attributes != INVALID_ATTRIBUTES && attributes & DIRECTORY != 0
-    };
-    let found = dirs.into_iter().find(is_directory);
-    if found.is_none() && dirs.iter().all(|dir| !dir.is_null()) {
-        errno::set(EINVAL);
-        return None;
-    }
-    let dir = found.unwrap_or(start_of(&NOTHING));
-    let prefix = if prefix.is_null() { start_of(&NOTHING) } else { prefix };
-    let (mut d, p) = (u16::length(dir), u16::length(prefix));
-    if d > 0 && dir.add(d - 1).read() == u16::from(b'\\') {
-        d -= 1;
-    }
-    // The backslash, ten digits and the terminator.
-    let name = Name::new(Vc, d + p + 12)?;
-    let out = name.ptr();
-    copy_units(out, dir, d);
-    out.add(d).write(b'\\'.into());
-    copy_units(out.add(d + 1), prefix, p);
-    let number = out.add(d + 1 + p);
-    let first = GetCurrentProcessId();
-    loop {
-        let (digits, from) = crt::fileinfo::decimal(first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)));
-        for (i, &c) in digits[from..].iter().enumerate() {
-            number.add(i).write(c.into());
-        }
-        number.add(digits.len() - from).write(0);
-        if GetFileAttributesW(out) == INVALID_ATTRIBUTES {
-            return Some(name);
-        }
-    }
+text! {
+    /// `char *_tempnam(const char *dir, const char *prefix)`: see [`tempnam_in`]. The
+    /// caller frees the block.
+    _tempnam => tempnam_in(dir: GuestPtr<u8>, prefix: GuestPtr<u8>) -> GuestPtr<u8>;
+    /// `wchar_t *_wtempnam(const wchar_t *dir, const wchar_t *prefix)`
+    _wtempnam => tempnam_in(dir: GuestPtr<u16>, prefix: GuestPtr<u16>) -> GuestPtr<u16>;
 }

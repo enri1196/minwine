@@ -69,6 +69,10 @@ impl<S: Crt> Env for GuestEnv<S> {
         errno::set_in(self.st, EILSEQ);
         true
     }
+    /// They clear `errno` (native run C34).
+    fn converts(&self) {
+        errno::set_in(self.st, 0);
+    }
 }
 
 /// Copy `from`, which is not there yet, to `to`. A few bytes go unit by unit, as
@@ -176,7 +180,7 @@ fn format_into<C: Unit, S: Crt>(
         return result;
     }
     // Also when all that is missing is the room for the NUL (native run C24).
-    if cfg.msvcrt && ending == Ending::IfRoom && n >= count {
+    if cfg.msvcrt && n >= count && (ending == Ending::IfRoom || cfg.positional && r.is_ok()) {
         errno::set_in(st, ERANGE);
     }
     match ending {
@@ -186,6 +190,8 @@ fn format_into<C: Unit, S: Crt>(
             }
             result
         }
+        // msvcrt's `_p` functions leave what they had written then, and no NUL (native run C32).
+        _ if n < count && cfg.msvcrt && cfg.positional && r == Err(Error::Invalid) => result,
         _ if n < count => {
             // msvcrt empties the buffer after a bad format (native run C16).
             terminate(if S::LEGACY_TEXT && r == Err(Error::Invalid) { 0 } else { n });
@@ -213,7 +219,7 @@ pub fn common_vsprintf_with<C: Unit>(
         return invalid::fail_late(st, -1);
     }
     let ending = match Ending::of(cfg) {
-        Ending::Cut if cfg.msvcrt => Ending::IfRoom,
+        Ending::Cut if cfg.msvcrt && !cfg.positional => Ending::IfRoom,
         ending => ending,
     };
     format_into(st, cfg, ending, buf, count, format, va)

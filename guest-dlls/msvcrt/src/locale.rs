@@ -8,12 +8,13 @@ use crt::locale::{Locale, State};
 use crt_text::block::Block;
 use crt_text::conventions::Conventions;
 use crt_text::invalid;
+use crt_text::locale::LocalePtr;
 use crt_text::ptr::cstr;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, Ptd};
-use crate::imports::{LCMapStringEx, LCMapStringW};
+use crate::imports::LCMapStringW;
 use crate::lock::{self, SETLOCALE_LOCK};
 use crate::text::Vc;
 
@@ -79,14 +80,13 @@ fn set(category: i32, name: &[u8]) -> GuestPtr<u8> {
     query(category)
 }
 
-/// The code page of the last locale that a name was looked up for.
-static LAST: AtomicU32 = AtomicU32::new(0);
-
 /// Windows sets `errno` to 0 where it looks for the locale of a name: one that begins with a
-/// point, or a language's. The name that it gave the last one is not looked up again, nor is
-/// "C" (native runs C11 and C13).
+/// point, or a language's. "C" is not looked for, nor is the name that the thread gave last or
+/// that it got for that (native runs C11, C13, C33 and C34).
 pub fn looked_up(category: i32, name: &[u8]) {
     let several = category == 0 && name.contains(&b'=');
+    let last = field!(errno::ptd(), Ptd.last_locale);
+    let last_page = field!(errno::ptd(), Ptd.last_codepage);
     for part in name.split(|&c| several && c == b';') {
         let part = match part.iter().position(|&c| c == b'=') {
             Some(at) if several => &part[at + 1..],
@@ -97,11 +97,18 @@ pub fn looked_up(category: i32, name: &[u8]) {
         if found == Locale::C && part.first() != Some(&b'.') {
             continue;
         }
-        let page = found.codepage();
-        if found.name().strip_suffix(b"\0") != Some(part) || LAST.load(Ordering::Relaxed) != page {
-            errno::set(0);
+        let mut given = [0; 64];
+        let short = given.get_mut(..part.len()).map(|start| start.copy_from_slice(part)).is_some();
+        let page = last_page.read();
+        let got = || page == found.codepage() && found.name().strip_suffix(b"\0") == Some(part);
+        if page != 0 && (short && given == last.read() || got()) {
+            continue;
         }
-        LAST.store(page, Ordering::Relaxed);
+        errno::set(0);
+        if short && found != Locale::C {
+            last.write(given);
+            last_page.write(found.codepage());
+        }
     }
 }
 
@@ -156,14 +163,14 @@ pub extern "C" fn _wsetlocale(category: i32, name: GuestPtr<u16>) -> GuestPtr<u1
     crt_text::locale::wsetlocale(category, name, buf, |name| setlocale(category, name))
 }
 
-/// `int __crtLCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr, int
-/// cchSrc, LPWSTR lpDestStr, int cchDest)` (Learn): `LCMapStringW`; a string
-/// that ends before `cchSrc` characters is taken to its end. The LCID that Learn
-/// names ends the program on Windows (native run 52106714478), so a value that can
-/// be a pointer is taken for a locale's name (inferred, D1418).
+/// `int __crtLCMapStringW(_locale_t locale, LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr,
+/// int cchSrc, LPWSTR lpDestStr, int cchDest)`: `LCMapStringW`; a string
+/// that ends before `cchSrc` characters is taken to its end. Learn's has no first argument,
+/// but Windows' does (native run C33), which nothing here depends on.
 #[unsafe(no_mangle)]
 pub extern "C" fn __crtLCMapStringW(
-    locale: GuestPtr<u16>,
+    _locale: LocalePtr,
+    lcid: u32,
     flags: u32,
     src: GuestPtr<u16>,
     n: i32,
@@ -174,9 +181,5 @@ pub extern "C" fn __crtLCMapStringW(
         Ok(most) if !src.is_null() => crt_text::unit::length_within(src, most) as i32,
         _ => n,
     };
-    let number = locale.addr();
-    if number >= 0x10000 {
-        return LCMapStringEx(locale, flags, src, n, dst, room, GuestPtr::null(), GuestPtr::null(), 0);
-    }
-    LCMapStringW(number as u32, flags, src, n, dst, room)
+    LCMapStringW(lcid, flags, src, n, dst, room)
 }

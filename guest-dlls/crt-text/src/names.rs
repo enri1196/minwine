@@ -12,10 +12,12 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 
 use crate::block::Block;
-use crate::environ::{NoMemory, own_text};
+use crate::environ::{EnvUnit, NoMemory, own_text, with_value};
 use crate::errno::{self, EACCES, EEXIST, EINVAL, ENOENT, ERANGE};
 use crate::imports::*;
 use crate::locale::file_codepage_in;
+use crate::process::widen;
+use crate::runtime::Runtime;
 use crate::unit::{Unit, copy_units, length_within, touch};
 use crate::{Crt, invalid};
 
@@ -342,11 +344,34 @@ pub fn mktemp_plain<U: NameUnit>(st: impl Crt, template: GuestPtr<U>) -> GuestPt
     if mktemp_at(st, template, size) == 0 { template } else { GuestPtr::null() }
 }
 
-/// `tmpnam_s`'s and `_wtmpnam_s`'s counters, the next suffix each tries:
-/// one per width, each shared by the plain function and its twin (D897,
-/// r3 `tmpnam-*-twin-after-plain continues`, `-plain-after-twin
-/// after-twin`, `tmpnam-wide-first-counter-minus-narrow-last -4`).
-static TMPNAM: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+/// The functions that make a temporary name. Each has a letter of its own and counts for
+/// itself (native run C34), its `_o_` twin with it (D897).
+#[derive(Clone, Copy)]
+enum Maker {
+    WideChecked,
+    Checked,
+    Wide,
+    Plain,
+}
+
+impl Maker {
+    /// The next number each gives.
+    fn counter(self) -> &'static AtomicU32 {
+        static NEXT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+        &NEXT[self as usize]
+    }
+
+    /// The letter that its names begin with: always `s` with [`Crt::LEGACY_NAMES`].
+    fn letter<S: Crt>(self) -> u8 {
+        match self {
+            _ if S::LEGACY_NAMES => b's',
+            Maker::WideChecked => b'x',
+            Maker::Checked => b'u',
+            Maker::Wide => b'v',
+            Maker::Plain => b's',
+        }
+    }
+}
 
 /// `n` in base 32, digits `0`-`9` and `a`-`v`, into `out` from `at`;
 /// returns the end.
@@ -368,19 +393,17 @@ fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
     at + k
 }
 
-/// The next name `tmpnam_s` (`wide` false) or `_wtmpnam_s` gives, in `out`
-/// (NUL-terminated), its length; `None` when the temporary directory cannot
-/// be read. The name is the directory `GetTempPathW` gives (Learn
+/// The next name `maker` gives, in `out` (NUL-terminated), its length; `None` when the
+/// temporary directory cannot be read. The name is the directory `GetTempPathW` gives (Learn
 /// "tmpnam_s": "unique in the designated Windows temporary directory
 /// returned by GetTempPathW"), then [`crt::fileinfo::tmpnam_stem`]'s four
-/// characters, a dot and the width's counter in base 32 from 0 (D897, r3
+/// characters, a dot and the maker's counter in base 32 from 0 (D897, r3
 /// `form=class:a9aa.9`, `counter=0` first); names that exist are skipped.
 ///
 /// With [`Crt::LEGACY_NAMES`] the directory is the headers' `P_tmpdir`, a `\\`,
 /// and the first name has no number (Learn: "after the first call to tmpnam, a
-/// file extension of sequential numbers"); the four characters are ucrtbase's
-/// (inferred).
-fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
+/// file extension of sequential numbers"; native run C34).
+fn next_tmpnam<S: Crt>(out: &mut [u16; 300], maker: Maker) -> Option<usize> {
     let n = if S::LEGACY_NAMES {
         out[0] = u16::from(b'\\');
         1
@@ -390,14 +413,14 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
     if n == 0 || n >= 260 {
         return None;
     }
-    let stem = crt::fileinfo::tmpnam_stem(GetCurrentProcessId(), wide);
+    let stem = crt::fileinfo::tmpnam_stem(GetCurrentProcessId(), maker.letter::<S>());
     for (i, &c) in stem.iter().enumerate() {
         out[n + i] = u16::from(c);
     }
     let dot = n + stem.len();
     out[dot] = u16::from(b'.');
     loop {
-        let k = TMPNAM[usize::from(wide)].fetch_add(1, Ordering::Relaxed);
+        let k = maker.counter().fetch_add(1, Ordering::Relaxed);
         let end = if S::LEGACY_NAMES && k == 0 { dot + 1 } else { base32(k, out, dot + 1) };
         out[end] = 0;
         if GetFileAttributesW(start_of(out)) == INVALID_ATTRIBUTES {
@@ -409,15 +432,30 @@ fn next_tmpnam<S: Crt>(out: &mut [u16; 300], wide: bool) -> Option<usize> {
 /// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s") in CRT
 /// state `st`: a NULL `str` is an invalid parameter (`EINVAL`); a buffer
 /// too small for the name is `ERANGE` with an empty string and no handler
-/// (native run C12). The narrow name is
-/// in the file code page of `st`'s locale. The twins share the plain
-/// functions' counters (D897).
+/// (native run C12). The narrow name is in the file code page of `st`'s locale.
 pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) -> i32 {
+    temporary_name(st, if U::WIDE { Maker::WideChecked } else { Maker::Checked }, str, size)
+}
+
+/// `tmpnam` and `_wtmpnam` in CRT state `st`: a name in the `size` characters at `str`, or
+/// in those at `own`, the thread's, for NULL; NULL when no name can be made.
+pub fn tmpnam_at<S: Crt, U: NameUnit>(
+    st: S,
+    str: GuestPtr<U>,
+    own: impl FnOnce() -> GuestPtr<U>,
+    size: usize,
+) -> GuestPtr<U> {
+    let out = if str.is_null() { own() } else { str };
+    let maker = if U::WIDE { Maker::Wide } else { Maker::Plain };
+    if temporary_name(st, maker, out, size) == 0 { out } else { GuestPtr::null() }
+}
+
+fn temporary_name<S: Crt, U: NameUnit>(st: S, maker: Maker, str: GuestPtr<U>, size: usize) -> i32 {
     if str.is_null() {
         return invalid::fail_in(st, EINVAL);
     }
     let mut name = [0u16; 300];
-    if next_tmpnam::<S>(&mut name, U::WIDE).is_none() {
+    if next_tmpnam::<S>(&mut name, maker).is_none() {
         st.os_error(GetLastError());
         return errno::get_in(st);
     }
@@ -435,6 +473,74 @@ pub fn tmpnam_s_at<S: Crt, U: NameUnit>(st: S, str: GuestPtr<U>, size: usize) ->
         return ERANGE;
     }
     0
+}
+
+/// `_tempnam` and `_wtempnam` (D1272) in CRT state `st`: a `malloc` block with a name no
+/// file has, or NULL. It is a directory, a backslash, the prefix and a number that counts up
+/// from 1. The directory is what the `TMP` variable names if there is such a file, else
+/// `dir` if there is, else the root (native runs C17, C32 and C33); what each question
+/// answers stays in `errno` and `_doserrno`. ucrtbase asks for a `TMP` in quotation marks
+/// a second time, without them.
+pub fn tempnam_in<S: Runtime, U: EnvUnit>(st: S, dir: GuestPtr<U>, prefix: GuestPtr<U>) -> GuestPtr<U> {
+    tempnam(st, dir, prefix).and_then(|name| U::from_wide(st, name.ptr())).map_or(GuestPtr::null(), Block::into_raw)
+}
+
+fn tempnam<S: Runtime, U: EnvUnit>(st: S, dir: GuestPtr<U>, prefix: GuestPtr<U>) -> Option<Block<S, u16>> {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    static NOTHING: [u16; 1] = [0];
+    // The program's texts are copied, for they may change before the name is made.
+    if !prefix.is_null() {
+        touch(prefix);
+    }
+    let optional = |s: GuestPtr<U>| if s.is_null() { Some(None) } else { widen(st, s).map(Some) };
+    let (dir, prefix) = (optional(dir)?, optional(prefix)?);
+    let tmp = with_value(st, b"TMP", |value| value.map_or(Some(None), |value| own_text::<S, U>(st, value).map(Some)))?;
+    let tmp = tmp.map_or(Some(None), |tmp| widen(st, tmp.ptr()).map(Some))?;
+    let is_there = |path: &GuestPtr<u16>| {
+        let there = GetFileAttributesW(*path) != INVALID_ATTRIBUTES;
+        if !there {
+            st.os_error(GetLastError());
+        }
+        there
+    };
+    let from_tmp = tmp.as_ref().and_then(|tmp| {
+        let whole = tmp.ptr();
+        if is_there(&whole) {
+            return Some(whole);
+        }
+        let inner = u16::length(whole).checked_sub(2)?;
+        let quoted = |i: usize| whole.add(i).read() == u16::from(b'"');
+        if S::LEGACY_NAMES || !quoted(0) || !quoted(inner + 1) {
+            return None;
+        }
+        whole.add(inner + 1).write(0);
+        Some(whole.add(1)).filter(is_there)
+    });
+    let dir = from_tmp.or_else(|| dir.as_ref().map(Block::ptr).filter(is_there)).unwrap_or(start_of(&NOTHING));
+    let prefix = prefix.as_ref().map_or(start_of(&NOTHING), Block::ptr);
+    let (d, p) = (u16::length(dir), u16::length(prefix));
+    // A backslash, ten digits and the NUL.
+    let name = Block::<S, u16>::new(st, d + p + 12)?;
+    let out = name.ptr();
+    copy_units(out, dir, d);
+    let mut n = d;
+    if d == 0 || !matches!(out.add(d - 1).read(), 0x5c | 0x2f) {
+        out.add(n).write(b'\\'.into());
+        n += 1;
+    }
+    copy_units(out.add(n), prefix, p);
+    let number = out.add(n + p);
+    loop {
+        let (digits, first) = fileinfo::decimal(NEXT.fetch_add(1, Ordering::Relaxed));
+        for (i, &c) in digits[first..].iter().enumerate() {
+            number.add(i).write(c.into());
+        }
+        number.add(digits.len() - first).write(0);
+        if GetFileAttributesW(out) == INVALID_ATTRIBUTES {
+            st.doserrno().write(GetLastError());
+            return Some(name);
+        }
+    }
 }
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;

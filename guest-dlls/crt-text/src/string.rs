@@ -440,14 +440,27 @@ fn map_case(st: impl Crt, s: GuestPtr<u8>, len: usize, size: usize, upper: bool,
     0
 }
 
-/// `c` in its other case, by Windows' table, and beyond it by Unicode (inferred but for
-/// U+10400).
+/// `c` in its other case, by Windows' table; beyond U+FFFF see [`low_case`].
 fn other_case(c: char, upper: bool) -> char {
-    if let Ok(unit) = u16::try_from(u32::from(c)) {
-        return char::from_u32(wide_case_at(Locale::Utf8, unit, upper).into()).unwrap_or(c);
+    let c = u32::from(c);
+    let mut units = [0; 2];
+    let other = match char::from_u32(c).unwrap_or_default().encode_utf16(&mut units) {
+        [unit] => wide_case_at(Locale::Utf8, *unit, upper).into(),
+        [high, low] => c - u32::from(*low) + u32::from(low_case(*high, *low, upper)),
+        _ => c,
+    };
+    char::from_u32(other).unwrap_or_default()
+}
+
+/// The second unit of a pair in the case `upper` says; the first stays. Of the characters
+/// beyond U+FFFF Windows has a case for the Deseret letters, U+10400 to U+1044F, alone (native
+/// run C33).
+fn low_case(high: u16, low: u16, upper: bool) -> u16 {
+    match (high, low) {
+        (0xd801, 0xdc00..=0xdc27) if !upper => low + 0x28,
+        (0xd801, 0xdc28..=0xdc4f) if upper => low - 0x28,
+        _ => low,
     }
-    let one = |mut cs: core::char::ToUppercase| if cs.len() == 1 { cs.next() } else { None };
-    if upper { one(c.to_uppercase()).unwrap_or(c) } else { c.to_lowercase().next().unwrap_or(c) }
 }
 
 /// [`map_case`] of UTF-8 (native runs C26 and C27): `EILSEQ` for what is none. A text that is
@@ -541,16 +554,20 @@ pub fn wide_case_in_place(st: impl Crt, s: GuestPtr<u16>, upper: bool, locale: L
     s
 }
 
-/// The wide string at `s`, at most `n` units of it, in the case `upper` says.
+/// The wide string at `s`, at most `n` units of it, in the case `upper` says, the
+/// characters of two units but in "C" too.
 pub(crate) fn wide_map_case(st: impl Crt, s: GuestPtr<u16>, n: usize, upper: bool, locale: LocalePtr) {
     let ctype = crate::locale::ctype_of(st, locale);
+    let mut before = 0;
     for i in 0..n {
         let p = s.add(i);
         let c = p.read();
         if c == 0 {
             return;
         }
-        let u = wide_case_at(ctype, c, upper);
+        let pair = c & 0xfc00 == 0xdc00 && ctype != Locale::C;
+        let u = if pair { low_case(before, c, upper) } else { wide_case_at(ctype, c, upper) };
+        before = c;
         if u != c {
             p.write(u);
         }

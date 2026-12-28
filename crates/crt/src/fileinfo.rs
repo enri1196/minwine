@@ -205,9 +205,9 @@ pub fn mktemp_digits(id: u32) -> [u8; 5] {
 /// wide), then nine minus the process id's last decimal digit (so a small
 /// id does not show as itself) and two letters from the rest of it
 /// (inferred; names that exist are skipped anyway).
-pub fn tmpnam_stem(pid: u32, wide: bool) -> [u8; 4] {
+pub fn tmpnam_stem(pid: u32, letter: u8) -> [u8; 4] {
     let rest = pid / 10;
-    [if wide { b't' } else { b's' }, b'9' - (pid % 10) as u8, b'a' + (rest % 26) as u8, b'a' + (rest / 26 % 26) as u8]
+    [letter, b'9' - (pid % 10) as u8, b'a' + (rest % 26) as u8, b'a' + (rest / 26 % 26) as u8]
 }
 
 /// `n` in decimal, in the last bytes of the array from the index returned
@@ -241,12 +241,11 @@ mod tests {
     #[test]
     fn tmpnam_stems_follow_the_r3_pattern() {
         for pid in [4, 1234, 7000, 65_532, u32::MAX] {
-            for wide in [false, true] {
-                let s = tmpnam_stem(pid, wide);
-                assert!(s[0].is_ascii_lowercase() && s[1].is_ascii_digit(), "{pid}");
+            for letter in *b"sx" {
+                let s = tmpnam_stem(pid, letter);
+                assert!(s[0] == letter && s[1].is_ascii_digit(), "{pid}");
                 assert!(s[2].is_ascii_lowercase() && s[3].is_ascii_lowercase(), "{pid}");
             }
-            assert_ne!(tmpnam_stem(pid, false), tmpnam_stem(pid, true));
         }
     }
 

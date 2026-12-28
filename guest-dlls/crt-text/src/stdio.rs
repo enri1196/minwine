@@ -1634,7 +1634,7 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Opti
             b'R' => b'S',
             b'S' | b'D' | b'T' | b'N' => c,
             b'x' if !S::LEGACY_TEXT && oflags & oflag::TRUNC != 0 => c,
-            b'w' if S::LEGACY_TEXT => c,
+            b'w' | b'a' if S::LEGACY_TEXT => c,
             _ => return None,
         };
         if seen >> group & 1 != 0 && c != b'N' {

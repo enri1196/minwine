@@ -9,9 +9,9 @@
 //! wrappers are compiled to a fail-fast there.
 
 pub use crt_text::imports::{
-    GetCommandLineA, GetCommandLineW, GetCurrentProcessId, GetFileAttributesW, GetFileType, GetLastError, GetLocalTime,
-    GetProcessHeap, GetStartupInfoW, GetStdHandle, HeapBlock, MultiByteToWideChar, ProcessHeap,
-    RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection, SetLastError, Sleep, WriteFile,
+    GetCommandLineA, GetCommandLineW, GetFileType, GetLastError, GetLocalTime, GetProcessHeap, GetStartupInfoW,
+    GetStdHandle, HeapBlock, MultiByteToWideChar, ProcessHeap, RtlEnterCriticalSection, RtlInitializeCriticalSection,
+    RtlLeaveCriticalSection, SetLastError, Sleep, WriteFile,
 };
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
@@ -54,11 +54,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FlsGetValue(index: u32) -> guest_common::ptr::GuestPtr<crate::errno::Ptd>;
     fn FlsSetValue(index: u32, value: (guest_common::ptr::GuestPtr<crate::errno::Ptd>)) -> u32;
     fn GetVersionExW(info: (guest_common::ptr::GuestPtr<nt_types::abi::OsVersionInfoExW>)) -> u32;
-    fn GetEnvironmentVariableW(
-        name: (guest_common::ptr::GuestPtr<u16>),
-        value: (guest_common::ptr::GuestPtr<u16>),
-        n: u32,
-    ) -> u32;
     fn ExitProcess(code: u32) -> !;
     fn GetACP() -> u32;
     fn GetOEMCP() -> u32;
@@ -69,17 +64,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         n: i32,
         dst: (guest_common::ptr::GuestPtr<u16>),
         size: i32,
-    ) -> i32;
-    fn LCMapStringEx(
-        name: (guest_common::ptr::GuestPtr<u16>),
-        flags: u32,
-        src: (guest_common::ptr::GuestPtr<u16>),
-        n: i32,
-        dst: (guest_common::ptr::GuestPtr<u16>),
-        size: i32,
-        version: (guest_common::ptr::GuestPtr<core::ffi::c_void>),
-        reserved: (guest_common::ptr::GuestPtr<core::ffi::c_void>),
-        sort: isize,
     ) -> i32;
     fn RaiseException(code: u32, flags: u32, n: u32, args: (guest_common::ptr::GuestPtr<usize>)) -> ();
     fn QueryPerformanceCounter(counter: (guest_common::ptr::GuestPtr<i64>)) -> u32;

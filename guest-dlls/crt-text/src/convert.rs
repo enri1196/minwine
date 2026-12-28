@@ -51,6 +51,10 @@ pub fn integer<S: Crt, U: Unit>(
         return invalid::fail_late(st, 0);
     }
     let r = strto::int_in(digits::<S, U>(s), base as u32, signed, bits, S::LEGACY_TEXT);
+    // msvcrt's `long` ones clear it first (native run C33).
+    if S::LEGACY_TEXT && bits == 32 {
+        errno::set_in(st, 0);
+    }
     if r.end > 0 {
         answer(end, s.add(r.end));
     }
@@ -61,24 +65,23 @@ pub fn integer<S: Crt, U: Unit>(
 }
 
 /// `atoi` and its wide and `long` forms. msvcrt's take a value out of range
-/// modulo 2^32 and a NULL string as 0, and leave `errno` alone (D1402).
+/// modulo 2^32 and a NULL string as 0; `errno` is 0 after them, but for NULL (D1402, native
+/// run C33).
 pub fn atoi_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i32 {
     if !S::LEGACY_TEXT {
         integer(st, s, GuestPtr::null(), 10, true, 32) as i32
     } else if s.is_null() {
         0
     } else {
-        strto::old_atoi(digits::<S, U>(s))
+        let value = strto::old_atoi(digits::<S, U>(s));
+        errno::set_in(st, 0);
+        value
     }
 }
 
-/// `_atoi_l` and its wide and `long` forms: the nearest value there is, with `ERANGE`, in
-/// msvcrt too (native run C24; the `long` forms are inferred). msvcrt's answer to a NULL
-/// string is [`atoi_in`]'s (inferred).
-pub fn atoi_l_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i32 {
-    if S::LEGACY_TEXT && s.is_null() {
-        return 0;
-    }
+/// `_atoi_l` and its wide and `long` forms: the nearest value there is, with `ERANGE`, and
+/// `EINVAL` for a NULL string, in msvcrt too (native runs C24 and C32).
+pub fn atoi_l_in<U: Unit>(st: impl Crt, s: GuestPtr<U>) -> i32 {
     integer(st, s, GuestPtr::null(), 10, true, 32) as i32
 }
 
@@ -88,6 +91,11 @@ pub fn atoll_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i64 {
     if S::LEGACY_TEXT && s.is_null() {
         return 0;
     }
+    integer(st, s, GuestPtr::null(), 10, true, 64) as i64
+}
+
+/// `_atoi64_l` and its wide form, which take no NULL string (native run C33).
+pub fn atoll_l_in<U: Unit>(st: impl Crt, s: GuestPtr<U>) -> i64 {
     integer(st, s, GuestPtr::null(), 10, true, 64) as i64
 }
 
@@ -120,6 +128,10 @@ fn floating<T: strto::Real, S: Crt, U: Unit>(st: S, s: GuestPtr<U>, end: GuestPt
     let r = strto::float_in(float_units::<S, U>(s), float_syntax(st));
     if r.end > 0 {
         answer(end, s.add(r.end));
+    }
+    // msvcrt's clear it first (native run C33).
+    if S::LEGACY_TEXT && !r.range {
+        errno::set_in(st, 0);
     }
     if r.range {
         errno::set_in(st, ERANGE);

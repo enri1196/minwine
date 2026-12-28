@@ -97,11 +97,10 @@ pub extern "C" fn swprintf_p_l_va(
     positional_text(Msvcrt(locale), buf, count, format, va)
 }
 
-/// The `_p` functions': a text without room for its NUL is -1 too (native run C20 for a
-/// `count` of 0; inferred for others).
+/// The `_p` functions': a text that does not fit with its NUL is -1, and cut for the NUL
+/// (native runs C20 and C32).
 pub fn positional_text<C: Unit>(st: Msvcrt, buf: GuestPtr<C>, count: usize, format: GuestPtr<C>, va: VaPtr) -> i32 {
-    let n = common_vsprintf_with(st, &positional(), buf, count, format, va);
-    if n >= 0 && n as usize == count && !buf.is_null() { -1 } else { n }
+    common_vsprintf_with(st, &positional(), buf, count, format, va).max(-1)
 }
 
 fn scan(st: Msvcrt, input: GuestPtr<u16>, format: GuestPtr<u16>, va: VaPtr, secure: bool) -> i32 {

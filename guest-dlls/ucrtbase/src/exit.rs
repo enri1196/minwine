@@ -196,11 +196,10 @@ pub extern "C" fn _o_terminate() -> ! {
 
 /// `set_terminate` in `st` (D790): the calling thread's handler of `st`
 /// (Learn: each thread keeps its own), the previous one returned; NULL
-/// restores the default.
+/// restores the default, [`abort`].
 fn set_terminate_in(st: State, handler: FnPtr<TerminateHandler>) -> FnPtr<TerminateHandler> {
-    let slot = st.terminate();
-    let old = slot.read();
-    slot.write(handler);
+    let old = get_terminate_in(st);
+    st.terminate().write(handler);
     old
 }
 
@@ -212,13 +211,16 @@ twin! {
 }
 
 fn get_terminate_in(st: State) -> FnPtr<TerminateHandler> {
-    st.terminate().read()
+    let own = st.terminate().read();
+    if !own.is_null() {
+        return own;
+    }
+    FnPtr::new(abort as *const () as u64) // raw-address: `abort` returns nothing at all, a handler `()`
 }
 
 twin! {
     /// `terminate_handler _get_terminate(void)` (D790): the calling
-    /// thread's handler of the state, NULL for the default. Both start
-    /// NULL here; Windows starts both set (D888: the plain function's open
-    /// defect).
+    /// thread's handler of the state, [`abort`] for the default (native run C34; for
+    /// the twin D888 has only that there is one).
     _get_terminate, _o__get_terminate => get_terminate_in() -> FnPtr<TerminateHandler>
 }

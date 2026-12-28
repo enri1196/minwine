@@ -74,6 +74,9 @@ impl Status {
         Status { flags: Flags::from_bits(flags), ahead }
     }
 
+    /// Descriptor -1's (native run C32).
+    const NONE: Status = Status { flags: Flags::TEXT, ahead: LF };
+
     const fn word(self) -> u32 {
         u32::from_le_bytes([self.flags.bits(), self.ahead, 0, 0])
     }
@@ -95,7 +98,7 @@ pub static __pioinfo: [Atomic<GuestPtr<IoInfo>>; BLOCKS] = [const { Atomic::zero
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static __badioinfo: IoInfo =
-    IoInfo { osfhnd: Handle::from_wide(u64::MAX), status: Status::FREE.word(), lockinitflag: 0, lock: [0; _] };
+    IoInfo { osfhnd: Handle::from_wide(u64::MAX), status: Status::NONE.word(), lockinitflag: 0, lock: [0; _] };
 
 /// The descriptors [`__pioinfo`] has entries for. It never becomes less.
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
