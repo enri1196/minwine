@@ -146,8 +146,17 @@ pub fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
     }
 }
 
+/// From U+0100 a mask may also ask for [`DEFINED`] (native run C21).
 pub fn iswctype_in<S: Crt>(_st: S, c: u16, mask: u16) -> i32 {
-    if c == 0xffff { 0 } else { (S::wide_class(u32::from(c)) & u32::from(mask)) as i32 }
+    if c == 0xffff {
+        return 0;
+    }
+    let mask = u32::from(mask);
+    let mut class = S::wide_class(c.into());
+    if mask & DEFINED != 0 && c >= 0x100 {
+        class |= u32::from(crt::classification::ctype1(c).unwrap_or(0)) & DEFINED;
+    }
+    (class & mask) as i32
 }
 
 pub fn towlower_in(st: impl Crt, c: u16) -> u16 {

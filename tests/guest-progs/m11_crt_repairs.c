@@ -929,6 +929,15 @@ static void last_answers(void) {
     at = text = "a\xf0\x9f\x98\x80";
     check("mbsrtowcs_s of a surrogate pair", mbsrtowcs_s(&n, w, 8, &at, 7, state) == 0 && n == 4 && !at && w[1] == 0xD83D && w[2] == 0xDE00);
     at = text;
+    // Native run C21.
+    F(int, iswprint, (int));
+    F(int, iswctype, (int, int));
+    F(int, _setmbcp, (int));
+    F(int, _getmbcp, (void));
+    check("a no-break space is space, not blank or printable", !iswprint(0xa0) && !iswctype(0xa0, 0x40) && iswctype(0xa0, 8));
+    check("iswctype of a defined character", iswctype(0x20ac, 0x200) && !iswctype(0xa9, 0x200) && !iswctype(0x378, 0x200));
+    check("_getmbcp of single-byte pages", _setmbcp(-3) == 0 && _getmbcp() == 0 && _setmbcp(437) == 0 && _getmbcp() == 0 &&
+          _setmbcp(932) == 0 && _getmbcp() == 932 && _setmbcp(0) == 0);
     check("mbsrtowcs_s parts no pair", mbsrtowcs_s(&n, w, 8, &at, 2, state) == 0 && n == 2 && at == text + 1 && w[1] == 0);
     setlocale(0, "C");
 }

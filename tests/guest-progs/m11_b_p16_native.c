@@ -136,7 +136,8 @@ static void wide_classes(void) {
     check("iswprint.line-feed", p_iswprint(0xa) != 0, 0);
     check("iswprint.space", p_iswprint(0x20) != 0, 1);
     check("iswprint.7f", p_iswprint(0x7f) != 0, 0);
-    check("iswprint.a0", p_iswprint(0xa0) != 0, 1);
+    // Of ucrtbase native run 52258090154 (docs/m11-evidence/typed/C21).
+    check("iswprint.a0", p_iswprint(0xa0) != 0, old);
     check("iswprint.2b9", p_iswprint(0x2b9) != 0, 0);
 }
 

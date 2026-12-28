@@ -211,7 +211,8 @@ static void no_names(void) {
         }
 }
 
-void entry(void) {
+/// What a program that was spawned does: it says by its end whether it has a variable.
+static void be_the_child(void) {
     const char *line = GetCommandLineA();
     int n = 0;
     while (line[n])
@@ -220,6 +221,16 @@ void entry(void) {
         char value[8];
         ExitProcess(GetEnvironmentVariableA("TENTH", value, sizeof value) ? 42 : 41);
     }
+}
+
+void tenth_round(void) {
     static const PART parts[] = {classes_of_units, surrogate_pairs, searches, special_pages, small_environments, no_names};
     in_children(parts, 6, 9);
 }
+
+#ifndef ELEVENTH_ROUND
+void entry(void) {
+    be_the_child();
+    tenth_round();
+}
+#endif

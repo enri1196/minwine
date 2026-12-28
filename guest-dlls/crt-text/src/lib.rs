@@ -110,7 +110,7 @@ pub trait Crt: Copy {
 
     /// The class bits of the UTF-16 unit `c`.
     fn wide_class(c: u32) -> u32 {
-        crt::classification::wide_class(c)
+        crt::classification::ucrt_wide_class(c)
     }
 
     /// This thread's `errno`.

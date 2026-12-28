@@ -321,8 +321,12 @@ twin! {
     _getmbcp, _o__getmbcp => getmbcp_in() -> i32
 }
 
+/// 0 for a page of single bytes, and for UTF-8 (native run C21).
 fn getmbcp_in(st: errno::State) -> i32 {
-    mbcp_in(st) as i32
+    match mbcp_in(st) {
+        cp @ (932 | 936 | 949 | 950 | 1361) => cp as i32,
+        _ => 0,
+    }
 }
 
 pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {

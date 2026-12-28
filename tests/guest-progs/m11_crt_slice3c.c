@@ -379,7 +379,9 @@ static void test_multibyte(void) {
                 "wcrtomb_s unconvertible: EILSEQ, -1");
     arm();
     p = "abcdef";
-    LEARN_CHECK(mbsrtowcs_s(&n, w, 3, &p, 5, NULL) == ERANGE && handled == 1, "mbsrtowcs_s too small: ERANGE");
+    // Not Learn's ERANGE: native run 52256522220 (docs/m11-evidence/typed/C20).
+    LEARN_CHECK(mbsrtowcs_s(&n, w, 3, &p, 5, NULL) == 0 && handled == 0 && w[0] == 0 && n == 4,
+                "mbsrtowcs_s too small: an empty text");
 
     wchar_t *l = _wsetlocale(LC_ALL, NULL);
     check(l && wcscmp(l, L"C") == 0, "_wsetlocale query: C");
