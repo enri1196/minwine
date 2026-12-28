@@ -1010,6 +1010,32 @@ static void random_answers(void) {
     setlocale(0, "C");
 }
 
+// What native runs C28 and C29 say of scans that end early, and of the values of the character functions.
+static void early_ends(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(int, _setmbcp, (int));
+    F(int, _ismbbalpha, (unsigned));
+    F(int, _ismbbblank, (unsigned));
+    F(int, _ismbcupper, (unsigned));
+    F(int, _ismbcspace, (unsigned));
+    F(int, _ismbcpunct, (unsigned));
+    float f = 5;
+    int i = 5;
+    check("a scan of an exponent without digits", scan("0e", (size_t)-1, "%g", &f) == -1 && f == 5);
+    check("a scan of 0x without digits", scan("0x", (size_t)-1, "%g", &f) == -1 && f == 5);
+    check("a scan that ends behind a skipped field", scan("12", (size_t)-1, "%*d%d", &i) == -1 && i == 5);
+    _setmbcp(-3);
+    check("_ismbbalpha answers 1", _ismbbalpha('a') == 1);
+    check("_ismbbblank answers 1, and 64 for a tab", _ismbbblank(' ') == 1 && _ismbbblank('\t') == 64);
+    check("_ismbcupper goes by the page", _ismbcupper(0xc8) == 1);
+    setlocale(0, "English_United States.1252");
+    check("_ismbcspace goes by the locale", _ismbcspace(0xa0) == 8);
+    setlocale(0, "C");
+    _setmbcp(932);
+    check("932: the signs that are punctuation", _ismbcpunct(0x8149) == 1 && !_ismbcpunct(0x819b));
+    _setmbcp(0);
+}
+
 // The same of page 932, and of halves of its characters.
 static void halves(void) {
     F(int, _setmbcp, (int));
@@ -1129,6 +1155,7 @@ void entry(void) {
     last_answers();
     random_answers();
     halves();
+    early_ends();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");

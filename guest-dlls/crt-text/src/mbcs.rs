@@ -20,8 +20,8 @@ use crate::errno::{self, EILSEQ, EINVAL};
 use crate::locale::LocalePtr;
 use crate::ptr::{cstr, strlen};
 use crate::string::{
-    ALPHA, BLANK, DIGIT, LOWER, NLSCMPERROR, PUNCT, SPACE, UPPER, bounded, bounded_checks, byte_order, collate,
-    fold_in, narrow_at, sign, wide_case_at,
+    ALPHA, BLANK, DIGIT, NLSCMPERROR, PUNCT, SPACE, bounded, bounded_checks, byte_order, collate, fold_in, narrow_at,
+    sign, wide_case_at,
 };
 use crate::unit::{answer, copy_units, put};
 use crate::{Crt, invalid};

@@ -1,6 +1,6 @@
 # D1463: what the typed rework repaired in the C runtime's arguments, files, streams,
 # locale, times and exit (tests/guest-progs/m11_crt_repairs.c), as native runs C8
-# and C11 to C28 have it (docs/m11-evidence/typed/). Most of its lines are wrong with the
+# and C11 to C30 have it (docs/m11-evidence/typed/). Most of its lines are wrong with the
 # ucrtbase.dll from before.
 # Checked by the program itself; no goldens: it must exit 0.
 exe = m11_crt_repairs.exe
