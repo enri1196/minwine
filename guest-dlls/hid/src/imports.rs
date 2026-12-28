@@ -16,7 +16,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         output_length: u32,
     ) -> nt_types::NtStatus;
     fn RtlNtStatusToDosError(status: (nt_types::NtStatus)) -> crate::device::Win32;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 

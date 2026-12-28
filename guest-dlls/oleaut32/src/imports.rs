@@ -5,13 +5,13 @@
 //! there is nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
-    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
+    fn GetProcessHeap() -> Ptr as wide;
     fn GetLastError() -> u32;
     fn CompareStringW(
         lcid: u32, flags: u32, a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32,
@@ -94,7 +94,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         n: u32, buf: (crate::ptr::GuestPtr<u16>), file: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
     ) -> u32;
     fn SizeofResource(module: (crate::handle::HModule), resource: (crate::handle::HRsrc)) -> u32;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;
@@ -114,7 +114,7 @@ guest_common::imports! { "minwine_combase", raw_combase;
         iid: (crate::ptr::GuestPtr<guest_common::com::Guid>),
         out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IUnknown>>),
     ) -> u32;
-    fn CoTaskMemAlloc(n: Ptr) -> u64;
+    fn CoTaskMemAlloc(n: Ptr) -> Ptr as wide;
     fn CoTaskMemFree(p: Ptr) -> ();
     fn GetErrorInfo(
         reserved: u32, out: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<guest_common::com::IErrorInfo>>),

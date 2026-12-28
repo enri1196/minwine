@@ -7,11 +7,11 @@
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CloseHandle(h: SPtr) -> u32;
-    fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64;
+    fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> SPtr as wide_s;
     fn DuplicateHandle(from: SPtr, h: SPtr, to: SPtr, out: Ptr, access: u32, inherit: u32, options: u32) -> u32;
     fn GetCurrentProcessId() -> u32;
-    fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64;
-    fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> Ptr as wide;
+    fn OpenProcess(access: u32, inherit: u32, pid: u32) -> SPtr as wide_s;
     fn UnmapViewOfFile(view: Ptr) -> u32;
     fn GetFileAttributesW(name: Ptr) -> u32;
     fn GetFileAttributesA(name: Ptr) -> u32;
@@ -26,14 +26,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegGetValueW(key: SPtr, sub: Ptr, name: Ptr, flags: u32, ty: Ptr, data: Ptr, size: Ptr) -> u32;
     fn GetLocaleInfoW(lcid: u32, lctype: u32, buf: Ptr, cch: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: Ptr, len: i32, dst: Ptr, cap: i32, default: Ptr, used: Ptr) -> i32;
-    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64;
-    fn GetProcAddress(module: Ptr, name: Ptr) -> u64;
+    fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> Ptr as wide;
+    fn GetProcAddress(module: Ptr, name: Ptr) -> Ptr as wide;
     fn SetFileAttributesW(name: Ptr, attributes: u32) -> u32;
     fn SetFileAttributesA(name: Ptr, attributes: u32) -> u32;
     fn GetSystemDirectoryW(buf: Ptr, size: u32) -> u32;
     fn GetWindowsDirectoryW(buf: Ptr, size: u32) -> u32;
     fn GetEnvironmentVariableW(name: Ptr, buf: Ptr, size: u32) -> u32;
-    fn FindFirstFileW(name: Ptr, data: Ptr) -> u64;
+    fn FindFirstFileW(name: Ptr, data: Ptr) -> SPtr as wide_s;
     fn FindNextFileW(h: SPtr, data: Ptr) -> u32;
     fn FindClose(h: SPtr) -> u32;
     fn LCMapStringW(lcid: u32, flags: u32, src: Ptr, n: i32, dst: Ptr, cap: i32) -> i32;
@@ -57,19 +57,19 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetTimeFormatW(lcid: u32, flags: u32, time: Ptr, picture: Ptr, buf: Ptr, cch: i32) -> i32;
     fn GetSystemTimeAsFileTime(time: Ptr) -> ();
     fn LoadStringW(module: Ptr, id: u32, buf: Ptr, cch: i32) -> i32;
-    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
-    fn LocalFree(p: Ptr) -> u64;
+    fn LocalAlloc(flags: u32, size: Ptr) -> Ptr as wide;
+    fn LocalFree(p: Ptr) -> Ptr as wide;
     fn SHRegGetBoolUSValueW(path: Ptr, name: Ptr, ignore: u32, default: u32) -> u32;
     fn SHRegOpenUSKeyW(path: Ptr, sam: u32, relative: SPtr, out: Ptr, ignore: u32) -> u32;
     fn SHRegSetUSValueW(path: Ptr, name: Ptr, kind: u32, data: Ptr, size: u32, flags: u32) -> u32;
-    fn StrChrIA(t: Ptr, c: u16) -> u64;
-    fn StrChrIW(t: Ptr, c: u16) -> u64;
+    fn StrChrIA(t: Ptr, c: u16) -> Ptr as wide;
+    fn StrChrIW(t: Ptr, c: u16) -> Ptr as wide;
     fn StrIsIntlEqualA(case: u32, a: Ptr, b: Ptr, n: i32) -> u32;
     fn StrIsIntlEqualW(case: u32, a: Ptr, b: Ptr, n: i32) -> u32;
 }
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
     fn RtlGetVersion(info: Ptr) -> i32;
 }

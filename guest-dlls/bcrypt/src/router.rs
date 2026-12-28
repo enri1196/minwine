@@ -270,7 +270,7 @@ fn block_back(block: GuestPtr<u8>) -> Option<SecretBlock> {
         return None;
     }
     let n = im::RtlSizeHeap(guest_common::heap::process_heap(), 0, block.addr());
-    SecretBlock::from_raw(block.addr(), if n == u64::MAX { 0 } else { n })
+    SecretBlock::from_raw(block.addr(), if n == usize::MAX as u64 { 0 } else { n })
 }
 
 /// The provider's close of algorithm wrapper `at`, whose program handle is
