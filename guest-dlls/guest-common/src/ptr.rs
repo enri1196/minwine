@@ -2691,6 +2691,15 @@ pub fn guarded_caught32(frame: u64, code: u32) -> ! {
     }
 }
 
+/// Argument `i` of the guarded call whose registration is at `frame`, for its
+/// handler: the call's words are where the stub's first argument points, 28
+/// bytes above the registration.
+#[cfg(target_arch = "x86")]
+pub fn guarded_arg32(frame: u64, i: usize) -> u32 {
+    let words = GuestPtr::<GuestPtr<u32>>::new(frame + 28).read();
+    words.add(1 + i).read()
+}
+
 // ------------------------------------------------------------ frames (x86)
 
 /// Code that runs in another function's frame: the filters, handlers and

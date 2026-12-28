@@ -10,7 +10,7 @@
 //!   the handle is the first 16-aligned address (D581 items 1 and 2, D584
 //!   item 2, D586 item 5). CSHAKE and KMAC objects also own a process-heap
 //!   block with their key, N and S (D592 item 5).
-//! - The header's busy word is held only around reads and writes of the
+//! - The object is held only around reads and writes of the
 //!   object itself, never across caller memory (D586 item 6): input is
 //!   copied to the stack in chunks, an output is computed from a clone and
 //!   committed after the caller's buffer was written.
@@ -621,7 +621,7 @@ fn element_update<E: Engine>(hash: Object, i: u32, data: &[u8]) -> Result<(), u3
 }
 
 /// Finish element `i` into `out` (its digest length): the value of a clone,
-/// written outside the busy word; then the element restarts (D586 item 6).
+/// written while the object is not held; then the element restarts (D586 item 6).
 fn element_finish<E: Engine>(hash: Object, kind: Kind, i: u32, out: GuestPtr<u8>) -> Result<(), u32> {
     let mut c = hash.lock()?.element_mut(i, |e: &mut E| e.clone());
     ch::output(kind, &mut c, false, kind.digest_len() as u64, write_out(out));

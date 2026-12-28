@@ -2478,8 +2478,8 @@ guests.
   (D592, D593), and Task 37's `BCryptGenerateSymmetricKey` and
   `BCryptDestroyKey` for the seven key derivation algorithms only (D579
   item 2: any other algorithm `STATUS_NOT_IMPLEMENTED` until Task 37); the
-  other 42 bcrypt.dll names stay absent until their task (37 to 39). It imports only ntdll (`NtYieldExecution` for the hash
-  objects' busy word, D581 item 8). Its tables are `crates/cng`'s, built at compile time from
+  other 42 bcrypt.dll names stay absent until their task (37 to 39). It imports only ntdll (`NtYieldExecution` while
+  another thread holds an object, D581 item 8). Its tables are `crates/cng`'s, built at compile time from
   `docs/m9-cng-matrix.tsv` (D576 item 1, D589 item 1): the 53 algorithms
   of Windows 11 24H2's (build 26100) primitive provider, the
   key-encapsulation class 8 and operation bit 0x80 included,
@@ -2526,8 +2526,9 @@ guests.
   `ObjectLength`; the handle is the buffer's first 16-aligned address, and
   the shortest buffer accepted is the padding to it plus `ObjectLength -
   22`, as on build 26100. The object is a 48-byte header (`u32` tag `cHSH`,
-  kind (its low byte; the bits above number the objects, D1424), table index,
-  flags (HMAC 0x1, reusable 0x2, provider-allocated 0x4, finished 0x8), busy word, bytes used; `u64` algorithm handle for
+  kind (its low 7 bits; the next one is set while a thread
+  holds the object, those above number the objects, D1424, D1434), table index,
+  flags (HMAC 0x1, reusable 0x2, provider-allocated 0x4, finished 0x8), an unused word (0), bytes used; `u64` algorithm handle for
   `ProviderHandle`, `u64` heap block; two reserved `u32`) followed at
   offset 48 by `crates/cng`'s state for the algorithm (RustCrypto's types,
   minwine's own layout). CSHAKE and KMAC objects also own a process-heap

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1344 entries: 1331 active, 13 superseded.
+1345 entries: 1332 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1350,9 +1350,10 @@ is in `claude.md`, section "Decisions".
 | D1421 | M11: advapi32 is typed, and its stores have one writer at a time | active | M11 | — | — | [D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md](D1421-m11-advapi32-is-typed-and-its-stores-have-one-writer-at-a-time.md) |
 | D1422 | M11: BCryptGenRandom goes on after a repaired fault | active | M11 | — | — | [D1422-m11-bcryptgenrandom-goes-on-after-a-repaired-fault.md](D1422-m11-bcryptgenrandom-goes-on-after-a-repaired-fault.md) |
 | D1423 | M11: what Windows answered about the first small DLLs | active | M11 | — | — | [D1423-m11-what-windows-answered-about-the-first-small-dlls.md](D1423-m11-what-windows-answered-about-the-first-small-dlls.md) |
-| D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
+| D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
-| D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | — | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
+| D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
+| D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | — | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
 | D1440 | M11: thirteen small system DLLs are typed, and a thread's MMCSS association is its own | active | M11 | D1442 | — | [D1440-m11-thirteen-small-system-dlls-are-typed.md](D1440-m11-thirteen-small-system-dlls-are-typed.md) |
 | D1441 | M11: ws2_32 is typed, its overlapped calls wait in the order they were made, and it answers as Windows was seen to | active | M11 | — | — | [D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md](D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md) |
 | D1442 | M11: the small system DLLs answer as Windows was seen to, and an MMCSS association is not its thread's own | active | M11 | — | — | [D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md](D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md) |

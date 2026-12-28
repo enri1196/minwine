@@ -1,0 +1,10 @@
+# M11, D1426: the check of m11_ntdll_state that Windows itself does not pass (native run
+# 52263261089, docs/m11-evidence/typed/A22): a fault in the buffer for a variable's value
+# holds nothing that another thread needs.
+# Self-checking, no golden.
+exe = m11_ntdll_state.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

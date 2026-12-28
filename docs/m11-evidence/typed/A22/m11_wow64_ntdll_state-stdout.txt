@@ -1,0 +1,16 @@
+check directory.full-path yes
+check directory.load yes
+check fault.current-directory yes
+check fault.query-name yes
+check fault.query-value yes
+check fault.query-counted yes
+check fault.expand yes
+check fault.parameters yes
+check handler.current-directory yes
+  faults 1 the other thread ends 0 status 0
+check handler.query-value no
+part handler-query: exit code 0x1
+check heap.lock-then-state yes
+check heaps.validate yes
+check heaps.many yes
+done failures=1

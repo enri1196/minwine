@@ -9,7 +9,7 @@
 //!   looked its handle up ([`Words`]), and [`Object::lock`];
 //! - [`Contents`], the parts that change (the hash state, the key and IV, the
 //!   settings, the secret, the block an object owns): only from the guard that
-//!   `lock` returns, which holds the object's busy word until it is dropped,
+//!   `lock` returns, which holds the object ([`Held`]) until it is dropped,
 //!   or from the two below;
 //! - [`NewObject`] and [`Retired`], an object that no other thread has yet,
 //!   or has any more: its contents without the lock.
@@ -17,9 +17,11 @@
 //! A handle is an address, so another object may have it as soon as this one
 //! is destroyed. Each object has a number of its own, in the upper bits of its
 //! kind word, and `lock` refuses one that is not the object the call began
-//! with, as a destroyed one (D1424).
+//! with, as a destroyed one (D1424). The bit that says the object is held is in
+//! the same word, so that taking it and comparing the number are one step: a
+//! block that is something else by then is not written to (D1434).
 //!
-//! The busy word is held around the object itself only, never across the
+//! An object is held around the object itself only, never across the
 //! program's memory (D586 item 6) nor while memory is allocated
 //! ([`Object::look`]).
 
@@ -37,7 +39,7 @@ use cng::kdf::KdfKey;
 use cng::status::{INVALID_HANDLE, NO_MEMORY};
 use cng::tag;
 use guest_common::field;
-use guest_common::sync::{BusyWord, LockedPtr};
+use guest_common::sync::{LockedPtr, NoStop, yield_now};
 
 use crate::handle::{HBcryptAlg, HandleValue};
 use crate::imports::{HeapBlock, SecretBlock};
@@ -149,28 +151,86 @@ pub fn block_of(bytes: GuestSlice<u8>) -> Result<Option<SecretBlock>, u32> {
     Ok(Some(block))
 }
 
-/// The kind word's bits that say the [`object_kind`]; those above them are the
-/// object's number.
-const KIND_BITS: u32 = 0xFF;
+/// The bits of an object's second word that say its [`object_kind`], or which
+/// algorithm it is. Above them are [`HELD`] and the object's number.
+pub const KIND_BITS: u32 = 0x7F;
 
-/// The kind word of a new object of `kind`, or an algorithm object's word of its
-/// index: its number is its own until 2^24
-/// more are made.
+/// The bit of the second word that a thread sets while it uses, changes or ends
+/// the object ([`Held`]).
+const HELD: u32 = 0x80;
+
+/// The second word of a new object of `kind`, or of algorithm `kind`: its number
+/// is its own until 2^24 more are made.
 pub fn numbered(kind: u32) -> u32 {
     static MADE: AtomicU32 = AtomicU32::new(0);
-    MADE.fetch_add(KIND_BITS + 1, Ordering::Relaxed) & !KIND_BITS | kind & KIND_BITS
+    const ONE: u32 = HELD << 1;
+    MADE.fetch_add(ONE, Ordering::Relaxed) & !(ONE - 1) | kind & KIND_BITS
+}
+
+/// The second word at `at`, whether the object is held or not.
+pub fn second_word(at: GuestPtr<ObjectHead>) -> u32 {
+    field!(at, ObjectHead.word1).load() & !HELD
+}
+
+/// An object that this thread holds. Another one waits for it, and a stop of
+/// this one until it lets go: when this is dropped.
+#[must_use = "the object is let go when the guard drops"]
+pub struct Held {
+    at: GuestPtr<ObjectHead>,
+    /// What letting go stores in the second word.
+    after: u32,
+    _no_stop: NoStop,
+}
+
+impl Held {
+    /// Hold the object at `at` whose tag is `tag` and whose second word is
+    /// `word`, waiting while another thread has it. `STATUS_INVALID_HANDLE` if
+    /// it is gone, whose memory may be anything by then: it is not written to.
+    pub fn take(at: GuestPtr<ObjectHead>, tag: u32, word: u32) -> Result<Held, u32> {
+        while is_there(at, tag, word) {
+            let no_stop = NoStop::new();
+            if field!(at, ObjectHead.word1).compare_exchange(word, word | HELD) {
+                return Ok(Held { at, after: word, _no_stop: no_stop });
+            }
+            drop(no_stop);
+            yield_now();
+        }
+        Err(INVALID_HANDLE)
+    }
+
+    /// End the object: its handle names nothing from here on, and no thread
+    /// takes it any more, since it stays held until its memory is wiped.
+    pub fn end(mut self) {
+        field!(self.at, ObjectHead.tag).store(0);
+        self.after |= HELD;
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        field!(self.at, ObjectHead.word1).store(self.after);
+    }
+}
+
+/// Is the object with this tag and second word at `at`, and not another one?
+pub fn is_there(at: GuestPtr<ObjectHead>, tag: u32, word: u32) -> bool {
+    second_word(at) == word && field!(at, ObjectHead.tag).load() == tag
 }
 
 fn header<T>(at: GuestPtr<T>) -> GuestPtr<ObjectHeader> {
     at.cast()
 }
 
+fn head<T>(at: GuestPtr<T>) -> GuestPtr<ObjectHead> {
+    field!(header(at), ObjectHeader.head)
+}
+
 fn tag_word<T>(at: GuestPtr<T>) -> GuestPtr<u32> {
-    field!(field!(header(at), ObjectHeader.head), ObjectHead.tag)
+    field!(head(at), ObjectHead.tag)
 }
 
 fn kind_word<T>(at: GuestPtr<T>) -> GuestPtr<u32> {
-    field!(field!(header(at), ObjectHeader.head), ObjectHead.word1)
+    field!(head(at), ObjectHead.word1)
 }
 
 /// The words of an object's header, each read whole.
@@ -195,7 +255,7 @@ impl Words {
     fn at<T>(at: GuestPtr<T>) -> Words {
         let h = header(at);
         Words {
-            kind: kind_word(at).load(),
+            kind: second_word(head(at)),
             alg: field!(h, ObjectHeader.alg).load(),
             flags: field!(h, ObjectHeader.flags).load(),
             used: field!(h, ObjectHeader.used).load(),
@@ -267,26 +327,24 @@ impl Object {
 impl<T> Object<T> {
     /// Is the object still there, and not another one with its handle?
     fn there(&self) -> bool {
-        kind_word(self.at).load() == self.words.kind && tag_word(self.at).load() == self.tag
+        is_there(head(self.at), self.tag, self.words.kind)
     }
 
-    /// Take the object's busy word, waiting while another thread has it: its
-    /// contents, until the guard is dropped. `STATUS_INVALID_HANDLE`, as for a
+    /// Hold the object, waiting while another thread does: its contents,
+    /// until the guard is dropped. `STATUS_INVALID_HANDLE`, as for a
     /// destroyed object, if it is gone (inferred: no native run shows what
     /// Windows answers then).
     pub fn lock(self) -> Result<ObjectGuard<T>, u32> {
-        let busy = field!(header(self.at), ObjectHeader.busy);
-        let busy = BusyWord::lock_while(busy, || self.there()).ok_or(INVALID_HANDLE)?;
-        Ok(ObjectGuard { contents: Contents { at: self.at }, _busy: busy })
+        let held = Held::take(head(self.at), self.tag, self.words.kind)?;
+        Ok(ObjectGuard { contents: Contents { at: self.at }, held })
     }
 
     /// End the object: from here on its handle names nothing, and no thread has
     /// it locked. `None` if another thread ended it first.
     pub fn retire(self) -> Option<Retired<T>> {
-        let held = self.lock().ok()?;
-        tag_word(self.at).store(0);
-        drop(held);
-        Some(Retired { contents: Contents { at: self.at } })
+        let ObjectGuard { contents, held } = self.lock().ok()?;
+        held.end();
+        Some(Retired { contents })
     }
 }
 
@@ -333,7 +391,7 @@ impl<T: Layout> Object<T> {
     }
 }
 
-/// What an object holds that its busy word locks: `locked_field!(contents,
+/// What an object has that only the thread that holds it uses: `locked_field!(contents,
 /// CipherKey.iv)` for a field, and the methods for the rest.
 pub struct Contents<T> {
     at: GuestPtr<T>,
@@ -516,11 +574,11 @@ impl Contents<Secret> {
     }
 }
 
-/// An object's [`Contents`], locked: dropping it lets go of the busy word.
-#[must_use = "the object is unlocked when the guard drops"]
+/// An object's [`Contents`], held: dropping it lets go of the object.
+#[must_use = "the object is let go when the guard drops"]
 pub struct ObjectGuard<T> {
     contents: Contents<T>,
-    _busy: BusyWord,
+    held: Held,
 }
 
 impl<T> Deref for ObjectGuard<T> {
@@ -619,7 +677,6 @@ impl<T: Layout> NewObject<T> {
         ptr::write_bytes(o.cast(), &from.object);
         kind_word(o).store(numbered(T::KIND));
         self.flags().store(self.flags().load() & !object_flag::PROVIDER_ALLOCATED | self.allocated());
-        field!(o, ObjectHeader.busy).store(0);
         // The copy's: its destroy takes it back.
         self.set_block(block);
         Ok(())

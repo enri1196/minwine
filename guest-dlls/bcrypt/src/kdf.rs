@@ -17,7 +17,7 @@
 
 use crate::handle::{HBcryptAlg, HBcryptKey};
 use crate::object::{Contents, Header, NewObject, Object, Retired, block_of, probe_place};
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{self, Answer, GuestPtr, GuestSlice};
 use crate::{Get, Set, algorithm, fault, router, units};
 use alloc::vec::Vec;
 use cng::hash::{self as ch, object_flag, object_kind};
@@ -210,16 +210,6 @@ pub extern "system" fn BCryptKeyDerivation(
     }
     scratch.resize(key_len + params_len, 0);
     let (key_bytes, mut rest) = scratch.split_at_mut(key_len);
-    let state = match key.lock() {
-        Ok(state) => state,
-        Err(e) => return e,
-    };
-    if from_object {
-        locked_field!(state, KdfKey.prk).read_first(key_bytes);
-    } else {
-        state.block().read_into(key_bytes);
-    }
-    drop(state);
     let mut params: [&[u8]; 5] = [&[]; 5];
     for (slot, &p) in params.iter_mut().zip(plan.reads.iter()) {
         if let Some(p) = p
@@ -231,10 +221,25 @@ pub extern "system" fn BCryptKeyDerivation(
             rest = tail;
         }
     }
-    if let Err(e) = ptr::copy_out(out, plan.out_len as usize, |o| ck::run(&plan, key_bytes, params, o)) {
-        return e;
+    let mut answer = match Answer::new(plan.out_len as usize) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    // The key last, and only while the program's memory is not used: a fault
+    // there would leave the copy (D1434).
+    let state = match key.lock() {
+        Ok(state) => state,
+        Err(e) => return e,
+    };
+    if from_object {
+        locked_field!(state, KdfKey.prk).read_first(key_bytes);
+    } else {
+        state.block().read_into(key_bytes);
     }
+    drop(state);
+    ck::run(&plan, key_bytes, params, answer.bytes());
     drop(scratch);
+    answer.give(out);
     result.write(plan.out_len);
     SUCCESS
 }
@@ -290,10 +295,14 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
         Ok(v) => v,
         Err(e) => return e,
     };
-    match ptr::copy_out(out.ptr(), out.len(), |o| ck::pbkdf2(prf, &pw, &sl, rounds, o)) {
-        Ok(()) => SUCCESS,
-        Err(e) => e,
-    }
+    let mut answer = match Answer::new(out.len()) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    ck::pbkdf2(prf, &pw, &sl, rounds, answer.bytes());
+    drop((pw, sl));
+    answer.give(out.ptr());
+    SUCCESS
 }
 
 /// `BCryptGetProperty` on a KDF key (D585 item 4).
@@ -314,8 +323,8 @@ pub fn get_property(h: HBcryptKey, get: &Get) -> u32 {
 }
 
 /// `BCryptSetProperty` on a KDF key (D585 item 6, D592 item 9, D593): the
-/// HKDF hash, then a salt (PRK = PRF(salt, secret), computed outside the
-/// busy word) or the secret as the PRK; a salt before any hash raises
+/// HKDF hash, then a salt (PRK = PRF(salt, secret), computed while
+/// the key is not held) or the secret as the PRK; a salt before any hash raises
 /// `STATUS_ACCESS_VIOLATION` as Windows does.
 pub fn set_property(h: HBcryptKey, set: &Set) -> u32 {
     let Some((key, _)) = key_object(h) else { return INVALID_HANDLE };

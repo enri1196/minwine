@@ -994,11 +994,10 @@ pub fn pbkdf2(w: &W, password: GuestSlice<u8>, salt: GuestSlice<u8>, rounds: u64
         let _ = call(&hash, Op::DestroyHash, &args![own_handle(&hash)]);
         if st == SUCCESS { Ok(()) } else { Err(st) }
     });
-    if r.is_ok() {
-        out.copy_from(&buf);
-    }
-    cng::hash::wipe(&mut buf);
     drop(own);
+    if r.is_ok() {
+        ptr::write_secret(out.ptr(), buf);
+    }
     r.err().unwrap_or(SUCCESS)
 }
 
