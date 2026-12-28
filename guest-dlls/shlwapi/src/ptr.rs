@@ -1,6 +1,46 @@
-//! The entries of shlwapi's variadic functions (M11, D1324), which are
-//! `__cdecl` in the SDK: each hands the list of its variable arguments to
-//! the function of a fixed count that does the work.
+//! shlwapi's guest-pointer boundary: guest_common's helpers, texts that are measured
+//! before they are copied, and the entries of the variadic functions (M11, D1324, D1467),
+//! which are `__cdecl` in the SDK: each hands the list of its variable arguments to the
+//! function of a fixed count that does the work.
+
+use guest_common::com::{Com, Interface};
+pub use guest_common::ptr::*;
+
+/// The bytes of the ANSI text at `p`, without its NUL.
+pub fn ansi_str(p: GuestPtr<u8>) -> GuestSlice<u8> {
+    GuestSlice::new(p, strlen(p.addr())) // raw-address: guest_common measures by number
+}
+
+/// `from` over what is at `to`, which has room for it.
+pub fn put<T>(to: GuestPtr<T>, from: GuestSlice<T>) {
+    copy(to.addr(), from.ptr().addr(), from.byte_len() as u64); // raw-address: guest_common copies by number
+}
+
+/// The arguments at `p`, a `va_list`.
+pub fn va_list(p: GuestPtr<u8>) -> VaList {
+    VaList::new(p.addr()) // raw-address: the list reads slots of each width
+}
+
+/// The next of `args` as an address.
+pub fn argument<T>(args: &mut VaList) -> GuestPtr<T> {
+    GuestPtr::new(args.arg()) // raw-address: the program's argument
+}
+
+/// Give the program `object`; a bad `out` faults, and the reference is not lost.
+pub fn give_object<I: Interface>(object: Com<I>, out: GuestPtr<GuestPtr<I>>) {
+    let object = object.into_raw();
+    give(out, object, || drop(Com::from_raw(object)));
+}
+
+/// The number that `p` is in place of an address (`MAKEINTRESOURCE`).
+pub fn resource_id<T>(p: GuestPtr<T>) -> Option<u16> {
+    u16::try_from(p.addr()).ok() // raw-address: a number, not an address
+}
+
+// SAFETY: an address, or a number: any bit pattern is one.
+unsafe impl Pod for crate::handle::HUsKey {}
+// SAFETY: a number, a handle and an address: any bit pattern is one.
+unsafe impl Pod for crate::ui::Asked {}
 
 /// `$name`, exported, whose `$fixed` arguments go on to `$target` with the
 /// address of the first variable one: on x64 from the slots that the four
