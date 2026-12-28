@@ -22,13 +22,11 @@ use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::ptr::{GuestPtr, addr_of, peb};
-use crate::{critsec, heap, stubs};
+use crate::{critsec, heap, stubs, sync};
 
 /// Tries, about a millisecond apart, before an owner that is suspended, or
 /// that no one can name, counts as gone.
 const PATIENCE: u32 = 100;
-/// Tries that only yield, before those a millisecond apart.
-const YIELDS: u32 = 32;
 /// `LDR_LOCK_LOADER_LOCK_FLAG_TRY_ONLY`, and the disposition of a lock that
 /// was taken.
 const TRY_ONLY: u32 = 2;
@@ -38,8 +36,8 @@ const ACQUIRED: u32 = 1;
 static ALONE: AtomicU64 = AtomicU64::new(0);
 
 /// The other threads have ended; the exit goes on with `status`.
-pub(crate) fn others_ended(status: u32) {
-    ALONE.store(u64::from(status) | 1 << 32, Ordering::Relaxed);
+pub(crate) fn others_ended(status: NtStatus) {
+    ALONE.store(u64::from(status.0) | 1 << 32, Ordering::Relaxed);
 }
 
 /// Is an exit going on whose thread is the only one left?
@@ -113,16 +111,10 @@ fn take(attempt: impl Fn() -> bool, owner: impl Fn() -> u64) -> bool {
             // It may have released the lock before it ended.
             Owner::Ended if owner() == holder => return false,
             Owner::Suspended if stuck >= PATIENCE => return false,
-            Owner::Suspended => stuck += u32::from(tries >= YIELDS),
+            Owner::Suspended => stuck += u32::from(tries >= sync::YIELDS),
             _ => stuck = 0,
         }
-        if tries < YIELDS {
-            tries += 1;
-            stubs::NtYieldExecution();
-        } else {
-            let mut ms = -10_000i64;
-            stubs::NtDelayExecution(0, nt_types::narrow(addr_of(&mut ms)));
-        }
+        sync::pause(&mut tries);
     }
     true
 }

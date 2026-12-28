@@ -10,35 +10,37 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{BuffPtr, KuserSharedData, RtlUserProcessParameters, UnicodeString};
-use nt_types::{NtStatus, Ptr, narrow, wide};
+use nt_types::NtStatus;
+use nt_types::abi::{KuserSharedData, RtlUserProcessParameters};
+use rtl::path::{PathType, path_type};
 
 use crate::dlldir::{self, search};
-use crate::env::RtlQueryEnvironmentVariable_U;
-use crate::heap::HeapBlock;
-use crate::path::{self, RtlDoesFileExists_U, RtlGetFullPathName_U, Scratch, scratch};
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, write_ptr};
-use crate::strings::units;
+use crate::env;
+use crate::heap::{self, HeapBlock};
+use crate::path::{self, FullPath};
+use crate::ptr::{self, GuestPtr, GuestSlice, wide_str};
+use crate::text::{self, Text, collected, copied, copied_all, counted, terminated};
 
 const BACKSLASH: u16 = b'\\' as u16;
 const SEMICOLON: u16 = b';' as u16;
 
-/// A search path being put together, and what is between its directories: `;`
-/// in a path, 0 in a list, which a directory with a `;` in its name stays
-/// whole in.
-struct Dirs(Scratch, u16);
+/// A search path being put together.
+struct Dirs {
+    text: Text,
+    /// What is between the directories: `;` in a path, 0 in a list, which a
+    /// directory with a `;` in its name stays whole in.
+    separator: u16,
+}
 
 impl Dirs {
     fn new(separator: u16) -> Result<Dirs, NtStatus> {
-        let mut text = scratch(260).ok_or(NtStatus::NO_MEMORY)?;
-        text.clear();
-        Ok(Dirs(text, separator))
+        Ok(Dirs { text: text::with_room(260)?, separator })
     }
 
     fn append(&mut self, units: impl Iterator<Item = u16> + Clone) -> Result<(), NtStatus> {
         // The units, and the next directory's `;`.
-        self.0.try_reserve(units.clone().count() + 2).map_err(|_| NtStatus::NO_MEMORY)?;
-        self.0.extend(units);
+        self.text.try_reserve(units.clone().count() + 2).map_err(|_| NtStatus::NO_MEMORY)?;
+        self.text.extend(units);
         Ok(())
     }
 
@@ -47,8 +49,8 @@ impl Dirs {
         if units.clone().next().is_none() {
             return Ok(());
         }
-        if !self.0.is_empty() {
-            self.0.push(self.1);
+        if !self.text.is_empty() {
+            self.text.push(self.separator);
         }
         self.append(units)
     }
@@ -60,13 +62,13 @@ impl Dirs {
     /// The directory of the process's executable.
     fn application(&mut self) -> Result<(), NtStatus> {
         let image = field!(ptr::process_parameters(), RtlUserProcessParameters.image_path_name).read();
-        self.directory_of(image.buffer.addr(), usize::from(image.length) / 2)
+        self.directory_of(counted(image).iter())
     }
 
-    /// The directory of the file named by the `n` units at `path`.
-    fn directory_of(&mut self, path: u64, n: usize) -> Result<(), NtStatus> {
-        let cut = units(path, n).enumerate().filter(|&(_, u)| u == BACKSLASH).last().map_or(0, |(i, _)| i);
-        self.dir(units(path, cut))
+    /// The directory of the file `path`.
+    fn directory_of(&mut self, path: impl Iterator<Item = u16> + Clone) -> Result<(), NtStatus> {
+        let cut = path.clone().enumerate().filter(|&(_, u)| u == BACKSLASH).last().map_or(0, |(i, _)| i);
+        self.dir(path.take(cut))
     }
 
     fn system32(&mut self) -> Result<(), NtStatus> {
@@ -74,8 +76,7 @@ impl Dirs {
     }
 
     fn under_windows(&mut self, tail: &str) -> Result<(), NtStatus> {
-        let root = wide(RtlGetNtSystemRoot());
-        self.dir(units(root, ptr::wcslen(root)))?;
+        self.dir(system_root().iter())?;
         self.append(tail.bytes().map(u16::from))
     }
 
@@ -88,67 +89,50 @@ impl Dirs {
 
     /// The directories of the `PATH` variable: in a path as they are in it.
     fn path_variable(&mut self) -> Result<(), NtStatus> {
-        let name = b"PATH".map(u16::from);
-        let mut name = UnicodeString::counted(BuffPtr::of(&name), name.len());
-        let mut room = scratch(1024).ok_or(NtStatus::NO_MEMORY)?;
-        loop {
-            let mut value = UnicodeString {
-                length: 0,
-                maximum_length: 2 * room.len() as u16,
-                buffer: BuffPtr::new(room.as_mut_ptr() as u64),
-            };
-            let s = RtlQueryEnvironmentVariable_U(0, narrow(addr_of(&mut name)), narrow(addr_of(&mut value)));
-            let n = usize::from(value.length) / 2;
-            match NtStatus(s) {
-                NtStatus::SUCCESS if self.1 == SEMICOLON => return self.dir(room[..n].iter().copied()),
-                NtStatus::SUCCESS => {
-                    return room[..n].split(|&u| u == SEMICOLON).try_for_each(|d| self.dir(d.iter().copied()));
-                }
-                NtStatus::BUFFER_TOO_SMALL if n > room.len() => {
-                    room = scratch(n).ok_or(NtStatus::NO_MEMORY)?;
-                }
-                // No variable, or one no string can hold.
-                _ => return Ok(()),
-            }
+        let Some(value) = env::query(&b"PATH".map(u16::from))? else { return Ok(()) };
+        if self.separator == SEMICOLON {
+            return self.dir(value.iter().copied());
         }
+        value.split(|&u| u == SEMICOLON).try_for_each(|d| self.dir(d.iter().copied()))
     }
 
-    /// Hand the path to the program, for `RtlReleasePath`; two NULs end it, as
+    /// The block that the program gets, for `RtlReleasePath`; two NULs end it, as
     /// they do a list.
-    fn into_raw(self) -> Result<u64, NtStatus> {
-        let n = self.0.len();
+    fn into_block(self) -> Result<HeapBlock, NtStatus> {
+        let n = self.text.len();
         let block = HeapBlock::new_zeroed(2 * (n as u64 + 2)).ok_or(NtStatus::NO_MEMORY)?;
-        let to = GuestPtr::<u16>::new(block.addr());
-        GuestSlice::new(to, n).copy_from(&self.0);
-        Ok(block.into_raw())
+        GuestSlice::new(block.start(), n).copy_from(&self.text);
+        Ok(block)
     }
 }
 
 /// `PWSTR RtlGetNtSystemRoot(VOID)`: the Windows directory, in
 /// `KUSER_SHARED_DATA`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNtSystemRoot() -> Ptr {
-    let shared = GuestPtr::<KuserSharedData>::new(nt_types::layout::KUSER_SHARED_DATA);
-    narrow(field!(shared, KuserSharedData.nt_system_root).addr())
+pub extern "system" fn RtlGetNtSystemRoot() -> GuestPtr<u16> {
+    field!(ptr::kuser_shared_data(), KuserSharedData.nt_system_root).cast()
 }
 
-/// Store the path `make` puts together at `out`.
-fn answer(out: Ptr, make: impl FnOnce(&mut Dirs) -> Result<(), NtStatus>) -> u32 {
-    answer_with(SEMICOLON, out, make)
+/// The Windows directory.
+pub(crate) fn system_root() -> GuestSlice<u16> {
+    wide_str(RtlGetNtSystemRoot())
 }
 
-/// [`answer`], with `separator` between the directories.
-fn answer_with(separator: u16, out: Ptr, make: impl FnOnce(&mut Dirs) -> Result<(), NtStatus>) -> u32 {
-    let made = Dirs::new(separator).and_then(|mut dirs| {
-        make(&mut dirs)?;
-        dirs.into_raw()
-    });
+/// The path that `make` puts together, with `separator` between its directories.
+fn made(separator: u16, make: impl FnOnce(&mut Dirs) -> Result<(), NtStatus>) -> Result<HeapBlock, NtStatus> {
+    let mut dirs = Dirs::new(separator)?;
+    make(&mut dirs)?;
+    dirs.into_block()
+}
+
+/// Give the program the path `made` at `out`.
+fn answer(out: GuestPtr<GuestPtr<u16>>, made: Result<HeapBlock, NtStatus>) -> NtStatus {
     match made {
         Ok(path) => {
-            write_ptr(wide(out), path);
-            NtStatus::SUCCESS.to_raw()
+            heap::give(out, path);
+            NtStatus::SUCCESS
         }
-        Err(s) => s.to_raw(),
+        Err(s) => s,
     }
 }
 
@@ -166,23 +150,23 @@ static MODE: AtomicU32 = AtomicU32::new(0);
 /// it is, a call for another mode is `STATUS_ACCESS_DENIED`. The same one
 /// may be set again (native run 51620172278, D1158).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetSearchPathMode(flags: u32) -> u32 {
+pub extern "system" fn RtlSetSearchPathMode(flags: u32) -> NtStatus {
     const PERMANENT_SAFE: u32 = ENABLE_SAFE | PERMANENT;
     if !matches!(flags, ENABLE_SAFE | DISABLE_SAFE | PERMANENT_SAFE) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+        return NtStatus::INVALID_PARAMETER;
     }
     let set = MODE.try_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
         (now & PERMANENT == 0 || now == flags).then_some(flags)
     });
-    if set.is_ok() { NtStatus::SUCCESS.to_raw() } else { NtStatus::ACCESS_DENIED.to_raw() }
+    if set.is_ok() { NtStatus::SUCCESS } else { NtStatus::ACCESS_DENIED }
 }
 
 /// `NTSTATUS RtlGetSearchPath(PCWSTR *Path)`: `SearchPath`'s, the current
 /// directory after the Windows directory in the safe mode.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSearchPath(out: Ptr) -> u32 {
+pub extern "system" fn RtlGetSearchPath(out: GuestPtr<GuestPtr<u16>>) -> NtStatus {
     let safe = MODE.load(Ordering::Relaxed) & ENABLE_SAFE != 0;
-    answer(out, |dirs| {
+    let path = made(SEMICOLON, |dirs| {
         dirs.application()?;
         if !safe {
             dirs.current()?;
@@ -192,7 +176,8 @@ pub extern "system" fn RtlGetSearchPath(out: Ptr) -> u32 {
             dirs.current()?;
         }
         dirs.path_variable()
-    })
+    });
+    answer(out, path)
 }
 
 /// `NTSTATUS RtlGetExePath(PCWSTR DosPathName, PCWSTR *Path)`: the path for
@@ -200,38 +185,28 @@ pub extern "system" fn RtlGetSearchPath(out: Ptr) -> u32 {
 /// `NeedCurrentDirectoryForExePath` says so (Learn): the name has no `\` and
 /// `NoDefaultCurrentDirectoryInExePath` is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetExePath(name: Ptr, out: Ptr) -> u32 {
-    let name = wide(name);
-    let current =
-        units(name, ptr::wcslen(name)).any(|u| u == BACKSLASH) || !is_set("NoDefaultCurrentDirectoryInExePath");
-    answer(out, |dirs| {
+pub extern "system" fn RtlGetExePath(name: GuestPtr<u16>, out: GuestPtr<GuestPtr<u16>>) -> NtStatus {
+    let has_directory = wide_str(name).iter().any(|u| u == BACKSLASH);
+    let path = made(SEMICOLON, |dirs| {
         dirs.application()?;
-        if current {
+        if has_directory || !is_set("NoDefaultCurrentDirectoryInExePath")? {
             dirs.current()?;
         }
         dirs.windows()?;
         dirs.path_variable()
-    })
+    });
+    answer(out, path)
 }
 
 /// Is the environment variable `name` there?
-fn is_set(name: &str) -> bool {
-    let mut text = [0u16; 64];
-    for (t, b) in text.iter_mut().zip(name.bytes()) {
-        *t = b.into();
-    }
-    let mut name = UnicodeString::counted(BuffPtr::of(&text), name.len());
-    let mut value = UnicodeString::default();
-    let s = RtlQueryEnvironmentVariable_U(0, narrow(addr_of(&mut name)), narrow(addr_of(&mut value)));
-    s != NtStatus::VARIABLE_NOT_FOUND.to_raw()
+fn is_set(name: &str) -> Result<bool, NtStatus> {
+    Ok(env::query(&collected(name.encode_utf16())?)?.is_some())
 }
 
 /// `VOID RtlReleasePath(PCWSTR Path)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReleasePath(path: Ptr) {
-    if path != 0 {
-        drop(HeapBlock::from_raw(wide(path)));
-    }
+pub extern "system" fn RtlReleasePath(path: GuestPtr<u16>) {
+    drop(HeapBlock::from_raw(path.addr())); // raw-address: `HeapBlock` has numbers
 }
 
 /// `NTSTATUS LdrGetDllPath(PCWSTR DllName, ULONG Flags, PWSTR *DllPath, PWSTR
@@ -242,14 +217,20 @@ pub extern "system" fn RtlReleasePath(path: Ptr) {
 /// alone name no directory: the run's path for them is not one, and ours is
 /// empty.
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllPath(name: Ptr, flags: u32, out: Ptr, rest: Ptr) -> u32 {
-    let s = if flags != 0 && flags & (search::ANY | search::ALTERED) == 0 {
-        answer_with(SEMICOLON, out, |_| Ok(()))
+pub extern "system" fn LdrGetDllPath(
+    name: GuestPtr<u16>,
+    flags: u32,
+    out: GuestPtr<GuestPtr<u16>>,
+    rest: GuestPtr<GuestPtr<u16>>,
+) -> NtStatus {
+    let path = if flags != 0 && flags & (search::ANY | search::ALTERED) == 0 {
+        made(SEMICOLON, |_| Ok(()))
     } else {
-        dll_path(SEMICOLON, wide(name), flags, out)
+        dll_path(SEMICOLON, name, flags)
     };
-    if rest != 0 && s != NtStatus::INVALID_PARAMETER.to_raw() {
-        write_ptr(wide(rest), 0);
+    let s = answer(out, path);
+    if !rest.is_null() && s != NtStatus::INVALID_PARAMETER {
+        rest.write(GuestPtr::null());
     }
     s
 }
@@ -259,20 +240,27 @@ pub extern "system" fn LdrGetDllPath(name: Ptr, flags: u32, out: Ptr, rest: Ptr)
 /// list of strings, an empty one its end, for kernelbase, which looks in them
 /// one by one. `RtlReleasePath` frees it.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_dll_directories(name: Ptr, flags: u32, out: Ptr) -> u32 {
-    dll_path(0, wide(name), flags, out)
+pub extern "system" fn minwine_dll_directories(
+    name: GuestPtr<u16>,
+    flags: u32,
+    out: GuestPtr<GuestPtr<u16>>,
+) -> NtStatus {
+    answer(out, dll_path(0, name, flags))
 }
 
-fn dll_path(separator: u16, name: u64, flags: u32, out: Ptr) -> u32 {
-    let own = |dirs: &mut Dirs| dirs.directory_of(name, ptr::wcslen(name));
+fn dll_path(separator: u16, name: GuestPtr<u16>, flags: u32) -> Result<HeapBlock, NtStatus> {
+    let name = copied(terminated(name))?;
+    let own = |dirs: &mut Dirs| dirs.directory_of(name.iter().copied());
     let flags = dlldir::effective(flags);
     // The directory of a name that is not a full path is not known.
     let needs_path = flags & search::DLL_LOAD_DIR != 0;
-    if needs_path && (name == 0 || !matches!(path::RtlDetermineDosPathNameType_U(narrow(name)), 1 | 2 | 6)) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    if needs_path
+        && !matches!(path_type(&name), PathType::UncAbsolute | PathType::DriveAbsolute | PathType::LocalDevice)
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    let altered = flags & search::ALTERED != 0 && name != 0 && units(name, ptr::wcslen(name)).any(|u| u == BACKSLASH);
-    answer_with(separator, out, |dirs| {
+    let altered = flags & search::ALTERED != 0 && name.contains(&BACKSLASH);
+    made(separator, |dirs| {
         if flags & search::ANY == 0 {
             if altered { own(dirs) } else { dirs.application() }?;
             let (dll_dir, current) = dlldir::standard_dirs()?;
@@ -306,16 +294,12 @@ pub(crate) fn separates(u: u16) -> bool {
     u == BACKSLASH || u == u16::from(b'/')
 }
 
-/// The name of `name` and `extension` in the directory `dir`,
-/// NUL-terminated, if such a file is there.
-pub(crate) fn exists(dir: &[u16], name: &[u16], extension: &[u16]) -> Result<Option<Scratch>, NtStatus> {
+/// The name of `name` and `extension` in the directory `dir`, if such a file is
+/// there.
+pub(crate) fn exists(dir: &[u16], name: &[u16], extension: &[u16]) -> Result<Option<Text>, NtStatus> {
     let separator: &[u16] = if dir.last().is_none_or(|&u| separates(u)) { &[] } else { &[BACKSLASH] };
-    let parts = [dir, separator, name, extension];
-    let mut full = scratch(parts.iter().map(|p| p.len()).sum::<usize>() + 1).ok_or(NtStatus::NO_MEMORY)?;
-    for (o, &u) in full.iter_mut().zip(parts.into_iter().flatten()) {
-        *o = u;
-    }
-    Ok((RtlDoesFileExists_U(narrow(full.as_ptr() as u64)) != 0).then_some(full))
+    let full = text::joined([dir, separator, name, extension])?;
+    Ok(path::exists(&full).then_some(full))
 }
 
 /// Has the last element of `name` an extension?
@@ -325,8 +309,8 @@ pub(crate) fn has_extension(name: &[u16]) -> bool {
 }
 
 /// The first file `name`, a relative one, with `extension` when it has none,
-/// along the `;`-separated directories of `path`: its name, NUL-terminated.
-pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Option<Scratch>, NtStatus> {
+/// along the `;`-separated directories of `path`: its name.
+pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Option<Text>, NtStatus> {
     let extension = if has_extension(name) { &[] } else { extension };
     for dir in path.split(|&u| u == SEMICOLON).filter(|d| !d.is_empty()) {
         if let Some(full) = exists(dir, name, extension)? {
@@ -336,11 +320,6 @@ pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Opti
     Ok(None)
 }
 
-/// The NUL-terminated text at `at`, copied; an empty one for NULL.
-fn text(at: u64) -> Option<Scratch> {
-    path::copy_in(at, if at == 0 { 0 } else { ptr::wcslen(at) })
-}
-
 /// `ULONG RtlDosSearchPath_U(PCWSTR Path, PCWSTR FileName, PCWSTR Extension,
 /// ULONG BufferLength, PWSTR Buffer, PWSTR *FilePart)`: lengths in bytes; the
 /// bytes the full path needs with its terminator when they do not fit, 0 when
@@ -348,21 +327,21 @@ fn text(at: u64) -> Option<Scratch> {
 /// is, without the extension (inferred, from what Wine expects).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosSearchPath_U(
-    path: Ptr,
-    name: Ptr,
-    extension: Ptr,
+    path: GuestPtr<u16>,
+    name: GuestPtr<u16>,
+    extension: GuestPtr<u16>,
     size: u32,
-    buffer: Ptr,
-    file_part: Ptr,
+    buffer: GuestPtr<u16>,
+    file_part: GuestPtr<GuestPtr<u16>>,
 ) -> u32 {
-    let (Some(path), Some(name), Some(extension)) = (text(wide(path)), text(wide(name)), text(wide(extension))) else {
-        return 0;
-    };
-    let relative = rtl::path::path_type(&name) == rtl::path::PathType::Relative;
-    match if relative { find(&path, &name, &extension) } else { exists(&[], &name, &[]) } {
-        Ok(Some(full)) if !name.is_empty() => {
-            RtlGetFullPathName_U(narrow(full.as_ptr() as u64), size, buffer, file_part)
-        }
-        _ => 0,
-    }
+    let found = copied_all([path, name, extension].map(terminated)).and_then(|[path, name, extension]| {
+        let relative = path_type(&name) == PathType::Relative;
+        let found = match name.is_empty() {
+            true => None,
+            false if relative => find(&path, &name, &extension)?,
+            false => exists(&[], &name, &[])?,
+        };
+        FullPath::new(&found.ok_or(NtStatus::NO_SUCH_FILE)?)
+    });
+    found.map_or(0, |path| path.give(size, buffer, file_part))
 }

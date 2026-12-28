@@ -133,7 +133,7 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
         0,
     );
     if s == 0 && last != 0 {
-        crate::process::RtlExitUserProcess(status);
+        crate::process::RtlExitUserProcess(nt_types::NtStatus(status));
     }
     // The FLS callbacks run before `DLL_THREAD_DETACH`, and the values
     // stay until after it (D783): a detach that sets a value, as a static

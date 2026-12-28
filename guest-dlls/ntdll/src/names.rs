@@ -10,9 +10,9 @@ use rtl::uilang::Lang;
 use rtl::{shortname, strbuf, textuni};
 
 use crate::mem::Guest;
-use crate::path::{Scratch, copy_string};
 use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
 use crate::strings::{caller_buffer, compare_unicode, set, units, us_units};
+use crate::text;
 
 const PARAMETER_1: NtStatus = NtStatus::INVALID_PARAMETER_1;
 const PARAMETER_2: NtStatus = NtStatus::INVALID_PARAMETER_2;
@@ -143,10 +143,16 @@ pub extern "system" fn RtlIsNameLegalDOS8Dot3(name: Ptr, oem: Ptr, spaces: Ptr) 
 /// Name8dot3)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGenerate8dot3Name(name: Ptr, extended: u8, context: Ptr, short: Ptr) -> u32 {
-    let Some(long) = copy_string(string(name)) else { return NtStatus::NO_MEMORY.to_raw() };
-    let mut state = shortname::Context::load(&Guest, wide(context));
-    let r = shortname::generate(&long, extended != 0, &mut state);
-    state.store(&mut Guest, wide(context));
+    let long = match text::copied(text::counted(string(name))) {
+        Ok(long) => long,
+        Err(s) => return s.to_raw(),
+    };
+    let (_, r) = ptr::keeping(long, |long| {
+        let mut state = shortname::Context::load(&Guest, wide(context));
+        let r = shortname::generate(long, extended != 0, &mut state);
+        state.store(&mut Guest, wide(context));
+        r
+    });
     let (text, n) = match r {
         Ok(v) => v,
         Err(s) => return s.to_raw(),
@@ -167,16 +173,15 @@ pub extern "system" fn RtlGenerate8dot3Name(name: Ptr, extended: u8, context: Pt
 /// the system's upper case.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsNameInUnUpcasedExpression(expr: Ptr, name: Ptr, ignore_case: u8, table: Ptr) -> u8 {
-    let (Some(mut expr), Some(mut name)) = (copy_string(string(expr)), copy_string(string(name))) else {
-        return 0;
-    };
+    let (expr, name) = (string(expr), string(name));
+    let Ok(texts) = text::copied_all([expr, name].map(text::counted)) else { return 0 };
     let own = ignore_case != 0 && table != 0;
-    if own {
-        let table = GuestPtr::<u16>::new(wide(table));
-        let upcase = |s: &mut Scratch| s.iter_mut().for_each(|u| *u = table.add((*u).into()).read());
-        upcase(&mut expr);
-        upcase(&mut name);
-    }
+    let table = GuestPtr::<u16>::new(wide(table));
+    let ([expr, name], ()) = ptr::keeping(texts, |texts| {
+        if own {
+            texts.iter_mut().flatten().for_each(|u| *u = table.add((*u).into()).read());
+        }
+    });
     rtl::wildcard::matches(&expr, &name, ignore_case != 0 && !own).into()
 }
 
