@@ -24,7 +24,7 @@
 
 **The choice.** The choices are a list that only grows. An entry never changes, so only the list's first entry is read under the lock.
 
-**Tests.** `m11_bcrypt_races` has four more checks, `m11_wow64_bcrypt_races` three, and `m11_bcrypt_own` and `m11_wow64_bcrypt_own` two each. The DLL before fails all of them in each of three runs. Windows passes those of the first in 64 bits (run A20); 32 bits wait for run A21.
+**Tests.** `m11_bcrypt_races` has four more checks, `m11_wow64_bcrypt_races` three, and `m11_bcrypt_own` and `m11_wow64_bcrypt_own` two each. The DLL before fails all of them in each of three runs. Windows passes those of the first two (run A21).
 
 **Different from Windows, and left so.** An algorithm that the process has opened with no provider's name is opened again on Windows after its provider is unregistered (A19). minwine looks the registration up each time, and the open fails.
 
