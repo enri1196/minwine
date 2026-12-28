@@ -1,0 +1,78 @@
+no description: ok
+it has a handle: ok
+a flag is TRUE or FALSE: ok
+a weight is normal or bold: ok
+so it is when it is put (r2): ok
+size 0: ok
+size below 0: ok
+size stays: ok
+no name: ok
+weight below 0: ok
+charset too large: ok
+get name: ok
+get size: ok
+get bold: ok
+get italic: ok
+get underline: ok
+get strike: ok
+get weight: ok
+get charset: ok
+get handle: ok
+metrics: ok
+ratio 0: ok
+ratio of 0: ok
+height stays: ok
+82500 is 11 pixels and 82500: ok
+80000 is 11 pixels and 82500: ok
+97500 is 13 pixels and 97500: ok
+120000 is 16 pixels and 120000: ok
+720000 is 96 pixels and 720000: ok
+a font that is not there has a name: ok
+the charset too: ok
+a clone has the same handle: ok
+until it changes: ok
+no context: ok
+a context in twips: ok
+the height is in twips: FAILED
+a context in pixels: ok
+the height is in pixels: ok
+metrics: ok
+they are this font's: FAILED
+fonts that are the same have one handle: ok
+hold it: ok
+not a font's: ok
+none: ok
+held, it outlives its fonts: FAILED
+let it go: FAILED, 0x1 and not 0
+it is not held any more: ok
+no handle to let go: ok
+loads: ok
+as it says: ok
+changed since, as always: ok
+another version: ok
+no name after its length: ok
+nothing: ok
+the font stays: ok
+changed: ok
+no such member: ok
+no method: ok
+the reserved interface id: ok
+of names too: ok
+a get with an argument: ok
+text for a flag: ok
+text for a size: ok
+is that size: ok
+its class object: ok
+makes a font: ok
+one: ok
+no aggregation: ok
+and nothing: ok
+no class of its own: FAILED, 0x80004002 and not 0x80040111
+it stays loaded: ok
+register: FAILED, 0x80070005 and not 0
+the class has its server: FAILED
+a font of it: ok
+unregister: FAILED, 0x80004005 and not 0
+it is gone: FAILED
+twice: FAILED, 0x80004005 and not 0
+FAILED
