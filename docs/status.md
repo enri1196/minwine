@@ -2920,3 +2920,5 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   leaves nothing behind; `RtlCreateUserThread` writes a 32-bit program's ids in their size; unusual arguments are
   answered or raised as native runs A31 to A33 show. Cases `m11_ntdll_pool`, `m11_ntdll_pool_own`,
   `m11_ntdll_threads` and their 32-bit twins.
+- `PlaySound` of data that the process cannot read faults in the call, and a `CreateFX` that faults leaves no effect behind
+  (D1408), in release builds too. Cases `m11_sound_places` and `m11_wow64_sound_places`.

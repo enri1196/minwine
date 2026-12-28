@@ -1,0 +1,8 @@
+# D1408: places that cannot be read or written, given to PlaySound and to CreateFX
+# (tests/guest-progs/m11_sound_places.c).
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_sound_places.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display
+oracle = no

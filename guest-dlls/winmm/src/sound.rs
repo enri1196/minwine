@@ -178,12 +178,10 @@ fn play(data: GuestPtr<u8>, len: u32, fmt: &Format, looped: bool) -> bool {
 /// the access violation here, in the call, as on Windows (D523: native run
 /// r6 `family-exception-playsound 0xc0000005`), not in waveOut's worker.
 fn touch(data: GuestPtr<u8>, len: u32) {
-    let bytes = GuestSlice::new(data, len as usize);
-    for off in (0..bytes.len()).step_by(4096) {
-        let _ = bytes.get(off);
-    }
-    if !bytes.is_empty() {
-        let _ = bytes.get(bytes.len() - 1);
+    let len = len as usize;
+    // Each a read that a release build keeps, though nobody uses the byte (D1408).
+    for off in (0..len).step_by(4096).chain(len.checked_sub(1)) {
+        data.add(off).read_once();
     }
 }
 
