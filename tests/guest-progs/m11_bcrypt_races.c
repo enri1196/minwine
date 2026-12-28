@@ -697,7 +697,7 @@ static DWORD caught(void (*f)(void)) {
 #endif
 }
 
-/// 24 bytes of a private key, inverted: this copy is not to be found.
+/// 24 bytes of a secret, inverted: this copy is not to be found.
 static BYTE not_private[24];
 
 /// The places in the process heap's blocks where the bytes of `not_private` are.
@@ -788,6 +788,158 @@ static void decrypt_faults(void) {
     NTSTATUS st = BCryptEncrypt(key1, text, sizeof text, &info, NULL, 0, plain, sizeof plain, &input_len, BCRYPT_PAD_OAEP);
     SAY(!st, "encrypt %#lx", st);
     faults_with(decrypt_bad, &info, BCRYPT_PAD_OAEP, "keypair.decrypt-fault");
+}
+
+// ------------------------------- what a fault leaves of a secret given out (D1434)
+// `give` writes a secret of `given_len` bytes at `to`. It is called once with good
+// memory and once with memory that is bad when the secret is written: from the
+// start, or since another thread took the access away when it was looked at last.
+
+static NTSTATUS (*give)(BYTE *to);
+static ULONG given_len;
+static BYTE *to_bad;
+static NTSTATUS bad_status;
+static DWORD bad_code;
+
+static void give_bad(void) { bad_status = give(to_bad); }
+static void give_caught(void) { bad_code = caught(give_bad); }
+
+static void no_access(void) {
+    DWORD old;
+    VirtualProtect(to_bad, 4096, PAGE_NOACCESS, &old);
+}
+
+enum when { AT_FIRST, HEAP_WAITS, PAGE_FAULTS };
+
+/// The process heap has no more copies of the secret after the call than before it.
+static void leaves(NTSTATUS (*f)(BYTE *), enum when when, const char *what) {
+    static BYTE good[8192];
+    give = f, given_len = 0, bad_code = 0;
+    NTSTATUS st = give(good);
+    BOOL ok = !st && given_len >= 24;
+    SAY(ok, "status %#lx, %lu bytes", st, given_len);
+    if (!ok) return check(FALSE, what);
+    // From the middle: the ends of a blob are not the secret, or little of it.
+    for (int i = 0; i < 24; i++) not_private[i] = ~good[(given_len - 24) / 2 + i];
+    SecureZeroMemory(good, sizeof good);
+    to_bad = VirtualAlloc(NULL, 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    int before = copies();
+    if (when == HEAP_WAITS) {
+        change_held(give_caught, no_access, what);
+    } else {
+        if (when == PAGE_FAULTS) arm(no_access);
+        else no_access();
+        give_caught();
+        act = NULL;
+    }
+    int more = copies() - before;
+    ok = more <= 0 && bad_code == STATUS_ACCESS_VIOLATION;
+    SAY(ok, "exception %#lx status %#lx, %d more", bad_code, bad_status, more);
+    check(ok, what);
+}
+
+static NTSTATUS give_decrypted(BYTE *to) {
+    return BCryptDecrypt(key1, plain, input_len, NULL, NULL, 0, to, 512, &given_len, BCRYPT_PAD_PKCS1);
+}
+
+static NTSTATUS give_rsa_private(BYTE *to) {
+    return BCryptExportKey(key1, NULL, BCRYPT_RSAFULLPRIVATE_BLOB, to, 4096, &given_len, 0);
+}
+
+static NTSTATUS give_derived(BYTE *to) {
+    BCryptBuffer hash = {sizeof L"SHA512", KDF_HASH_ALGORITHM, (void *)L"SHA512"};
+    BCryptBufferDesc list = {BCRYPTBUFFER_VERSION, 1, &hash};
+    return BCryptDeriveKey(agreed, BCRYPT_KDF_HASH, &list, to, 64, &given_len, 0);
+}
+
+static void secrets_given(void) {
+    BYTE text[90];
+    for (int i = 0; i < 90; i++) text[i] = i * 37 + 11;
+    key1 = key_pair(BCRYPT_RSA_ALGORITHM, 1024);
+    BCryptEncrypt(key1, text, sizeof text, NULL, NULL, 0, plain, sizeof plain, &input_len, BCRYPT_PAD_PKCS1);
+    leaves(give_decrypted, AT_FIRST, "given.rsa-decrypted");
+    leaves(give_rsa_private, AT_FIRST, "given.rsa-private");
+    agree();
+    leaves(give_derived, AT_FIRST, "given.derived");
+}
+
+static NTSTATUS give_kdf_key(BYTE *to) { return BCryptExportKey(key1, NULL, BCRYPT_KEY_DATA_BLOB, to, 1024, &given_len, 0); }
+
+static NTSTATUS give_kdf(BYTE *to) {
+    static BYTE label[4] = "abc";
+    BCryptBuffer b[] = {{sizeof L"SHA256", KDF_HASH_ALGORITHM, (void *)L"SHA256"}, {sizeof label, KDF_LABEL, label}};
+    BCryptBufferDesc list = {BCRYPTBUFFER_VERSION, 2, b};
+    return BCryptKeyDerivation(key1, &list, to, 400, &given_len, 0);
+}
+
+static NTSTATUS give_pbkdf2(BYTE *to) {
+    given_len = 400;
+    return BCryptDeriveKeyPBKDF2(alg1, secret, 16, secret, 16, 2, to, 400, 0);
+}
+
+static void derived_given(void) {
+    memset(secret, 1, sizeof secret);
+    for (int i = 0; i < 512; i++) secret[i] = i * 7;
+    BCryptGenerateSymmetricKey(provider(L"SP800_108_CTR_HMAC"), &key1, pool, sizeof pool, secret, 512, 0);
+    leaves(give_kdf_key, HEAP_WAITS, "given.kdf-key");
+    leaves(give_kdf, HEAP_WAITS, "given.sp800-108");
+    BCryptOpenAlgorithmProvider(&alg1, BCRYPT_SHA256_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG);
+    leaves(give_pbkdf2, HEAP_WAITS, "given.pbkdf2");
+}
+
+static BYTE chacha_text[600], chacha_tag[16];
+
+static NTSTATUS chacha(BOOL encrypt, BYTE *nonce, BYTE *in, BYTE *to) {
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+    BCRYPT_INIT_AUTH_MODE_INFO(info);
+    info.pbNonce = nonce, info.cbNonce = 12, info.pbTag = chacha_tag, info.cbTag = 16;
+    return (encrypt ? BCryptEncrypt : BCryptDecrypt)(key1, in, 600, &info, NULL, 0, to, 600, &given_len, 0);
+}
+
+static NTSTATUS give_chacha(BYTE *to) { return chacha(FALSE, page, chacha_text, to); }
+
+/// The nonce faults after the output was looked at, and the output is taken away.
+static void chacha_given(void) {
+    static BYTE text[600];
+    for (int i = 0; i < 600; i++) text[i] = i * 11 + i / 256;
+    memset(page, 3, 12);
+    key1 = pool_key(L"CHACHA20_POLY1305", 1, 32);
+    NTSTATUS st = chacha(TRUE, page, text, chacha_text);
+    SAY(!st, "encrypt %#lx", st);
+    leaves(give_chacha, PAGE_FAULTS, "given.chacha20");
+}
+
+// ---------------------------------- an object that ends while it is taken (D1434)
+
+static volatile BOOL users_end;
+
+static DWORD WINAPI uses_key(void *k) {
+    while (!users_end) dword((Key)k, BCRYPT_KEY_LENGTH);
+    return 0;
+}
+
+/// Threads use a key's handle while it is made and destroyed in a buffer of the
+/// program's: once BCryptDestroyKey has returned, nothing writes there any more.
+static void buffer_after_destroy(void) {
+    HANDLE t[3];
+    BCRYPT_ALG_HANDLE alg = provider(L"CHACHA20_POLY1305");
+    ULONG room = dword(alg, BCRYPT_OBJECT_LENGTH);
+    volatile LONG *words = (volatile LONG *)pool;
+    int rounds = 0, written = 0;
+    BCryptGenerateSymmetricKey(alg, &key1, pool, room, secret, 32, 0);
+    for (int i = 0; i < 3; i++) t[i] = CreateThread(NULL, 0, uses_key, key1, 0, NULL);
+    for (ULONGLONG begin = GetTickCount64(); GetTickCount64() - begin < 5000; rounds++) {
+        BCryptDestroyKey(key1);
+        LONG seen = 0;
+        for (int again = 0; again < 40; again++)
+            for (int i = 0; i < 16; i++) seen |= words[i];
+        written += seen != 0;
+        BCryptGenerateSymmetricKey(alg, &key1, pool, room, secret, 32, 0);
+    }
+    users_end = TRUE;
+    WaitForMultipleObjects(3, t, TRUE, 10000);
+    SAY(!written, "written to after %d of %d times", written, rounds);
+    check(!written, "key.buffer-after-destroy");
 }
 
 #ifdef _WIN64
@@ -917,6 +1069,10 @@ int main(int argc, char **argv) {
                  {"set-length", set_length_which, TRUE},
                  {"sign-faults", sign_faults, FALSE},
                  {"decrypt-faults", decrypt_faults, FALSE},
+                 {"secrets-given", secrets_given, FALSE},
+                 {"derived-given", derived_given, FALSE},
+                 {"chacha-given", chacha_given, FALSE},
+                 {"after-destroy", buffer_after_destroy, FALSE},
 #ifdef _WIN64
                  {"choice", choice_heap, FALSE},
 #endif
