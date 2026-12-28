@@ -291,7 +291,7 @@ fn to_text_s<S: Crt, U: Unit>(st: S, v: Digits, buf: GuestPtr<U>, size: usize, r
         Outcome::Fail { errno: e, clear } => {
             if clear {
                 buf.write(U::NUL);
-                if S::LEGACY_TEXT && e == ERANGE {
+                if S::LEGACY_TEXT && e == ERANGE && size > 1 + usize::from(v.minus) {
                     leftover(v.minus, text, buf, size);
                 }
             }

@@ -70,12 +70,39 @@ pub extern "C" fn setlocale(category: i32, name: GuestPtr<u8>) -> GuestPtr<u8> {
 fn set(category: i32, name: &[u8]) -> GuestPtr<u8> {
     let _held = lock::hold(SETLOCALE_LOCK);
     let old = state();
+    looked_up(category, name);
     let Some(new) = old.set_old(category, name) else { return GuestPtr::null() };
     CONVENTIONS.changed(old, new, UNSIGNED.load(Ordering::Acquire));
     GLOBAL.store(new.0, Ordering::Release);
     __mb_cur_max.store(new.get(2).mb_max(), Ordering::Release);
     crate::text::tables::follow(new);
     query(category)
+}
+
+/// The code page of the last locale that a name was looked up for.
+static LAST: AtomicU32 = AtomicU32::new(0);
+
+/// Windows sets `errno` to 0 where it looks for the locale of a name: one that begins with a
+/// point, or a language's. The name that it gave the last one is not looked up again, nor is
+/// "C" (native runs C11 and C13).
+pub fn looked_up(category: i32, name: &[u8]) {
+    let several = category == 0 && name.contains(&b'=');
+    for part in name.split(|&c| several && c == b';') {
+        let part = match part.iter().position(|&c| c == b'=') {
+            Some(at) if several => &part[at + 1..],
+            None if several => continue,
+            _ => part,
+        };
+        let found = State(0).set_old(2, part).map_or(Locale::C, |state| state.get(2));
+        if found == Locale::C && part.first() != Some(&b'.') {
+            continue;
+        }
+        let page = found.codepage();
+        if found.name().strip_suffix(b"\0") != Some(part) || LAST.load(Ordering::Relaxed) != page {
+            errno::set(0);
+        }
+        LAST.store(page, Ordering::Relaxed);
+    }
 }
 
 /// The name of `category` of the locale; that of all of them is in a buffer of

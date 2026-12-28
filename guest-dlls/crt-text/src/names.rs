@@ -276,9 +276,9 @@ pub fn drive_dir<S: Crt>(st: S, drive: i32) -> Option<Block<S, u16>> {
 /// directory does not fit. `char *_getcwd(char *buffer, int maxlen)` (D892) is
 /// the same with the directory converted as every narrow name is (the file code
 /// page of the state's locale, D888, D890); its `maxlen` counts bytes. For
-/// msvcrt a buffer of 0 is one too small (native run C2, D1461).
+/// msvcrt a buffer of 0 or less is one too small (native runs C2 and C11, D1461).
 pub fn getcwd_in<S: Crt, U: NameUnit>(st: S, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
-    if !buffer.is_null() && maxlen < i32::from(!S::LEGACY_TEXT) {
+    if !buffer.is_null() && !S::LEGACY_TEXT && maxlen <= 0 {
         return invalid::fail_in(st, GuestPtr::null());
     }
     dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
@@ -293,7 +293,7 @@ pub fn getcwd_in<S: Crt, U: NameUnit>(st: S, buffer: GuestPtr<U>, maxlen: i32) -
 /// run 52106714478 for the narrow form, D1418). The directory is
 /// `GetFullPathNameW` of "X:.".
 pub fn getdcwd_in<S: Crt, U: NameUnit>(st: S, drive: i32, buffer: GuestPtr<U>, maxlen: i32) -> GuestPtr<U> {
-    if !buffer.is_null() && maxlen < i32::from(!S::LEGACY_TEXT) {
+    if !buffer.is_null() && !S::LEGACY_TEXT && maxlen <= 0 {
         return invalid::fail_in(st, GuestPtr::null());
     }
     dir_into(st, buffer, maxlen, drive_dir(st, drive))

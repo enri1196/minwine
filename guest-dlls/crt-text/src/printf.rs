@@ -175,6 +175,10 @@ fn format_into<C: Unit, S: Crt>(
     if buf.is_null() {
         return result;
     }
+    // Also when all that is missing is the room for the NUL (native run C24).
+    if cfg.msvcrt && ending == Ending::IfRoom && n >= count {
+        errno::set_in(st, ERANGE);
+    }
     match ending {
         Ending::Always => {
             if count > 0 {
@@ -233,7 +237,64 @@ pub fn common_vsprintf_s<C: Unit, S: Crt>(
     if format.is_null() || buf.is_null() || count == 0 {
         return invalid::fail_late(st, -1);
     }
+    if cfg.msvcrt {
+        return match old_format_s(st, cfg, buf, count, format, va) {
+            Old::Fits(n) => n,
+            Old::Cut(_) => emptied(st, buf, CUT),
+            Old::Failed => emptied(st, buf, -1),
+        };
+    }
     emptied(st, buf, format_into(st, cfg, Ending::of(cfg), buf, count, format, va))
+}
+
+/// What became of a text that msvcrt's `_s` functions format.
+enum Old {
+    Fits(i32),
+    /// It, or only its NUL, does not fit.
+    Cut(Lost),
+    /// A bad format, or a character that the locale has not, came first.
+    Failed,
+}
+
+#[derive(PartialEq, Eq)]
+enum Lost {
+    Text,
+    Nul,
+}
+
+/// msvcrt's `_s` functions write to the `room` units at `buf`, whose last is NUL whatever
+/// happens; a text that ends early after an error has no other (native runs C18 and C20). The
+/// characters behind a cut in a `%ls` can still set `errno`.
+fn old_format_s<C: Unit>(
+    st: impl Crt,
+    cfg: &Config,
+    buf: GuestPtr<C>,
+    room: usize,
+    format: GuestPtr<C>,
+    va: VaPtr,
+) -> Old {
+    let mut out = BufOut::new(buf, room);
+    let r = printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
+    let n = out.n;
+    if r.is_ok() && n < room {
+        buf.add(n).write(C::NUL);
+    }
+    buf.add(room - 1).write(C::NUL);
+    if n > room {
+        errno::set_in(st, if r == Err(Error::Encoding) { EILSEQ } else { ERANGE });
+        return Old::Cut(Lost::Text);
+    }
+    match r {
+        Ok(_) if n < room => Old::Fits(n as i32),
+        Ok(_) => {
+            errno::set_in(st, ERANGE);
+            Old::Cut(Lost::Nul)
+        }
+        Err(_) => {
+            to_result(st, r);
+            Old::Failed
+        }
+    }
 }
 
 /// The result `n` of an `_s` function: after an error `buf` is empty, and output that did
@@ -249,7 +310,8 @@ fn emptied<C: Unit>(st: impl Crt, buf: GuestPtr<C>, n: i32) -> i32 {
 /// characters written, `_TRUNCATE` writes what fits; output that does not
 /// fit the buffer without `_TRUNCATE` empties it (as [`common_vsprintf_s`]
 /// does), runs the handler and is -1 with `ERANGE`. msvcrt sets `ERANGE` for a
-/// text cut by `_TRUNCATE` too (native run 51923981536). A `count` that is no less than
+/// text cut by `_TRUNCATE` or `count` too, but not where units of a wide text are lost
+/// (native runs 51923981536 and C18). A `count` that is no less than
 /// `size` puts a NUL at the buffer's last place too, whatever the text's length is (native
 /// run C18).
 pub fn common_vsnprintf_s<C: Unit>(
@@ -278,14 +340,25 @@ pub fn common_vsnprintf_s<C: Unit>(
     let truncate = count == secure::TRUNCATE as usize;
     let limited = !truncate && size > count;
     let room = if limited { count + 1 } else { size };
+    if cfg.msvcrt {
+        let before = errno::get_in(st);
+        return match old_format_s(st, cfg, buf, room, format, va) {
+            Old::Fits(n) => n,
+            Old::Cut(lost) if truncate || limited => {
+                if C::WIDE && lost == Lost::Text && errno::get_in(st) == ERANGE {
+                    errno::set_in(st, before);
+                }
+                -1
+            }
+            Old::Cut(_) => emptied(st, buf, CUT),
+            Old::Failed => emptied(st, buf, -1),
+        };
+    }
     let n = format_into(st, cfg, Ending::of(cfg), buf, room, format, va);
     if !limited {
         buf.add(size - 1).write(C::NUL);
     }
     if n == CUT && (truncate || limited) {
-        if truncate && cfg.msvcrt {
-            errno::set_in(st, ERANGE);
-        }
         return -1;
     }
     emptied(st, buf, n)

@@ -659,10 +659,7 @@ impl<S: Streams> Stream<S> {
     fn start_reading(&self) -> bool {
         let marks = self.marks();
         if !marks.any(Marks::READ.with(Marks::UPDATE)) {
-            // ucrtbase leaves `errno` alone (native run C11).
-            if S::LEGACY_TEXT {
-                errno::set_in(self.st, EBADF);
-            }
+            // `errno` stays what it was (native run C11).
             return self.refuse();
         }
         if marks.any(Marks::WRITE) {
@@ -1580,7 +1577,7 @@ const IOCOMMIT: i32 = 0x4000;
 /// `R`; `T`; `D`; `N`; and in ucrtbase `x` after `w`.
 ///
 /// Anything else is no mode (native run C12). msvcrt lets the last character name one of
-/// them again, takes `rw` for `r`, and its `_fdopen` has only the first three. A Unicode
+/// them again and has a `w` that does nothing (`rwb`, `aw`: native run C15), and its `_fdopen` has only the first three. A Unicode
 /// stream (`ccs=`) is no mode in either, for there is none here (D105, D1328).
 fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Option<Mode> {
     // A wide character that is no byte is no mode character.
@@ -1608,7 +1605,7 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Opti
             b'R' => b'S',
             b'S' | b'D' | b'T' | b'N' => c,
             b'x' if !S::LEGACY_TEXT && oflags & oflag::TRUNC != 0 => c,
-            b'w' if S::LEGACY_TEXT && oflags & (oflag::WRONLY | oflag::RDWR) == 0 && at(i + 1) == 0 => break,
+            b'w' if S::LEGACY_TEXT => c,
             _ => return None,
         };
         if seen >> group & 1 != 0 && c != b'N' {
@@ -1656,8 +1653,8 @@ fn stream_over(st: impl Streams, fd: i32, marks: Marks, owner: Handle) -> FilePt
 
 /// `path` names no file at all: `EINVAL`, without the handler in ucrtbase (native run
 /// C11).
-fn is_empty<S: Crt, U: Unit>(st: S, path: GuestPtr<U>) -> bool {
-    let empty = !S::LEGACY_TEXT && path.read() == U::NUL;
+fn is_empty<U: Unit>(st: impl Crt, path: GuestPtr<U>) -> bool {
+    let empty = path.read() == U::NUL;
     if empty {
         errno::set_in(st, EINVAL);
     }
@@ -1705,14 +1702,14 @@ pub fn fopen_s_in<U: NameUnit>(st: impl Streams, out: GuestPtr<FilePtr>, path: G
 
 /// `freopen`, `freopen_s` and their wide forms (D182, D204, D796, D893): `file`, which is
 /// closed, its errors ignored, and opened again on `path`; NULL leaves it closed. A NULL
-/// path is `EBADF` without the handler (run 42213276670) and leaves the stream alone, as a
-/// bad mode does.
-fn reopen<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPtr<U>, file: FilePtr) -> FilePtr {
+/// path is `EBADF` without the handler (run 42213276670), in msvcrt `EINVAL` (native run
+/// C11), and leaves the stream alone, as a bad mode does.
+fn reopen<U: NameUnit, S: Streams>(st: S, path: GuestPtr<U>, mode: GuestPtr<U>, file: FilePtr) -> FilePtr {
     let nothing = FilePtr::null();
     let section = st.section(file);
     let (Some(section), false) = (section, mode.is_null()) else { return invalid::fail_in(st, nothing) };
     if path.is_null() {
-        errno::set_in(st, EBADF);
+        errno::set_in(st, if S::LEGACY_TEXT { EINVAL } else { EBADF });
         return nothing;
     }
     if is_empty(st, path) {

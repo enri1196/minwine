@@ -31,8 +31,8 @@ use crt_text::stdio::{FilePtr, stdout, vfprintf_in};
 use crt_text::unit::Unit;
 use guest_common::ptr::GuestPtr;
 
-use crate::errno::{self, EINVAL, ERANGE};
-use crate::text::format::{conforming, conforming_list};
+use crate::errno::{self, EINVAL};
+use crate::text::format::{conforming, conforming_list, positional_text};
 use crate::text::{Msvcrt, Vc};
 
 /// The options word of msvcrt's printf.
@@ -56,7 +56,7 @@ pub fn checked() -> printf::Config {
 }
 
 /// The options of the `_p` forms: `%n$` and `*n$` name arguments by position.
-fn positional() -> printf::Config {
+pub fn positional() -> printf::Config {
     printf::Config { positional: true, ..checked() }
 }
 
@@ -92,24 +92,7 @@ fn format_into<C: Unit>(
 /// terminated only if there is room; the result is its length, or -1 if it did
 /// not fit. A NULL buffer with `count` 0 gives the length the output needs.
 fn bounded<C: Unit>(st: Msvcrt, buf: GuestPtr<C>, count: usize, format: GuestPtr<C>, va: VaPtr) -> i32 {
-    if format.is_null() || (buf.is_null() && count != 0) {
-        errno::set(EINVAL);
-        return -1;
-    }
-    let len = match format_into::<C>(st, &config(), buf, count, format, va) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    if buf.is_null() || len == count {
-        len.min(i32::MAX as usize) as i32
-    } else if len < count {
-        buf.add(len).write(C::NUL);
-        len as i32
-    } else {
-        // Native run C24.
-        errno::set(ERANGE);
-        -1
-    }
+    common_vsprintf_with(st, &config(), buf, count, format, va)
 }
 
 /// `_scprintf` and its forms: the length of the output, without the
@@ -228,11 +211,11 @@ forms! {
     _vswprintf_l(buf: GuestPtr<u16>, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) =>
         common_vsprintf_with(Msvcrt(locale), &config(), buf, usize::MAX, format, va);
     _vsprintf_p(buf: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, va: VaPtr) =>
-        common_vsprintf_with(Vc, &positional(), buf, count, format, va);
+        positional_text(Vc, buf, count, format, va);
     _vsprintf_p_l(buf: GuestPtr<u8>, count: usize, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) =>
-        common_vsprintf_with(Msvcrt(locale), &positional(), buf, count, format, va);
+        positional_text(Msvcrt(locale), buf, count, format, va);
     _vswprintf_p_l(buf: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) =>
-        common_vsprintf_with(Msvcrt(locale), &positional(), buf, count, format, va);
+        positional_text(Msvcrt(locale), buf, count, format, va);
     _vsprintf_s_l(buf: GuestPtr<u8>, size: usize, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) =>
         common_vsprintf_s(Msvcrt(locale), &checked(), buf, size, format, va);
     vswprintf_s(buf: GuestPtr<u16>, size: usize, format: GuestPtr<u16>, va: VaPtr) =>

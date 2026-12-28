@@ -389,8 +389,13 @@ pub fn close_in(st: impl Files, fd: i32) -> i32 {
     }
 }
 
-/// `_get_osfhandle`: `fd`'s handle, or `INVALID_HANDLE_VALUE`.
-pub fn get_osfhandle_in(st: impl Files, fd: i32) -> FileHandle {
+/// `_get_osfhandle`: `fd`'s handle, or `INVALID_HANDLE_VALUE`. For msvcrt -1 is no
+/// descriptor at all, and `_doserrno` stays (native run C11).
+pub fn get_osfhandle_in<S: Files>(st: S, fd: i32) -> FileHandle {
+    if S::LEGACY_TEXT && fd == -1 {
+        errno::set_in(st, EBADF);
+        return FileHandle::INVALID;
+    }
     peek(st, fd, Refusal::Before).map_or(FileHandle::INVALID, |(handle, _)| handle)
 }
 

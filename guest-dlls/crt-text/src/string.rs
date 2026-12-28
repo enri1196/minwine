@@ -671,9 +671,15 @@ impl ErrorText {
 /// for a NULL or an empty prefix (native run C16), or the bare message when `newline` is
 /// false (the `_wcserror` forms).
 pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorText {
+    let prefix = Some(prefix).filter(|p| !p.is_null() && p.read() != U::NUL);
+    labelled(st, prefix.map(|p| (p, PREFIX_MAX)), e, newline)
+}
+
+/// [`error_text`] behind at most so many units of a prefix and `": "`.
+fn labelled<U: Unit>(st: impl Crt, prefix: Option<(GuestPtr<U>, usize)>, e: i32, newline: bool) -> ErrorText {
     let mut out = ErrorText { units: [0; ERROR_TEXT], len: 0 };
-    if !prefix.is_null() && prefix.read() != U::NUL {
-        for i in 0..PREFIX_MAX {
+    if let Some((prefix, most)) = prefix {
+        for i in 0..most {
             let u = prefix.add(i).read();
             if u == U::NUL {
                 break;
@@ -696,23 +702,20 @@ pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: b
 /// Half a character at the prefix's end is left out in msvcrt, and is the error the
 /// message then names (native run C24).
 pub fn strerror_prefixed_in<S: Crt>(st: S, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
-    let mut own = [0; PREFIX_MAX + 1];
-    let mut prefix = prefix;
-    if S::LEGACY_TEXT && !prefix.is_null() {
-        let len = length_within(prefix, PREFIX_MAX);
-        GuestSlice::new(prefix, len).read_into(&mut own[..len]);
+    let len = if prefix.is_null() { 0 } else { length_within(prefix, PREFIX_MAX) };
+    let mut whole = len;
+    if S::LEGACY_TEXT {
         let lead = lead_of(st, LocalePtr::null());
         let mut at = 0;
         while at < len {
-            at += if lead(own[at]) { 2 } else { 1 };
+            at += if lead(prefix.add(at).read()) { 2 } else { 1 };
         }
         if at > len {
-            own[len - 1] = 0;
+            whole -= 1;
             errno::set_in(st, EILSEQ);
         }
-        prefix = ptr::start_of(&own);
     }
-    let text = error_text(st, prefix, errno::get_in(st), true);
+    let text = labelled(st, (len != 0).then_some((prefix, whole)), errno::get_in(st), true);
     let buf = st.strerror_buf().cast();
     put_text(buf, text.as_slice());
     buf
@@ -904,8 +907,9 @@ pub fn wcsnicoll_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) 
 }
 
 pub fn wcsnicoll_l_in<S: Crt>(st: S, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
-    // msvcrt compares the whole strings for a count of 0 (native run C24).
-    let n = if S::LEGACY_TEXT && n == 0 && !a.is_null() && !b.is_null() { i32::MAX as usize } else { n };
+    // msvcrt compares the whole strings for a count of 0 in the "C" locale (native run C24).
+    let whole = S::LEGACY_TEXT && n == 0 && !a.is_null() && !b.is_null() && collates(st, locale).is_none();
+    let n = if whole { i32::MAX as usize } else { n };
     bounded_checks(st, a, b, n).unwrap_or_else(|| wide_collate(st, a, b, n, true, locale))
 }
 

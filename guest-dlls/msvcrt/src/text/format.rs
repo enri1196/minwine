@@ -7,7 +7,6 @@
 //! ucrtbase's wide functions by default.
 
 use crt::calendar::Tm;
-use crt::printf::Config;
 use crt_text::locale::LocalePtr;
 use crt_text::printf::{VaPtr, common_vsprintf_s, common_vsprintf_with};
 use crt_text::time::*;
@@ -15,7 +14,7 @@ use crt_text::unit::Unit;
 use guest_common::ptr::GuestPtr;
 
 use super::{Msvcrt, Vc};
-use crate::printf::{checked, config};
+use crate::printf::{checked, config, positional};
 use crate::scanf::wide_text;
 
 /// `int swprintf(wchar_t *buffer, const wchar_t *format, ...)`: msvcrt's has
@@ -61,13 +60,13 @@ pub extern "C" fn swprintf_c_l_va(
 
 /// A text of `count` units or more gives -1: the first `count` are written, and
 /// then the first one becomes the NUL (native run r1, 51923981536). `count` 0
-/// stores nothing.
+/// stores nothing, and without a buffer it is the length (native run C20).
 pub fn conforming<C: Unit>(st: Msvcrt, buf: GuestPtr<C>, count: usize, format: GuestPtr<C>, va: VaPtr) -> i32 {
     let n = common_vsprintf_with(st, &config(), buf, count, format, va);
-    if n >= 0 && (n as usize) < count {
+    if n >= 0 && (n as usize) < count || buf.is_null() {
         return n;
     }
-    if !buf.is_null() && count != 0 {
+    if count != 0 {
         buf.write(C::NUL);
     }
     -1
@@ -77,10 +76,10 @@ pub fn conforming<C: Unit>(st: Msvcrt, buf: GuestPtr<C>, count: usize, format: G
 /// which is the NUL (native run 52106714478, D1418).
 pub fn conforming_list(st: Msvcrt, buf: GuestPtr<u16>, count: usize, format: GuestPtr<u16>, va: VaPtr) -> i32 {
     let n = common_vsprintf_with(st, &config(), buf, count, format, va);
-    if n >= 0 && (n as usize) < count {
+    if n >= 0 && (n as usize) < count || buf.is_null() {
         return n;
     }
-    if !buf.is_null() && count != 0 {
+    if count != 0 {
         buf.add(count - 1).write(0);
     }
     -1
@@ -95,8 +94,14 @@ pub extern "C" fn swprintf_p_l_va(
     locale: LocalePtr,
     va: VaPtr,
 ) -> i32 {
-    let cfg = Config { positional: true, ..checked() };
-    common_vsprintf_with(Msvcrt(locale), &cfg, buf, count, format, va)
+    positional_text(Msvcrt(locale), buf, count, format, va)
+}
+
+/// The `_p` functions': a text without room for its NUL is -1 too (native run C20 for a
+/// `count` of 0; inferred for others).
+pub fn positional_text<C: Unit>(st: Msvcrt, buf: GuestPtr<C>, count: usize, format: GuestPtr<C>, va: VaPtr) -> i32 {
+    let n = common_vsprintf_with(st, &positional(), buf, count, format, va);
+    if n >= 0 && n as usize == count && !buf.is_null() { -1 } else { n }
 }
 
 fn scan(st: Msvcrt, input: GuestPtr<u16>, format: GuestPtr<u16>, va: VaPtr, secure: bool) -> i32 {

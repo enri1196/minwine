@@ -42,7 +42,9 @@ pub extern "C" fn _create_locale(category: i32, name: GuestPtr<u8>) -> LocalePtr
     if name.is_null() || !(0..=5).contains(&category) {
         return LocalePtr::null();
     }
-    let Some(state) = State(0).set_old(category, cstr(name)) else { return LocalePtr::null() };
+    let name = cstr(name);
+    crate::locale::looked_up(category, name);
+    let Some(state) = State(0).set_old(category, name) else { return LocalePtr::null() };
     let Some(object) = Block::<_, LocaleObject>::zeroed(Vc, 1) else { return LocalePtr::null() };
     let ctype = state.get(2);
     let pctype: GuestPtr<u16> = ptr::start_of(&table_of(ctype)[128..]).cast();
