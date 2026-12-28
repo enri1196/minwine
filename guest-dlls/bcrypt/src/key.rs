@@ -19,7 +19,6 @@ use crate::kdf;
 use crate::object::{Contents, Header, Layout, NewObject, Object, probe_place, room};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::{Get, Set, algorithm, router, units};
-use alloc::vec::Vec;
 use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
 use cng::asym::AsymKey;
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, CipherKey, Dir, Iv, Key, SetCipher};
@@ -773,22 +772,15 @@ fn read_info(p: InfoPtr) -> aead::Info {
     }
 }
 
-/// A copy of `bytes` (empty for no bytes or a NULL address), or
-/// `STATUS_NO_MEMORY`.
-fn guest_bytes(bytes: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
-    if bytes.is_empty() || bytes.is_null() { Ok(Vec::new()) } else { ptr::copy_in(bytes) }
-}
-
-/// Copies of the call's nonce and AAD (D688 rule 7: small, and read before
-/// the data is changed in place), or `STATUS_NO_MEMORY`. Taken where the
-/// crate read them before, after the data was moved.
-fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
-    let nonce = guest_bytes(ptr::buffer(ptr::read_pointer(field!(info, Info.nonce)), cb_nonce))?;
-    let (nonce, aad) = ptr::keeping(nonce, |_| {
-        let aad = ptr::read_pointer(field!(info, Info.auth_data));
-        guest_bytes(ptr::buffer(aad, field!(info, Info.cb_auth_data).read()))
-    });
-    Ok((nonce, aad?))
+/// `body` with copies of the call's nonce and AAD (D688 rule 7: small, and
+/// read before the data is changed in place), or `STATUS_NO_MEMORY`. Taken
+/// where the crate read them before, after the data was moved.
+fn with_nonce_aad<R>(info: InfoPtr, cb_nonce: u32, body: impl FnOnce(&[u8], &[u8]) -> R) -> Result<R, u32> {
+    let nonce = ptr::buffer(ptr::read_pointer(field!(info, Info.nonce)), cb_nonce);
+    let aad = ptr::buffer(ptr::read_pointer(field!(info, Info.auth_data)), field!(info, Info.cb_auth_data).read());
+    // A NULL one has no bytes, whatever its length says.
+    let given = [nonce, aad].map(|text| if text.is_null() { GuestSlice::new(text.ptr(), 0) } else { text });
+    ptr::with_copies(given, |[nonce, aad]| body(nonce, aad))
 }
 
 /// `BCryptEncrypt`/`BCryptDecrypt` in GCM, CCM and ChaCha20-Poly1305 (D614
@@ -898,11 +890,10 @@ fn auth_data(
     if !a.input.is_empty() {
         ptr::move_bytes(out.ptr(), a.input);
     }
-    let copied = match nonce_aad(info, i.cb_nonce) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    ptr::keeping(copied, |(nonce, aad)| block_data(dir, snap, a, mode, run, i, out, tag_out, expect, nonce, aad)).1
+    with_nonce_aad(info, i.cb_nonce, |nonce, aad| {
+        block_data(dir, snap, a, mode, run, i, out, tag_out, expect, nonce, aad)
+    })
+    .unwrap_or_else(|e| e)
 }
 
 /// [`auth_data`] in GCM and CCM, once the data is in the output.
@@ -992,14 +983,10 @@ fn chacha(
         if !input.is_empty() {
             ptr::move_bytes(out.ptr(), input);
         }
-        let copied = match nonce_aad(info, cb_nonce) {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        let (_, sealed) = ptr::keeping(copied, |(nonce, aad)| {
+        let sealed = with_nonce_aad(info, cb_nonce, |nonce, aad| {
             ptr::in_place(out, |data| aead::chacha(key, nonce, aad, dir, data, None))
         });
-        return match sealed {
+        return match sealed.and_then(|sealed| sealed) {
             Ok(tag) => {
                 tag_out.write(tag);
                 SUCCESS
@@ -1013,8 +1000,10 @@ fn chacha(
         Ok(d) => d,
         Err(e) => return e,
     };
-    let (mut data, copied) = ptr::keeping(data, |_| nonce_aad(info, cb_nonce));
-    match copied.and_then(|(nonce, aad)| aead::chacha(key, &nonce, &aad, dir, &mut data, expect)) {
+    let (data, opened) = ptr::keeping(data, |data| {
+        with_nonce_aad(info, cb_nonce, |nonce, aad| aead::chacha(key, nonce, aad, dir, data, expect))
+    });
+    match opened.and_then(|opened| opened) {
         Ok(_) => {
             ptr::write_secret(out.ptr(), data);
             SUCCESS

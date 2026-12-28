@@ -44,6 +44,8 @@ If the object is in a buffer of the program's, the handler takes its tag and its
 
 **Tests.** `m11_bcrypt_faults` makes each call 64 times with a pointer to memory without access and counts the blocks of the process heap. It also has the same calls with a handler that repairs the memory, after which the handle must work. The DLL before fails each of its 44 checks of what is left (40 in 32 bits) in each of three runs, and passes the others.
 
+**Speed.** Medians of eight runs in turn, new against before, in 64 and 32 bits. A frame costs some 10 to 20 ns, which shows in the calls that make an object: a new key 13% and 9% more, a copied key 9% and 7%, a new hash with its result 9% and 5%, a whole HMAC 5% and 10%, PBKDF2 of 32 bytes 10% and 12%. A nonce and additional data of 64 bytes or less are copied to the stack, which needs neither the heap nor a frame: GCM of 64 bytes is 2% slower. The other calls measured are within 5% of before.
+
 **Windows.** Native runs A25 and A26 (`docs/m11-evidence/typed/`), the same in both widths: Windows itself leaves the new object, or the copy, in most of these calls. It leaves none for a KMAC or a multi-hash in the program's own buffer, the notification, the lists, the additional data of a cipher, the salt of an HKDF key, and the names. So the program asks for those in `m11_bcrypt_faults` and for the others in `m11_bcrypt_faults_own`. No program can rely on an object it has no handle of, so minwine leaves none anywhere.
 
 **What stays.** The unused part of the thread's stack, and an algorithm of a registered provider that is opened while the thread holds the heap: as D1434 says.
