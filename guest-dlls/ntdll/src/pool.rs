@@ -2224,7 +2224,8 @@ pub extern "system" fn TpAllocIoCompletion(
         Err(status) => return status,
     };
     let Some(port) = io_port() else { return NtStatus::INSUFFICIENT_RESOURCES };
-    let mut info = FileCompletionInformation { port: port.arg(), key: list_io(object.object) as Ptr };
+    let key = list_io(object.object) as Ptr; // raw-address: the field is the program's own number
+    let mut info = FileCompletionInformation { port: port.arg(), key };
     let mut iosb = IoStatusBlock::default();
     let (iosb, size) = (GuestPtr::of(&mut iosb).arg(), size_of::<FileCompletionInformation>() as u32);
     let class = nt_types::file::info_class::FILE_COMPLETION_INFORMATION;
