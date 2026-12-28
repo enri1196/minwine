@@ -5,7 +5,7 @@ use core::ffi::CStr;
 
 use com::hr;
 use com::propvariant::{self as pv, Element, Plan};
-use guest_common::com::{Com, IUnknown};
+use guest_common::com::{Com, IRecordInfo, IUnknown, Record};
 use guest_common::field;
 use guest_common::object::{Answer, OK, check, code};
 use nt_types::abi::{ClipData, PropVariant, VersionedStream};
@@ -16,7 +16,7 @@ use crate::bstr::Bstr;
 use crate::handle::{Loaded, export};
 use crate::imports::RwLock;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice, Signature, strlen, wide_str};
+use crate::ptr::{self, BstrBlob, GuestFn, GuestPtr, GuestSlice, Signature, strlen, wide_str};
 
 // `com::propvariant`'s strides are these structs' sizes.
 const _: () = assert!(size_of::<PropVariant>() as u64 == pv::SIZE);
@@ -30,6 +30,11 @@ const MAX_DEPTH: u32 = 64;
 /// The value as a pointer.
 fn pointer<T>(v: &PropVariant) -> GuestPtr<T> {
     GuestPtr::new(wide(v.value))
+}
+
+/// `VT_RECORD`'s description.
+fn description(v: &PropVariant) -> GuestPtr<IRecordInfo> {
+    GuestPtr::new(wide(v.data))
 }
 
 /// How many bytes or elements a counted value has (`cbSize`, `cElems`): the
@@ -81,7 +86,7 @@ fn free_clip_data(clip: &ClipData) {
 }
 
 /// Free what `v`, of type plan `plan`, owns. A vector's answer is that of its
-/// first element which has a type that [`pv::plan`] has not; all are freed.
+/// first element which has a type that [`pv::plan_to_clear`] has not; all are freed.
 fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
     let mut answer = OK;
     match plan {
@@ -108,12 +113,24 @@ fn free(v: &PropVariant, plan: Plan, depth: u32) -> Answer {
                 destroy.call((pointer(v),));
             }
         }
+        // As `VariantClear` does it: without a description nothing is known of it.
+        Plan::Record => {
+            if let Some(info) = Com::from_raw(description(v))
+                && let Some(block) = CoTaskBlock::from_raw(wide(v.value))
+            {
+                info.ptr().record_clear(pointer(v));
+                drop(block);
+            }
+        }
         Plan::Vector { each, .. } => {
             match each {
                 Element::Nothing => {}
                 Element::Bstr => counted(v).iter().for_each(|text| drop(Bstr::from_raw(text))),
                 Element::CoTask => {
                     counted::<GuestPtr<u8>>(v).iter().for_each(|p| drop(CoTaskBlock::from_raw(p.addr())));
+                }
+                Element::Blob => {
+                    counted::<BstrBlob>(v).iter().for_each(|b| drop(CoTaskBlock::from_raw(b.data.addr())));
                 }
                 Element::ClipData => counted(v).iter().for_each(|clip| free_clip_data(&clip)),
                 Element::PropVariant => {
@@ -133,12 +150,12 @@ fn elements(v: &PropVariant) -> impl Iterator<Item = GuestPtr<PropVariant>> {
 }
 
 /// Clear the PROPVARIANT at `v`: free what it owns and zero it; a type
-/// [`pv::plan`] refuses frees nothing. The release of an object may come back to
+/// [`pv::plan_to_clear`] refuses frees nothing. The release of an object may come back to
 /// it: it is `VT_EMPTY` by then, as on Windows (native run D2, 52150303458).
 fn clear(v: GuestPtr<PropVariant>, depth: u32) -> Answer {
     let was = v.read();
     field!(v, PropVariant.vt).write(pv::VT_EMPTY);
-    let answer = match pv::plan(was.vt) {
+    let answer = match pv::plan_to_clear(was.vt) {
         // A SAFEARRAY needs oleaut32.
         Some(Plan::SafeArray) if was.value != 0 && oleaut32::<SafeArrayDestroy>(c"SafeArrayDestroy").is_none() => {
             Err(hr::STG_E_INVALIDPARAMETER)
@@ -221,6 +238,16 @@ fn bstr_copy(p: GuestPtr<u16>) -> Result<GuestPtr<u16>, u32> {
     if p.is_null() { Ok(p) } else { Bstr::of(p).map(Bstr::into_raw).ok_or(hr::E_OUTOFMEMORY) }
 }
 
+/// A record in a block of its own, whose fields the description at `info` copies.
+fn record_copy(from: GuestPtr<Record>, info: GuestPtr<IRecordInfo>) -> Result<Ptr, u32> {
+    let succeeded = |answer: u32| if answer & 0x8000_0000 == 0 { Ok(()) } else { Err(answer) };
+    let mut size = 0u32;
+    succeeded(info.get_size(GuestPtr::of(&mut size)))?;
+    let block = CoTaskBlock::new_zeroed(size.max(1).into()).ok_or(hr::E_OUTOFMEMORY)?;
+    succeeded(info.record_copy(from, GuestPtr::new(block.addr())))?;
+    Ok(raw(block))
+}
+
 /// A copy of a `CLIPDATA`: its `cbSize` counts the `ulClipFmt` word before the
 /// data (Learn's CLIPDATA).
 fn clip_copy(from: &ClipData) -> Result<ClipData, u32> {
@@ -234,7 +261,7 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
     let with_value = |value: Ptr| with(PropVariant { value, ..*v });
     let with_data = |data: Ptr| with(PropVariant { data, ..*v });
     // Only a counted value is NULL in another place.
-    let is_null = v.value == 0 && !matches!(plan, Plan::Blob | Plan::Vector { .. });
+    let is_null = v.value == 0 && !matches!(plan, Plan::Blob | Plan::Record | Plan::Vector { .. });
     Ok(match plan {
         _ if is_null => with(*v),
         Plan::Nothing => with(*v),
@@ -246,6 +273,12 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
         Plan::Interface => {
             pointer::<IUnknown>(v).add_ref();
             with(*v)
+        }
+        Plan::Record if v.data == 0 => return Err(hr::STG_E_INVALIDPARAMETER),
+        Plan::Record => {
+            let value = if v.value == 0 { 0 } else { record_copy(pointer(v), description(v))? };
+            description(v).add_ref();
+            with_value(value)
         }
         Plan::ClipData => {
             let block = CoTaskBlock::new(size_of::<ClipData>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
@@ -295,6 +328,10 @@ fn copy_elements(from: &PropVariant, to: &PropVariant, size: u64, each: Element,
         }
         Element::Bstr => all(from, to, bstr_copy),
         Element::CoTask => all(from, to, |p| string_copy(p, vt).map(|p| GuestPtr::new(wide(p)))),
+        Element::Blob => all(from, to, |b: BstrBlob| {
+            let data = block_copy(GuestSlice::new(b.data, b.len as usize))?;
+            Ok(BstrBlob { data: GuestPtr::new(wide(data)), ..b })
+        }),
         Element::ClipData => all(from, to, |clip| clip_copy(&clip)),
         Element::PropVariant => all(from, to, |v| copy_of(&v, depth + 1)),
     }

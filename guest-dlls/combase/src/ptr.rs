@@ -14,6 +14,19 @@ unsafe impl Pod for crate::handle::ClassCookie {}
 // SAFETY: as above.
 unsafe impl Pod for crate::apt::Apt {}
 
+/// `BSTRBLOB`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct BstrBlob {
+    pub len: u32,
+    pub data: GuestPtr<u8>,
+}
+
+const _: () = assert!(size_of::<BstrBlob>() as u64 == com::propvariant::BLOB);
+
+// SAFETY: a `#[repr(C)]` integer and address: every bit pattern is a value.
+unsafe impl Pod for BstrBlob {}
+
 #[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"

@@ -28,6 +28,9 @@ pub enum Plan {
     /// The pointer at offset 8 is a SAFEARRAY (`SafeArrayDestroy`, which
     /// frees its elements by their type), if not NULL.
     SafeArray,
+    /// A CoTaskMem record at offset 8, which the `IRecordInfo` after it clears
+    /// (`RecordClear`), and a reference to that.
+    Record,
     /// A counted array (`cElems` at 8, `pElems` at 16) of `size`-byte
     /// elements, each cleared by `each`, then the array freed (CoTaskMem).
     Vector { size: u64, each: Element },
@@ -40,6 +43,8 @@ pub enum Element {
     Bstr,
     /// A CoTaskMem string pointer (`VT_LPSTR`, `VT_LPWSTR`).
     CoTask,
+    /// A `BLOB` in place (`BSTRBLOB`): its data is CoTaskMem.
+    Blob,
     /// A `CLIPDATA` in place: its `pClipData` (offset 8) is CoTaskMem.
     ClipData,
     /// A PROPVARIANT in place (24 bytes), cleared by these rules.
@@ -82,6 +87,7 @@ pub const VT_BLOB_OBJECT: u16 = 70;
 pub const VT_CF: u16 = 71;
 pub const VT_CLSID: u16 = 72;
 pub const VT_VERSIONED_STREAM: u16 = 73;
+pub const VT_BSTR_BLOB: u16 = 0xFFF;
 pub const VT_VECTOR: u16 = 0x1000;
 pub const VT_ARRAY: u16 = 0x2000;
 pub const VT_BYREF: u16 = 0x4000;
@@ -96,6 +102,9 @@ const POINTER: u64 = core::mem::size_of::<nt_types::Ptr>() as u64;
 /// A `CLIPDATA` vector element (`nt_types::abi::ClipData`: 16 on x64, 12 on
 /// x86).
 const CLIPDATA: u64 = core::mem::size_of::<nt_types::abi::ClipData>() as u64;
+
+/// A `BSTRBLOB` vector element: a `ULONG` and a pointer.
+pub const BLOB: u64 = 2 * POINTER;
 
 /// The bytes of one value of a scalar type a vector may hold.
 fn scalar_size(t: u16) -> Option<u64> {
@@ -139,8 +148,8 @@ fn automation(t: u16) -> bool {
     )
 }
 
-/// The plan for `vt`, or `None` for a type PropVariantClear refuses
-/// (`STG_E_INVALIDPARAMETER`).
+/// The plan for `vt`, or `None` for a type `PropVariantCopy` refuses
+/// ([`not_copied`]).
 pub fn plan(vt: u16) -> Option<Plan> {
     if vt & VT_BYREF != 0 {
         return automation(vt & !(VT_BYREF | VT_ARRAY)).then_some(Plan::Nothing);
@@ -154,6 +163,7 @@ pub fn plan(vt: u16) -> Option<Plan> {
             VT_BSTR => (POINTER, Element::Bstr),
             VT_LPSTR | VT_LPWSTR => (POINTER, Element::CoTask),
             VT_CF => (CLIPDATA, Element::ClipData),
+            VT_BSTR_BLOB => (BLOB, Element::Blob),
             VT_VARIANT => (SIZE, Element::PropVariant),
             t => (scalar_size(t)?, Element::Nothing),
         };
@@ -164,13 +174,30 @@ pub fn plan(vt: u16) -> Option<Plan> {
         | VT_UI8 | VT_R8 | VT_CY | VT_DATE | VT_FILETIME | VT_INT | VT_UINT | VT_DECIMAL => Plan::Nothing,
         VT_BSTR => Plan::Bstr,
         VT_LPSTR | VT_LPWSTR | VT_CLSID => Plan::CoTask,
-        VT_BLOB | VT_BLOB_OBJECT => Plan::Blob,
+        VT_BLOB | VT_BLOB_OBJECT | VT_BSTR_BLOB => Plan::Blob,
+        VT_RECORD => Plan::Record,
         VT_UNKNOWN | VT_DISPATCH | VT_STREAM | VT_STORAGE | VT_STREAMED_OBJECT | VT_STORED_OBJECT => Plan::Interface,
         VT_CF => Plan::ClipData,
         VT_VERSIONED_STREAM => Plan::VersionedStream,
         _ => return None,
     })
 }
+
+/// The plan for `vt` when it is cleared, or `None` for a type PropVariantClear
+/// refuses (`STG_E_INVALIDPARAMETER`). It takes a few that cannot be copied, and
+/// frees of them an array alone (native runs D9 and D12, 32-bit; the 64-bit one frees
+/// what a reference to a CLSID points to).
+pub fn plan_to_clear(vt: u16) -> Option<Plan> {
+    match vt {
+        VT_VARIANT | ALL_BITS => Some(Plan::Nothing),
+        _ if vt & VT_BYREF != 0 && vt & !(VT_BYREF | VT_ARRAY) == VT_CLSID => Some(Plan::Nothing),
+        _ if vt == VT_ARRAY | VT_CLSID => Some(Plan::SafeArray),
+        _ => plan(vt),
+    }
+}
+
+/// `VT_ILLEGAL`.
+const ALL_BITS: u16 = 0xFFFF;
 
 /// What `PropVariantCopy` answers for `vt`, which [`plan`] has not (native run
 /// D9).
@@ -233,6 +260,26 @@ mod tests {
         assert_eq!(plan(VT_ARRAY | VT_VECTOR | VT_I4), None);
         assert_eq!(plan(0x7FFF), None);
         assert_eq!(plan(15), None);
+    }
+
+    #[test]
+    fn records_and_byte_strings() {
+        assert_eq!(plan(VT_RECORD), Some(Plan::Record));
+        assert_eq!(plan(VT_BSTR_BLOB), Some(Plan::Blob));
+        assert_eq!(plan(VT_VECTOR | VT_BSTR_BLOB), Some(Plan::Vector { size: 16, each: Element::Blob }));
+        assert_eq!(plan(VT_VECTOR | VT_RECORD), None);
+    }
+
+    #[test]
+    fn what_is_cleared_and_not_copied() {
+        for t in [VT_VARIANT, 0xFFFF, VT_BYREF | VT_CLSID, VT_BYREF | VT_ARRAY | VT_CLSID] {
+            assert_eq!((plan(t), plan_to_clear(t)), (None, Some(Plan::Nothing)), "{t:#x}");
+        }
+        assert_eq!((plan(VT_ARRAY | VT_CLSID), plan_to_clear(VT_ARRAY | VT_CLSID)), (None, Some(Plan::SafeArray)));
+        for t in [15, 0x7FFF, VT_VECTOR | VT_EMPTY, VT_BYREF | VT_LPWSTR] {
+            assert_eq!(plan_to_clear(t), None, "{t:#x}");
+        }
+        assert_eq!(plan_to_clear(VT_BSTR), Some(Plan::Bstr));
     }
 
     #[test]

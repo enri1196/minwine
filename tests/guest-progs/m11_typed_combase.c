@@ -823,7 +823,60 @@ static void variant_types(void) {
     expect("all-let-go", one.count == 1 && v.vt == VT_EMPTY);
 }
 
+/// A record's description that says what is asked of it.
+static char asked[100];
+static void asks(const char *what, int n) { snprintf(asked + strlen(asked), sizeof asked - strlen(asked), "%s(%d) ", what, n); }
+static HRESULT STDMETHODCALLTYPE rec_qi(IClassFactory *this UNUSED, REFIID iid UNUSED, void **out) { return *out = NULL, E_NOINTERFACE; }
+static ULONG STDMETHODCALLTYPE rec_addref(IClassFactory *this) { return asks("add", 1), thing_addref(this); }
+static ULONG STDMETHODCALLTYPE rec_release(IClassFactory *this) { return asks("release", 1), thing_release(this); }
+static HRESULT STDMETHODCALLTYPE rec_clear(void *this UNUSED, int *r) { return asks("clear", *r), *r = 0, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_copy(void *this UNUSED, int *from, int *to) { return asks("copy", *from), asks("over", *to), *to = *from, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_size(void *this UNUSED, ULONG *n) { return asks("size", 4), *n = 4, S_OK; }
+static HRESULT STDMETHODCALLTYPE rec_no(void) { return asks("another", 0), E_NOTIMPL; }
+static const void *const rec_vtbl[19] = {rec_qi, rec_addref, rec_release, rec_no, rec_clear, rec_copy, rec_no, rec_no, rec_size, rec_no,
+                                         rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no, rec_no};
+static Thing described = {.f = {(IClassFactoryVtbl *)rec_vtbl}, .count = 1};
+static BLOB bytes_of(const char *text) {
+    BLOB b = {4, CoTaskMemAlloc(4)};
+    return memcpy(b.pBlobData, text, 4), b;
+}
+/// The types that D1487 had left (native run D12, 52181547404).
+static void variant_more(void) {
+    PROPVARIANT d, v = {.vt = VT_RECORD};
+    int kept, *r = CoTaskMemAlloc(4);
+    *r = 3, v.pvarVal = (PROPVARIANT *)r, ((void **)&v.pvarVal)[1] = &described;
+    result("record", copy_over(&d, v, &kept), S_OK);
+    expect("as-windows-asks", !strcmp(asked, "size(4) copy(3) over(0) add(1) ") && (int *)d.pvarVal != r && *(int *)d.pvarVal == 3);
+    *asked = 0;
+    result("record-cleared", PropVariantClear(&d), S_OK);
+    expect("cleared-and-let-go", !strcmp(asked, "clear(3) release(1) ") && described.count == 1 && d.vt == VT_EMPTY && !d.pvarVal);
+    v = (PROPVARIANT){.vt = VT_BSTR_BLOB, .blob = bytes_of("abc")};
+    result("bytes", copy_over(&d, v, &kept), S_OK);
+    expect("other-bytes", d.vt == VT_BSTR_BLOB && d.blob.pBlobData != v.blob.pBlobData && !memcmp(d.blob.pBlobData, "abc", 4));
+    result("bytes-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+    BLOB *all = CoTaskMemAlloc(2 * sizeof *all);
+    all[0] = bytes_of("abc"), all[1] = bytes_of("xyz");
+    v = (PROPVARIANT){.vt = VT_VECTOR | VT_BSTR_BLOB, .cal = {2, (LONG *)all}};
+    result("many-bytes", copy_over(&d, v, &kept), S_OK);
+    const BLOB *b = (const BLOB *)d.cal.pElems;
+    expect("other-many", b != all && b[1].cbSize == 4 && b[1].pBlobData != all[1].pBlobData && !memcmp(b[1].pBlobData, "xyz", 4));
+    result("many-cleared", PropVariantClear(&d), S_OK);
+    PropVariantClear(&v);
+    // What cannot be copied, and is cleared.
+    static const VARTYPE none[] = {VT_VARIANT, 0xFFFF, VT_BYREF | VT_CLSID, VT_BYREF | VT_ARRAY | VT_CLSID, VT_ARRAY | VT_CLSID};
+    int refused = 1, cleared = 1;
+    for (int i = 0; i < 5; i++) {
+        v = (PROPVARIANT){.vt = none[i]};
+        refused &= copy_over(&d, v, &kept) == (i ? DISP_E_BADVARTYPE : STG_E_INVALIDPARAMETER) && kept;
+        cleared &= PropVariantClear(&v) == S_OK && v.vt == VT_EMPTY;
+    }
+    expect("not-copied", refused);
+    expect("but-cleared", cleared);
+}
+
 static const Part parts[] = {
+    {"variant-more", variant_more, 0},
     {"variant-texts", variant_texts, 0},
     {"variant-types", variant_types, 0},
     {"crash-in-register", crash_in_register, 0},
