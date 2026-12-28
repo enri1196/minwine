@@ -1,0 +1,243 @@
+msvcrt.dll tmpnam has the process's number in base 32: yes
+msvcrt.dll scan %*2d%hn of "12" = 0 a count
+msvcrt.dll scan %*2d%hn of "123" = 0 a count
+msvcrt.dll scan %*2d%hn of "12 " = 0 a count
+msvcrt.dll scan %*2d%hn of "1" = 0 nothing
+msvcrt.dll scan %*2d%n of "12" = 0 a count
+msvcrt.dll scan %*2d%n of "123" = 0 a count
+msvcrt.dll scan %*2d%n of "12 " = 0 a count
+msvcrt.dll scan %*2d%n of "1" = 0 a count
+msvcrt.dll scan %*2d %n of "12" = 0 a count
+msvcrt.dll scan %*2d %n of "123" = 0 a count
+msvcrt.dll scan %*2d %n of "12 " = 0 a count
+msvcrt.dll scan %*2d %n of "1" = 0 nothing
+msvcrt.dll scan %*2s%hn of "12" = 0 a count
+msvcrt.dll scan %*2s%hn of "123" = 0 a count
+msvcrt.dll scan %*2s%hn of "12 " = 0 a count
+msvcrt.dll scan %*2s%hn of "1" = 0 nothing
+msvcrt.dll scan %*2[0-9]%hn of "12" = 0 a count
+msvcrt.dll scan %*2[0-9]%hn of "123" = 0 a count
+msvcrt.dll scan %*2[0-9]%hn of "12 " = 0 a count
+msvcrt.dll scan %*2[0-9]%hn of "1" = 0 nothing
+msvcrt.dll scan %*2f%hn of "12" = 0 nothing
+msvcrt.dll scan %*2f%hn of "123" = 0 a count
+msvcrt.dll scan %*2f%hn of "12 " = 0 a count
+msvcrt.dll scan %*2f%hn of "1" = 0 nothing
+msvcrt.dll scan %*2x%hn of "12" = 0 a count
+msvcrt.dll scan %*2x%hn of "123" = 0 a count
+msvcrt.dll scan %*2x%hn of "12 " = 0 a count
+msvcrt.dll scan %*2x%hn of "1" = 0 nothing
+msvcrt.dll scan %*2p%hn of "12" = 0 a count
+msvcrt.dll scan %*2p%hn of "123" = 0 a count
+msvcrt.dll scan %*2p%hn of "12 " = 0 a count
+msvcrt.dll scan %*2p%hn of "1" = 0 nothing
+msvcrt.dll scan %*2c%hn of "12" = 0 a count
+msvcrt.dll scan %*2c%hn of "123" = 0 a count
+msvcrt.dll scan %*2c%hn of "12 " = 0 a count
+msvcrt.dll scan %*2c%hn of "1" = 0 nothing
+msvcrt.dll scan %*3c%hn of "12" = 0 nothing
+msvcrt.dll scan %*3c%hn of "123" = 0 a count
+msvcrt.dll scan %*3c%hn of "12 " = 0 a count
+msvcrt.dll scan %*3c%hn of "1" = 0 nothing
+msvcrt.dll scan %*3c%n of "12" = 0 a count
+msvcrt.dll scan %*3c%n of "123" = 0 a count
+msvcrt.dll scan %*3c%n of "12 " = 0 a count
+msvcrt.dll scan %*3c%n of "1" = 0 a count
+msvcrt.dll scan %*3c %n of "12" = 0 nothing
+msvcrt.dll scan %*3c %n of "123" = 0 a count
+msvcrt.dll scan %*3c %n of "12 " = 0 a count
+msvcrt.dll scan %*3c %n of "1" = 0 nothing
+msvcrt.dll scan %*2d%*d%hn of "12" = 0 nothing
+msvcrt.dll scan %*2d%*d%hn of "123" = 0 nothing
+msvcrt.dll scan %*2d%*d%hn of "12 " = 0 nothing
+msvcrt.dll scan %*2d%*d%hn of "1" = 0 nothing
+msvcrt.dll scan %*2d%*c%hn of "12" = 0 nothing
+msvcrt.dll scan %*2d%*c%hn of "123" = 0 a count
+msvcrt.dll scan %*2d%*c%hn of "12 " = 0 a count
+msvcrt.dll scan %*2d%*c%hn of "1" = 0 nothing
+msvcrt.dll scan %*1d%*1d%hn of "12" = 0 a count
+msvcrt.dll scan %*1d%*1d%hn of "123" = 0 a count
+msvcrt.dll scan %*1d%*1d%hn of "12 " = 0 a count
+msvcrt.dll scan %*1d%*1d%hn of "1" = 0 nothing
+msvcrt.dll scan %*i%*0d%hn of "12" = 0 nothing
+msvcrt.dll scan %*i%*0d%hn of "123" = 0 nothing
+msvcrt.dll scan %*i%*0d%hn of "12 " = 0 nothing
+msvcrt.dll scan %*i%*0d%hn of "1" = 0 nothing
+msvcrt.dll setlocale .437 = English_United States.437 (0 77)
+msvcrt.dll setlocale .99999 = NULL (0 77)
+msvcrt.dll setlocale .437 = English_United States.437 (77 77)
+msvcrt.dll setlocale .99999 = NULL (0 77)
+msvcrt.dll setlocale .99999 = NULL (0 77)
+msvcrt.dll setlocale English.99999 = NULL (77 77)
+msvcrt.dll setlocale .437 = English_United States.437 (77 77)
+msvcrt.dll setlocale Klingon = NULL (77 77)
+msvcrt.dll setlocale .437 = English_United States.437 (77 77)
+msvcrt.dll setlocale .ACP = English_United States.1252 (0 77)
+msvcrt.dll setlocale .ACP = English_United States.1252 (77 77)
+msvcrt.dll setlocale .1252 = English_United States.1252 (0 77)
+msvcrt.dll setlocale .OCP = English_United States.437 (0 77)
+msvcrt.dll setlocale .437 = English_United States.437 (0 77)
+msvcrt.dll setlocale .65001 = NULL (0 77)
+msvcrt.dll setlocale .437 = English_United States.437 (77 77)
+msvcrt.dll setlocale .1200 = NULL (0 77)
+msvcrt.dll setlocale .x = NULL (0 77)
+msvcrt.dll setlocale a long name = NULL (77 77)
+msvcrt.dll setlocale a long name = NULL (77 77)
+msvcrt.dll setlocale English_United States.1252 = English_United States.1252 (0 77)
+msvcrt.dll setlocale C = C (77 77)
+msvcrt.dll setlocale .437 = English_United States.437 (0 77)
+msvcrt.dll setlocale English_United States = English_United States.1252 (0 77)
+msvcrt.dll setlocale English = English_United States.1252 (0 77)
+msvcrt.dll setlocale american = English_United States.1252 (0 77)
+msvcrt.dll setlocale american = English_United States.1252 (77 77)
+msvcrt.dll setlocale en-US = NULL (77 77)
+msvcrt.dll setlocale en-US = NULL (77 77)
+msvcrt.dll setlocale ENGLISH = English_United States.1252 (0 77)
+msvcrt.dll setlocale english = English_United States.1252 (0 77)
+msvcrt.dll from the standard input 0 = -1 -1 -1 (22 77)
+  then scanf_s = -1 -1 (22 77)
+  then scanf = 1 12 (77 77)
+msvcrt.dll from the standard input 1 = 1 12 -1 (77 77)
+  then scanf_s = 1 34 (77 77)
+  then scanf = 1 56 (77 77)
+msvcrt.dll from the standard input 2 = 1 12 -1 (77 77)
+  then scanf_s = 1 34 (77 77)
+  then scanf = 1 56 (77 77)
+msvcrt.dll from the standard input 3 = 1 12 -1 (77 77)
+  then scanf_s = 1 34 (77 77)
+  then scanf = 1 56 (77 77)
+msvcrt.dll from the standard input 4 = 1 12 -1 (77 77)
+  then scanf_s = 1 34 (77 77)
+  then scanf = 1 56 (77 77)
+msvcrt.dll from the standard input 5 = -1 -1 -1 (22 77)
+  then scanf_s = -1 -1 (22 77)
+  then scanf = 1 12 (77 77)
+msvcrt.dll has sinf
+msvcrt.dll has cosf
+msvcrt.dll has tanf
+msvcrt.dll has asinf
+msvcrt.dll has acosf
+msvcrt.dll has atanf
+msvcrt.dll has atan2f
+msvcrt.dll has sinhf
+msvcrt.dll has coshf
+msvcrt.dll has tanhf
+msvcrt.dll has sqrtf
+msvcrt.dll has floorf
+msvcrt.dll has ceilf
+msvcrt.dll has powf
+msvcrt.dll has expf
+msvcrt.dll has logf
+msvcrt.dll has log10f
+msvcrt.dll has fmodf
+msvcrt.dll has modff
+msvcrt.dll has no fabsf
+msvcrt.dll has _hypotf
+msvcrt.dll has _copysignf
+msvcrt.dll has _chgsignf
+msvcrt.dll has _logbf
+msvcrt.dll has _nextafterf
+msvcrt.dll has _finitef
+msvcrt.dll has _isnanf
+msvcrt.dll has _fpclassf
+ucrtbase.dll tmpnam has the process's number in base 32: no
+ucrtbase.dll scan %*2d%hn of "12" = 0 a count
+ucrtbase.dll scan %*2d%hn of "123" = 0 a count
+ucrtbase.dll scan %*2d%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2d%hn of "1" = 0 a count
+ucrtbase.dll scan %*2d%n of "12" = 0 a count
+ucrtbase.dll scan %*2d%n of "123" = 0 a count
+ucrtbase.dll scan %*2d%n of "12 " = 0 a count
+ucrtbase.dll scan %*2d%n of "1" = 0 a count
+ucrtbase.dll scan %*2d %n of "12" = 0 a count
+ucrtbase.dll scan %*2d %n of "123" = 0 a count
+ucrtbase.dll scan %*2d %n of "12 " = 0 a count
+ucrtbase.dll scan %*2d %n of "1" = 0 a count
+ucrtbase.dll scan %*2s%hn of "12" = 0 a count
+ucrtbase.dll scan %*2s%hn of "123" = 0 a count
+ucrtbase.dll scan %*2s%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2s%hn of "1" = 0 a count
+ucrtbase.dll scan %*2[0-9]%hn of "12" = 0 a count
+ucrtbase.dll scan %*2[0-9]%hn of "123" = 0 a count
+ucrtbase.dll scan %*2[0-9]%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2[0-9]%hn of "1" = 0 a count
+ucrtbase.dll scan %*2f%hn of "12" = 0 a count
+ucrtbase.dll scan %*2f%hn of "123" = 0 a count
+ucrtbase.dll scan %*2f%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2f%hn of "1" = 0 a count
+ucrtbase.dll scan %*2x%hn of "12" = 0 a count
+ucrtbase.dll scan %*2x%hn of "123" = 0 a count
+ucrtbase.dll scan %*2x%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2x%hn of "1" = 0 a count
+ucrtbase.dll scan %*2p%hn of "12" = 0 a count
+ucrtbase.dll scan %*2p%hn of "123" = 0 a count
+ucrtbase.dll scan %*2p%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2p%hn of "1" = 0 a count
+ucrtbase.dll scan %*2c%hn of "12" = 0 a count
+ucrtbase.dll scan %*2c%hn of "123" = 0 a count
+ucrtbase.dll scan %*2c%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2c%hn of "1" = -1 nothing
+ucrtbase.dll scan %*3c%hn of "12" = -1 nothing
+ucrtbase.dll scan %*3c%hn of "123" = 0 a count
+ucrtbase.dll scan %*3c%hn of "12 " = 0 a count
+ucrtbase.dll scan %*3c%hn of "1" = -1 nothing
+ucrtbase.dll scan %*3c%n of "12" = -1 nothing
+ucrtbase.dll scan %*3c%n of "123" = 0 a count
+ucrtbase.dll scan %*3c%n of "12 " = 0 a count
+ucrtbase.dll scan %*3c%n of "1" = -1 nothing
+ucrtbase.dll scan %*3c %n of "12" = -1 nothing
+ucrtbase.dll scan %*3c %n of "123" = 0 a count
+ucrtbase.dll scan %*3c %n of "12 " = 0 a count
+ucrtbase.dll scan %*3c %n of "1" = -1 nothing
+ucrtbase.dll scan %*2d%*d%hn of "12" = -1 nothing
+ucrtbase.dll scan %*2d%*d%hn of "123" = 0 a count
+ucrtbase.dll scan %*2d%*d%hn of "12 " = -1 nothing
+ucrtbase.dll scan %*2d%*d%hn of "1" = -1 nothing
+ucrtbase.dll scan %*2d%*c%hn of "12" = -1 nothing
+ucrtbase.dll scan %*2d%*c%hn of "123" = 0 a count
+ucrtbase.dll scan %*2d%*c%hn of "12 " = 0 a count
+ucrtbase.dll scan %*2d%*c%hn of "1" = -1 nothing
+ucrtbase.dll scan %*1d%*1d%hn of "12" = 0 a count
+ucrtbase.dll scan %*1d%*1d%hn of "123" = 0 a count
+ucrtbase.dll scan %*1d%*1d%hn of "12 " = 0 a count
+ucrtbase.dll scan %*1d%*1d%hn of "1" = -1 nothing
+ucrtbase.dll scan %*i%*0d%hn of "12" = -1 nothing
+ucrtbase.dll scan %*i%*0d%hn of "123" = -1 nothing
+ucrtbase.dll scan %*i%*0d%hn of "12 " = 0 nothing
+ucrtbase.dll scan %*i%*0d%hn of "1" = -1 nothing
+ucrtbase.dll _o__get_terminate at the start: abort, _o_set_terminate(NULL) was the same, then the same
+GetFileAttributesW  = nothing 3
+GetFileAttributesW   = nothing 3
+GetFileAttributesW    = nothing 3
+GetFileAttributesW . = a folder 77
+GetFileAttributesW  . = a folder 77
+GetFileAttributesW " = nothing 123
+GetFileAttributesW "" = nothing 123
+GetFileAttributesW C:\Windows\a:b1 = nothing 2
+GetFileAttributesW C:\Windows\a:b:c = nothing 123
+GetFileAttributesW C:\Windows:b = nothing 2
+GetFileAttributesW C:\Windows\* = nothing 123
+GetFileAttributesW C:\Windows\a? = nothing 123
+GetFileAttributesW C:\Windows\a|b = nothing 123
+GetFileAttributesW C:\Windows\a<b = nothing 123
+GetFileAttributesW C:\Windows\  = a folder 77
+GetFileAttributesW C:\Windows\a\b = nothing 3
+GetFileAttributesW C:\Windows;C:\ = nothing 123
+GetFileAttributesW q: = nothing 3
+GetFileAttributesW 1:\a = nothing 3
+GetFileAttributesW C:\Windows\System32\kernel32.dll\a = nothing 3
+GetFileAttributesW C:\Windows\System32\kernel32.dll\ = nothing 267
+GetFileAttributesW \\.\none = nothing 2
+GetFileAttributesW NUL = a file 77
+GetFileAttributesW NUL: = a file 77
+GetFileAttributesW C:\Windows\NUL = a file 77
+GetFileAttributesW / = a folder 77
+GetFileAttributesW // = nothing 123
+GetFileAttributesW \\ = nothing 123
+GetFileAttributesW \\a = nothing 161
+GetFileAttributesW \\a\ = nothing 161
+GetFileAttributesW :: = nothing 3
+GetFileAttributesW : = nothing 123
+GetFileAttributesW C: = a folder 77
+GetFileAttributesW C:x = nothing 2
+GetFileAttributesW a: = nothing 3

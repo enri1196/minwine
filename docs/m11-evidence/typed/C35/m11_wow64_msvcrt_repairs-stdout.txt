@@ -1,0 +1,57 @@
+_snprintf in too little: ok
+_snprintf without room for the NUL: ok
+_snprintf_s cuts: ok
+sprintf_s in too little: ok
+_snwprintf_s cuts the text without an error: ok
+_snwprintf_s cuts the NUL with one: ok
+sprintf_s of a bad format: ok
+sprintf_s takes a size without a type for text: ok
+%.1a: ok
+%012.0A has its zeros before 0X: ok
+sscanf %lln: ok
+sscanf stops where the input ends: ok
+but not behind characters by number: ok
+_snprintf_c counts without a buffer: ok
+_sprintf_p_l in too little: ok
+_sprintf_p_l without room for the NUL: ok
+_sprintf_p_l of one more: ok
+_sprintf_p_l without a conversion: ok
+_sprintf_p_l takes one argument as one type: ok
+_sprintf_p_l whose first conversion has no number: ok
+_atoi_l of a number too large: ok
+_wtoi_l of one too small: ok
+strtod loses the sign of an underflow: ok
+_itoa_s in one: ok
+_itoa_s of a negative number in two: ok
+atoi clears errno: ok
+_atoi_l of no text: ok
+strtol clears errno: ok
+strtod clears errno: ok
+atof and _atoi64 leave it: ok
+_atoi64_l of no text: ok
+_strerror_s whose prefix does not fit: ok
+_wcsnicoll of no characters compares all: ok
+strncmp gives a sign, in 32 bits the difference: ok
+wcsncmp gives the difference: ok
+_wcslwr of a pair, but not in C: ok
+tmpnam counts for itself: ok
+tmpnam_s counts for itself: ok
+_tempnam in the caller's directory: ok
+_tempnam in the root: ok
+_tempnam takes a file for a directory: ok
+setlocale of the last name again: ok
+fopen in the modes wa, ww, rab, aw and rwb: ok
+fopen of no name: ok
+fgetc of a stream that writes: ok
+setvbuf takes an even size: ok
+freopen without a name: ok
+_getcwd in less than nothing: ok
+_get_osfhandle(-1): ok
+_dup2 to a number too large: ok
+setlocale leaves errno 0: ok
+msvcrt.dll reads no multibyte text behind the count: ok
+ucrtbase.dll reads no multibyte text behind the count: ok
+strcpy of a text that changes has an end: ok
+strcat of a text that changes has an end: ok
+threads that open and flush streams end: ok
+wrong: 0

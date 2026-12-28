@@ -651,10 +651,14 @@ pub fn mbsicmp_in(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>, locale: Locale
     compare(st, cstr(a), cstr(b), true, false, locale)
 }
 
+/// The bytes that the first `n` characters of `s` have; nothing behind them is read.
+fn bytes_of_chars(s: GuestPtr<u8>, n: usize, lead: impl Fn(u8) -> bool) -> usize {
+    mbs::nbcnt(|i| s.add(i).read(), n, lead)
+}
+
 /// The bytes of the first `n` characters of `s`.
-pub fn first_chars<'a>(s: GuestPtr<u8>, n: usize, lead: impl Fn(u8) -> bool + Copy) -> &'a [u8] {
-    let bytes = cstr(s);
-    &bytes[..mbs::nbcnt(bytes, n, lead)]
+fn first_chars<'a>(s: GuestPtr<u8>, n: usize, lead: impl Fn(u8) -> bool) -> &'a [u8] {
+    bounded(s, bytes_of_chars(s, n, lead))
 }
 
 /// How a bounded compare counts and compares: `n` bytes or characters,
@@ -732,7 +736,7 @@ pub fn mbsninc_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr
     if s.is_null() {
         return GuestPtr::null();
     }
-    s.add(mbs::nbcnt(cstr(s), count, lead_of(st, locale)))
+    s.add(bytes_of_chars(s, count, lead_of(st, locale)))
 }
 
 /// `_mbsdec` (Learn): the character before `current`, walking from
@@ -773,7 +777,7 @@ pub fn count_in(st: impl Crt, s: GuestPtr<u8>, count: usize, bytes: bool, locale
         return invalid::fail_in(st, 0);
     }
     let lead = lead_of(st, locale);
-    if bytes { mbs::nbcnt(cstr(s), count, lead) } else { mbs::nccnt(cstr(s), count, lead) }
+    if bytes { bytes_of_chars(s, count, lead) } else { mbs::nccnt(bounded(s, count), count, lead) }
 }
 
 pub fn mbsnbcnt_in(st: impl Crt, s: GuestPtr<u8>, count: usize, locale: LocalePtr) -> usize {
@@ -1024,7 +1028,13 @@ fn copy_s(
     let lead = lead_of(st, locale);
     let text = match limit {
         Limit::Bytes(n) => bounded(src, n),
-        Limit::All | Limit::Chars(_) => cstr(src),
+        Limit::Chars(n) => {
+            let whole = first_chars(src, n, lead);
+            // Half a character ends the string before there are `n`.
+            let half = mbs::char_count(whole, lead) < n && src.add(whole.len()).read() != 0;
+            bounded(src, whole.len() + usize::from(half))
+        }
+        Limit::All => cstr(src),
     };
     let whole = mbs::whole(text, lead);
     let cut = whole < text.len();
@@ -1042,8 +1052,7 @@ fn copy_s(
         // Such a text stays as it is where all of it fits.
         Limit::Chars(_) if limit.truncates() => (crt::secure::TRUNCATE as usize, false),
         _ if limit.truncates() && !(cut && fits) => (crt::secure::TRUNCATE as usize, cut),
-        Limit::Chars(n) => (mbs::nbcnt(&text[..whole], n, lead), cut && mbs::char_count(&text[..whole], lead) < n),
-        Limit::All | Limit::Bytes(_) => (whole, cut),
+        _ => (whole, cut),
     };
     let r = plain(src, Some(count));
     if r != 0 {
@@ -1147,7 +1156,7 @@ pub fn mbsncat_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usi
     if dst.is_null() || src.is_null() {
         return invalid::fail_in(st, GuestPtr::null());
     }
-    let n = mbs::nbcnt(cstr(src), count, lead_of(st, locale));
+    let n = bytes_of_chars(src, count, lead_of(st, locale));
     let end = dst.add(strlen(dst));
     copy_units(end, src, n);
     end.add(n).write(0);

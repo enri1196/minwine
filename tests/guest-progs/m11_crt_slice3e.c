@@ -357,9 +357,8 @@ int main(int argc, char **argv) {
     kanji_r3();
     locales();
     bad_arguments();
-    // Native runs 52256522220 and 52258090154 (docs/m11-evidence/typed): a page of single
-    // bytes is no multibyte page, so it is 0.
-    check(_setmbcp(_MB_CP_ANSI) == 0 && _getmbcp() == 0, "_setmbcp _MB_CP_ANSI: the ANSI code page");
+    // What _getmbcp says then differs between Wine and Windows: m11_crt_repairs has it.
+    check(_setmbcp(_MB_CP_ANSI) == 0, "_setmbcp _MB_CP_ANSI: the ANSI code page");
     check(!_ismbblead(0x81) && _mbslen(sjis) == 7 && !(_mbctype[1 + 0x81] & _M1), "_MB_CP_ANSI: single-byte");
     // D897: code page 1252's lowercase letters without an uppercase byte
     // are _SBLOW and map to themselves (r3 mbcs-1252-mbctype,

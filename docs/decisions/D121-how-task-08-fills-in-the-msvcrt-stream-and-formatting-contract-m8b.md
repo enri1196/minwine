@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-10-28
 - **Milestone:** M8b
-- **Amended by:** D1328
+- **Amended by:** D1328, D1464
 - **Superseded by:** —
 
 Recorded by the Task 08 session on 2026-10-28, within D119. Each point is

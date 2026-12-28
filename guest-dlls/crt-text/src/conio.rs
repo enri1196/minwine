@@ -44,7 +44,7 @@ use crate::errno::{self, EBADF, EILSEQ, EINVAL};
 use crate::imports::*;
 use crate::invalid::{fail_dos, fail_in, fail_late};
 use crate::locale::{file_codepage_in, mb_to_wide_in};
-use crate::lock::hold;
+use crate::lock::holding;
 use crate::printf::{GuestEnv, VaPtr};
 use crate::scanf::{Read, Source, scan_source};
 use crate::unit::Unit;
@@ -94,8 +94,7 @@ pub fn init() {
 }
 
 pub fn locked<T>(f: impl FnOnce() -> T) -> T {
-    let _held = hold(&LOCK);
-    f()
+    holding(&LOCK, f)
 }
 
 /// conio's handle in `slot`, opened on first use (not inheritable).

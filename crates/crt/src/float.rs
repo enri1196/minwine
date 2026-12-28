@@ -213,13 +213,13 @@ impl Digits {
         let _ = write!(b, "{:.*e}", sig.clamp(1, SIG_CAP) - 1, x);
         let n = b.n;
         let mut out = Digits::new();
-        let mut i = 0;
-        while i < n && raw[i] != b'e' {
-            if raw[i] != b'.' {
-                out.d[out.len] = raw[i];
-                out.len += 1;
-            }
-            i += 1;
+        // One digit, and a point before the others if there are any.
+        let i = raw[..n].iter().rposition(|&c| c == b'e').unwrap_or(n);
+        out.d[0] = raw[0];
+        out.len = 1;
+        if i > 2 {
+            out.len = i - 1;
+            out.d[1..i - 1].copy_from_slice(&raw[2..i]);
         }
         let mut exp: i32 = 0;
         let mut neg = false;
@@ -238,9 +238,7 @@ impl Digits {
     /// trailing zeros.
     fn exact(x: f64) -> Digits {
         let mut out = Digits::sci_even(x, SIG_CAP);
-        while out.len > 1 && out.d[out.len - 1] == b'0' {
-            out.len -= 1;
-        }
+        out.len = out.d[..out.len].iter().rposition(|&c| c != b'0').map_or(1, |last| last + 1);
         out
     }
 
@@ -462,14 +460,25 @@ impl Style {
     }
 }
 
-/// `x` rounded to `sig` significant digits by `rounding`.
-fn significant(x: f64, neg: bool, sig: usize, rounding: Rounding) -> Digits {
-    if rounding == Rounding::NearestEven {
+/// `x` rounded to `sig` significant digits as `style` says.
+fn significant(x: f64, neg: bool, sig: usize, style: Style) -> Digits {
+    let rounding = style.rounding;
+    if rounding == Rounding::NearestEven && style.digits == usize::MAX {
         return Digits::sci_even(x, sig);
     }
-    let mut d = Digits::exact(x);
+    let mut d = made(x, neg, style);
     if !d.is_zero() {
         d.round(sig as i32, rounding.on_magnitude(neg));
+    }
+    d
+}
+
+/// The digits a decimal conversion rounds: all of them, or the first [`Style::digits`], the
+/// last one rounded. msvcrt so rounds twice (native run C24).
+fn made(x: f64, neg: bool, style: Style) -> Digits {
+    let mut d = Digits::exact(x);
+    if style.digits != usize::MAX && !d.is_zero() {
+        d.round(style.digits as i32, style.rounding.on_magnitude(neg));
     }
     d
 }
@@ -485,7 +494,7 @@ pub fn fixed(x: f64, neg: bool, prec: usize, style: Style) -> Body {
     let digits = if style.rounding == Rounding::NearestEven && style.digits == usize::MAX {
         Digits::fixed_even_core(x, prec)
     } else {
-        let mut d = Digits::exact(x);
+        let mut d = made(x, neg, style);
         let most = style.digits.min(i32::MAX as usize) as i64;
         let keep = (d.point as i64 + prec as i64).min(most) as i32;
         d.round(keep, style.rounding.on_magnitude(neg));
@@ -496,7 +505,7 @@ pub fn fixed(x: f64, neg: bool, prec: usize, style: Style) -> Body {
 
 /// `%e` of the magnitude `x` (finite), whose sign is `neg`.
 pub fn exp(x: f64, neg: bool, prec: usize, style: Style) -> Body {
-    let digits = significant(x, neg, prec.saturating_add(1).min(style.digits), style.rounding);
+    let digits = significant(x, neg, prec.saturating_add(1).min(style.digits), style);
     layout_exp(&digits, prec, style.hash, style.marker(b'e'), style.min_exp())
 }
 
@@ -504,7 +513,7 @@ pub fn exp(x: f64, neg: bool, prec: usize, style: Style) -> Body {
 /// as C chooses, with trailing zeros removed unless `#`.
 pub fn general(x: f64, neg: bool, prec: usize, style: Style) -> Body {
     let p = prec.max(1);
-    let digits = significant(x, neg, p.min(style.digits), style.rounding);
+    let digits = significant(x, neg, p.min(style.digits), style);
     let x_exp = if digits.is_zero() { 0 } else { digits.point as i64 - 1 };
     let mut body = if (p as i64) > x_exp && x_exp >= -4 {
         // The digits are already rounded at the place this precision ends.
@@ -522,6 +531,18 @@ pub fn general(x: f64, neg: bool, prec: usize, style: Style) -> Body {
 /// the `0x` prefix. Without a precision all 13 hexadecimal digits are
 /// written; with one, the mantissa is rounded to nearest even.
 pub fn hex(bits: u64, prec: Option<usize>, style: Style) -> Body {
+    hex_rounded(bits, prec, style, |rem, half, odd| rem > half || (rem == half && odd))
+}
+
+/// msvcrt's [`hex`] rounds up from a first dropped digit of 9 on: `%.0a` of 1.5 is
+/// `0x1p+0` (native run r1, 51923981536) and so are other 8s cut (C24).
+pub fn old_hex(bits: u64, prec: Option<usize>, style: Style) -> Body {
+    hex_rounded(bits, prec, style, |rem, half, _| rem / (half / 8) >= 9)
+}
+
+/// [`hex`], where `up` says of the digits dropped, half of the last kept one and whether
+/// that is odd if it is rounded up.
+fn hex_rounded(bits: u64, prec: Option<usize>, style: Style, up: impl Fn(u64, u64, bool) -> bool) -> Body {
     let digits_of = if style.upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
     let biased = ((bits >> 52) & 0x7ff) as i32;
     let mut mant = bits & ((1u64 << 52) - 1);
@@ -535,8 +556,7 @@ pub fn hex(bits: u64, prec: Option<usize>, style: Style) -> Body {
         let half = 1u64 << (drop - 1);
         // The last kept digit is the leading one when no fraction is kept.
         let odd = if drop == 52 { lead & 1 == 1 } else { kept & 1 == 1 };
-        let up = rem > half || (rem == half && odd);
-        let mut m = kept + u64::from(up);
+        let mut m = kept + u64::from(up(rem, half, odd));
         if m >> (52 - drop) != 0 {
             m &= (1u64 << (52 - drop)) - 1;
             lead += 1;

@@ -13,7 +13,8 @@ use core::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, Ordering};
 use crt::errtext::MESSAGES;
 use crt::locale::{Locale, State};
 use crt_text::string::narrow_at;
-use guest_common::sync::AtomicPointer;
+use guest_common::atomic::Atomic;
+use guest_common::ptr::{self, GuestPtr};
 
 use super::Vc;
 
@@ -37,11 +38,11 @@ static OEM: Table = [const { AtomicU16::new(0) }; 257];
 /// `const unsigned short *_pctype`: the table of the `LC_CTYPE` locale.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _pctype: AtomicPointer = AtomicPointer::new(0);
+pub static _pctype: Atomic<GuestPtr<u16>> = Atomic::zero();
 /// `const wctype_t *_pwctype`
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _pwctype: AtomicPointer = AtomicPointer::new(0);
+pub static _pwctype: Atomic<GuestPtr<u16>> = Atomic::zero();
 
 /// `LCID __lc_handle[6]`: each category's locale, 0 for "C". `LC_ALL`'s entry
 /// is 0 (inferred: it names no locale of its own).
@@ -61,15 +62,15 @@ pub static __lc_collate_cp: AtomicU32 = AtomicU32::new(0);
 /// for every other value.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _sys_errlist: [AtomicPointer; MESSAGES.len() + 1] = [const { AtomicPointer::new(0) }; MESSAGES.len() + 1];
+pub static _sys_errlist: [Atomic<GuestPtr<u8>>; MESSAGES.len() + 1] = [const { Atomic::zero() }; MESSAGES.len() + 1];
 /// `int _sys_nerr`: the entries of [`_sys_errlist`] for an `errno`.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static _sys_nerr: AtomicI32 = AtomicI32::new(MESSAGES.len() as i32);
 
 /// Entry 0 of `table`, EOF's being before it.
-fn entries(table: &'static Table) -> u64 {
-    &table[1] as *const AtomicU16 as u64
+fn entries(table: &'static Table) -> GuestPtr<u16> {
+    ptr::start_of(&table[1..]).cast()
 }
 
 /// Called from `DLL_PROCESS_ATTACH`.
@@ -81,11 +82,12 @@ pub fn init() {
         store(&OEM, narrow_at(Vc, Locale::Oem, c as i32, NONE) as u32);
         store(&_wctype, crt::classification::msvcrt_wide_class(c as u32));
     }
-    _pwctype.store(entries(&_wctype), Ordering::Release);
+    _pwctype.store(entries(&_wctype));
     for (i, slot) in _sys_errlist.iter().enumerate() {
-        slot.store(crt::errtext::message(i as i32).as_ptr() as u64, Ordering::Relaxed);
+        slot.store(ptr::start_of(crt::errtext::message(i as i32)));
     }
     follow(State(0));
+    super::locales::init();
 }
 
 /// The variables of the locale `state`, which `setlocale` set.
@@ -96,7 +98,7 @@ pub fn follow(state: State) {
         Locale::Oem => &OEM,
         Locale::Ansi | Locale::Utf8 => &ANSI,
     };
-    _pctype.store(entries(table), Ordering::Release);
+    _pctype.store(entries(table));
     __lc_codepage.store(ctype.codepage(), Ordering::Release);
     __lc_collate_cp.store(state.get(1).codepage(), Ordering::Release);
     for (category, slot) in (1..).zip(&__lc_handle[1..]) {
@@ -108,20 +110,20 @@ pub fn follow(state: State) {
 
 /// `const unsigned short *__pctype_func(void)`: `_pctype`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __pctype_func() -> u64 {
-    _pctype.load(Ordering::Acquire)
+pub extern "C" fn __pctype_func() -> GuestPtr<u16> {
+    _pctype.load()
 }
 
 /// `const wctype_t *__pwctype_func(void)`: `_pwctype`.
 #[unsafe(no_mangle)]
-pub extern "C" fn __pwctype_func() -> u64 {
-    _pwctype.load(Ordering::Acquire)
+pub extern "C" fn __pwctype_func() -> GuestPtr<u16> {
+    _pwctype.load()
 }
 
 /// `LCID *___lc_handle_func(void)`: `__lc_handle`.
 #[unsafe(no_mangle)]
-pub extern "C" fn ___lc_handle_func() -> u64 {
-    __lc_handle.as_ptr() as u64
+pub extern "C" fn ___lc_handle_func() -> GuestPtr<u32> {
+    ptr::start_of(&__lc_handle).cast()
 }
 
 /// `UINT ___lc_collate_cp_func(void)`: `__lc_collate_cp`.

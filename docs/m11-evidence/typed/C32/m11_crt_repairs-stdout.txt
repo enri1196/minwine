@@ -1,0 +1,228 @@
+fopen(NULL) sets errno before the handler: ok
+_read(99) sets errno before the handler: ok
+_unlink(NULL) finds no path: ok
+rename(NULL) finds no path: ok
+_mkdir(NULL) finds no path: ok
+_isatty(99): ok
+_lseek from nowhere: ok
+_stat64 of a missing file clears the structure: ok
+fopen("rbb"): ok
+fopen("NUL") is a device: ok
+a file that grew is read on: ok
+fopen("a+") takes the Ctrl+Z from the end: ok
+fopen_s lets nobody else write: ok
+_dup2 changes a console program's standard output: ok
+_close leaves it none: ok
+setlocale keeps en-US.UTF-8 and its like as written: ok
+setlocale gives the long names: ok
+setlocale("nowhere") leaves the locale: ok
+setlocale takes a list: ok
+_wcsupr by Windows' table: ok
+towupper(U+00FF): ok
+_dpoly leaves the thread's locale: ok
+the program's locale is its own: ok
+_gmtime64 half a day before 1970: ok
+_gmtime64 of its last time: ok
+_localtime64(-1) calls no handler: ok
+_gcvt_s in just enough: ok
+remquo without a quotient: ok
+strcat_s clears a string without an end: ok
+strncat_s of NULL clears: ok
+strncat_s of none of NULL: ok
+strncpy_s of none of NULL: ok
+strcpy_s leaves what fitted: ok
+strerror_s cuts without an error: ok
+a secure scan of a word into 4: ok
+a scan of nothing: ok
+_itoa in radix 37: ok
+the class of A in C: ok
+bytes of page 437 without a capital: ok
+towupper by page 437's bytes: ok
+lead bytes of UTF-8: ok
+_mbstrlen in UTF-8: ok
+strcoll of no text: ok
+the locale's Windows name: ok
+setlocale of a long text: ok
+fopen("rNN"): ok
+fgetc of a stream whose descriptor is closed: ok
+fclose of it: ok
+_setmaxstdio(8192): ok
+_setmaxstdio(3): ok
+_mkgmtime64 of 1969's last second: ok
+_mkgmtime64 out of range has the month: ok
+but not of a year far out of range: ok
+localeconv keeps its object for characters and times: ok
+other numbers are another object: ok
+other money is another object: ok
+the same conventions leave what a program wrote: ok
+"C" has its first object again: ok
+mbstowcs and wcstombs of any count: ok
+mbstowcs and wcstombs of no text and no room: ok
+mbstowcs of too many by a code page: ok
+_mbstrnlen up to a character's end: ok
+_mbstrnlen into a character: ok
+_mbstrnlen up to nothing: ok
+the name of .UTF-8: ok
+american.utf8 after it is the same locale: ok
+the name of american.utf8: ok
+the name of en_US.utf8: ok
+the name of EN_us.UTF-8: ok
+a secure scan without any room: ok
+leaves the stream as it was: ok
+%lc of a character that C has not: ok
+a scan for %lc in C: ok
+wctob gives a signed char: ok
+wctob of a character that C has not: ok
+_mbsset with a lead byte: ok
+%5lc is left out whole: ok
+%5ls writes what comes before: ok
+%.1ls looks no further: ok
+the same in an _s function: ok
+%lc to a stream is a question mark: ok
+%ls to a stream: ok
+such a character in the format: ok
+the file has them: ok
+a scan for %hc: ok
+a scan for %hs: ok
+a scan for %hc in 1252: ok
+a scan for %ls in 1252: ok
+wctomb in C: ok
+wctomb_s in C: ok
+btowc takes a char: ok
+wctomb in 1252: ok
+wctomb_s in 1252: ok
+wcrtomb_s in 1252: ok
+wctomb_s without room in 1252: ok
+wcrtomb_s without room in 1252: ok
+wctob of a character of three bytes: ok
+btowc of a lead byte: ok
+mbtowc of a lead byte: ok
+btowc of a byte that begins none: ok
+getenv_s without a name: ok
+getenv_s without room: ok
+_strerror of an empty text: ok
+_strerror_s of an empty text: ok
+_strerror_s in six: ok
+_mbschr goes by the low byte: ok
+_mbsset goes by the low byte: ok
+_mbsnset counts new characters: ok
+_mbsnset cuts an old one: ok
+_mbsset with a lead byte that is none: ok
+_mbsset with a second byte 0: ok
+_mbsset_s with no character: ok
+_mbsset_s in three: ok
+a format that ends inside a specification: ok
+a unit that is no conversion: ok
+a width before %%: ok
+an I that is no size: ok
+the sizes of integers: ok
+two sizes: ok
+a w before %d: ok
+an _s function with a width before %%: ok
+and with a cut specification: ok
+a text as long as the buffer: ok
+the same for _snprintf: ok
+the same for snprintf: ok
+a bad format behind the end: ok
+a bad format for snprintf: ok
+a text and more than its place: ok
+and with a smaller count: ok
+%3c of two characters: ok
+%*3c of two characters: ok
+a size that text does not take: ok
+%hf: ok
+%Ls: ok
+a wide scan for %S: ok
+a wide scan of a character that C has not into no room: ok
+a wide scan of a character that C has not into no room: ok
+a wide scan of a character that C has not into no room: ok
+%*lc goes on by one byte: ok
+fputwc of half a pair: ok
+fputws of a pair: ok
+%ls of a pair: ok
+the file has the rest: ok
+ungetwc of half a pair: ok
+mbtowc and mblen of no bytes: ok
+wcsrtombs stops at the last place: ok
+wcstombs in 1252 goes on: ok
+wcsrtombs in 1252 stops: ok
+mbtowc of a byte that does not go on: ok
+mbtowc before the end is known: ok
+mbrtowc of a part stores 0: ok
+mbstowcs of no character stores 0: ok
+wcstombs_s without room for the last: ok
+_mktime64 looks at the year first: ok
+_mktime32 looks at the year first: ok
+_isblank_l has no tab: ok
+_mbsset with any second byte: ok
+_mbsnbset of nothing by a bad character: ok
+the length without a buffer: ok
+a bad format without a buffer: ok
+a buffer without any room: ok
+_vsnprintf_s of an empty text and a count of 0: ok
+%If scans an int: ok
+a scan for %I64f and %Ld: ok
+wcstombs counts to a character that C has not: ok
+wcstombs_s in two: ok
+wcstombs_s in 1252 goes on: ok
+wcsrtombs_s without room for the NUL: ok
+mbsrtowcs_s without room for the NUL: ok
+mbsrtowcs_s without a buffer's size: ok
+mbsrtowcs_s of a surrogate pair: ok
+_searchenv_s leaves what an earlier folder answered: ok
+_spawnv leaves _doserrno 0: ok
+a no-break space is space, not blank or printable: ok
+iswctype of a defined character: ok
+_getmbcp of single-byte pages: ok
+mbsrtowcs_s parts no pair: ok
+_mbslwr maps by the page, not the locale: ok
+no zeros before an infinity: ok
+a scan for a number out of range: ok
+the bits of nan(snan): ok
+the text of errno 100: ok
+strtok_s goes on after the last token: ok
+_mbscoll by the locale: ok
+what _strnicmp says after a locale: ok
+strxfrm fills its buffer: ok
+_strlwr of UTF-8: ok
+_strlwr of a letter with a longer one: ok
+_strlwr_s without room for it: ok
+_strlwr_s of what is no UTF-8: ok
+932: _mbslwr of a wide letter: ok
+932: _mbsicmp of wide letters: ok
+932: _mbslwr of no character: ok
+932: _mbsicmp of no character: ok
+932: _mbsbtype behind the end: ok
+932: _mbsinc of half a character: ok
+932: _mbsstr of half a character: ok
+932: _mbsspn with half a character: ok
+932: _mbsrev of half a character: ok
+932: _mbstok_s with half a delimiter: ok
+932: _mbscpy_s of half a character: ok
+932: _mbsnbcpy_s to half a character: ok
+932: _mbscat_s behind half a character: ok
+932: a folder's name that ends in 5C: ok
+ucrtbase.dll memcmp gives -1, 0 or 1: ok
+msvcrt.dll memcmp gives -1, 0 or 1: ok
+vcruntime140.dll memcmp gives -1, 0 or 1: ok
+ntdll.dll memcmp gives -1, 0 or 1: ok
+letters of GetStringTypeW: ok
+letters of ucrtbase's iswctype: ok
+letters of msvcrt's iswctype: ok
+a scan of an exponent without digits: ok
+a scan of 0x without digits: ok
+a scan that ends behind a skipped field: ok
+_ismbbalpha answers 1: ok
+_ismbbblank answers 1, and 64 for a tab: ok
+_ismbcupper goes by the page: ok
+_ismbcspace goes by the locale: ok
+932: the signs that are punctuation: ok
+without standard handles it ends with 40
+a process without standard handles: ok
+a UTF-8 text that changes while strcoll reads it: ok
+a text of page 932 that changes while _mbsncpy reads it: ok
+exit in an exit function runs the rest: ok
+_exit of another thread waits for exit: ok
+beside a thread in a DllMain it ends with 5
+exit beside a thread in a DllMain: ok
+wrong: 0

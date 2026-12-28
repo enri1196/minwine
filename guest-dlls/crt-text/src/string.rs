@@ -18,6 +18,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use crate::block::Block;
 use crate::errno::{self, EILSEQ, EINVAL, ENOMEM, ERANGE};
 use crate::locale::{LocalePtr, letter_of, wide_to_mb_at};
+use crate::mbcs::lead_of;
 use crate::ptr::{cstr, strlen};
 use crate::unit::{Unit, copy_units, length_within, put_text};
 use crate::{Crt, invalid};
@@ -439,14 +440,27 @@ fn map_case(st: impl Crt, s: GuestPtr<u8>, len: usize, size: usize, upper: bool,
     0
 }
 
-/// `c` in its other case, by Windows' table, and beyond it by Unicode (inferred but for
-/// U+10400).
+/// `c` in its other case, by Windows' table; beyond U+FFFF see [`low_case`].
 fn other_case(c: char, upper: bool) -> char {
-    if let Ok(unit) = u16::try_from(u32::from(c)) {
-        return char::from_u32(wide_case_at(Locale::Utf8, unit, upper).into()).unwrap_or(c);
+    let c = u32::from(c);
+    let mut units = [0; 2];
+    let other = match char::from_u32(c).unwrap_or_default().encode_utf16(&mut units) {
+        [unit] => wide_case_at(Locale::Utf8, *unit, upper).into(),
+        [high, low] => c - u32::from(*low) + u32::from(low_case(*high, *low, upper)),
+        _ => c,
+    };
+    char::from_u32(other).unwrap_or_default()
+}
+
+/// The second unit of a pair in the case `upper` says; the first stays. Of the characters
+/// beyond U+FFFF Windows has a case for the Deseret letters, U+10400 to U+1044F, alone (native
+/// run C33).
+fn low_case(high: u16, low: u16, upper: bool) -> u16 {
+    match (high, low) {
+        (0xd801, 0xdc00..=0xdc27) if !upper => low + 0x28,
+        (0xd801, 0xdc28..=0xdc4f) if upper => low - 0x28,
+        _ => low,
     }
-    let one = |mut cs: core::char::ToUppercase| if cs.len() == 1 { cs.next() } else { None };
-    if upper { one(c.to_uppercase()).unwrap_or(c) } else { c.to_lowercase().next().unwrap_or(c) }
 }
 
 /// [`map_case`] of UTF-8 (native runs C26 and C27): `EILSEQ` for what is none. A text that is
@@ -540,16 +554,20 @@ pub fn wide_case_in_place(st: impl Crt, s: GuestPtr<u16>, upper: bool, locale: L
     s
 }
 
-/// The wide string at `s`, at most `n` units of it, in the case `upper` says.
+/// The wide string at `s`, at most `n` units of it, in the case `upper` says, the
+/// characters of two units but in "C" too.
 pub(crate) fn wide_map_case(st: impl Crt, s: GuestPtr<u16>, n: usize, upper: bool, locale: LocalePtr) {
     let ctype = crate::locale::ctype_of(st, locale);
+    let mut before = 0;
     for i in 0..n {
         let p = s.add(i);
         let c = p.read();
         if c == 0 {
             return;
         }
-        let u = wide_case_at(ctype, c, upper);
+        let pair = c & 0xfc00 == 0xdc00 && ctype != Locale::C;
+        let u = if pair { low_case(before, c, upper) } else { wide_case_at(ctype, c, upper) };
+        before = c;
         if u != c {
             p.write(u);
         }
@@ -670,9 +688,15 @@ impl ErrorText {
 /// for a NULL or an empty prefix (native run C16), or the bare message when `newline` is
 /// false (the `_wcserror` forms).
 pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorText {
+    let prefix = Some(prefix).filter(|p| !p.is_null() && p.read() != U::NUL);
+    labelled(st, prefix.map(|p| (p, PREFIX_MAX)), e, newline)
+}
+
+/// [`error_text`] behind at most so many units of a prefix and `": "`.
+fn labelled<U: Unit>(st: impl Crt, prefix: Option<(GuestPtr<U>, usize)>, e: i32, newline: bool) -> ErrorText {
     let mut out = ErrorText { units: [0; ERROR_TEXT], len: 0 };
-    if !prefix.is_null() && prefix.read() != U::NUL {
-        for i in 0..PREFIX_MAX {
+    if let Some((prefix, most)) = prefix {
+        for i in 0..most {
             let u = prefix.add(i).read();
             if u == U::NUL {
                 break;
@@ -692,8 +716,23 @@ pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: b
     out
 }
 
-pub fn strerror_prefixed_in(st: impl Crt, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
-    let text = error_text(st, prefix, errno::get_in(st), true);
+/// Half a character at the prefix's end is left out in msvcrt, and is the error the
+/// message then names (native run C24).
+pub fn strerror_prefixed_in<S: Crt>(st: S, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
+    let len = if prefix.is_null() { 0 } else { length_within(prefix, PREFIX_MAX) };
+    let mut whole = len;
+    if S::LEGACY_TEXT {
+        let lead = lead_of(st, LocalePtr::null());
+        let mut at = 0;
+        while at < len {
+            at += if lead(prefix.add(at).read()) { 2 } else { 1 };
+        }
+        if at > len {
+            whole -= 1;
+            errno::set_in(st, EILSEQ);
+        }
+    }
+    let text = labelled(st, (len != 0).then_some((prefix, whole)), errno::get_in(st), true);
     let buf = st.strerror_buf().cast();
     put_text(buf, text.as_slice());
     buf
@@ -715,11 +754,46 @@ fn error_text_s<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, text: &
 /// units more (native runs C14 and C15). Windows' reckoning of that wraps below a size of
 /// 7, where the prefix is always taken (C16); one that does not fit then ends the program in
 /// ucrtbase, and here it is left out.
-pub fn error_prefixed_s_in<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+pub fn error_prefixed_s_in<S: Crt, U: Unit>(st: S, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+    if S::LEGACY_TEXT {
+        return old_error_prefixed_s(st, buffer, size, prefix);
+    }
     let fits = !prefix.is_null()
         && (0..size.saturating_sub(if size < 7 { 3 } else { 7 })).any(|i| prefix.add(i).read() == U::NUL);
     let prefix = if fits { prefix } else { GuestPtr::null() };
     error_text_s(st, buffer, size, &error_text(st, prefix, errno::get_in(st), false))
+}
+
+/// msvcrt's [`error_prefixed_s_in`] puts the parts there one by one. A part that does not
+/// fit empties the buffer and is an `ERANGE`, which the message then names; what there is
+/// room for of the message is no error (native run C24).
+fn old_error_prefixed_s<S: Crt, U: Unit>(st: S, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+    if buffer.is_null() || size == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    // Behind the `at` units there: the new length.
+    let append = |at: usize, n: usize, unit: &dyn Fn(usize) -> U| {
+        if n >= size - at {
+            buffer.write(U::NUL);
+            errno::set_in(st, ERANGE);
+            return 0;
+        }
+        for i in 0..n {
+            buffer.add(at + i).write(unit(i));
+        }
+        buffer.add(at + n).write(U::NUL);
+        at + n
+    };
+    let room = size.wrapping_sub(7);
+    let prefix_len = if prefix.is_null() { 0 } else { length_within(prefix, room) };
+    let mut len = 0;
+    if prefix_len != 0 && prefix_len < room {
+        len = append(0, prefix_len, &|i| prefix.add(i).read());
+        len = append(len, 2, &|i| U::of(b": "[i].into()));
+    }
+    let m = message(st, errno::get_in(st));
+    append(len, (m.len() - 1).min(size - 1 - len), &|i| U::of(m[i].into()));
+    0
 }
 
 pub fn wcserror_in(st: impl Crt, errnum: i32) -> GuestPtr<u16> {
@@ -849,7 +923,10 @@ pub fn wcsnicoll_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) 
     wcsnicoll_l_in(st, a, b, n, LocalePtr::null())
 }
 
-pub fn wcsnicoll_l_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
+pub fn wcsnicoll_l_in<S: Crt>(st: S, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
+    // msvcrt compares the whole strings for a count of 0 in the "C" locale (native run C24).
+    let whole = S::LEGACY_TEXT && n == 0 && !a.is_null() && !b.is_null() && collates(st, locale).is_none();
+    let n = if whole { i32::MAX as usize } else { n };
     bounded_checks(st, a, b, n).unwrap_or_else(|| wide_collate(st, a, b, n, true, locale))
 }
 
@@ -1089,9 +1166,34 @@ pub fn wcsrev(s: GuestPtr<u16>) -> GuestPtr<u16> {
     s
 }
 
+/// `strcpy`, of `len` units: the NUL is not `src`'s, which the program may have written over
+/// since they were counted.
+fn copy_whole<U: Unit>(dst: GuestPtr<U>, src: GuestPtr<U>, len: usize) {
+    copy_units(dst, src, len);
+    dst.add(len).write(U::NUL);
+}
+
+/// `strcpy`.
+pub fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    copy_whole(dst, src, strlen(src));
+    dst
+}
+
+/// `strcat`.
+pub fn strcat(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    strcpy(dst.add(strlen(dst)), src);
+    dst
+}
+
+/// `wcscpy`.
+pub fn wcscpy(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
+    copy_whole(dst, src, wlen(src));
+    dst
+}
+
 /// `wcscat`.
 pub fn wcscat(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
-    copy_units(dst.add(wlen(dst)), src, wlen(src) + 1);
+    wcscpy(dst.add(wlen(dst)), src);
     dst
 }
 

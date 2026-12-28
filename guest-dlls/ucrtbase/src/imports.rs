@@ -10,8 +10,8 @@
 //! wrappers are compiled to a fail-fast there.
 
 pub use crt_text::imports::{
-    GetCommandLineA, GetCommandLineW, GetFileAttributesW, GetFileType, GetLastError, GetLocalTime, GetLogicalDrives,
-    GetProcessHeap, GetStartupInfoW, HeapBlock, MultiByteToWideChar, ProcessHeap, RtlInitializeCriticalSection,
+    GetCommandLineA, GetCommandLineW, GetFileType, GetLastError, GetLocalTime, GetLogicalDrives, GetProcessHeap,
+    GetStartupInfoW, HeapBlock, MultiByteToWideChar, ProcessHeap, RtlInitializeCriticalSection,
     RtlLeaveCriticalSection, RtlSizeHeap, SetLastError,
 };
 
