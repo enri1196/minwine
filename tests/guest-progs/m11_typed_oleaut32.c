@@ -329,9 +329,10 @@ static SIZE_T heap_used(void) {
 }
 /// What the object's default property does.
 static HRESULT answer;
+static int number_property;
 static HRESULT STDMETHODCALLTYPE obj_invoke(Obj *o, DISPID id UNUSED, REFIID iid UNUSED, LCID lcid UNUSED, WORD flags UNUSED, DISPPARAMS *p UNUSED, VARIANT *result, EXCEPINFO *x UNUSED, UINT *arg UNUSED) {
     says(o, "?");
-    *result = var(VT_UNKNOWN, &two);
+    *result = number_property ? var(VT_I4, (void *)5) : var(VT_UNKNOWN, &two);
     return answer;
 }
 static const void *const asked_vtbl[] = {obj_qi, obj_addref, obj_release, obj_no, obj_no, obj_no, obj_invoke};
@@ -410,6 +411,34 @@ static void operands(void) {
     *calls = 0;
 }
 
+/// Two values beside each other: what is asked, and in what order.
+static void pairs(void) {
+    static Obj other = {asked_vtbl, "other", 1, NULL};
+    static const char *const names[] = {"asks", "other", "null", "empty", "x", "3", "object", "array", "record", "number", "none"};
+    SAFEARRAY *a = of_type(VT_I4, 1);
+    VARIANT v[] = {var(VT_DISPATCH, &asks), var(VT_DISPATCH, &other), var(VT_NULL, NULL), var(VT_EMPTY, NULL), var(VT_BSTR, SysAllocString(L"x")), var(VT_BSTR, SysAllocString(L"3")),
+                   var(VT_UNKNOWN, &two), var(VT_ARRAY | VT_I4, a), var(VT_RECORD, NULL), var(VT_I4, (void *)7), var(VT_DISPATCH, NULL)};
+    for (int how = 0; how < 3; how++) {
+        number_property = how == 0, answer = how == 2 ? DISP_E_MEMBERNOTFOUND : S_OK;
+        printf("the property %s\n", how == 0 ? "is 5" : how == 1 ? "is an object" : "fails");
+        for (size_t l = 0; l < COUNT(v); l++) {
+            for (size_t r = 0; r < COUNT(v); r++) {
+                if (how && l > 1 && r > 1) continue;
+                HRESULT (STDAPICALLTYPE * const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarIdiv, VarAnd, VarCat};
+                static const char *const ops[] = {"+", "-", "\\", "and", "&"};
+                for (size_t k = 0; k < COUNT(f); k++) {
+                    VARIANT d = var(VT_EMPTY, NULL);
+                    HRESULT hr = f[k](&v[l], &v[r], &d);
+                    printf("  %s %s %s: %04lx %d %s\n", names[l], ops[k], names[r], hr & 0xFFFF, d.vt, calls), *calls = 0;
+                }
+                HRESULT hr = VarCmp(&v[l], &v[r], 0x409, 0);
+                printf("  %s cmp %s: %08lx %s\n", names[l], names[r], hr, calls), *calls = 0;
+            }
+        }
+    }
+    fflush(stdout);
+}
+
 static BSTR *read_only;
 static VARIANT text_value;
 static BSTR long_text(void) {
@@ -472,6 +501,7 @@ static const Part parts[] = {
     {"failed-invoke", failed_invoke, 0},
     {"more-invokes", more_invokes, 0},
     {"operands", operands, 0},
+    {"pairs", pairs, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
 };
