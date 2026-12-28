@@ -1,0 +1,38 @@
+today: ok
+yesterday: ok
+relative-short: ok
+marks: ok
+null-flags: ok
+marks-rtl: ok
+ansi: ok
+observe two dates: 29
+small: ok
+version: ok
+observe version platform: 1
+observe version whole: 10
+observe version: 1000
+version-size: ok
+guid: ok
+guid-bad: ok
+guid-ordinal: ok
+guid-a: ok
+check-yes: ok
+observe check-closed: 1
+check-closed: ok
+check-ticked: ok
+check-stored: ok
+check-default: ok
+check-no-text: ok
+check-type: ok
+check-no-type: ok
+shell-box: ok
+shell-box-a: ok
+shell-box-owner: ok
+  got "m11_b_p17_wow64_ui_learn.exe" want "P17 owner"
+observe: the box has the owner's title: no
+shell-box-resource: ok
+child: ok
+observe: SHAutoComplete works
+broadcast: ok
+ordinals: ok
+failures: 0

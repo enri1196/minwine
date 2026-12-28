@@ -1,0 +1,88 @@
+counted -1: ok
+counted 0: ok
+counted 1: ok
+counted 2: ok
+counted 3: ok
+counted 4: ok
+counted 5: ok
+counted 6: ok
+counted 7: ok
+counted 8: ok
+chain at 3: ok
+chain at 5: ok
+chain at 6: ok
+chain at 7: ok
+int-blanks: ok
+intex-blanks: ok
+intex-hex-none: ok
+intex-none: ok
+int-low-bits: ok
+size-1000: ok
+size-largest: ok
+size-ex-unsigned: ok
+size-ex-next: ok
+kb-up: ok
+kb-negative: ok
+kb-largest: ok
+time-nearest: ok
+time-carry: ok
+time-hours: ok
+time-no-minutes: ok
+time-wraps: ok
+rchr-i: ok
+cmp-c: ok
+cmp-nc: ok
+cmp-nic: ok
+time-minutes: ok
+time-size: ok
+chr-n: ok
+chr-ni: ok
+observe str-n: -1
+observe str-n: -1
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-n: 4
+observe str-ni: -1
+observe str-ni: -1
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+observe str-ni: 4
+str-n: ok
+str-ni: ok
+mnemonic: ok
+mnemonic-a: ok
+mnemonic-suffix: ok
+mnemonic-none: ok
+null-search: ok
+null-compare: ok
+observe null-compare both: -2
+observe null-compare first: -2
+observe null-compare second: -2
+null-dup: ok
+chr-terminator: ok
+size-small: ok
+size-just: ok
+size-ex-small: ok
+size-ex-flags: ok
+time-cut: ok
+print-no-room: ok
+ret-type: ok
+ret-cut: ok
+observe size small buffer: 1
+observe time small buffer: 4
+observe time small buffer:  2 h
+observe chain in a longer text: 6
+observe chain in a longer text: abcdef
+observe print cut: -1
+observe print flags: 00042 0x2a
+observe cmp null: -2
