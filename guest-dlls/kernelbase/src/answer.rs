@@ -12,14 +12,19 @@ use crate::nt;
 use crate::ptr::GuestPtr;
 
 /// The errors of `winerror.h` that guest-common has no name for.
+pub const NO_MORE_FILES: Win32 = Win32(18);
+pub const BAD_LENGTH: Win32 = Win32(24);
 pub const SHARING_VIOLATION: Win32 = Win32(32);
 pub const HANDLE_EOF: Win32 = Win32(38);
 pub const BAD_NETPATH: Win32 = Win32(53);
 pub const FILE_EXISTS: Win32 = Win32(80);
 pub const BUFFER_OVERFLOW: Win32 = Win32(111);
 pub const NEGATIVE_SEEK: Win32 = Win32(131);
+pub const DIR_NOT_ROOT: Win32 = Win32(144);
 pub const BAD_ARGUMENTS: Win32 = Win32(160);
 pub const BAD_PATHNAME: Win32 = Win32(161);
+pub const BAD_EXE_FORMAT: Win32 = Win32(193);
+pub const FILENAME_EXCED_RANGE: Win32 = Win32(206);
 pub const PIPE_BUSY: Win32 = Win32(231);
 pub const ABANDONED_WAIT_0: Win32 = Win32(735);
 pub const OPERATION_ABORTED: Win32 = Win32(995);
@@ -30,6 +35,7 @@ pub const UNABLE_TO_MOVE_REPLACEMENT: Win32 = Win32(1176);
 pub const UNABLE_TO_MOVE_REPLACEMENT_2: Win32 = Win32(1177);
 pub const REQUEST_ABORTED: Win32 = Win32(1235);
 pub const PRIVILEGE_NOT_HELD: Win32 = Win32(1314);
+pub const NOT_A_REPARSE_POINT: Win32 = Win32(4390);
 
 /// An `HRESULT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

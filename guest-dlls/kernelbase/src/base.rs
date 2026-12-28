@@ -14,12 +14,9 @@ use alloc::vec::Vec;
 pub mod err {
     pub const SUCCESS: u32 = 0;
     pub const FILE_NOT_FOUND: u32 = 2;
-    pub const PATH_NOT_FOUND: u32 = 3;
     pub const ACCESS_DENIED: u32 = 5;
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
-    pub const NO_MORE_FILES: u32 = 18;
-    pub const BAD_LENGTH: u32 = 24;
     pub const NOT_SUPPORTED: u32 = 50;
     pub const INVALID_PARAMETER: u32 = 87;
     pub const CALL_NOT_IMPLEMENTED: u32 = 120;
@@ -27,10 +24,8 @@ pub mod err {
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const INVALID_NAME: u32 = 123;
     pub const MOD_NOT_FOUND: u32 = 126;
-    pub const DIR_NOT_ROOT: u32 = 144;
     pub const DISCARDED: u32 = 157;
     pub const NOT_LOCKED: u32 = 158;
-    pub const BAD_EXE_FORMAT: u32 = 193;
     pub const ALREADY_EXISTS: u32 = 183;
     pub const DUP_NAME: u32 = 52;
     pub const MORE_DATA: u32 = 234;

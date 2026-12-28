@@ -210,6 +210,11 @@ impl NtPath {
         GuestSlice::new(self.0.buffer.into(), usize::from(self.0.length) / 2)
     }
 
+    /// The path as a counted string, which is good while this is there.
+    pub fn counted(&self) -> UnicodeString {
+        self.0
+    }
+
     /// The attributes that name the path's object.
     pub fn attributes(&mut self, flags: u32) -> ObjectAttributes {
         ObjectAttributes::new(GuestPtr::of(&mut self.0).addr(), flags)

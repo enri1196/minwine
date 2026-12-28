@@ -3,7 +3,7 @@
 
 pub use guest_common::ptr::*;
 
-use crate::{file, file2, find, nt};
+use crate::{dosdev, file, file2, find, nt, volume};
 
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
 unsafe impl Pod for nt::Basic {}
@@ -27,3 +27,15 @@ unsafe impl Pod for file::Device {}
 unsafe impl Pod for file::All {}
 // SAFETY: as above.
 unsafe impl Pod for file::VolumeStart {}
+// SAFETY: as above.
+unsafe impl Pod for volume::FullSize {}
+// SAFETY: as above.
+unsafe impl Pod for volume::Size {}
+// SAFETY: as above.
+unsafe impl Pod for volume::Volume {}
+// SAFETY: as above.
+unsafe impl Pod for volume::System {}
+// SAFETY: as above.
+unsafe impl Pod for dosdev::MountPointHeader {}
+// SAFETY: as above.
+unsafe impl Pod for dosdev::DiskSpace {}

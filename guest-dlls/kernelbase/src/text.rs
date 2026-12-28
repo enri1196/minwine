@@ -43,6 +43,18 @@ pub fn copy_in<T: Pod + Default>(from: GuestSlice<T>, more: usize) -> R<Vec<T, P
     Ok(v)
 }
 
+/// `units`, with room for `more` behind them.
+pub fn units_with(units: &[u16], more: usize) -> R<Units> {
+    let mut v = with_room(units.len() + more)?;
+    v.extend_from_slice(units);
+    Ok(v)
+}
+
+/// A copy of `units`.
+pub fn units_of(units: &[u16]) -> R<Units> {
+    units_with(units, 0)
+}
+
 /// `bytes` in the ANSI code page as UTF-16, with room for `more` behind it.
 pub fn widened(bytes: &[u8], more: usize) -> R<Units> {
     // No character has more units than bytes, and an invalid one is one unit.
@@ -170,6 +182,11 @@ pub fn touch<T: Char>(at: GuestPtr<T>) {
 #[macro_export]
 macro_rules! touch {
     ($($at:expr),+ $(,)?) => { $($crate::text::touch($at);)+ };
+}
+
+/// The room of `size` elements at `at`; NULL is none.
+pub fn room_at<T: Pod>(at: GuestPtr<T>, size: u32) -> GuestSlice<T> {
+    GuestSlice::new(at, if at.is_null() { 0 } else { size as usize })
 }
 
 /// Fault now if the first element of `room` cannot be written. The rest may be

@@ -4,19 +4,23 @@
 //! need of them. The definitions and the list of folders are the prefix's,
 //! kept by the NT layer (`minwine_dos_devices`); the host's are not touched.
 
-use alloc::vec::Vec;
-
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::file::{access as acc, fsctl, options as opt, reparse, share};
+use nt_types::NtStatus;
+use nt_types::abi::UnicodeString;
+use nt_types::file::{access as acc, fsctl, options as opt, reparse};
 use nt_types::volume::op;
-use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 use rtl::volume::{self as vol, MountPoint};
 
-use crate::base::{
-    self, BuffPtr, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, bool_of, err, fail,
-};
-use crate::imports::{self, HeapBlock, ProcessHeap};
+use guest_slots::Slots;
+
+use crate::answer::*;
+use crate::handle::Handle;
+use crate::imports::HeapImports;
+use crate::io::Control;
+use crate::nt::{self, CURRENT_PROCESS, NtPath, imports as ntdll};
+use crate::owned::{File, Owned};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::*;
+use crate::touch;
 
 /// `DDD_*` (`fileapi.h`).
 const RAW_TARGET_PATH: u32 = 1;
@@ -24,30 +28,27 @@ const REMOVE_DEFINITION: u32 = 2;
 const EXACT_MATCH_ON_REMOVE: u32 = 4;
 const NO_BROADCAST_SYSTEM: u32 = 8;
 
-/// `ERROR_NOT_A_REPARSE_POINT`.
-pub(crate) const NOT_A_REPARSE_POINT: u32 = 4390;
+const COLON: u16 = b':' as u16;
+const BACKSLASH: u16 = b'\\' as u16;
 
-type Units = Vec<u16, ProcessHeap>;
-
-/// The list the operation `op` gives for `name`, or its status.
-fn list(op: u32, name: Option<&[u16]>) -> Result<Units, u32> {
-    let mut name = name.map(|n| UnicodeString::counted(BuffPtr::new(n.as_ptr() as u64), n.len()));
-    let name = name.as_mut().map_or(0, addr_of);
-    let mut n = 256usize;
+/// The list the operation `op` gives for `name`.
+fn list(op: u32, name: Option<&[u16]>) -> N<Units> {
+    let mut name = name.map(nt::string).transpose()?;
+    let name = name.as_mut().map_or(GuestPtr::null(), GuestPtr::of);
+    let mut n = 256;
     loop {
-        let mut b = base::zeros::<u16>(n).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-        let mut needed = 0u32;
-        let s = imports::minwine_dos_devices(op, name, 0, b.as_mut_ptr() as u64, 2 * n as u32, addr_of(&mut needed));
+        let mut list = zeroed::<u16>(n).map_err(|_| NtStatus::NO_MEMORY)?;
+        let (at, bytes, mut needed) = (ptr::start_of_mut(&mut list), 2 * n as u32, 0);
+        let status = ntdll::minwine_dos_devices(op, name, GuestPtr::null(), at, bytes, GuestPtr::of(&mut needed));
         let units = needed as usize / 2;
-        if s == NtStatus::BUFFER_TOO_SMALL.to_raw() && units > n {
-            n = units;
-            continue;
+        match status {
+            NtStatus::BUFFER_TOO_SMALL if units > n => n = units,
+            NtStatus::SUCCESS => {
+                list.truncate(units);
+                return Ok(list);
+            }
+            status => return Err(status),
         }
-        if s != 0 {
-            return Err(s);
-        }
-        b.truncate(units);
-        return Ok(b);
     }
 }
 
@@ -59,7 +60,7 @@ fn strings(list: &[u16]) -> impl Iterator<Item = &[u16]> + Clone {
 /// The volume the letter `drive` leads to when a program defined it for a
 /// whole one.
 pub(crate) fn volume_of_letter(drive: u16) -> Option<u8> {
-    let mappings = list(op::QUERY, Some(&[drive, b':'.into()])).ok()?;
+    let mappings = list(op::QUERY, Some(&[drive, COLON])).ok()?;
     vol::drive_of_target(strings(&mappings).next()?)
 }
 
@@ -67,7 +68,7 @@ pub(crate) fn volume_of_letter(drive: u16) -> Option<u8> {
 pub(crate) fn defined_letters() -> u32 {
     let Ok(names) = list(op::NAMES, None) else { return 0 };
     let letter = |n: &[u16]| match *n {
-        [d, c] if c == u16::from(b':') => u8::try_from(d).ok().filter(u8::is_ascii_alphabetic),
+        [d, COLON] => u8::try_from(d).ok().filter(u8::is_ascii_alphabetic),
         _ => None,
     };
     strings(&names).filter_map(letter).fold(0, |m, d| m | 1 << (d.to_ascii_uppercase() - b'A'))
@@ -81,72 +82,80 @@ pub(crate) fn is_defined(drive: u16) -> bool {
 
 /// The mounted folders (`C:\mnt\`), each followed by the letter of the volume
 /// mounted there.
-fn folders() -> Units {
-    list(op::MOUNTS, None).unwrap_or(Vec::new_in(ProcessHeap::new()))
+fn folders() -> R<Units> {
+    list(op::MOUNTS, None).map_err(of_status)
 }
 
 fn pairs(list: &[u16]) -> impl Iterator<Item = (&[u16], u8)> {
     strings(list).step_by(2).zip(strings(list).skip(1).step_by(2)).map(|(f, d)| (f, d[0] as u8))
 }
 
-fn extend(out: &mut Units, parts: &[&[u16]]) -> Option<()> {
-    out.try_reserve(parts.iter().map(|p| p.len()).sum()).ok()?;
+fn extend(out: &mut Units, parts: &[&[u16]]) -> R<()> {
+    out.try_reserve(parts.iter().map(|p| p.len()).sum()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
     parts.iter().for_each(|p| out.extend_from_slice(p));
-    Some(())
+    Ok(())
 }
 
 /// The volume path name of the path (no NUL) `path`, `C:\work\x`: the folder
 /// a volume is mounted in that holds it, or the root of its drive.
-pub(crate) fn volume_path(path: &[u16]) -> Option<Units> {
-    let mut out = Vec::new_in(ProcessHeap::new());
-    let folders = folders();
-    match vol::mounted_folder(path, pairs(&folders).map(|(f, _)| f)) {
-        Some(f) => extend(&mut out, &[f])?,
-        None => extend(&mut out, &[&[*path.first()? & !0x20, b':'.into(), b'\\'.into()]])?,
+pub(crate) fn volume_path(path: &[u16]) -> R<Units> {
+    let folders = folders()?;
+    match (vol::mounted_folder(path, pairs(&folders).map(|(f, _)| f)), path.first()) {
+        (Some(folder), _) => units_of(folder),
+        (None, Some(letter)) => units_of(&[letter & !0x20, COLON, BACKSLASH]),
+        (None, None) => Err(Win32::PATH_NOT_FOUND),
     }
-    Some(out)
 }
 
 /// The path names of `drive`'s volume, as a list: its letter and the folders
 /// where it is mounted. A letter defined for the volume is none of them (native
 /// run 52106714478, D1416).
-pub(crate) fn path_names(drive: u8) -> Option<Units> {
-    let mut out = Vec::new_in(ProcessHeap::new());
+pub(crate) fn path_names(drive: u8) -> R<Units> {
     let own = vol::path_names(drive);
-    extend(&mut out, &[&own[..own.len() - 1]])?;
-    for (folder, _) in pairs(&folders()).filter(|&(_, d)| d == drive) {
+    let mut out = units_of(&own[..own.len() - 1])?;
+    for (folder, _) in pairs(&folders()?).filter(|&(_, d)| d == drive) {
         extend(&mut out, &[folder, &[0]])?;
     }
     extend(&mut out, &[&[0]])?;
-    Some(out)
+    Ok(out)
 }
 
 /// Open the folder at the path `folder` itself, not what it leads to.
-fn open_folder(folder: u64, access: u32) -> Result<u64, u32> {
-    let mut path = NtPath::new(folder)?;
-    let options = opt::FILE_DIRECTORY_FILE
-        | opt::FILE_OPEN_REPARSE_POINT
-        | opt::FILE_OPEN_FOR_BACKUP_INTENT
-        | opt::FILE_SYNCHRONOUS_IO_NONALERT;
-    base::open_nt(&mut path.us, access | acc::SYNCHRONIZE, share::VALID, options)
+fn open_folder(folder: &Text, access: u32) -> N<File> {
+    let options = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_REPARSE_POINT | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    nt::open(folder.ptr(), access, options)
 }
 
-/// The volume mounted in the open folder `h`; `None` when none is.
-fn mounted_in(h: u64) -> Option<u8> {
-    let mut b = base::zeros::<u16>(reparse::MAX_BUFFER / 2)?;
-    let mut iosb = IoStatusBlock::default();
-    let (at, n) = (b.as_mut_ptr() as u64, reparse::MAX_BUFFER as u32);
-    let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), fsctl::GET_REPARSE_POINT, 0, 0, at, n);
-    if s != 0 || u32::from(b[0]) | u32::from(b[1]) << 16 != reparse::TAG_MOUNT_POINT {
+/// A `REPARSE_DATA_BUFFER` of a mounted folder, before the names: the offsets and
+/// lengths are in bytes, from where the names start.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct MountPointHeader {
+    tag: u32,
+    data_length: u16,
+    _reserved: u16,
+    substitute_name_offset: u16,
+    substitute_name_length: u16,
+    print_name_offset: u16,
+    print_name_length: u16,
+}
+
+const _: () = assert!(size_of::<MountPointHeader>() == reparse::MOUNT_POINT_PATHS);
+
+/// The volume mounted in the open folder; `None` when none is.
+fn mounted_in(folder: &File) -> Option<u8> {
+    let mut buffer = zeroed::<u16>(reparse::MAX_BUFFER / 2).ok()?;
+    let at = ptr::start_of_mut(&mut buffer);
+    let output = GuestSlice::new(at.cast(), reparse::MAX_BUFFER);
+    let (status, _) = Control { output, ..Control::new(folder.handle(), fsctl::GET_REPARSE_POINT) }.wait();
+    let header = at.cast::<MountPointHeader>().read();
+    if status != NtStatus::SUCCESS || header.tag != reparse::TAG_MOUNT_POINT {
         return None;
     }
-    // MountPointReparseBuffer: the substitute name's offset and length, in
-    // bytes, then the names.
-    let from = reparse::MOUNT_POINT_PATHS / 2 + usize::from(b[4]) / 2;
-    let end = from + usize::from(b[5]) / 2;
-    let name = b.get_mut(from..end)?;
+    let from = (reparse::MOUNT_POINT_PATHS + usize::from(header.substitute_name_offset)) / 2;
+    let name = buffer.get_mut(from..from + usize::from(header.substitute_name_length) / 2)?;
     // `\??\Volume{...}\`, as the path `\\?\Volume{...}\`.
-    *name.get_mut(1)? = b'\\'.into();
+    *name.get_mut(1)? = BACKSLASH;
     vol::drive_of_guid_path(name.iter().copied())
 }
 
@@ -154,26 +163,20 @@ fn mounted_in(h: u64) -> Option<u8> {
 /// path or a mounted folder, or the Win32 error (inferred, as Learn gives
 /// none, but for the root of a letter defined for a folder, native run
 /// 52106714478's, D1416).
-pub(crate) fn volume_at(mount: u64) -> Result<u8, u32> {
-    if mount == 0 {
-        return Err(err::INVALID_PARAMETER);
-    }
-    let units = ptr::units(mount, ptr::wcslen(mount));
-    match vol::mount_point(units.iter().copied()) {
+pub(crate) fn volume_at(mount: GuestPtr<impl Char>) -> R<u8> {
+    let mount = Text::new(given(mount)?)?;
+    match vol::mount_point(mount.units().iter().copied()) {
         MountPoint::Volume(d) => return Ok(d),
-        MountPoint::NoTrailingBackslash => return Err(err::INVALID_NAME),
+        MountPoint::NoTrailingBackslash => return Err(Win32::INVALID_NAME),
         MountPoint::Other => {}
     }
-    if let [d, c, _] = *units
-        && c == u16::from(b':')
-        && is_defined(d)
+    if let [letter, COLON, _] = *mount.units()
+        && is_defined(letter)
     {
-        return volume_of_letter(d).ok_or(err::INVALID_PARAMETER);
+        return volume_of_letter(letter).ok_or(Win32::INVALID_PARAMETER);
     }
-    let h = open_folder(mount, acc::FILE_READ_ATTRIBUTES).map_err(imports::RtlNtStatusToDosError)?;
-    let found = mounted_in(h);
-    base::close(h);
-    found.ok_or(NOT_A_REPARSE_POINT)
+    let folder = open_folder(&mount, acc::FILE_READ_ATTRIBUTES).map_err(of_status)?;
+    mounted_in(&folder).ok_or(NOT_A_REPARSE_POINT)
 }
 
 /// `BOOL DefineDosDeviceW(DWORD dwFlags, LPCWSTR lpDeviceName, LPCWSTR
@@ -191,75 +194,90 @@ pub(crate) fn volume_at(mount: u64) -> Result<u8, u32> {
 /// Windows took no name too; what it then defined is not known, so that is
 /// refused here.
 #[unsafe(no_mangle)]
-pub extern "system" fn DefineDosDeviceW(flags: u32, name: Ptr, target: Ptr) -> u32 {
-    let (name, target) = (wide(name), wide(target));
+pub extern "system" fn DefineDosDeviceW(flags: u32, name: GuestPtr<u16>, target: GuestPtr<u16>) -> u32 {
+    boolean(define(flags, name, target))
+}
+
+fn define(flags: u32, name: GuestPtr<u16>, target: GuestPtr<u16>) -> R<()> {
     let known = RAW_TARGET_PATH | REMOVE_DEFINITION | EXACT_MATCH_ON_REMOVE | NO_BROADCAST_SYSTEM;
     let remove = flags & REMOVE_DEFINITION != 0;
     let exact = flags & EXACT_MATCH_ON_REMOVE != 0;
-    let target = Some(target).filter(|&t| t != 0 && ptr::read_u16(t) != 0);
-    if flags & !known != 0 || name == 0 || !remove && (exact || target.is_none()) {
-        return fail(err::INVALID_PARAMETER);
+    touch!(name, target);
+    let target = Text::optional(target)?.filter(|target| !target.units().is_empty());
+    if flags & !known != 0 || name.is_null() || !remove && (exact || target.is_none()) {
+        return Err(Win32::INVALID_PARAMETER);
     }
-    let units = ptr::units(name, ptr::wcslen(name));
-    if let Some(at) = units.iter().position(|&c| c == u16::from(b'\\')) {
-        let first = &units[..at];
+    let name = Text::new(name)?;
+    if let Some(at) = name.units().iter().position(|&c| c == BACKSLASH) {
+        let first = &name.units()[..at];
         let there = vol::own_device(first).is_some() || list(op::QUERY, Some(first)).is_ok();
-        return fail(if there { err::INVALID_HANDLE } else { err::PATH_NOT_FOUND });
+        return Err(if there { Win32::INVALID_HANDLE } else { Win32::PATH_NOT_FOUND });
     }
-    let mut path = match target {
-        Some(t) if flags & RAW_TARGET_PATH == 0 => match NtPath::new(t) {
-            Ok(p) => Some(p),
-            Err(s) => return bool_of(s),
-        },
-        _ => None,
-    };
-    let mut raw = base::unicode_string(target.unwrap_or(0));
-    let to = addr_of(path.as_mut().map_or(&mut raw, |p| &mut p.us));
     let op = match (remove, exact && target.is_some()) {
         (false, _) => op::DEFINE,
         (true, false) => op::REMOVE,
         (true, true) => op::REMOVE_EXACT,
     };
-    let mut name = base::unicode_string(name);
-    let s = imports::minwine_dos_devices(op, addr_of(&mut name), to, 0, 0, 0);
-    if s == NtStatus::ACCESS_DENIED.to_raw() {
+    let path = match &target {
+        Some(target) if flags & RAW_TARGET_PATH == 0 => Some(NtPath::new(target.ptr()).map_err(of_status)?),
+        _ => None,
+    };
+    let mut to = match (&path, &target) {
+        (Some(path), _) => path.counted(),
+        (None, Some(target)) => nt::string(target.units()).map_err(of_status)?,
+        (None, None) => UnicodeString::default(),
+    };
+    let mut name = nt::string(name.units()).map_err(of_status)?;
+    let (name, to) = (GuestPtr::of(&mut name), GuestPtr::of(&mut to));
+    let status = ntdll::minwine_dos_devices(op, name, to, GuestPtr::null(), 0, GuestPtr::null());
+    if status == NtStatus::ACCESS_DENIED {
         guest_common::log::log(&[b"DefineDosDevice: a DOS device name of minwine's own stays as it is"]);
     }
-    bool_of(s)
+    check(status)
 }
 
-/// What `QueryDosDevice` gives for a name (0: all names), or the error.
-fn devices(name: Option<&[u16]>) -> Result<Units, u32> {
-    let mut out = Vec::new_in(ProcessHeap::new());
-    let ascii = |out: &mut Units, s: &str| {
-        out.try_reserve(s.len() + 1).ok()?;
+/// What `QueryDosDevice` gives for a name (`None`: all names), or the error.
+fn devices(name: Option<&[u16]>) -> R<Units> {
+    let mut out = with_room(0)?;
+    let ascii = |out: &mut Units, s: &str| -> R<()> {
+        out.try_reserve(s.len() + 1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
         out.extend(s.bytes().map(u16::from).chain([0]));
-        Some(())
+        Ok(())
     };
-    let done = match name {
-        Some(n) => match vol::own_device(n) {
-            Some(target) => ascii(&mut out, target).and_then(|()| extend(&mut out, &[&[0]])),
-            None => {
-                let missing = |s| match NtStatus(s) {
-                    NtStatus::NO_MEMORY => err::NOT_ENOUGH_MEMORY,
-                    _ => err::FILE_NOT_FOUND,
-                };
-                return list(op::QUERY, Some(n)).map_err(missing);
-            }
-        },
-        None => (|| {
-            for d in vol::DRIVES {
-                let guid = vol::guid_path(d);
-                extend(&mut out, &[&[d.into(), b':'.into(), 0], &guid[4..guid.len() - 1], &[0]])?;
-            }
-            vol::DEVICES.iter().try_for_each(|(n, _)| ascii(&mut out, n))?;
-            for n in strings(&list(op::NAMES, None).ok()?) {
-                extend(&mut out, &[n, &[0]])?;
-            }
-            extend(&mut out, &[&[0]])
-        })(),
+    let Some(name) = name else {
+        for drive in vol::DRIVES {
+            let guid = vol::guid_path(drive);
+            extend(&mut out, &[&[drive.into(), COLON, 0], &guid[4..guid.len() - 1], &[0]])?;
+        }
+        vol::DEVICES.iter().try_for_each(|(n, _)| ascii(&mut out, n))?;
+        for name in strings(&list(op::NAMES, None).map_err(of_status)?) {
+            extend(&mut out, &[name, &[0]])?;
+        }
+        extend(&mut out, &[&[0]])?;
+        return Ok(out);
     };
-    done.map(|()| out).ok_or(err::NOT_ENOUGH_MEMORY)
+    if let Some(target) = vol::own_device(name) {
+        ascii(&mut out, target)?;
+        extend(&mut out, &[&[0]])?;
+        return Ok(out);
+    }
+    list(op::QUERY, Some(name)).map_err(|status| match status {
+        NtStatus::NO_MEMORY => Win32::NOT_ENOUGH_MEMORY,
+        _ => Win32::FILE_NOT_FOUND,
+    })
+}
+
+fn query<T: Char>(name: GuestPtr<T>, room: GuestSlice<T>) -> R<u32> {
+    touch!(name);
+    touch_room(room);
+    let name = Text::optional(name)?;
+    let all = devices(name.as_ref().map(Text::units))?;
+    let n = T::count(&all);
+    if room.len() < n {
+        return Err(Win32::INSUFFICIENT_BUFFER);
+    }
+    T::put(&all, room.ptr())?;
+    Ok(n as u32)
 }
 
 /// `DWORD QueryDosDeviceW(LPCWSTR lpDeviceName, LPWSTR lpTargetPath, DWORD
@@ -269,139 +287,91 @@ fn devices(name: Option<&[u16]>) -> Result<Units, u32> {
 /// unknown name is `ERROR_FILE_NOT_FOUND` and the second closing NUL is
 /// counted is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryDosDeviceW(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let (name, out) = (wide(name), wide(out));
-    match devices((name != 0).then(|| ptr::units(name, ptr::wcslen(name)))) {
-        Ok(all) if out == 0 || (size as usize) < all.len() => fail(err::INSUFFICIENT_BUFFER),
-        Ok(all) => {
-            ptr::copy(out, all.as_ptr() as u64, 2 * all.len() as u64);
-            all.len() as u32
-        }
-        Err(e) => fail(e),
-    }
+pub extern "system" fn QueryDosDeviceW(name: GuestPtr<u16>, out: GuestPtr<u16>, size: u32) -> u32 {
+    or_zero(query(name, room_at(out, size)))
 }
 
 /// `DWORD QueryDosDeviceA(LPCSTR lpDeviceName, LPSTR lpTargetPath, DWORD
 /// ucchMax)`: as [`QueryDosDeviceW`], through the ANSI code page (D314).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryDosDeviceA(name: Ptr, out: Ptr, size: u32) -> u32 {
-    let (name, out) = (wide(name), wide(out));
-    let Some(w) = base::Wide::from_ansi(name) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    match devices((name != 0).then(|| ptr::units(w.ptr(), ptr::wcslen(w.ptr())))) {
-        Ok(all) => {
-            let n = crate::ansi::encode_len(all.iter().copied());
-            if out == 0 || (size as usize) < n {
-                return fail(err::INSUFFICIENT_BUFFER);
-            }
-            let mut at = GuestPtr::<u8>::new(out);
-            crate::ansi::encode(all.iter().copied(), |b| {
-                at.write(b);
-                at = at.add(1);
-            });
-            n as u32
-        }
-        Err(e) => fail(e),
-    }
+pub extern "system" fn QueryDosDeviceA(name: GuestPtr<u8>, out: GuestPtr<u8>, size: u32) -> u32 {
+    or_zero(query(name, room_at(out, size)))
 }
 
 // ------------------------------------------------------------ the volumes
 
-/// Marks a live volume find handle.
-const MAGIC: u64 = 0x5646_4E49_4D57_0001;
-
-nt_types::abi_struct! {
-    #[layout(size = 16, no_padding)]
-    /// A volume find handle: a process-heap block whose address is the handle,
-    /// as a file's (`find.rs`).
-    #[repr(C)]
-    struct VolumeFind {
-        /// [`MAGIC`] while the handle is live.
-        magic: u64 = 0,
-        /// The next of the volumes.
-        next: u64 = 8,
-    }
+guest_common::handle_types! {
+    /// What `FindVolumeClose` ends.
+    VolumeSearch;
 }
 
-/// Write the next volume's path, or return the error: a short buffer is
-/// `ERROR_FILENAME_EXCED_RANGE` (inferred, as
-/// `GetVolumeNameForVolumeMountPoint`'s) and leaves the search where it is.
-fn next_volume(find: GuestPtr<VolumeFind>, out: u64, size: u32) -> Result<(), u32> {
-    let next = field!(find, VolumeFind.next);
-    let drive = *vol::DRIVES.get(next.read() as usize).ok_or(err::NO_MORE_FILES)?;
-    put_path(&vol::guid_path(drive), out, size)?;
-    next.write(next.read() + 1);
-    Ok(())
+impl VolumeSearch {
+    /// `INVALID_HANDLE_VALUE`.
+    pub const INVALID: VolumeSearch = VolumeSearch::from_wide(u64::MAX);
 }
 
-/// Store the path `path` with a NUL in the `size` units at `out`.
-pub(crate) fn put_path(path: &[u16], out: u64, size: u32) -> Result<(), u32> {
-    if (size as usize) < path.len() + 1 {
-        return Err(err::FILENAME_EXCED_RANGE);
+/// The searches for volumes: how many of [`vol::DRIVES`] each has told.
+type VolumeSearches = Slots<usize, VolumeSearch, HeapImports>;
+static VOLUMES: VolumeSearches = Slots::new(VolumeSearches::MANY);
+
+/// Is there room for `length` units and a NUL? A short one is
+/// `ERROR_FILENAME_EXCED_RANGE` (inferred, as `GetVolumeNameForVolumeMountPoint`'s).
+fn room_for(length: usize, room: GuestSlice<u16>) -> R<()> {
+    if room.len() <= length {
+        return Err(FILENAME_EXCED_RANGE);
     }
-    if out == 0 {
-        return Err(err::INVALID_PARAMETER);
-    }
-    base::copy_wide(path.as_ptr() as u64, path.len(), out, size as usize);
-    Ok(())
+    given(room.ptr()).map(drop)
 }
 
-fn find_of(h: u64) -> Option<GuestPtr<VolumeFind>> {
-    let find = GuestPtr::<VolumeFind>::new(h);
-    let live = h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8);
-    (live && field!(find, VolumeFind.magic).read() == MAGIC).then_some(find)
+/// The GUID path of `drive`'s volume to `room`.
+pub(crate) fn put_volume(drive: u8, room: GuestSlice<u16>) -> R<()> {
+    room_for(vol::GUID_PATH_LEN, room)?;
+    answer(&vol::guid_path(drive), room).map(drop)
 }
 
 /// `HANDLE FindFirstVolumeW(LPWSTR lpszVolumeName, DWORD cchBufferLength)`:
 /// the volumes of C: and Z:, by their GUID paths.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstVolumeW(out: Ptr, size: u32) -> u64 {
-    let Some(block) = HeapBlock::new(size_of::<VolumeFind>() as u64) else {
-        fail(err::NOT_ENOUGH_MEMORY);
-        return INVALID_HANDLE_VALUE;
-    };
-    let find = GuestPtr::<VolumeFind>::new(block.addr());
-    field!(find, VolumeFind.magic).write(MAGIC);
-    field!(find, VolumeFind.next).write(0);
-    match next_volume(find, wide(out), size) {
-        // The handle, until `FindVolumeClose`.
-        Ok(()) => block.into_raw(),
-        Err(e) => {
-            fail(e);
-            INVALID_HANDLE_VALUE
-        }
-    }
+pub extern "system" fn FindFirstVolumeW(out: GuestPtr<u16>, size: u32) -> VolumeSearch {
+    let first = put_volume(vol::DRIVES[0], GuestSlice::new(out, size as usize));
+    let search = first.and_then(|()| VOLUMES.insert(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY));
+    or(search, VolumeSearch::INVALID)
 }
 
 /// `BOOL FindNextVolumeW(HANDLE hFindVolume, LPWSTR lpszVolumeName, DWORD
-/// cchBufferLength)`: `ERROR_NO_MORE_FILES` after the last (Learn).
+/// cchBufferLength)`: `ERROR_NO_MORE_FILES` after the last (Learn). A short buffer
+/// leaves the search where it is.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextVolumeW(h: SPtr, out: Ptr, size: u32) -> u32 {
-    match find_of(wide_s(h)).ok_or(err::INVALID_HANDLE).and_then(|f| next_volume(f, wide(out), size)) {
-        Ok(()) => TRUE,
-        Err(e) => fail(e),
-    }
+pub extern "system" fn FindNextVolumeW(search: VolumeSearch, out: GuestPtr<u16>, size: u32) -> u32 {
+    let room = GuestSlice::new(out, size as usize);
+    // Counted while the table is locked, written when it is not.
+    let next = VOLUMES.with(search, |told| {
+        let drive = *vol::DRIVES.get(*told).ok_or(NO_MORE_FILES)?;
+        room_for(vol::GUID_PATH_LEN, room)?;
+        *told += 1;
+        Ok(drive)
+    });
+    boolean(next.map_err(Win32::from).flatten().and_then(|drive| put_volume(drive, room)))
 }
 
 /// `BOOL FindVolumeClose(HANDLE hFindVolume)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindVolumeClose(h: SPtr) -> u32 {
-    let Some(find) = find_of(wide_s(h)) else { return fail(err::INVALID_HANDLE) };
-    field!(find, VolumeFind.magic).write(0);
-    drop(HeapBlock::from_raw(find.addr()));
-    TRUE
+pub extern "system" fn FindVolumeClose(search: VolumeSearch) -> u32 {
+    boolean(VOLUMES.close(search).map(drop).map_err(Win32::from))
 }
 
 /// Is the process's token elevated (`TokenElevation`)?
 fn elevated() -> bool {
     const TOKEN_QUERY: u32 = 8;
     const TOKEN_ELEVATION: u32 = 20;
-    let (mut token, mut elevated, mut n) = (0u64, 0u32, 0u32);
-    if imports::NtOpenProcessToken(base::CURRENT_PROCESS, TOKEN_QUERY, addr_of(&mut token)) != 0 {
+    let (mut token, mut elevated, mut n) = (Handle::NULL, 0u32, 0);
+    if !ntdll::NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, GuestPtr::of(&mut token)).is_success() {
         return false;
     }
-    let s = imports::NtQueryInformationToken(token, TOKEN_ELEVATION, addr_of(&mut elevated), 4, addr_of(&mut n));
-    base::close(token);
-    s == 0 && elevated != 0
+    let token = Owned::new(token);
+    let (at, size) = (GuestPtr::of(&mut elevated).cast(), size_of::<u32>() as u32);
+    let status = ntdll::NtQueryInformationToken(token.handle(), TOKEN_ELEVATION, at, size, GuestPtr::of(&mut n));
+    status == NtStatus::SUCCESS && elevated != 0
 }
 
 /// `BOOL DeleteVolumeMountPointW(LPCWSTR lpszVolumeMountPoint)`: the folder
@@ -411,92 +381,99 @@ fn elevated() -> bool {
 /// `ERROR_ACCESS_DENIED` (inferred). C: and Z: keep their letters:
 /// `ERROR_ACCESS_DENIED`, minwine's.
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteVolumeMountPointW(mount: Ptr) -> u32 {
-    let mount = wide(mount);
-    if mount == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    let kind = vol::mount_point(ptr::units(mount, ptr::wcslen(mount)).iter().copied());
+pub extern "system" fn DeleteVolumeMountPointW(mount: GuestPtr<u16>) -> u32 {
+    boolean(unmount(mount))
+}
+
+fn unmount(mount: GuestPtr<u16>) -> R<()> {
+    let mount = Text::new(given(mount)?)?;
+    let kind = vol::mount_point(mount.units().iter().copied());
     if kind == MountPoint::NoTrailingBackslash {
-        return fail(err::INVALID_NAME);
+        return Err(Win32::INVALID_NAME);
     }
     if !elevated() {
-        return fail(err::ACCESS_DENIED);
+        return Err(Win32::ACCESS_DENIED);
     }
     if let MountPoint::Volume(_) = kind {
         guest_common::log::log(&[b"DeleteVolumeMountPoint: the drives C: and Z: keep their letters"]);
-        return fail(err::ACCESS_DENIED);
+        return Err(Win32::ACCESS_DENIED);
     }
-    let h = match open_folder(mount, acc::FILE_READ_ATTRIBUTES | acc::FILE_WRITE_ATTRIBUTES) {
-        Ok(h) => h,
-        Err(s) => return bool_of(s),
-    };
-    if mounted_in(h).is_none() {
-        base::close(h);
-        return fail(NOT_A_REPARSE_POINT);
-    }
+    let folder = open_folder(&mount, acc::FILE_READ_ATTRIBUTES | acc::FILE_WRITE_ATTRIBUTES).map_err(of_status)?;
+    mounted_in(&folder).ok_or(NOT_A_REPARSE_POINT)?;
     // The tag, no data, nothing reserved.
     let mut header = [reparse::TAG_MOUNT_POINT, 0];
-    let mut iosb = IoStatusBlock::default();
-    let code = fsctl::DELETE_REPARSE_POINT;
-    let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, addr_of(&mut header), 8, 0, 0);
-    base::close(h);
-    bool_of(s)
+    let input = GuestSlice::new(GuestPtr::of(&mut header).cast(), size_of_val(&header));
+    check(Control { input, ..Control::new(folder.handle(), fsctl::DELETE_REPARSE_POINT) }.wait().0)
+}
+
+/// `DISK_SPACE_INFORMATION`: counts of allocation units, then the two sizes.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct DiskSpace {
+    actual_total: u64,
+    actual_available: u64,
+    actual_unavailable: u64,
+    caller_total: u64,
+    caller_available: u64,
+    caller_unavailable: u64,
+    used: u64,
+    reserved: u64,
+    storage_reserve: u64,
+    available_committed: u64,
+    pool_available: u64,
+    sectors: u32,
+    sector_bytes: u32,
+}
+
+const _: () = assert!(size_of::<DiskSpace>() == 96);
+
+/// The space of the volume whose root is `root`, NULL for the current directory's.
+/// minwine's volumes are in no storage pool and reserve nothing, so those counts
+/// are 0. A path that is not the root of a volume is refused (Learn) with
+/// `ERROR_DIR_NOT_ROOT` (inferred).
+fn disk_space(root: GuestPtr<impl Char>, info: GuestPtr<DiskSpace>) -> R<()> {
+    given(info)?;
+    if !root.is_null() {
+        volume_at(root).map_err(|e| match e {
+            NOT_A_REPARSE_POINT | Win32::INVALID_PARAMETER => DIR_NOT_ROOT,
+            e => e,
+        })?;
+    }
+    let size = crate::volume::full_size(root)?;
+    info.write(DiskSpace {
+        actual_total: size.total,
+        actual_available: size.free,
+        caller_total: size.total,
+        caller_available: size.available,
+        used: size.total.saturating_sub(size.free),
+        sectors: size.sectors,
+        sector_bytes: size.sector_bytes,
+        ..Default::default()
+    });
+    Ok(())
+}
+
+/// The `HRESULT` of a result, whose error is the last one too.
+fn hresult(r: R<()>) -> HResult {
+    match r {
+        Ok(()) => HResult::OK,
+        Err(e) => {
+            set_last(e);
+            e.into()
+        }
+    }
 }
 
 /// `HRESULT GetDiskSpaceInformationW(LPCWSTR rootPath,
-/// DISK_SPACE_INFORMATION* diskSpaceInfo)`: the three counts the file system
-/// gives, in allocation units, and what follows from them. minwine's volumes
-/// are in no storage pool and reserve nothing, so those counts are 0. A path
-/// that is not the root of a volume is refused (Learn) with
-/// `ERROR_DIR_NOT_ROOT` (inferred).
+/// DISK_SPACE_INFORMATION* diskSpaceInfo)`: the counts the file system gives, and
+/// what follows from them.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskSpaceInformationW(root: Ptr, info: Ptr) -> u32 {
-    let (root, info) = (wide(root), wide(info));
-    let hresult = |e: u32| {
-        fail(e);
-        0x8007_0000 | e
-    };
-    if info == 0 {
-        return hresult(err::INVALID_PARAMETER);
-    }
-    match (root != 0).then(|| volume_at(root)) {
-        Some(Err(NOT_A_REPARSE_POINT | err::INVALID_PARAMETER)) => return hresult(err::DIR_NOT_ROOT),
-        Some(Err(e)) => return hresult(e),
-        _ => {}
-    }
-    match crate::volume::full_size(root) {
-        Ok(s) => {
-            let [total, caller, free] = [s[0], s[1], s[2]];
-            let info = GuestPtr::<DiskSpaceInformation>::new(info);
-            let units = [total, free, 0, total, caller, 0, total.saturating_sub(free), 0, 0, 0, 0];
-            field!(info, DiskSpaceInformation.units).write(units);
-            field!(info, DiskSpaceInformation.sectors_per_unit).write(s[3] as u32);
-            field!(info, DiskSpaceInformation.bytes_per_sector).write((s[3] >> 32) as u32);
-            0
-        }
-        Err(s) => hresult(imports::RtlNtStatusToDosError(s)),
-    }
-}
-
-nt_types::abi_struct! {
-    #[layout(size = 96, no_padding)]
-    /// `DISK_SPACE_INFORMATION`. The units, in the structure's order: actual
-    /// total, available and pool-unavailable; the caller's three; used,
-    /// reserved, storage reserve, available committed, pool available.
-    #[repr(C)]
-    struct DiskSpaceInformation {
-        units: [u64; 11] = 0,
-        sectors_per_unit: u32 = 88,
-        bytes_per_sector: u32 = 92,
-    }
+pub extern "system" fn GetDiskSpaceInformationW(root: GuestPtr<u16>, info: GuestPtr<DiskSpace>) -> HResult {
+    hresult(disk_space(root, info))
 }
 
 /// `HRESULT GetDiskSpaceInformationA(LPCSTR rootPath, ...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskSpaceInformationA(root: Ptr, info: Ptr) -> u32 {
-    match base::Wide::from_ansi(wide(root)) {
-        Some(w) => GetDiskSpaceInformationW(narrow(w.ptr()), info),
-        None => 0x8007_000E,
-    }
+pub extern "system" fn GetDiskSpaceInformationA(root: GuestPtr<u8>, info: GuestPtr<DiskSpace>) -> HResult {
+    hresult(disk_space(root, info))
 }

@@ -149,6 +149,42 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
         token: (crate::handle::Handle), disable_all: u8, new: (crate::ptr::GuestPtr<crate::nt::OnePrivilege>),
         length: u32, previous: (crate::ptr::GuestPtr<crate::nt::OnePrivilege>), needed: (crate::ptr::GuestPtr<u32>),
     ) -> (nt_types::NtStatus);
+    fn NtQueryInformationToken(
+        token: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: u32,
+        needed: (crate::ptr::GuestPtr<u32>),
+    ) -> (nt_types::NtStatus);
+    fn minwine_dos_devices(
+        op: u32, name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
+        target: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), list: (crate::ptr::GuestPtr<u16>), length: u32,
+        needed: (crate::ptr::GuestPtr<u32>),
+    ) -> (nt_types::NtStatus);
+    fn minwine_dll_directories(
+        name: (crate::ptr::GuestPtr<u16>), search: u32, list: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
+    ) -> (nt_types::NtStatus);
+    fn LdrGetDllHandle(
+        path: (crate::ptr::GuestPtr<u16>), characteristics: (crate::ptr::GuestPtr<u32>),
+        name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
+        module: (crate::ptr::GuestPtr<crate::handle::HModule>),
+    ) -> (nt_types::NtStatus);
+    fn LdrAddRefDll(flags: u32, module: (crate::handle::HModule)) -> (nt_types::NtStatus);
+    fn RtlImageNtHeaderEx(
+        flags: u32, base: (crate::ptr::GuestPtr<u8>), size: u64,
+        headers: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>),
+    ) -> (nt_types::NtStatus);
+    fn NtCreateSection(
+        section: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32,
+        name: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), size: (crate::ptr::GuestPtr<u64>), protect: u32,
+        attributes: u32, file: (crate::handle::FileHandle),
+    ) -> (nt_types::NtStatus);
+    fn NtMapViewOfSection(
+        section: (crate::handle::Handle), process: (crate::handle::Handle),
+        base: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>), zero_bits: usize, commit: usize,
+        offset: (crate::ptr::GuestPtr<u64>), size: (crate::ptr::GuestPtr<usize>), inherit: u32, allocation: u32,
+        protect: u32,
+    ) -> (nt_types::NtStatus);
+    fn NtUnmapViewOfSection(
+        process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>),
+    ) -> (nt_types::NtStatus);
     fn NtQueryInformationByName(
         name: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>),
         iosb: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>), info: (crate::ptr::GuestPtr<u8>), length: u32,

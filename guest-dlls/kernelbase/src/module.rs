@@ -8,8 +8,10 @@
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_ptr, write_u16};
 use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb, UnicodeString};
 
+use crate::answer::{boolean, or};
 use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
 use crate::datafile;
+use crate::handle::HModule;
 use crate::imports::{self, HeapBlock};
 use nt_types::{Ptr, SPtr};
 
@@ -141,13 +143,7 @@ pub extern "system" fn LoadLibraryExW(name: Ptr, file: SPtr, flags: u32) -> u64 
             exclusive: flags & AS_DATAFILE_EXCLUSIVE != 0,
             image: flags & AS_IMAGE_RESOURCE != 0,
         };
-        return match datafile::load(name, kind, flags & SEARCH_FLAGS) {
-            Ok(h) => h,
-            Err(e) => {
-                base::set_error(e);
-                0
-            }
-        };
+        return or(datafile::load(GuestPtr::new(name), kind, flags & SEARCH_FLAGS), HModule::NULL).wide();
     }
     let n = ptr::wcslen(name);
     let has_sep = (0..n).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F));
@@ -304,7 +300,10 @@ pub extern "system" fn FreeLibrary(h: Ptr) -> u32 {
     if h == 0 {
         return fail(err::INVALID_HANDLE);
     }
-    bool_of(if h & datafile::TAGS != 0 { datafile::free(h) } else { imports::LdrUnloadDll(h) })
+    match HModule::from_wide(h) {
+        module if datafile::is_tagged(module) => boolean(datafile::free(module)),
+        _ => bool_of(imports::LdrUnloadDll(h)),
+    }
 }
 
 /// `void FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)`
