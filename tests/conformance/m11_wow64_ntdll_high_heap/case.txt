@@ -1,0 +1,7 @@
+# M11, D1426, 32-bit: the heaps of a program that may use memory above 2 GB, when what is
+# below is taken (tests/guest-progs/m11_wow64_ntdll_high_heap.c). Self-checking, no golden.
+exe = m11_wow64_ntdll_high_heap.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
