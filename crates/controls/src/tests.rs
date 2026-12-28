@@ -789,14 +789,18 @@ mod dwm_attributes {
     use crate::dwm::*;
 
     #[test]
-    fn settable_attributes_take_four_bytes_and_their_range() {
+    fn settable_attributes_take_four_bytes_and_more() {
         assert_eq!(set_attribute(20, 4, || 1), Ok(Effect::Restriction("dwm-frame-rendering")));
         assert_eq!(set_attribute(19, 4, || 1), Ok(Effect::Restriction("dwm-frame-rendering")));
         assert_eq!(set_attribute(20, 4, || 0), Ok(Effect::None), "the default asks for nothing");
         assert_eq!(set_attribute(20, 2, || 1), Err(Refusal::InvalidArg));
-        assert_eq!(set_attribute(20, 8, || 1), Err(Refusal::InvalidArg));
+        // Native run D45.
+        assert_eq!(set_attribute(20, 8, || 1), Ok(Effect::Restriction("dwm-frame-rendering")));
+        for id in [17, 34, 35, 36] {
+            assert_eq!(set_attribute(id, 8, || 0), Err(Refusal::InvalidArg), "attribute {id}");
+        }
         assert_eq!(set_attribute(2, 4, || 2), Ok(Effect::Restriction("dwm-frame-rendering")));
-        assert_eq!(set_attribute(2, 4, || 3), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(2, 4, || 3), Ok(Effect::Restriction("dwm-frame-rendering")));
         assert_eq!(set_attribute(3, 4, || 7), Ok(Effect::Restriction("dwm-transitions")));
         assert_eq!(set_attribute(11, 4, || 1), Ok(Effect::Restriction("dwm-taskbar-preview")));
         assert_eq!(set_attribute(13, 4, || 1), Ok(Effect::NotImplemented));
@@ -825,14 +829,31 @@ mod dwm_attributes {
     fn windows_11_attributes() {
         assert_eq!(set_attribute(17, 4, || 1), Ok(Effect::Restriction("dwm-backdrop")));
         assert_eq!(set_attribute(33, 4, || 3), Ok(Effect::Restriction("dwm-frame-rendering")));
-        assert_eq!(set_attribute(33, 4, || 4), Err(Refusal::InvalidArg));
+        // Native runs D40, D45 and D46: the corners' values end at 4, a backdrop's do not, and a colour has 24 bits.
+        assert_eq!(set_attribute(33, 4, || 4), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(33, 4, || 5), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(34, 4, || 0x0100_0000), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(36, 4, || 0xFFFF_FFFE), Err(Refusal::InvalidArg), "a text has a colour");
         assert_eq!(set_attribute(34, 4, || 0xFFFF_FFFF), Ok(Effect::None), "DWMWA_COLOR_DEFAULT");
         assert_eq!(set_attribute(35, 4, || 0xFFFF_FFFE), Ok(Effect::Restriction("dwm-frame-rendering")));
         assert_eq!(set_attribute(36, 4, || 0x00FF_0000), Ok(Effect::Restriction("dwm-frame-rendering")));
         assert_eq!(set_attribute(38, 4, || 4), Ok(Effect::Restriction("dwm-backdrop")));
-        assert_eq!(set_attribute(38, 4, || 5), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(38, 4, || 5), Ok(Effect::Restriction("dwm-backdrop")));
         assert_eq!(set_attribute(39, 4, || 1), Ok(Effect::NotImplemented));
         assert_eq!(set_attribute(5, 16, || 0), Err(Refusal::InvalidArg), "get-only, with a RECT's size");
+        for (size, want) in
+            [(3, Err(Refusal::InvalidArg)), (15, Err(Refusal::TooSmall)), (16, Err(Refusal::InvalidArg))]
+        {
+            assert_eq!(set_attribute(9, size, || 0), want, "{size} bytes");
+        }
+        for (size, v, want) in [
+            (3, 0, Err(Refusal::InvalidArg)),
+            (5, 0, Err(Refusal::TooSmall)),
+            (8, 0, Ok(Effect::None)),
+            (8, 1, Err(Refusal::InvalidArg)),
+        ] {
+            assert_eq!(set_attribute(40, size, || v), want, "{size} bytes of {v}");
+        }
         assert_eq!(name(38), Some("DWMWA_SYSTEMBACKDROP_TYPE"));
     }
 

@@ -3,9 +3,9 @@
 //! menu lookup and the messages are here. Rules from native runs r1 and r2
 //! of `m9_keyboard_probe`, `acc-*` and `ta-*`, with r3's parameters.
 
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::GuestPtr;
-use crate::{SendMessageW, call, call_e, ptr};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::ptr::GuestPtr;
+use crate::old::{SendMessageW, call, call_e, ptr};
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{Accel, Msg};
@@ -87,7 +87,7 @@ pub extern "system" fn CreateAcceleratorTableA(entries: Ptr, count: i32) -> u64 
         let key = field!(entry(copy, i), Accel.key);
         let k = key.read();
         if is_char(copy, i) && k <= 0xFF {
-            key.write(crate::proc::byte_to_w(k as u8));
+            key.write(crate::old::proc::byte_to_w(k as u8));
         }
     }
     call(op::ACCEL, &[a::CREATE, copy, n])
@@ -113,7 +113,7 @@ pub extern "system" fn CopyAcceleratorTableA(table: SPtr, buffer: Ptr, count: i3
         for i in 0..n.max(0) as u64 {
             if is_char(buffer, i) {
                 let key = field!(entry(buffer, i), Accel.key);
-                key.write(u16::from(crate::proc::w_to_byte(key.read())));
+                key.write(u16::from(crate::old::proc::w_to_byte(key.read())));
             }
         }
     }
@@ -131,7 +131,7 @@ pub extern "system" fn DestroyAcceleratorTable(table: SPtr) -> u32 {
 /// LoadAcceleratorsW and LoadAcceleratorsA: a module's RT_ACCELERATOR; a
 /// missing one keeps FindResource's error (r2 `acc-load-missing* 1812`).
 fn load(module: u64, name: u64, ansi: bool) -> u64 {
-    let wide = if ansi && name > 0xFFFF { crate::proc::a_to_w(name) } else { None };
+    let wide = if ansi && name > 0xFFFF { crate::old::proc::a_to_w(name) } else { None };
     if ansi && name > 0xFFFF && wide.is_none() {
         ptr::set_last_error(NOT_ENOUGH_MEMORY);
         return 0;
@@ -182,7 +182,7 @@ pub extern "system" fn TranslateAcceleratorA(hwnd: SPtr, table: SPtr, msg: Ptr) 
 /// The modifiers down in the thread's key state, as ACCEL flags (D409:
 /// not the message's).
 fn modifiers() -> u8 {
-    let down = |vk: i32| crate::keyboard::GetKeyState(vk) < 0;
+    let down = |vk: i32| crate::old::keyboard::GetKeyState(vk) < 0;
     let mut m = 0;
     if down(0x10) {
         m |= FSHIFT;
@@ -235,12 +235,12 @@ struct Holder {
 
 /// The menu bar's search (D416): a menu's own items, then each submenu.
 fn holder(menu: u64, cmd: u32, position: i32, depth: u32) -> Option<Holder> {
-    let n = crate::menu::GetMenuItemCount(nt_types::narrow(menu));
+    let n = crate::old::menu::GetMenuItemCount(nt_types::narrow(menu));
     for i in 0..n {
-        if crate::menu::GetSubMenu(nt_types::narrow(menu), i) == 0
-            && crate::menu::GetMenuItemID(nt_types::narrow(menu), i) == cmd
+        if crate::old::menu::GetSubMenu(nt_types::narrow(menu), i) == 0
+            && crate::old::menu::GetMenuItemID(nt_types::narrow(menu), i) == cmd
         {
-            let state = crate::menu::GetMenuState(nt_types::narrow(menu), i as u32, MF_BYPOSITION);
+            let state = crate::old::menu::GetMenuState(nt_types::narrow(menu), i as u32, MF_BYPOSITION);
             return Some(Holder { menu, position, state });
         }
     }
@@ -248,7 +248,7 @@ fn holder(menu: u64, cmd: u32, position: i32, depth: u32) -> Option<Holder> {
         return None;
     }
     (0..n).find_map(|i| {
-        let sub = crate::menu::GetSubMenu(nt_types::narrow(menu), i);
+        let sub = crate::old::menu::GetSubMenu(nt_types::narrow(menu), i);
         if sub == 0 { None } else { holder(sub, cmd, i, depth + 1) }
     })
 }
@@ -264,7 +264,7 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         return 0;
     }
     let saved = ptr::last_error();
-    if crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
+    if crate::old::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         ptr::set_last_error(INVALID_WINDOW);
         return 0;
     }
@@ -274,7 +274,7 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         return 0;
     }
     let key = if message == WM_CHAR && ansi {
-        crate::proc::char_a_to_w(nt_types::wide(wparam))
+        crate::old::proc::char_a_to_w(nt_types::wide(wparam))
     } else {
         nt_types::wide(wparam)
     };
@@ -289,18 +289,18 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         }
         Some(Ok(c)) => u32::from(c),
     };
-    let style = crate::GetWindowLongW(nt_types::narrow(hwnd), -16);
-    let bar = if style & WS_CHILD != 0 { 0 } else { crate::menu::GetMenu(nt_types::narrow(hwnd)) };
+    let style = crate::old::GetWindowLongW(nt_types::narrow(hwnd), -16);
+    let bar = if style & WS_CHILD != 0 { 0 } else { crate::old::menu::GetMenu(nt_types::narrow(hwnd)) };
     let in_bar = if bar != 0 { holder(bar, cmd, 0, 0) } else { None };
     let system = if in_bar.is_none() && style & WS_SYSMENU != 0 {
-        let s = crate::menu::GetSystemMenu(nt_types::narrow(hwnd), 0);
+        let s = crate::old::menu::GetSystemMenu(nt_types::narrow(hwnd), 0);
         if s != 0 { holder(s, cmd, 0, 0).map(|h| (s, h)) } else { None }
     } else {
         None
     };
-    let enabled = crate::geometry::IsIconic(nt_types::narrow(hwnd)) == 0
-        && crate::state::IsWindowEnabled(nt_types::narrow(hwnd)) != 0
-        && crate::focus::GetCapture() != hwnd;
+    let enabled = crate::old::geometry::IsIconic(nt_types::narrow(hwnd)) == 0
+        && crate::old::state::IsWindowEnabled(nt_types::narrow(hwnd)) != 0
+        && crate::old::focus::GetCapture() != hwnd;
     ptr::set_last_error(saved);
     // r3 `ta-ctrl-s`, `ta-alt-f4-sc-close`: the popup's WM_INITMENUPOPUP
     // has a high word of FALSE, also for the system menu, and its

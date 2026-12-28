@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1499
 - **Superseded by:** —
 
 **Context.** D373 read focus probe run r3's `dd-registerdragdrop-coinit

@@ -2,10 +2,10 @@
 //! draws and follows the mouse in, as the compositor does for a top-level
 //! window; and DrawCaption. The layout is `controls::caption`'s.
 
-use crate::draw::fill_color as fill;
-use crate::ptr::{self, GuestPtr};
-use crate::rect::Rc;
-use crate::{SendMessageW, call_e};
+use crate::old::draw::fill_color as fill;
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::rect::Rc;
+use crate::old::{SendMessageW, call_e};
 use controls::caption::{self as bar, ht};
 use guest_common::field;
 use nt_types::abi::{LogFontW, Msg, NonClientMetricsW, Point, Rect};
@@ -57,14 +57,14 @@ const KEEP_ORDER: u32 = 0x14;
 
 /// The styles of `h`, WS_MINIMIZE and WS_MAXIMIZE as it is now.
 pub(crate) fn style(h: u64) -> (u32, u32) {
-    let state = if crate::geometry::IsIconic(narrow(h)) != 0 {
+    let state = if crate::old::geometry::IsIconic(narrow(h)) != 0 {
         WS_MINIMIZE
-    } else if crate::geometry::IsZoomed(narrow(h)) != 0 {
+    } else if crate::old::geometry::IsZoomed(narrow(h)) != 0 {
         WS_MAXIMIZE
     } else {
         0
     };
-    (crate::style_of(h, -16) & !(WS_MINIMIZE | WS_MAXIMIZE) | state, crate::style_of(h, -20))
+    (crate::old::style_of(h, -16) & !(WS_MINIMIZE | WS_MAXIMIZE) | state, crate::old::style_of(h, -20))
 }
 
 /// Does user32 draw window `h`'s title bar? A child's only.
@@ -74,14 +74,14 @@ fn own(style: u32) -> bool {
 
 pub(crate) fn screen_rect(h: u64) -> Rc {
     let mut r = Rect::default();
-    crate::geometry::GetWindowRect(narrow(h), narrow(ptr::addr_of(&mut r)));
+    crate::old::geometry::GetWindowRect(narrow(h), narrow(ptr::addr_of(&mut r)));
     Rc::from(r)
 }
 
 /// The frame of a window of these styles without its inner edges.
 fn frame(st: u32, ex: u32) -> bar::Edges {
     let mut r = Rect::default();
-    crate::geometry::AdjustWindowRectEx(narrow(ptr::addr_of(&mut r)), st, 0, ex & !INNER_EDGES);
+    crate::old::geometry::AdjustWindowRectEx(narrow(ptr::addr_of(&mut r)), st, 0, ex & !INNER_EDGES);
     [-r.left, -r.top, r.right, r.bottom]
 }
 
@@ -105,7 +105,9 @@ fn font(small: bool) -> u64 {
     let mut m = NonClientMetricsW { cb_size: size_of::<NonClientMetricsW>() as u32, ..NonClientMetricsW::default() };
     let at = GuestPtr::of(&mut m);
     // SPI_GETNONCLIENTMETRICS.
-    if crate::geometry::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, narrow(at.addr()), 0) == 0 {
+    if crate::old::geometry::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, narrow(at.addr()), 0)
+        == 0
+    {
         return 0;
     }
     let mut lf: LogFontW = if small {
@@ -125,7 +127,7 @@ fn gradient(hdc: u64, r: Rc, from: u64, to: u64) {
     // TRIVERTEX: the point, then red with green and blue with alpha as 16-bit
     // channels; GRADIENT_RECT: two indices.
     let vertex = |x: i32, y: i32, color: u64| -> [u32; 4] {
-        let c = crate::draw::GetSysColor(color as i32);
+        let c = crate::old::draw::GetSysColor(color as i32);
         [x as u32, y as u32, (c & 0xFF) << 8 | (c & 0xFF00) << 16, (c & 0xFF_0000) >> 8]
     };
     let mut v = [vertex(r.l, r.t, from), vertex(r.r, r.b, to)];
@@ -142,7 +144,7 @@ fn icon_of(h: u64) -> u64 {
     [2, 0, 1]
         .into_iter()
         .map(|which| SendMessageW(narrow(h), WM_GETICON, which, 0))
-        .chain([-34, -14].into_iter().map(|i| crate::class_long(h, i, crate::ptr_width(i), false)))
+        .chain([-34, -14].into_iter().map(|i| crate::old::class_long(h, i, crate::old::ptr_width(i), false)))
         .find(|i| *i != 0)
         .unwrap_or(0)
 }
@@ -164,7 +166,7 @@ fn draw(h: u64, hdc: u64, r: Rc, flags: u32, st: u32, ex: u32) {
         let icon = icon_of(h);
         if icon != 0 {
             let side = at[2] - at[0];
-            crate::cursor::DrawIconEx(narrow(hdc), at[0], at[1], narrow(icon), side, side, 0, 0, 3);
+            crate::old::cursor::DrawIconEx(narrow(hdc), at[0], at[1], narrow(icon), side, side, 0, 0, 3);
         }
         text.l = at[2] + 4;
     }
@@ -180,26 +182,26 @@ fn draw(h: u64, hdc: u64, r: Rc, flags: u32, st: u32, ex: u32) {
             };
             let state = glyph | if bar::enabled(code, st) { 0 } else { 0x100 };
             let mut b = rc(at).abi();
-            crate::draw::DrawFrameControl(narrow(hdc), narrow(ptr::addr_of(&mut b)), 1, state);
+            crate::old::draw::DrawFrameControl(narrow(hdc), narrow(ptr::addr_of(&mut b)), 1, state);
             text.r = text.r.min(at[0] - 4);
         }
     }
     if flags & DC_TEXT == 0 || text.empty() {
         return;
     }
-    let Some((title, n)) = crate::controls::text_of(h) else { return };
+    let Some((title, n)) = crate::old::controls::text_of(h) else { return };
     let font = font(flags & DC_SMALLCAP != 0);
-    let old = if font != 0 { crate::controls::select(hdc, font) } else { 0 };
-    let color = u64::from(crate::draw::GetSysColor(ink as i32));
+    let old = if font != 0 { crate::old::controls::select(hdc, font) } else { 0 };
+    let color = u64::from(crate::old::draw::GetSysColor(ink as i32));
     let was = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, color]).0;
-    let mode = crate::controls::set_bk_mode(hdc, 1);
+    let mode = crate::old::controls::set_bk_mode(hdc, 1);
     let mut b = text.abi();
     // DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS.
-    crate::draw::DrawTextW(narrow(hdc), narrow(title.addr()), n, narrow(ptr::addr_of(&mut b)), 0x8824);
-    crate::controls::set_bk_mode(hdc, mode);
-    crate::controls::set_text_color(hdc, was as u32);
+    crate::old::draw::DrawTextW(narrow(hdc), narrow(title.addr()), n, narrow(ptr::addr_of(&mut b)), 0x8824);
+    crate::old::controls::set_bk_mode(hdc, mode);
+    crate::old::controls::set_text_color(hdc, was as u32);
     if font != 0 {
-        crate::controls::select(hdc, old);
+        crate::old::controls::select(hdc, old);
         let mut free = FreeBits::default();
         call_e(op::GDI_DELETE, &[font, ptr::addr_of(&mut free)]);
     }
@@ -210,7 +212,7 @@ fn draw(h: u64, hdc: u64, r: Rc, flags: u32, st: u32, ex: u32) {
 /// colour to the gradient one. FALSE for a bad window, DC or rectangle.
 #[unsafe(no_mangle)]
 pub extern "system" fn DrawCaption(hwnd: SPtr, hdc: SPtr, rect: Ptr, flags: u32) -> u32 {
-    if crate::state::IsWindow(hwnd) == 0 {
+    if crate::old::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
@@ -233,7 +235,8 @@ pub extern "system" fn DrawCaption(hwnd: SPtr, hdc: SPtr, rect: Ptr, flags: u32)
 /// Is child `h`'s title bar an active one? The active MDI child's in the
 /// active frame.
 fn active(h: u64) -> bool {
-    crate::mdi::is_active(h) && crate::focus::GetActiveWindow() == crate::focus::GetAncestor(narrow(h), 2)
+    crate::old::mdi::is_active(h)
+        && crate::old::focus::GetActiveWindow() == crate::old::focus::GetAncestor(narrow(h), 2)
 }
 
 /// WM_NCPAINT's part for child `h`, on its window DC.
@@ -271,16 +274,16 @@ fn paint_as(h: u64, hdc: u64, active: bool) {
 /// Child `h`'s title bar drawn now, active or not (WM_NCACTIVATE's default,
 /// a new title).
 pub(crate) fn repaint(h: u64, active: Option<bool>) {
-    if !own(crate::style_of(h, -16)) || crate::state::IsWindowVisible(narrow(h)) == 0 {
+    if !own(crate::old::style_of(h, -16)) || crate::old::state::IsWindowVisible(narrow(h)) == 0 {
         return;
     }
-    let hdc = crate::GetWindowDC(narrow(h));
+    let hdc = crate::old::GetWindowDC(narrow(h));
     if hdc != 0 {
         match active {
             Some(a) => paint_as(h, hdc, a),
             None => paint(h, hdc),
         }
-        crate::ReleaseDC(narrow(h), narrow(hdc));
+        crate::old::ReleaseDC(narrow(h), narrow(hdc));
     }
 }
 
@@ -316,7 +319,7 @@ pub(crate) fn button_down(h: u64, code: u64, lparam: u64) -> bool {
         ht::CAPTION => {
             // Pressing the title bar brings a child to the front; an MDI child
             // becomes the active one.
-            crate::geometry::set_window_pos(h, 0, 0, 0, 0, 0, 0x3, 0);
+            crate::old::geometry::set_window_pos(h, 0, 0, 0, 0, 0, 0x3, 0);
             command(h, SC_MOVE | ht::CAPTION as u64, lparam);
         }
         ht::SYSMENU => {
@@ -329,9 +332,9 @@ pub(crate) fn button_down(h: u64, code: u64, lparam: u64) -> bool {
                 command(
                     h,
                     match code {
-                        ht::MINBUTTON if crate::geometry::IsIconic(narrow(h)) != 0 => SC_RESTORE,
+                        ht::MINBUTTON if crate::old::geometry::IsIconic(narrow(h)) != 0 => SC_RESTORE,
                         ht::MINBUTTON => SC_MINIMIZE,
-                        ht::MAXBUTTON if crate::geometry::IsZoomed(narrow(h)) != 0 => SC_RESTORE,
+                        ht::MAXBUTTON if crate::old::geometry::IsZoomed(narrow(h)) != 0 => SC_RESTORE,
                         ht::MAXBUTTON => SC_MAXIMIZE,
                         _ => SC_CLOSE,
                     },
@@ -354,7 +357,9 @@ pub(crate) fn double_click(h: u64, code: u64, lparam: u64) -> bool {
         return false;
     }
     match code as i64 {
-        ht::CAPTION if crate::geometry::IsIconic(narrow(h)) != 0 || crate::geometry::IsZoomed(narrow(h)) != 0 => {
+        ht::CAPTION
+            if crate::old::geometry::IsIconic(narrow(h)) != 0 || crate::old::geometry::IsZoomed(narrow(h)) != 0 =>
+        {
             command(h, SC_RESTORE | code, lparam)
         }
         ht::CAPTION if bar::enabled(ht::MAXBUTTON, st) => command(h, SC_MAXIMIZE | code, lparam),
@@ -368,12 +373,12 @@ pub(crate) fn double_click(h: u64, code: u64, lparam: u64) -> bool {
 /// The window menu of child `h` at a screen point; its choice is sent as
 /// WM_SYSCOMMAND.
 pub(crate) fn system_menu(h: u64, x: i32, y: i32) {
-    let menu = crate::menu::GetSystemMenu(narrow(h), 0);
+    let menu = crate::old::menu::GetSystemMenu(narrow(h), 0);
     if menu == 0 {
         return;
     }
     // TPM_RETURNCMD.
-    let id = crate::menu::TrackPopupMenuEx(narrow(menu), 0x100, x, y, narrow(h), 0);
+    let id = crate::old::menu::TrackPopupMenuEx(narrow(menu), 0x100, x, y, narrow(h), 0);
     if id != 0 {
         command(h, u64::from(id), 0);
     }
@@ -382,15 +387,15 @@ pub(crate) fn system_menu(h: u64, x: i32, y: i32) {
 /// Messages while child `h` has the capture, until `f` says that it is over
 /// (false: ended from outside, by a lost capture or WM_QUIT).
 pub(crate) fn capture_loop(h: u64, mut f: impl FnMut(&Msg) -> Option<bool>) -> bool {
-    crate::focus::SetCapture(narrow(h));
+    crate::old::focus::SetCapture(narrow(h));
     let mut m = Msg::default();
     let at = GuestPtr::of(&mut m);
     let mut end = false;
-    while crate::focus::GetCapture() == h {
-        match crate::GetMessageW(narrow(at.addr()), 0, 0, 0) {
+    while crate::old::focus::GetCapture() == h {
+        match crate::old::GetMessageW(narrow(at.addr()), 0, 0, 0) {
             0 => {
                 // WM_QUIT is the caller's loop's.
-                crate::PostQuitMessage(wide(field!(at, Msg.w_param).read()) as i32);
+                crate::old::PostQuitMessage(wide(field!(at, Msg.w_param).read()) as i32);
                 break;
             }
             r if r < 0 => break,
@@ -402,12 +407,12 @@ pub(crate) fn capture_loop(h: u64, mut f: impl FnMut(&Msg) -> Option<bool>) -> b
             break;
         }
         if !matches!(msg.message, WM_MOUSEMOVE | WM_LBUTTONUP | WM_KEYDOWN) {
-            crate::TranslateMessage(narrow(at.addr()));
-            crate::DispatchMessageW(narrow(at.addr()));
+            crate::old::TranslateMessage(narrow(at.addr()));
+            crate::old::DispatchMessageW(narrow(at.addr()));
         }
     }
-    if crate::focus::GetCapture() == h {
-        crate::focus::ReleaseCapture();
+    if crate::old::focus::GetCapture() == h {
+        crate::old::focus::ReleaseCapture();
     }
     end
 }
@@ -433,8 +438,8 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         return false;
     }
     let sizing = wparam & 0xFFF0 == SC_SIZE;
-    let fixed = st & WS_THICKFRAME == 0 || crate::geometry::IsIconic(narrow(h)) != 0;
-    if crate::geometry::IsZoomed(narrow(h)) != 0 || sizing && fixed {
+    let fixed = st & WS_THICKFRAME == 0 || crate::old::geometry::IsIconic(narrow(h)) != 0;
+    if crate::old::geometry::IsZoomed(narrow(h)) != 0 || sizing && fixed {
         return true;
     }
     let part = (wparam & 0xF) as i64;
@@ -444,7 +449,7 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         (true, true) => ht::LEFT + part - 1,
         (true, false) => ht::BOTTOMRIGHT,
     };
-    let parent = crate::state::GetParent(narrow(h));
+    let parent = crate::old::state::GetParent(narrow(h));
     let start = edges(screen_rect(h));
     let mut from = point(lparam);
     let mut keyed = (0i32, 0i32);
@@ -453,18 +458,18 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         let at = ptr::addr_of(&mut r);
         let (message, wp) = if sizing { (WM_SIZING, bar::sizing_edge(code).unwrap_or(0)) } else { (WM_MOVING, 0) };
         SendMessageW(narrow(h), message, wp as Ptr, narrow(at));
-        crate::geometry::MapWindowPoints(0, narrow(parent), narrow(at), 2);
+        crate::old::geometry::MapWindowPoints(0, narrow(parent), narrow(at), 2);
         let r = GuestPtr::<Rect>::new(at).read();
-        crate::geometry::set_window_pos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, KEEP_ORDER, 0);
+        crate::old::geometry::set_window_pos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, KEEP_ORDER, 0);
     };
     SendMessageW(narrow(h), WM_ENTERSIZEMOVE, 0, 0);
     if !mouse {
         let mut p = Point::default();
-        crate::mouse::GetCursorPos(narrow(ptr::addr_of(&mut p)));
+        crate::old::mouse::GetCursorPos(narrow(ptr::addr_of(&mut p)));
         from = (p.x, p.y);
     }
     call_e(op::FOCUS, &[op::focus::MOVE_SIZE, h]);
-    crate::winevents::raise(we::event::MOVE_SIZE_START, h, we::objid::WINDOW);
+    crate::old::winevents::raise(we::event::MOVE_SIZE_START, h, we::objid::WINDOW);
     let kept = capture_loop(h, |m| {
         match m.message {
             WM_MOUSEMOVE => {
@@ -490,8 +495,8 @@ pub(crate) fn move_size(h: u64, wparam: u64, lparam: u64) -> bool {
         None
     });
     call_e(op::FOCUS, &[op::focus::MOVE_SIZE, 0]);
-    crate::winevents::raise(we::event::MOVE_SIZE_END, h, we::objid::WINDOW);
-    if !kept && crate::state::IsWindow(narrow(h)) != 0 {
+    crate::old::winevents::raise(we::event::MOVE_SIZE_END, h, we::objid::WINDOW);
+    if !kept && crate::old::state::IsWindow(narrow(h)) != 0 {
         place(start);
     }
     SendMessageW(narrow(h), WM_EXITSIZEMOVE, 0, 0);

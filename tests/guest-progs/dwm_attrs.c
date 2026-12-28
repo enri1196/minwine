@@ -7,8 +7,8 @@
 // colorization colour, so the expected values are Windows 11 24H2's: which
 // attributes take a zero DWORD is native run r1 of m9_version_probe
 // (10.0.26100, D599), which the client run confirms (D606), as is the
-// colorization colour; sizes and ranges are D437's and D599's reading of
-// the SDK. Relations only: no addresses or handles.
+// colorization colour; sizes and ranges are native runs D40, D45
+// and D46's (D1506). Relations only: no addresses or handles.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -26,7 +26,6 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWin
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    (void)argc;
     (void)argv;
     WNDCLASSW wc = {0};
     wc.hInstance = GetModuleHandleW(NULL);
@@ -56,27 +55,30 @@ int main(int argc, char **argv) {
         sprintf(b, "bool attribute %d short", bools[i]);
         expect(b, DwmSetWindowAttribute(h, bools[i], &off, 2), E_INVALIDARG);
         sprintf(b, "bool attribute %d long", bools[i]);
-        expect(b, DwmSetWindowAttribute(h, bools[i], &off, 8), E_INVALIDARG);
+        BOOL two[2] = {FALSE, FALSE};
+        expect(b, DwmSetWindowAttribute(h, bools[i], two, sizeof two), bools[i] == 17 ? E_INVALIDARG : S_OK);
     }
     // Enumerations and their ranges: rendering policy, corner preference
-    // (33) and system backdrop (38).
+    // (33) and system backdrop (38). Windows looks at the corners' only
+    // (native runs D40 and D45).
     for (v = 0; v <= 5; v++) {
         char b[64];
         sprintf(b, "nc rendering policy %lu", v);
-        expect(b, DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &v, sizeof v), v <= 2 ? S_OK : E_INVALIDARG);
+        expect(b, DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &v, sizeof v), S_OK);
         sprintf(b, "corner preference %lu", v);
-        expect(b, DwmSetWindowAttribute(h, 33, &v, sizeof v), v <= 3 ? S_OK : E_INVALIDARG);
+        expect(b, DwmSetWindowAttribute(h, 33, &v, sizeof v), v <= 4 ? S_OK : E_INVALIDARG);
         sprintf(b, "system backdrop %lu", v);
-        expect(b, DwmSetWindowAttribute(h, 38, &v, sizeof v), v <= 4 ? S_OK : E_INVALIDARG);
+        expect(b, DwmSetWindowAttribute(h, 38, &v, sizeof v), S_OK);
     }
-    // The colours (34 border, 35 caption, 36 text): the default, none, a
-    // colour.
-    DWORD colours[] = {0xFFFFFFFF, 0xFFFFFFFE, 0x00FF0000};
+    // The colours (34 border, 35 caption, 36 text): the default, none (which
+    // a text cannot have), a colour, and what is no colour.
+    DWORD colours[] = {0xFFFFFFFF, 0xFFFFFFFE, 0x00FF0000, 0x01000000, 0xFFFFFFFD};
     for (int a = 34; a <= 36; a++)
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             char b[64];
+            int ok = i == 0 || i == 2 || (i == 1 && a != 36);
             sprintf(b, "colour attribute %d %#lx", a, (unsigned long)colours[i]);
-            expect(b, DwmSetWindowAttribute(h, a, &colours[i], sizeof(DWORD)), S_OK);
+            expect(b, DwmSetWindowAttribute(h, a, &colours[i], sizeof(DWORD)), ok ? S_OK : E_INVALIDARG);
         }
     v = 0;
     expect("attribute 39 zero", DwmSetWindowAttribute(h, 39, &v, sizeof v), S_OK);
@@ -106,9 +108,12 @@ int main(int argc, char **argv) {
     expect("extend bottom", DwmExtendFrameIntoClientArea(h, &m), S_OK);
     expect("extend glass", DwmExtendFrameIntoClientArea(h, &glass), S_OK);
     expect("extend none", DwmExtendFrameIntoClientArea(h, &none), S_OK);
-    expect("extend null margins", DwmExtendFrameIntoClientArea(h, NULL), E_INVALIDARG);
-    expect("extend null window", DwmExtendFrameIntoClientArea(NULL, &m), E_HANDLE);
-    expect("extend destroyed window", DwmExtendFrameIntoClientArea(gone, &m), E_HANDLE);
+    // Windows raises an exception for no margins (native run D40).
+    if (argc > 1)
+        expect("extend null margins", DwmExtendFrameIntoClientArea(h, NULL), E_INVALIDARG);
+    // Native run D46.
+    expect("extend null window", DwmExtendFrameIntoClientArea(NULL, &m), E_INVALIDARG);
+    expect("extend destroyed window", DwmExtendFrameIntoClientArea(gone, &m), E_INVALIDARG);
 
     // DwmGetColorizationColor: 10.0.26100's default theme colour, opaque
     // (the client run and r1 of m9_version_probe, D606).
@@ -118,8 +123,9 @@ int main(int argc, char **argv) {
     int ok = color == 0xE3006FC4 && opaque == TRUE;
     printf("colorization value: %s (%#lx %d)\n", ok ? "ok" : "FAIL", color, opaque);
     fails += !ok;
-    expect("colorization null color", DwmGetColorizationColor(NULL, &opaque), E_POINTER);
-    expect("colorization null blend", DwmGetColorizationColor(&color, NULL), E_POINTER);
+    // Native run D39 for the blend (D1506).
+    expect("colorization null color", DwmGetColorizationColor(NULL, &opaque), E_INVALIDARG);
+    expect("colorization null blend", DwmGetColorizationColor(&color, NULL), E_INVALIDARG);
 
     DestroyWindow(h);
     printf("dwm selfcheck: %s\n", fails ? "fail" : "pass");

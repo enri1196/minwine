@@ -2,11 +2,11 @@
 //! decides every rule; the handles are the program's GlobalAlloc handles,
 //! freed and converted here, and the owner's messages are sent from here.
 
-use crate::imports::{self as k, GlobalBlock, HeapBlock};
-use crate::meta::{self, CF_ENHMETAFILE, CF_METAFILEPICT};
-use crate::proc;
-use crate::ptr::GuestPtr;
-use crate::{SendMessageW, call, call_e, ptr};
+use crate::old::imports::{self as k, GlobalBlock, HeapBlock};
+use crate::old::meta::{self, CF_ENHMETAFILE, CF_METAFILEPICT};
+use crate::old::proc;
+use crate::old::ptr::GuestPtr;
+use crate::old::{SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, ClipboardPeek, ClipboardStep, clipboard as cb};
 use nt_types::{Ptr, SPtr};
 
@@ -225,7 +225,7 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
         while 2 * n + 1 < size && units.add(n as usize).read() != 0 {
             n += 1;
         }
-        crate::proc::buf(2 * (n + 1)).inspect(|b| {
+        crate::old::proc::buf(2 * (n + 1)).inspect(|b| {
             ptr::copy(b.addr(), p, 2 * n);
             GuestPtr::<u16>::new(b.addr()).add(n as usize).write(0);
         })
@@ -236,7 +236,7 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
             n += 1;
         }
         let units = k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, 0, 0).max(0) as u64;
-        crate::proc::buf(2 * units.max(1)).inspect(|b| {
+        crate::old::proc::buf(2 * units.max(1)).inspect(|b| {
             k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, b.addr(), units as i32);
         })
     };
@@ -251,7 +251,7 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
         return global_copy(w.addr(), 2 * (units + 1));
     }
     let n = k::WideCharToMultiByte(cp(to), 0, w.addr(), (units + 1) as i32, 0, 0, 0, 0).max(0) as u64;
-    let a = crate::proc::buf(n.max(1))?;
+    let a = crate::old::proc::buf(n.max(1))?;
     k::WideCharToMultiByte(cp(to), 0, w.addr(), (units + 1) as i32, a.addr(), n as i32, 0, 0);
     global_copy(a.addr(), n)
 }
@@ -446,7 +446,7 @@ pub extern "system" fn GetClipboardFormatNameW(format: u32, buf: Ptr, count: i32
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: Ptr, count: i32) -> i32 {
     let buf = nt_types::wide(buf);
-    let Some(w) = crate::proc::buf(2 * 256) else { return 0 };
+    let Some(w) = crate::old::proc::buf(2 * 256) else { return 0 };
     let n = clip(cb::FORMAT_NAME, &[u64::from(format), w.addr(), if count <= 0 { 0 } else { 256 }]);
     if n == 0 {
         return 0;
@@ -509,7 +509,7 @@ pub extern "system" fn ChangeClipboardChain(hwnd: SPtr, next: SPtr) -> u32 {
 /// cb-destroy-owner-trace); then it owns nothing.
 pub(crate) fn owner_destroying(hwnd: u64) {
     if call_e(op::CLIPBOARD, &[cb::OWNER_DESTROYING, hwnd]).0 != 0 {
-        crate::kernel_send(hwnd, WM_RENDERALLFORMATS, 0, 0);
+        crate::old::kernel_send(hwnd, WM_RENDERALLFORMATS, 0, 0);
     }
     call_e(op::CLIPBOARD, &[cb::OWNER_GONE, hwnd]);
 }
@@ -520,7 +520,7 @@ pub(crate) fn owner_destroying(hwnd: u64) {
 /// on the main thread ends either way.
 pub(crate) fn native_render(hwnd: u64, format: u32) {
     call_e(op::CLIPBOARD, &[cb::RENDER_BEGIN, u64::from(format)]);
-    crate::kernel_send(hwnd, WM_RENDERFORMAT, u64::from(format), 0);
+    crate::old::kernel_send(hwnd, WM_RENDERFORMAT, u64::from(format), 0);
     call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
     let mut r = ClipboardPeek::default();
     call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(format), ptr::addr_of(&mut r)]);

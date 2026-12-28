@@ -1,0 +1,9 @@
+# M11, D1506: m11_typed_small in a 32-bit process.
+# Self-checking: it must exit 0 (D49).
+exe = m11_wow64_typed_small.exe
+args = ours
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 180
+release-profiles = no-display

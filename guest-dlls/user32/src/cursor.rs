@@ -2,11 +2,11 @@
 //! the host's USER object table; module resources are read here through
 //! kernelbase and their images handed to the host.
 
-use crate::imports as k;
-use crate::imports::HeapBlock;
-use crate::proc;
-use crate::ptr::GuestPtr;
-use crate::{call, call_e, ptr};
+use crate::old::imports as k;
+use crate::old::imports::HeapBlock;
+use crate::old::proc;
+use crate::old::ptr::GuestPtr;
+use crate::old::{call, call_e, ptr};
 use controls::icons::{DirHeader, FileEntry, GroupEntry};
 use nt_types::abi::Plain;
 use nt_types::window::{self as op, CaretRecord, cursor as c};
@@ -247,8 +247,8 @@ fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ans
             return 0;
         };
         return match ty {
-            IMAGE_BITMAP => crate::iconfile::bitmap(path),
-            IMAGE_ICON => crate::iconfile::icon(path, d(cx), d(cy)),
+            IMAGE_BITMAP => crate::old::iconfile::bitmap(path),
+            IMAGE_ICON => crate::old::iconfile::icon(path, d(cx), d(cy)),
             IMAGE_CURSOR => LoadCursorFromFileW(nt_types::narrow(path)),
             _ => 0,
         };
@@ -468,7 +468,7 @@ pub extern "system" fn LoadCursorFromFileA(path: Ptr) -> u64 {
         ptr::set_last_error(ERROR_FILE_NOT_FOUND);
         return 0;
     }
-    let Some(w) = crate::proc::a_to_w(path) else {
+    let Some(w) = crate::old::proc::a_to_w(path) else {
         ptr::set_last_error(8);
         return 0;
     };
@@ -606,7 +606,7 @@ pub extern "system" fn GetCursorInfo(pci: Ptr) -> u32 {
     field!(p, CursorInfo.flags).write(if showing { CURSOR_SHOWING } else { 0 });
     field!(p, CursorInfo.h_cursor).write(nt_types::narrow(GetCursor()));
     let mut pt = nt_types::abi::Point::default();
-    let ok = crate::mouse::GetCursorPos(nt_types::narrow(ptr::addr_of(&mut pt)));
+    let ok = crate::old::mouse::GetCursorPos(nt_types::narrow(ptr::addr_of(&mut pt)));
     field!(p, CursorInfo.pt_screen_pos).write(pt);
     ok
 }
@@ -620,7 +620,7 @@ pub(crate) fn is_image(h: u64) -> bool {
 /// Windows answers without one (D374, run r3 cur-wm-setcursor-error).
 #[unsafe(no_mangle)]
 pub extern "system" fn MessageBeep(kind: u32) -> u32 {
-    crate::winevents::raise_child(we::event::SOUND, 0, we::objid::SOUND, kind as i32);
+    crate::old::winevents::raise_child(we::event::SOUND, 0, we::objid::SOUND, kind as i32);
     ptr::set_last_error(50);
     1
 }
@@ -632,18 +632,19 @@ pub extern "system" fn MessageBeep(kind: u32) -> u32 {
 pub(crate) fn default_setcursor(hwnd: u64, lparam: u64) -> u64 {
     let hit = lparam as u16 as i16;
     let mouse = (lparam >> 16) as u16;
-    let parent = crate::state::GetParent(nt_types::narrow(hwnd));
+    let parent = crate::old::state::GetParent(nt_types::narrow(hwnd));
     let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
     if child
         && parent != 0
-        && crate::SendMessageW(nt_types::narrow(parent), 0x20, nt_types::narrow(hwnd), nt_types::narrow(lparam)) != 0
+        && crate::old::SendMessageW(nt_types::narrow(parent), 0x20, nt_types::narrow(hwnd), nt_types::narrow(lparam))
+            != 0
     {
         return 1;
     }
     let arrow = || cur(c::SYSTEM, &[0, 32512]);
     match hit {
         1 => {
-            let class = crate::GetClassLongPtrW(hwnd, -12);
+            let class = crate::old::GetClassLongPtrW(hwnd, -12);
             if class != 0 {
                 SetCursor(nt_types::narrow(class));
             }
@@ -684,7 +685,7 @@ pub(crate) fn default_icon(hwnd: u64, which: u64, set: bool, value: u64) -> u64 
 /// SetCaretBlinkTime; INFINITE for a caret that does not blink (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCaretBlinkTime() -> u32 {
-    crate::settings::caret_time()
+    crate::old::settings::caret_time()
 }
 
 const DSTINVERT: u64 = 0x0055_0009;
@@ -733,7 +734,7 @@ fn caret_timer(hwnd: u64, on: bool) {
 
 /// A WinEvent about the caret of window `hwnd` (D1316).
 fn caret_event(event: u32, hwnd: u64) {
-    crate::winevents::raise(event, hwnd, we::objid::CARET);
+    crate::old::winevents::raise(event, hwnd, we::objid::CARET);
 }
 
 /// CreateCaret: the previous caret is erased and goes; the new one starts

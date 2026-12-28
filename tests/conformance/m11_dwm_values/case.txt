@@ -1,0 +1,8 @@
+# M11, D1506 (tests/guest-progs/m11_dwm_values.c): DwmSetWindowAttribute for every attribute with several sizes and
+# values, by native runs D45 to D47 (docs/m11-evidence/typed/). `ours`: 13, 16 and 39 may be E_NOTIMPL (D437, D599).
+# Self-checking: it must exit 0 (D49).
+exe = m11_dwm_values.exe
+args = ours
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop

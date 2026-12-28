@@ -14,11 +14,11 @@ use guest_common::sync::SpinLock;
 use nt_types::window::{self as op, MovePoint, mouse as sel, query as q};
 use nt_types::{Ptr, SPtr};
 
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr};
-use crate::query::note;
-use crate::station::own_window;
-use crate::{call, call_e, focus, state};
+use crate::old::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::query::note;
+use crate::old::station::own_window;
+use crate::old::{call, call_e, focus, state};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -365,7 +365,7 @@ pub extern "system" fn GetGestureConfig(
             while found.is_none() && flags & GCF_INCLUDE_ANCESTORS != 0 {
                 // GA_PARENT; the desktop window ends the chain.
                 h = focus::GetAncestor(nt_types::narrow(h), 1);
-                if h == 0 || h == crate::geometry::GetDesktopWindow() {
+                if h == 0 || h == crate::old::geometry::GetDesktopWindow() {
                     break;
                 }
                 found = own(h);
@@ -564,5 +564,5 @@ pub extern "system" fn PaintDesktop(hdc: SPtr) -> u32 {
     if call(op::GDI_DC, &[op::gdi_dc::CLIP_BOX, nt_types::wide_s(hdc), r.addr()]) as u32 == 0 {
         return fail(ERROR_INVALID_HANDLE);
     }
-    u32::from(crate::FillRect(hdc, nt_types::narrow(r.addr()), COLOR_DESKTOP + 1) != 0)
+    u32::from(crate::old::FillRect(hdc, nt_types::narrow(r.addr()), COLOR_DESKTOP + 1) != 0)
 }

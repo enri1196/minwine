@@ -4,7 +4,8 @@
 //!
 //! The container ("DXBC") and its RDEF, signature and STAT chunks are not
 //! described by any SDK header: their layouts here are the format as shader
-//! tools and drivers read it, **inferred**, not observed from Windows. The
+//! tools and drivers read it. Windows' `D3DReflect` reads what its compiler makes the
+//! same way (native run D42, D1506). The
 //! instruction stream in SHDR/SHEX is the tokenized program format of the
 //! WDK's `d3d11TokenizedProgramFormat.hpp`. The `D3D11_*_DESC` structures
 //! are the SDK's.
@@ -147,8 +148,7 @@ crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// A type in RDEF: `D3D_SHADER_VARIABLE_CLASS`,
     /// `D3D_SHADER_VARIABLE_TYPE`, rows, columns, elements, member count,
-    /// member offset. Shader model 5 adds 16 bytes not read here and the
-    /// type's name offset, at 32 (RD11's type size, 36).
+    /// member offset.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RdefType {
@@ -159,6 +159,22 @@ crate::abi_struct! {
         pub elements: u16 = 8,
         pub members: u16 = 10,
         pub member_offset: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// What shader model 5 adds after [`RdefType`]: the offsets of the type an interface
+    /// is of and of a class's base, 0 for none; how many interfaces a class has, and the
+    /// offset of their types' offsets; the name's offset (native run D42, D1506).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RdefType5 {
+        pub sub_type: u32 = 0,
+        pub base_class: u32 = 4,
+        pub interface_count: u32 = 8,
+        pub interface_offset: u32 = 12,
+        pub name_offset: u32 = 16,
     }
 }
 
@@ -381,7 +397,8 @@ crate::abi_struct! {
         pub gs_max_output_vertex_count: u32 = 100,
         pub unknown1: u32 = 104,
         pub unknown2: u32 = 108,
-        pub unknown3: u32 = 112,
+        /// Whether a pixel shader runs for each sample (native run D42, D1506).
+        pub sample_frequency: u32 = 112,
     }
 }
 

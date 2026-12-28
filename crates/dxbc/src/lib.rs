@@ -15,7 +15,7 @@
 #![no_std]
 
 use nt_types::abi::{
-    DxbcChunk, DxbcHeader, Plain, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember, RdefType,
+    DxbcChunk, DxbcHeader, Plain, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember, RdefType, RdefType5,
     RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
 };
 
@@ -123,13 +123,26 @@ pub struct Variable {
     pub sm5: RdefVariable5,
 }
 
+/// What the sizes of shader model 5's structures begin with, in 5.0 and in 5.1
+/// (native run D42).
+const RD11: [FourCc; 2] = [*b"RD11", 0x2544_1313u32.to_le_bytes()];
+
+/// A type in RDEF, with what shader model 5 adds (zero before it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Type {
+    pub base: RdefType,
+    pub sm5: RdefType5,
+    /// Its name's container offset.
+    pub name: Option<u32>,
+}
+
 impl<'a> Rdef<'a> {
     pub fn new(c: &Container<'a>) -> Option<Self> {
         let chunk = c.chunk(b"RDEF")?;
         let header: RdefHeader = chunk.read(0)?;
         let rd11 = if header.major >= 5 {
             let r: Rd11 = chunk.read(u32::try_from(RdefHeader::SIZE).ok()?)?;
-            (&r.magic == b"RD11").then_some(r)
+            RD11.contains(&r.magic).then_some(r)
         } else {
             None
         };
@@ -138,6 +151,48 @@ impl<'a> Rdef<'a> {
 
     fn size(&self, f: impl Fn(&Rd11) -> u32, default: usize) -> u32 {
         self.rd11.as_ref().map_or(default as u32, f)
+    }
+
+    /// Whether what RDEF claims is in its chunk: the arrays of bindings, constant buffers
+    /// and variables, whose elements are at least the size this crate reads, and the names
+    /// of the first two. Windows' `D3DReflect` refuses a container with anything else
+    /// (native run D39, D1506). For a variable see [`variable_sound`](Self::variable_sound).
+    pub fn sound(&self) -> bool {
+        let named = |offset| self.chunk.string(offset).is_some();
+        let h = &self.header;
+        self.creator().is_some()
+            && self.holds::<RdefBinding>(h.binding_offset, h.binding_count, |r| r.binding_size)
+            && self.holds::<RdefConstantBuffer>(h.cb_offset, h.cb_count, |r| r.cb_size)
+            && (0..h.binding_count).all(|i| self.binding(i).is_some_and(|b| named(b.name_offset)))
+            && (0..h.cb_count).all(|i| {
+                self.constant_buffer(i).is_some_and(|b| {
+                    named(b.name_offset)
+                        && self.holds::<RdefVariable>(b.variable_offset, b.variable_count, |r| r.variable_size)
+                })
+            })
+    }
+
+    /// Whether `count` elements at `offset`, whose size RD11 has at `size`, are in the
+    /// chunk and have room for a `T`.
+    fn holds<T: Plain>(&self, offset: u32, count: u32, size: impl Fn(&Rd11) -> u32) -> bool {
+        let size = u64::from(self.size(size, T::SIZE));
+        let all = u64::from(count).checked_mul(size).and_then(|all| all.checked_add(u64::from(offset)));
+        count == 0 || size >= T::SIZE as u64 && all.is_some_and(|end| end <= self.chunk.data.len() as u64)
+    }
+
+    /// Whether `v`'s name, type and default are in the chunk.
+    pub fn variable_sound(&self, v: &Variable) -> bool {
+        let b = &v.base;
+        self.chunk.string(b.name_offset).is_some()
+            && b.type_offset != 0
+            && self.type_at(b.type_offset).is_some()
+            && (b.default_offset as usize) < self.chunk.data.len()
+    }
+
+    /// Member `i` of `t`, when its name and its type are in the chunk.
+    pub fn sound_member(&self, t: &RdefType, i: u32) -> Option<RdefMember> {
+        let m = self.member(t, i)?;
+        (self.chunk.string(m.name_offset).is_some() && self.type_at(m.type_offset).is_some()).then_some(m)
     }
 
     /// RD11's interface slot count (0 before shader model 5).
@@ -181,18 +236,22 @@ impl<'a> Rdef<'a> {
         Some(Variable { base, sm5 })
     }
 
-    /// The type at `offset`, and its name's container offset (shader
-    /// model 5 types carry one; `None` otherwise).
-    pub fn type_at(&self, offset: u32) -> Option<(RdefType, Option<u32>)> {
-        let t: RdefType = self.chunk.read(offset)?;
-        let size = self.size(|r| r.type_size, RdefType::SIZE);
-        // The name offset is the type description's last u32.
-        let name = (size as usize >= RdefType::SIZE + 4)
-            .then(|| self.chunk.read::<u32>(offset + size - 4))
-            .flatten()
-            .filter(|&n| n != 0)
-            .and_then(|n| self.chunk.string(n));
-        Some((t, name))
+    /// The type at `offset`.
+    pub fn type_at(&self, offset: u32) -> Option<Type> {
+        let base = self.chunk.read(offset)?;
+        let after = offset.checked_add(RdefType::SIZE as u32)?;
+        let has_more = self.size(|r| r.type_size, 0) as usize >= RdefType::SIZE + RdefType5::SIZE;
+        let sm5 = if has_more { self.chunk.read(after)? } else { RdefType5::default() };
+        let name = Some(sm5.name_offset).filter(|&n| n != 0).and_then(|n| self.chunk.string(n));
+        Some(Type { base, sm5, name })
+    }
+
+    /// The offset of the type of interface `i` of the class `t`.
+    pub fn interface(&self, t: &Type, i: u32) -> Option<u32> {
+        if i >= t.sm5.interface_count {
+            return None;
+        }
+        self.chunk.read(t.sm5.interface_offset.checked_add(i.checked_mul(4)?)?)
     }
 
     pub fn member(&self, t: &RdefType, i: u32) -> Option<RdefMember> {
@@ -290,6 +349,29 @@ impl<'a> Signature<'a> {
     }
 }
 
+/// The `D3D_NAME` of an output of a pixel shader, which its container does not have:
+/// Windows goes by the semantic name (native runs D42 and D43).
+pub fn pixel_output(name: &[u8]) -> u32 {
+    const NAMES: [(&[u8], u32); 6] = [
+        (b"SV_Target", 64),
+        (b"SV_Depth", 65),
+        (b"SV_Coverage", 66),
+        (b"SV_DepthGreaterEqual", 67),
+        (b"SV_DepthLessEqual", 68),
+        (b"SV_StencilRef", 69),
+    ];
+    NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map_or(0, |&(_, value)| value)
+}
+
+/// The feature level 9 that a shader was compiled for as well: `Aon9` has a shader of
+/// Direct3D 9 at the offset in its fourth word, which begins with its version, 2.0 for
+/// `D3D_FEATURE_LEVEL_9_1` and 2.1 for `9_3` (native run D42).
+pub fn level_9(c: &Container<'_>) -> Option<u32> {
+    let chunk = c.chunk(b"Aon9")?;
+    let version: u32 = chunk.read(chunk.read(12)?)?;
+    Some(if version & 0xFFFF > 0x200 { 0x9300 } else { 0x9100 })
+}
+
 /// STAT, zero when the container has none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stat {
@@ -302,16 +384,13 @@ pub fn stat(c: &Container<'_>) -> Stat {
     Stat { sm4: chunk.read(0).unwrap_or_default(), sm5: chunk.read(StatChunk::SIZE as u32).unwrap_or_default() }
 }
 
-/// `D3D10_SB_OPCODE_CUSTOMDATA`, `D3D10_SB_OPCODE_DCL_INPUT_PS`,
-/// `D3D10_SB_OPCODE_DCL_INPUT_PS_SIV`, `D3D11_SB_OPCODE_DCL_THREAD_GROUP`
-/// (WDK).
+/// `D3D10_SB_OPCODE_CUSTOMDATA`, `D3D10_SB_OPCODE_DCL_GLOBAL_FLAGS`,
+/// `D3D11_SB_OPCODE_DCL_THREAD_GROUP` (WDK).
 const OPCODE_CUSTOMDATA: u32 = 35;
-const OPCODE_DCL_INPUT_PS: u32 = 98;
-const OPCODE_DCL_INPUT_PS_SIV: u32 = 99;
+const OPCODE_DCL_GLOBAL_FLAGS: u32 = 106;
 const OPCODE_DCL_THREAD_GROUP: u32 = 155;
-/// `D3D10_SB_INTERPOLATION_LINEAR_SAMPLE` and
-/// `D3D10_SB_INTERPOLATION_LINEAR_NOPERSPECTIVE_SAMPLE`.
-const INTERPOLATION_SAMPLE: [u32; 2] = [6, 7];
+/// `D3D11_SB_GLOBAL_FLAG_FORCE_EARLY_DEPTH_STENCIL`.
+const FORCE_EARLY_DEPTH_STENCIL: u32 = 1 << 13;
 
 /// What the instruction stream (SHEX or SHDR) declares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -321,11 +400,15 @@ pub struct Code {
     pub version: u32,
     /// `dcl_thread_group`'s x, y, z.
     pub thread_group: Option<[u32; 3]>,
-    /// A pixel shader input interpolated per sample.
-    pub sample_frequency: bool,
+    /// `[earlydepthstencil]`.
+    pub early_depth_stencil: bool,
 }
 
 impl Code {
+    /// Is it a pixel shader?
+    pub fn is_pixel(&self) -> bool {
+        self.version >> 16 == 0
+    }
     pub fn major(&self) -> u32 {
         (self.version >> 4) & 0xF
     }
@@ -355,9 +438,7 @@ pub fn code(c: &Container<'_>) -> Option<Code> {
                     out.thread_group = Some([x, y, z]);
                 }
             }
-            OPCODE_DCL_INPUT_PS | OPCODE_DCL_INPUT_PS_SIV if INTERPOLATION_SAMPLE.contains(&((token >> 11) & 0xF)) => {
-                out.sample_frequency = true;
-            }
+            OPCODE_DCL_GLOBAL_FLAGS => out.early_depth_stencil = token & FORCE_EARLY_DEPTH_STENCIL != 0,
             _ => {}
         }
         if len == 0 {

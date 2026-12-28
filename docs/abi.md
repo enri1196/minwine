@@ -7841,3 +7841,13 @@ This replaces what "msvcrt's descriptor table (M11, D1230)" says of two things:
 - **`__badioinfo`** has 0x80 (text) in `osfile`.
 
 `_fmode` is 0 until the program writes it, which means text.
+
+## user32's core (D1499)
+
+- **FORWARD** is `[thread, number, record*]`. The number, `HOOK_FORWARD`'s (`0x7FFF_000C`) wParam, is one that only
+  user32 knows, not the address of the caller's block, as "Window hooks" has it: the thread that waits for a low-level
+  hook may have gone on when it is served.
+- Private message **`0x7FFF_0010`** (`private::STYLE`): user32 changes a style of a window in the window's thread.
+  `wParam` is `GWL_STYLE` or `GWL_EXSTYLE`, `lParam` the new style; the answer is the one before.
+- A message number above `0x1FFFF` that a program gives is refused before it reaches the bridge.
+- `DESTROY_DONE` is asked for each child, before the parent gets its WM_NCDESTROY.

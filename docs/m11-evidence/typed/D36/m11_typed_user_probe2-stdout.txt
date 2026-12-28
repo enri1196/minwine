@@ -1,0 +1,695 @@
+-- send: settext
+send: settext: CRASHED (e0001234 in KERNELBASE.dll)
+send: settext: FAIL
+-- SetWindowTextW
+e0001234, the DPI context stays: 1, blocks lost: no
+SetWindowTextW: ok
+-- SetWindowTextA
+e0001234, the DPI context stays: 1, blocks lost: no
+SetWindowTextA: ok
+-- send: gettext
+send: gettext: CRASHED (e0001234 in KERNELBASE.dll)
+send: gettext: FAIL
+-- GetWindowTextW
+00000000, the DPI context stays: 1, blocks lost: no
+GetWindowTextW: ok
+-- DestroyWindow
+DestroyWindow: CRASHED (e0001234 in KERNELBASE.dll)
+DestroyWindow: FAIL
+-- CreateWindow
+CreateWindow: CRASHED (e0001234 in KERNELBASE.dll)
+CreateWindow: FAIL
+-- a hook
+a hook: CRASHED (e0001234 in KERNELBASE.dll)
+a hook: FAIL
+-- LB_ADDSTRING
+LB_ADDSTRING: CRASHED (e0001234 in KERNELBASE.dll)
+LB_ADDSTRING: FAIL
+-- EnumWindows
+e0001234, the DPI context stays: 1, blocks lost: yes
+EnumWindows: ok
+-- EnumChildWindows
+e0001234, the DPI context stays: 1, blocks lost: yes
+EnumChildWindows: ok
+-- EnumThreadWindows
+e0001234, the DPI context stays: 1, blocks lost: yes
+EnumThreadWindows: ok
+-- EnumProps
+e0001234, the DPI context stays: 1, blocks lost: yes
+EnumProps: ok
+-- EnumPropsA
+e0001234, the DPI context stays: 1, blocks lost: yes
+EnumPropsA: ok
+-- bad WM_SETTEXT
+00000000, the DPI context stays: 1, blocks lost: no
+bad WM_SETTEXT: ok
+-- bad SetWindowTextW
+00000000, the DPI context stays: 1, blocks lost: no
+bad SetWindowTextW: ok
+-- bad SetWindowTextA
+00000000, the DPI context stays: 1, blocks lost: no
+bad SetWindowTextA: ok
+-- bad title
+c0000005, the DPI context stays: 1, blocks lost: yes
+bad title: ok
+-- bad WM_GETTEXT
+00000000, the DPI context stays: 1, blocks lost: no
+bad WM_GETTEXT: ok
+-- bad GetWindowTextW
+00000000, the DPI context stays: 1, blocks lost: no
+bad GetWindowTextW: ok
+-- bad GetClassNameA
+00000000, the DPI context stays: 1, blocks lost: no
+bad GetClassNameA: ok
+-- bad FindWindowA
+c0000005, the DPI context stays: 1, blocks lost: yes
+bad FindWindowA: ok
+-- bad RegisterClassA
+c0000005, the DPI context stays: 1, blocks lost: no
+bad RegisterClassA: ok
+-- bad reason
+00000000, the DPI context stays: 1, blocks lost: no
+bad reason: ok
+-- bad GetPropA
+00000000, the DPI context stays: 1, blocks lost: no
+bad GetPropA: ok
+-- bad process id
+c0000005, the DPI context stays: 1, blocks lost: no
+bad process id: ok
+-- bad LB_ADDSTRING
+00000000, the DPI context stays: 1, blocks lost: no
+bad LB_ADDSTRING: ok
+-- bad CREATESTRUCT
+00000000, the DPI context stays: 1, blocks lost: no
+bad CREATESTRUCT: ok
+-- bad GetMessage
+bad GetMessage: FAIL (it hangs)
+bad GetMessage: FAIL
+-- bad DispatchMessage
+c0000005, the DPI context stays: 1, blocks lost: no
+bad DispatchMessage: ok
+-- bad GetClassInfoExA
+00000000, the DPI context stays: 1, blocks lost: no
+bad GetClassInfoExA: ok
+-- bad SendMessageTimeout
+c0000005, the DPI context stays: 1, blocks lost: no
+bad SendMessageTimeout: ok
+-- sizes
+a-of-w 32767: size 32767 -> 4
+w-of-a 32767: size 65534 -> 4
+CallWindowProcA 32767: size 32767 -> 4
+nowhere 32767: -> 0
+a-of-w 32768: size 32768 -> 4
+w-of-a 32768: size 65536 -> 4
+CallWindowProcA 32768: size 32768 -> 4
+nowhere 32768: -> 0
+a-of-w 65532: size 65532 -> 4
+w-of-a 65532: size 131064 -> 4
+CallWindowProcA 65532: size 65532 -> 4
+nowhere 65532: -> 0
+a-of-w 65533: size 65533 -> 4
+w-of-a 65533: size 131066 -> 4
+CallWindowProcA 65533: size 65533 -> 4
+nowhere 65533: -> 0
+a-of-w 65534: size 65534 -> 4
+w-of-a 65534: size 131068 -> 4
+CallWindowProcA 65534: size 65534 -> 4
+nowhere 65534: -> 0
+a-of-w 65535: size 65535 -> 4
+w-of-a 65535: size 131070 -> 4
+CallWindowProcA 65535: size 65535 -> 4
+nowhere 65535: -> 0
+a-of-w 65536: size 65536 -> 4
+w-of-a 65536: size 131072 -> 4
+CallWindowProcA 65536: size 65536 -> 4
+nowhere 65536: -> 0
+sizes: ok
+-- lengths
+4: A of W: length text 5 = 4
+4: W of A: length text 5 = 4
+4: W of W: length = 4
+4: CallWindowProcA of W: length text 5 = 4
+4: CallWindowProcW of A: length text 5 = 4
+4: GetWindowTextLengthA of W: length text 5 = 4
+4: GetWindowTextLengthW of A: length text 5 = 4
+4: GetWindowTextLengthA of A: length = 4
+0: A of W: length = 0
+0: W of A: length = 0
+0: W of W: length = 0
+0: CallWindowProcA of W: length = 0
+0: CallWindowProcW of A: length = 0
+0: GetWindowTextLengthA of W: length = 0
+0: GetWindowTextLengthW of A: length = 0
+0: GetWindowTextLengthA of A: length = 0
+1: A of W: length text 2 = 1
+1: W of A: length text 2 = 1
+1: W of W: length = 1
+1: CallWindowProcA of W: length text 2 = 1
+1: CallWindowProcW of A: length text 2 = 1
+1: GetWindowTextLengthA of W: length text 2 = 1
+1: GetWindowTextLengthW of A: length text 2 = 1
+1: GetWindowTextLengthA of A: length = 1
+100: A of W: length text 101 = 4
+100: W of A: length text 101 = 4
+100: W of W: length = 100
+100: CallWindowProcA of W: length text 101 = 4
+100: CallWindowProcW of A: length text 101 = 4
+100: GetWindowTextLengthA of W: length text 101 = 4
+100: GetWindowTextLengthW of A: length text 101 = 4
+100: GetWindowTextLengthA of A: length = 100
+70000: A of W: length text 70001 = 4
+70000: W of A: length text 70001 = 4
+70000: W of W: length = 70000
+70000: CallWindowProcA of W: length text 70001 = 4
+70000: CallWindowProcW of A: length text 70001 = 4
+70000: GetWindowTextLengthA of W: length text 70001 = 4
+70000: GetWindowTextLengthW of A: length text 70001 = 4
+70000: GetWindowTextLengthA of A: length = 70000
+-1: A of W: length = -1
+-1: W of A: length = -1
+-1: W of W: length = -1
+-1: CallWindowProcA of W: length = -1
+-1: CallWindowProcW of A: length = -1
+-1: GetWindowTextLengthA of W: length = -1
+-1: GetWindowTextLengthW of A: length = -1
+-1: GetWindowTextLengthA of A: length = -1
+lengths: ok
+-- destroyed-always
+2: 5 levels at most 5: 1/1400, there 0
+2: 25 levels at most 25: 1/1400, there 0
+2: 31 levels at most 45: 1/1400, there 0
+82: 5 levels at most 5: 1/1400, there 0
+82: 25 levels at most 25: 1/1400, there 0
+82: 31 levels at most 45: 1/1400, there 0
+10: 0 levels at most 5: 1/0, there 0
+10: 0 levels at most 25: 1/0, there 0
+10: 0 levels at most 45: 1/0, there 0
+destroyed-always: ok
+-- shown-late
+top 2: pos 0/87 visible 0 show 0/87 visible 0 post 1/5 prop 1/5 enable 0/5 style 1/5 parent 1/0 -> 1 there 0
+top 82: pos 0/87 visible 0 show 0/87 visible 0 post 1/5 prop 1/5 enable 0/5 style 1/5 parent 0/87 -> 1 there 0
+child 2: pos 0/87 visible 0 show 0/87 visible 0 post 1/5 prop 1/5 enable 0/5 style 1/6 parent 1/0 -> 1 there 0
+child 82: pos 0/87 visible 0 show 0/87 visible 0 post 1/5 prop 1/5 enable 0/5 style 1/6 parent 0/87 -> 1 there 0
+shown-late: ok
+-- last-errors
+kind 0, 0: made 1/5 destroyed 1/0
+kind 0, 81: made 1/77 destroyed 1/0
+kind 0, 83: made 1/77 destroyed 1/0
+kind 0, 1: made 1/77 destroyed 1/0
+kind 0, 5: made 1/77 destroyed 1/0
+kind 0, 3: made 1/77 destroyed 1/0
+kind 0, 18: made 1/5 destroyed 1/0
+kind 0, 47: made 1/5 destroyed 1/0
+kind 0, 2: made 1/5 destroyed 1/77
+kind 0, 82: made 1/5 destroyed 1/77
+kind 1, 0: made 1/0 destroyed 1/0
+kind 1, 81: made 1/0 destroyed 1/0
+kind 1, 83: made 1/0 destroyed 1/0
+kind 1, 1: made 1/0 destroyed 1/0
+kind 1, 5: made 1/77 destroyed 1/0
+kind 1, 3: made 1/77 destroyed 1/0
+kind 1, 18: made 1/0 destroyed 1/0
+kind 1, 47: made 1/77 destroyed 1/0
+kind 1, 2: made 1/0 destroyed 1/77
+kind 1, 82: made 1/0 destroyed 1/77
+kind 2, 0: made 1/5 destroyed 1/5
+kind 2, 81: made 1/77 destroyed 1/5
+kind 2, 83: made 1/77 destroyed 1/5
+kind 2, 1: made 1/77 destroyed 1/5
+kind 2, 5: made 1/77 destroyed 1/5
+kind 2, 3: made 1/77 destroyed 1/5
+kind 2, 18: made 1/77 destroyed 1/77
+kind 2, 47: made 1/5 destroyed 1/5
+kind 2, 2: made 1/5 destroyed 1/77
+kind 2, 82: made 1/5 destroyed 1/77
+SetWindowTextW(main_one, L"x"): 77
+SetWindowTextA(main_one, "x"): 77
+SendMessageW(main_one, WM_APP, 0, 0): 77
+SendMessageW(main_one, WM_USER, 0, 0): 5
+ShowWindow(main_one, SW_SHOWNA): 0
+EnableWindow(main_one, FALSE): 5
+SetWindowLongW(main_one, GWL_STYLE, WS_POPUP): 5
+SetWindowLongW(main_one, GWLP_USERDATA, 7): 5
+GetWindowLongW(main_one, GWLP_USERDATA): 5
+FindWindowW(L"no such class", NULL): 5
+FindWindowW(L"probe", NULL): 5
+GetPropW(main_one, L"no such"): 2
+SetPropW(main_one, L"such", (HANDLE)1): 5
+RemovePropW(main_one, L"such"): 5
+RemovePropW(main_one, L"such"): 2
+IsWindow(NULL): 5
+UpdateWindow(main_one): 5
+last-errors: ok
+-- more-numbers
+1ffff own: got 1ffff callback 1/5 answer 10 post-a 1/5 got 1ffff send-a 9/5 got 1ffff call 9/5 got 1ffff dispatch 9/5 default 0/5 got 1ffff
+1ffff thread: callback 1/5 got 1ffff answer 10 post-a 1/5 got 1ffff got 1ffff send-a 9/5 got 1ffff call 9/5 got 1ffff dispatch 9/5 default 0/5
+20000 own: callback 0/87 answer 0 post-a 0/87 send-a 0/87 got 20000 call 9/5 dispatch 0/87 default 0/5
+20000 thread: callback 0/87 answer 0 post-a 0/87 send-a 0/87 got 20000 call 9/5 dispatch 0/87 default 0/5
+more-numbers: ok
+-- next-hook
+another thread, 0: second(200 extra 0, own copy 0) next 0 sent 1/77
+another thread, 1: second(8000 extra 0, own copy 0) next 0 sent 1/77
+another thread, 2: second(200 extra 0, own copy 0) next 5 sent 1/77
+the same thread, 0: second(200 extra 4711, own copy 0) second(200 extra 0, own copy 0) next 0 sent 1/77
+the same thread, 1: second(8000 extra 4711, own copy 0) second(8000 extra 0, own copy 0) next 0 sent 1/77
+the same thread, 2: second(200 extra 4711, own copy 0) next 5 sent 1/77
+next-hook: ok
+-- always-late
+input 1: sent 1/1460, waited less than the hook: heard 1
+input 2: sent 1/1460, waited less than the hook: heard 2
+input 3: sent 1/1460, waited less than the hook: heard 3
+input 4: sent 1/1460, waited less than the hook: heard 4
+input 5: sent 1/1460, waited less than the hook: heard 5
+input 6: sent 1/1460, waited less than the hook: heard 6
+input 7: sent 1/1460, waited less than the hook: heard 7
+input 8: sent 1/1460, waited less than the hook: heard 8
+input 9: sent 1/1460, waited less than the hook: heard 9
+input 10: sent 1/1460, waited less than the hook: heard 10
+input 11: sent 1/1460, waited less than the hook: heard 11
+input 12: sent 1/1460, waited less than the hook: heard 12
+input 13: sent 1/1460, waited less than the hook: heard 13
+input 14: sent 1/1460, waited less than the hook: heard 14
+always-late: ok
+-- events-nested
+out of context, 0: | | two(1 1) one(1 1) two(1 3) one(1 3)
+out of context, 1: | | two(1 1) one(1 1 -two 1) one(1 3)
+out of context, 2: | | two(1 1) one(1 1 -one 1) two(1 3)
+out of context, 3: | | two(1 1) one(1 1) two(1 3) one(1 3)
+out of context, 4: | | two(1 1) one(1 1) two(1 3) one(1 3) two(2 2) one(2 2)
+in context, 0: two(1 1) one(1 1) | two(1 3) one(1 3) |
+in context, 1: two(1 1) one(1 1 -two 1) | one(1 3) |
+in context, 2: two(1 1) one(1 1 -one 1) | two(1 3) |
+in context, 3: two(1 1) one(1 1) | new(1 3) two(1 3) one(1 3) |
+in context, 4: two(1 1) one(1 1 two(2 2) one(2 2)) | two(1 3) one(1 3) |
+SetWinEventHook(1, 2, NULL, NULL, 0, 0, 0): 0/1427
+SetWinEventHook(2, 1, NULL, we_second, 0, 0, 0): 0/1426
+SetWinEventHook(1, 2, NULL, we_second, 0, 0, WINEVENT_INCONTEXT): 0/1428
+SetWinEventHook(1, 2, NULL, we_second, 0, 0, 8): 1/5
+SetWinEventHook(1, 2, (HMODULE)closed(), we_second, 0, 0, WINEVENT_INCONTEXT): 0/126
+SetWinEventHook(1, 2, NULL, we_second, 3, 0, 0): 1/5
+SetWinEventHook(1, 2, NULL, we_second, 0, 3, 0): 0/1444
+UnhookWinEvent(NULL): 0/6
+UnhookWindowsHookEx(NULL): 0/1404
+SetWindowsHookExW(WH_CBT, NULL, NULL, GetCurrentThreadId()): 0/1427
+SetWindowsHookExW(99, hook_throws, NULL, GetCurrentThreadId()): 0/1426
+SetWindowsHookExW(WH_CBT, hook_throws, NULL, 3): 0/87
+event 0: 5
+event 80000000: 5
+no window: 1400
+UnhookWindowsHook(WH_CBT, hook_throws): 0/1431
+events-nested: ok
+-- more-styles
+top -16 0: 84000000/5 now 4000000 ex 0
+child -16 0: 40000000/6 now 0 ex 0
+top -16 80000000: 4000000/5 now 84000000 ex 0
+child -16 80000000: 0/6 now 80000000 ex 0
+top -16 40000000: 84000000/5 now 44000000 ex 0
+child -16 40000000: 80000000/6 now 40000000 ex 0
+top -16 c0000000: 44000000/5 now c4000000 ex 0
+child -16 c0000000: 40000000/6 now c0000000 ex 0
+top -16 c00000: c4000000/0 now 4c00000 ex 100
+child -16 c00000: c0000000/0 now c00000 ex 100
+top -16 400000: 4c00000/5 now 4400000 ex 100
+child -16 400000: c00000/5 now 400000 ex 100
+top -16 40000: 4400000/5 now 4040000 ex 100
+child -16 40000: 400000/5 now 40000 ex 100
+top -16 800000: 4040000/5 now 4800000 ex 0
+child -16 800000: 40000/5 now 800000 ex 0
+top -16 10c00000: 4800000/5 now 14c00000 ex 100
+child -16 10c00000: 800000/5 now 10c00000 ex 100
+top -16 2000000: 14c00000/5 now 6000000 ex 0
+child -16 2000000: 10c00000/5 now 2000000 ex 0
+top -20 0: 100/5 now 4c00000 ex 100
+child -20 0: 0/5 now 40000000 ex 0
+top -20 200: 100/5 now 4c00000 ex 300
+child -20 200: 0/5 now 40000000 ex 200
+top -20 100: 300/5 now 4c00000 ex 100
+child -20 100: 200/5 now 40000000 ex 0
+top -20 8: 100/5 now 4c00000 ex 100
+child -20 8: 0/5 now 40000000 ex 0
+top -20 80: 100/5 now 4c00000 ex 180
+child -20 80: 0/5 now 40000000 ex 80
+top -20 1: 180/5 now 4c00000 ex 101
+child -20 1: 80/5 now 40000000 ex 101
+top -20 80000: 101/5 now 4c00000 ex 80100
+child -20 80000: 0/5 now 40000000 ex 101
+top -99 1: 0/1413 now 4c00000 ex 80100
+top 0 1: 0/1413 now 4c00000 ex 80100
+top 2 1: 0/1413 now 4c00000 ex 80100
+a thread that sleeps, -16: 1/5, waited until it woke
+a thread that sleeps, -20: 0/5, waited until it woke
+a thread that sleeps, -21: 0/5, waited no
+a thread that sleeps, -12: 0/1401, waited no
+a thread that sleeps, -4: 1/5, waited no
+more-styles: ok
+-- no-window
+- NULL
+DestroyWindow(asked): 0/1400
+ShowWindow(asked, SW_SHOW): 0/1400
+CloseWindow(asked): 0/1400
+OpenIcon(asked): 0/1400
+AnimateWindow(asked, 0, 0): 0/5
+SetWindowTextW(asked, L"x"): 1/1400
+EnableWindow(asked, TRUE): 0/1400
+SetWindowLongW(asked, GWL_STYLE, 0): 0/1400
+SetParent(asked, NULL): 0/1400
+EndTask(asked, FALSE, FALSE): 0/6
+SendMessageW(asked, WM_NULL, 0, 0): 0/1400
+PostMessageW(asked, WM_NULL, 0, 0): 1/5
+SetWindowPos(asked, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE): 0/1400
+MoveWindow(asked, 0, 0, 1, 1, FALSE): 0/1400
+BringWindowToTop(asked): 0/1400
+FlashWindow(asked, TRUE): 0/87
+SetWindowContextHelpId(asked, 1): 0/1400
+ShutdownBlockReasonDestroy(asked): 0/1400
+SetPropW(asked, L"p", (HANDLE)1): 0/1400
+RemovePropW(asked, L"p"): 0/2
+ShowOwnedPopups(asked, TRUE): 0/1400
+DrawMenuBar(asked): 0/1400
+BeginPaint(asked, &b.ps): 0/1400
+EndPaint(asked, &b.ps): 0/1400
+ValidateRect(asked, NULL): 1/5
+UpdateWindow(asked): 0/1400
+SetForegroundWindow(asked): 0/1400
+SetTimer(asked, 1, 100000, NULL): 1/5
+KillTimer(asked, 1): 0/5
+SetWindowRgn(asked, NULL, FALSE): 0/1400
+SetLayeredWindowAttributes(asked, 0, 0, LWA_ALPHA): 0/1400
+CallWindowProcW(DefWindowProcW, asked, WM_USER, 0, 0): 0/1400
+DefWindowProcW(asked, WM_NCHITTEST, 0, 0): 0/1400
+RegisterShellHookWindow(asked): 0/1400
+DeregisterShellHookWindow(asked): 0/1400
+EnumPropsW(asked, each_prop): 1/1400
+IsWindow(asked): 0/5
+IsWindowVisible(asked): 0/1400
+IsWindowEnabled(asked): 0/1400
+IsWindowUnicode(asked): 0/1400
+IsIconic(asked): 0/1400
+IsZoomed(asked): 0/1400
+IsHungAppWindow(asked): 0/1400
+GetWindowThreadProcessId(asked, b.d): 0/1400
+GetParent(asked): 0/1400
+GetWindow(asked, GW_OWNER): 0/1400
+GetWindow(asked, GW_CHILD): 0/1400
+GetAncestor(asked, GA_ROOT): 0/1400
+GetTopWindow(asked): 1/5
+GetWindowTextW(asked, b.w, 20): 0/1400
+GetWindowTextLengthW(asked): 0/1400
+InternalGetWindowText(asked, b.w, 20): 0/1400
+GetClassNameW(asked, b.w, 20): 0/1400
+RealGetWindowClassW(asked, b.w, 20): 0/1400
+GetWindowLongW(asked, GWL_STYLE): 0/1400
+GetClassLongW(asked, GCL_STYLE): 0/1400
+GetWindowWord(asked, 0): 0/1400
+GetWindowWord(asked, -12): 0/1400
+GetClassWord(asked, GCW_ATOM): 0/1400
+GetClassWord(asked, -8): 0/1400
+GetWindowRect(asked, &b.r): 0/1400
+GetClientRect(asked, &b.r): 0/1400
+(b.p.length = sizeof b.p, GetWindowPlacement(asked, &b.p)): 0/1400
+(b.i.cbSize = sizeof b.i, GetWindowInfo(asked, &b.i)): 0/1400
+(b.t.cbSize = sizeof b.t, GetTitleBarInfo(asked, &b.t)): 0/1400
+(b.s.cbSize = sizeof b.s, b.s.fMask = SIF_ALL, GetScrollInfo(asked, SB_VERT, &b.s)): 0/1400
+ClientToScreen(asked, &b.pt): 0/1400
+GetWindowModuleFileNameW(asked, b.w, 100): 0/1400
+GetWindowModuleFileNameA(asked, (char *)b.w, 100): 0/1400
+GetPropW(asked, L"p"): 0/1400
+GetWindowContextHelpId(asked): 0/1400
+ShutdownBlockReasonQuery(asked, b.w, &(DWORD){20}): 0/1400
+GetMenu(asked): 0/1400
+GetSystemMenu(asked, FALSE): 0/1400
+GetDC(asked) ? ReleaseDC(asked, GetDC(asked)) : 0: 1/5
+GetWindowRgn(asked, NULL): 0/5
+GetUpdateRect(asked, NULL, FALSE): 0/1400
+GetWindowDpiAwarenessContext(asked): 0/1400
+GetDpiForWindow(asked): 0/87
+IsChild(asked, asked): 0/1400
+GetDlgItem(asked, 1): 0/1400
+GetDlgCtrlID(asked): 0/1400
+GetLastActivePopup(asked): 0/1400
+GetLayeredWindowAttributes(asked, NULL, NULL, NULL): 0/1400
+MonitorFromWindow(asked, 0): 0/5
+LogicalToPhysicalPoint(asked, &b.pt): 0/1400
+FindWindowExW(asked, NULL, L"no such", NULL): 0/5
+FindWindowExW(NULL, asked, L"no such", NULL): 0/5
+- a number
+DestroyWindow(asked): 0/1400
+ShowWindow(asked, SW_SHOW): 0/1400
+CloseWindow(asked): 0/1400
+OpenIcon(asked): 0/1400
+AnimateWindow(asked, 0, 0): 0/5
+SetWindowTextW(asked, L"x"): 1/1400
+EnableWindow(asked, TRUE): 0/1400
+SetWindowLongW(asked, GWL_STYLE, 0): 0/1400
+SetParent(asked, NULL): 0/1400
+EndTask(asked, FALSE, FALSE): 0/6
+SendMessageW(asked, WM_NULL, 0, 0): 0/1400
+PostMessageW(asked, WM_NULL, 0, 0): 0/1400
+SetWindowPos(asked, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE): 0/1400
+MoveWindow(asked, 0, 0, 1, 1, FALSE): 0/1400
+BringWindowToTop(asked): 0/1400
+FlashWindow(asked, TRUE): 0/87
+SetWindowContextHelpId(asked, 1): 0/1400
+ShutdownBlockReasonDestroy(asked): 0/1400
+SetPropW(asked, L"p", (HANDLE)1): 0/1400
+RemovePropW(asked, L"p"): 0/2
+ShowOwnedPopups(asked, TRUE): 0/1400
+DrawMenuBar(asked): 0/1400
+BeginPaint(asked, &b.ps): 0/1400
+EndPaint(asked, &b.ps): 0/1400
+ValidateRect(asked, NULL): 0/1400
+UpdateWindow(asked): 0/1400
+SetForegroundWindow(asked): 0/1400
+SetTimer(asked, 1, 100000, NULL): 0/1400
+KillTimer(asked, 1): 0/1400
+SetWindowRgn(asked, NULL, FALSE): 0/1400
+SetLayeredWindowAttributes(asked, 0, 0, LWA_ALPHA): 0/1400
+CallWindowProcW(DefWindowProcW, asked, WM_USER, 0, 0): 0/1400
+DefWindowProcW(asked, WM_NCHITTEST, 0, 0): 0/1400
+RegisterShellHookWindow(asked): 0/1400
+DeregisterShellHookWindow(asked): 0/1400
+EnumPropsW(asked, each_prop): 1/1400
+IsWindow(asked): 0/5
+IsWindowVisible(asked): 0/1400
+IsWindowEnabled(asked): 0/1400
+IsWindowUnicode(asked): 0/1400
+IsIconic(asked): 0/1400
+IsZoomed(asked): 0/1400
+IsHungAppWindow(asked): 0/1400
+GetWindowThreadProcessId(asked, b.d): 0/1400
+GetParent(asked): 0/1400
+GetWindow(asked, GW_OWNER): 0/1400
+GetWindow(asked, GW_CHILD): 0/1400
+GetAncestor(asked, GA_ROOT): 0/1400
+GetTopWindow(asked): 0/1400
+GetWindowTextW(asked, b.w, 20): 0/1400
+GetWindowTextLengthW(asked): 0/1400
+InternalGetWindowText(asked, b.w, 20): 0/1400
+GetClassNameW(asked, b.w, 20): 0/1400
+RealGetWindowClassW(asked, b.w, 20): 0/1400
+GetWindowLongW(asked, GWL_STYLE): 0/1400
+GetClassLongW(asked, GCL_STYLE): 0/1400
+GetWindowWord(asked, 0): 0/1400
+GetWindowWord(asked, -12): 0/1400
+GetClassWord(asked, GCW_ATOM): 0/1400
+GetClassWord(asked, -8): 0/1400
+GetWindowRect(asked, &b.r): 0/1400
+GetClientRect(asked, &b.r): 0/1400
+(b.p.length = sizeof b.p, GetWindowPlacement(asked, &b.p)): 0/1400
+(b.i.cbSize = sizeof b.i, GetWindowInfo(asked, &b.i)): 0/1400
+(b.t.cbSize = sizeof b.t, GetTitleBarInfo(asked, &b.t)): 0/1400
+(b.s.cbSize = sizeof b.s, b.s.fMask = SIF_ALL, GetScrollInfo(asked, SB_VERT, &b.s)): 0/1400
+ClientToScreen(asked, &b.pt): 0/1400
+GetWindowModuleFileNameW(asked, b.w, 100): 0/1400
+GetWindowModuleFileNameA(asked, (char *)b.w, 100): 0/1400
+GetPropW(asked, L"p"): 0/1400
+GetWindowContextHelpId(asked): 0/1400
+ShutdownBlockReasonQuery(asked, b.w, &(DWORD){20}): 0/1400
+GetMenu(asked): 0/1400
+GetSystemMenu(asked, FALSE): 0/1400
+GetDC(asked) ? ReleaseDC(asked, GetDC(asked)) : 0: 0/1400
+GetWindowRgn(asked, NULL): 0/5
+GetUpdateRect(asked, NULL, FALSE): 0/1400
+GetWindowDpiAwarenessContext(asked): 0/1400
+GetDpiForWindow(asked): 0/87
+IsChild(asked, asked): 0/1400
+GetDlgItem(asked, 1): 0/1400
+GetDlgCtrlID(asked): 0/1400
+GetLastActivePopup(asked): 0/1400
+GetLayeredWindowAttributes(asked, NULL, NULL, NULL): 0/1400
+MonitorFromWindow(asked, 0): 0/1400
+LogicalToPhysicalPoint(asked, &b.pt): 0/1400
+FindWindowExW(asked, NULL, L"no such", NULL): 0/1400
+FindWindowExW(NULL, asked, L"no such", NULL): 0/1400
+- a destroyed one
+DestroyWindow(asked): 0/1400
+ShowWindow(asked, SW_SHOW): 0/1400
+CloseWindow(asked): 0/1400
+OpenIcon(asked): 0/1400
+AnimateWindow(asked, 0, 0): 0/5
+SetWindowTextW(asked, L"x"): 1/1400
+EnableWindow(asked, TRUE): 0/1400
+SetWindowLongW(asked, GWL_STYLE, 0): 0/1400
+SetParent(asked, NULL): 0/1400
+EndTask(asked, FALSE, FALSE): 0/6
+SendMessageW(asked, WM_NULL, 0, 0): 0/1400
+PostMessageW(asked, WM_NULL, 0, 0): 0/1400
+SetWindowPos(asked, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE): 0/1400
+MoveWindow(asked, 0, 0, 1, 1, FALSE): 0/1400
+BringWindowToTop(asked): 0/1400
+FlashWindow(asked, TRUE): 0/87
+SetWindowContextHelpId(asked, 1): 0/1400
+ShutdownBlockReasonDestroy(asked): 0/1400
+SetPropW(asked, L"p", (HANDLE)1): 0/1400
+RemovePropW(asked, L"p"): 0/2
+ShowOwnedPopups(asked, TRUE): 0/1400
+DrawMenuBar(asked): 0/1400
+BeginPaint(asked, &b.ps): 0/1400
+EndPaint(asked, &b.ps): 0/1400
+ValidateRect(asked, NULL): 0/1400
+UpdateWindow(asked): 0/1400
+SetForegroundWindow(asked): 0/1400
+SetTimer(asked, 1, 100000, NULL): 0/1400
+KillTimer(asked, 1): 0/1400
+SetWindowRgn(asked, NULL, FALSE): 0/1400
+SetLayeredWindowAttributes(asked, 0, 0, LWA_ALPHA): 0/1400
+CallWindowProcW(DefWindowProcW, asked, WM_USER, 0, 0): 0/1400
+DefWindowProcW(asked, WM_NCHITTEST, 0, 0): 0/1400
+RegisterShellHookWindow(asked): 0/1400
+DeregisterShellHookWindow(asked): 0/1400
+EnumPropsW(asked, each_prop): 1/1400
+IsWindow(asked): 0/5
+IsWindowVisible(asked): 0/1400
+IsWindowEnabled(asked): 0/1400
+IsWindowUnicode(asked): 0/1400
+IsIconic(asked): 0/1400
+IsZoomed(asked): 0/1400
+IsHungAppWindow(asked): 0/1400
+GetWindowThreadProcessId(asked, b.d): 0/1400
+GetParent(asked): 0/1400
+GetWindow(asked, GW_OWNER): 0/1400
+GetWindow(asked, GW_CHILD): 0/1400
+GetAncestor(asked, GA_ROOT): 0/1400
+GetTopWindow(asked): 0/1400
+GetWindowTextW(asked, b.w, 20): 0/1400
+GetWindowTextLengthW(asked): 0/1400
+InternalGetWindowText(asked, b.w, 20): 0/1400
+GetClassNameW(asked, b.w, 20): 0/1400
+RealGetWindowClassW(asked, b.w, 20): 0/1400
+GetWindowLongW(asked, GWL_STYLE): 0/1400
+GetClassLongW(asked, GCL_STYLE): 0/1400
+GetWindowWord(asked, 0): 0/1400
+GetWindowWord(asked, -12): 0/1400
+GetClassWord(asked, GCW_ATOM): 0/1400
+GetClassWord(asked, -8): 0/1400
+GetWindowRect(asked, &b.r): 0/1400
+GetClientRect(asked, &b.r): 0/1400
+(b.p.length = sizeof b.p, GetWindowPlacement(asked, &b.p)): 0/1400
+(b.i.cbSize = sizeof b.i, GetWindowInfo(asked, &b.i)): 0/1400
+(b.t.cbSize = sizeof b.t, GetTitleBarInfo(asked, &b.t)): 0/1400
+(b.s.cbSize = sizeof b.s, b.s.fMask = SIF_ALL, GetScrollInfo(asked, SB_VERT, &b.s)): 0/1400
+ClientToScreen(asked, &b.pt): 0/1400
+GetWindowModuleFileNameW(asked, b.w, 100): 0/1400
+GetWindowModuleFileNameA(asked, (char *)b.w, 100): 0/1400
+GetPropW(asked, L"p"): 0/1400
+GetWindowContextHelpId(asked): 0/1400
+ShutdownBlockReasonQuery(asked, b.w, &(DWORD){20}): 0/1400
+GetMenu(asked): 0/1400
+GetSystemMenu(asked, FALSE): 0/1400
+GetDC(asked) ? ReleaseDC(asked, GetDC(asked)) : 0: 0/1400
+GetWindowRgn(asked, NULL): 0/5
+GetUpdateRect(asked, NULL, FALSE): 0/1400
+GetWindowDpiAwarenessContext(asked): 0/1400
+GetDpiForWindow(asked): 0/87
+IsChild(asked, asked): 0/1400
+GetDlgItem(asked, 1): 0/1400
+GetDlgCtrlID(asked): 0/1400
+GetLastActivePopup(asked): 0/1400
+GetLayeredWindowAttributes(asked, NULL, NULL, NULL): 0/1400
+MonitorFromWindow(asked, 0): 0/1400
+LogicalToPhysicalPoint(asked, &b.pt): 0/1400
+FindWindowExW(asked, NULL, L"no such", NULL): 0/1400
+FindWindowExW(NULL, asked, L"no such", NULL): 0/1400
+- the desktop
+IsWindow(asked): 1/5
+IsWindowVisible(asked): 1/5
+IsWindowEnabled(asked): 1/5
+IsWindowUnicode(asked): 1/5
+IsIconic(asked): 0/5
+IsZoomed(asked): 0/5
+IsHungAppWindow(asked): 0/5
+GetWindowThreadProcessId(asked, b.d): 1/5
+GetParent(asked): 0/5
+GetWindow(asked, GW_OWNER): 0/5
+GetWindow(asked, GW_CHILD): 1/5
+GetAncestor(asked, GA_ROOT): 0/5
+GetTopWindow(asked): 1/5
+GetWindowTextW(asked, b.w, 20): 0/5
+GetWindowTextLengthW(asked): 0/5
+InternalGetWindowText(asked, b.w, 20): 0/5
+GetClassNameW(asked, b.w, 20): 1/5
+RealGetWindowClassW(asked, b.w, 20): 1/5
+GetWindowLongW(asked, GWL_STYLE): 1/5
+GetClassLongW(asked, GCL_STYLE): 1/5
+GetWindowWord(asked, 0): 0/5
+GetWindowWord(asked, -12): 0/1413
+GetClassWord(asked, GCW_ATOM): 1/5
+GetClassWord(asked, -8): 0/1413
+GetWindowRect(asked, &b.r): 1/5
+GetClientRect(asked, &b.r): 1/5
+(b.p.length = sizeof b.p, GetWindowPlacement(asked, &b.p)): 1/5
+(b.i.cbSize = sizeof b.i, GetWindowInfo(asked, &b.i)): 1/5
+(b.t.cbSize = sizeof b.t, GetTitleBarInfo(asked, &b.t)): 1/5
+(b.s.cbSize = sizeof b.s, b.s.fMask = SIF_ALL, GetScrollInfo(asked, SB_VERT, &b.s)): 0/1447
+ClientToScreen(asked, &b.pt): 1/5
+GetWindowModuleFileNameW(asked, b.w, 100): 0/126
+GetWindowModuleFileNameA(asked, (char *)b.w, 100): 0/126
+GetPropW(asked, L"p"): 0/2
+GetWindowContextHelpId(asked): 0/5
+ShutdownBlockReasonQuery(asked, b.w, &(DWORD){20}): 0/87
+GetMenu(asked): 0/5
+GetSystemMenu(asked, FALSE): 0/5
+GetDC(asked) ? ReleaseDC(asked, GetDC(asked)) : 0: 1/5
+GetWindowRgn(asked, NULL): 0/5
+GetUpdateRect(asked, NULL, FALSE): 0/5
+GetWindowDpiAwarenessContext(asked): 1/5
+GetDpiForWindow(asked): 1/5
+IsChild(asked, asked): 0/5
+GetDlgItem(asked, 1): 0/1421
+GetDlgCtrlID(asked): 0/5
+GetLastActivePopup(asked): 1/5
+GetLayeredWindowAttributes(asked, NULL, NULL, NULL): 0/87
+MonitorFromWindow(asked, 0): 1/5
+LogicalToPhysicalPoint(asked, &b.pt): 1/5
+FindWindowExW(asked, NULL, L"no such", NULL): 0/5
+FindWindowExW(NULL, asked, L"no such", NULL): 0/5
+internal text, 0 units: 0/0
+internal text, -1 units: 0/0
+GetGUIThreadInfo(0, &g): 0/87
+GetGUIThreadInfo(3, &g): 0/87
+GetGUIThreadInfo(GetCurrentThreadId(), &g): 1/5
+GetGUIThreadInfo(0, &g): 1/5
+GetGUIThreadInfo(id, &g): 0/87
+PostThreadMessageW(id, WM_APP, 0, 0): 0/1444
+GetWindowWord(main_one, 0): 0/1413
+GetWindowWord(main_one, -6): 0/1413
+GetWindowWord(main_one, -8): 0/1413
+GetWindowWord(main_one, -12): 0/1413
+GetWindowWord(main_one, 100): 0/1413
+SetWindowWord(main_one, 0, 1): 0/1413
+SetWindowWord(main_one, -12, 1): 0/1413
+SetClassWord(main_one, 0, 1): 0/1413
+SetClassWord(main_one, -32, 1): 0/1413
+GetClassWord(main_one, -26): 0/1413
+GetClassNameW(main_one, b.w, 0): 0/122
+GetClassNameW(main_one, b.w, -1): 0/998
+GetClassNameA(main_one, (char *)b.w, 0): 0/5
+RealGetWindowClassW(main_one, b.w, 0): 0/122
+GetClassInfoExW(NULL, L"no such", (WNDCLASSEXW *)&b): 0/1411
+GetClassInfoExW(NULL, L"BUTTON", NULL): 0/998
+UnregisterClassW(L"no such", NULL): 0/1411
+UnregisterClassW(L"probe", GetModuleHandleW(NULL)): 0/1412
+PrintWindow(main_one, NULL, 0): 1/6
+PrintWindow(main_one, NULL, 0x100): 0/87
+no-window: ok
+failures: 7

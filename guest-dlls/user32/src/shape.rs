@@ -2,7 +2,7 @@
 //! D443): the host keeps the state (bridge operation SHAPE); user32 sends
 //! SetWindowRgn's WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED.
 
-use crate::{call, call_e, ptr};
+use crate::old::{call, call_e, ptr};
 use nt_types::window::{self as op, LayeredAttributes, shape as sel};
 use nt_types::{Ptr, SPtr};
 
@@ -72,7 +72,7 @@ pub extern "system" fn SetWindowRgn(hwnd: SPtr, hrgn: SPtr, redraw: u32) -> i32 
         | SWP_NOACTIVATE
         | SWP_FRAMECHANGED
         | if redraw != 0 { 0 } else { SWP_NOREDRAW };
-    crate::geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, flags, 0);
+    crate::old::geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, flags, 0);
     1
 }
 

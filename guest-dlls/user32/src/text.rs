@@ -1,8 +1,8 @@
 //! Character, OEM, wsprintf and string-table helpers (M9 Task 26, D365's
 //! cheap helpers, D371, D387): run r3's `help-*` lines.
 
-use crate::imports as k;
-use crate::ptr::{self, GuestPtr};
+use crate::old::imports as k;
+use crate::old::ptr::{self, GuestPtr};
 use nt_types::Ptr;
 
 const CP_ACP: u32 = 0;
@@ -175,7 +175,7 @@ fn case_a(p: u64, n: usize, upper: bool) {
     if n == 0 {
         return;
     }
-    if let (Some(w), Some(o)) = (crate::proc::buf(2 * n as u64), crate::proc::buf(n as u64)) {
+    if let (Some(w), Some(o)) = (crate::old::proc::buf(2 * n as u64), crate::old::proc::buf(n as u64)) {
         let units = k::MultiByteToWideChar(CP_ACP, 0, p, n as i32, w.addr(), n as i32);
         for i in 0..units.max(0) as usize {
             let a = GuestPtr::<u16>::new(w.addr()).add(i);
@@ -261,7 +261,7 @@ pub extern "system" fn IsCharLowerW(c: u32) -> u32 {
 /// A byte's character in the ANSI code page: the IsChar*A forms are the W
 /// ones' answers for it (D1314).
 fn props_a(c: i8) -> (bool, bool, bool, bool) {
-    props(crate::proc::byte_to_w(c as u8))
+    props(crate::old::proc::byte_to_w(c as u8))
 }
 
 #[unsafe(no_mangle)]
@@ -291,12 +291,12 @@ fn recode(src: u64, n: usize, dst: u64, from: u32, to: u32) -> bool {
     if n == 0 {
         return true;
     }
-    let Some(w) = crate::proc::buf(2 * n as u64) else { return false };
+    let Some(w) = crate::old::proc::buf(2 * n as u64) else { return false };
     let units = k::MultiByteToWideChar(from, 0, src, n as i32, w.addr(), n as i32);
     if units <= 0 {
         return false;
     }
-    let Some(o) = crate::proc::buf(n as u64) else { return false };
+    let Some(o) = crate::old::proc::buf(n as u64) else { return false };
     let bytes = k::WideCharToMultiByte(to, 0, w.addr(), units, o.addr(), n as i32, 0, 0);
     if bytes <= 0 {
         return false;
@@ -588,7 +588,7 @@ pub extern "system" fn LoadStringA(module: Ptr, id: u32, buf: Ptr, max: i32) -> 
         return 0;
     }
     // Converted whole, then cut to the buffer.
-    let Some(t) = crate::proc::buf(2 * u64::from(n)) else {
+    let Some(t) = crate::old::proc::buf(2 * u64::from(n)) else {
         ptr::set_last_error(8);
         return 0;
     };

@@ -37,7 +37,7 @@
 typedef HRESULT(WINAPI *Reflect)(const void *, SIZE_T, REFIID, void **);
 
 static const GUID iid_reflection = {0x8d536ca1, 0x0cca, 0x4956, {0xa8, 0x37, 0x78, 0x69, 0x63, 0x75, 0x55, 0x84}};
-static const GUID iid_other = {0x5a58797d, 0xa72c, 0x478d, {0x8b, 0xa2, 0xef, 0xc6, 0xb0, 0xef, 0xe8, 0x8e}};
+static const GUID iid_unknown = {0, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
 
 static int failures;
 
@@ -327,12 +327,14 @@ int main(void) {
     check_cs(reflect);
     void *out = (void *)1;
     uint8_t junk[64] = {0};
-    expect_hr("invalid.container", reflect(junk, sizeof junk, &iid_reflection, &out), E_FAIL);
-    expect_u("invalid.container.out-null", out == NULL, 1);
+    // What Windows answers (native run D39, D1506): D3DERR_INVALIDCALL, and the place is
+    // left as it is.
+    expect_hr("invalid.container", reflect(junk, sizeof junk, &iid_reflection, &out), (HRESULT)0x8876086C);
+    expect_u("invalid.container.out-kept", out == (void *)1, 1);
     uint32_t size = build_vs();
-    expect_hr("invalid.null-out", reflect(vs, size, &iid_reflection, NULL), E_INVALIDARG);
-    out = (void *)1;
-    expect_hr("invalid.interface", reflect(vs, size, &iid_other, &out), E_NOINTERFACE);
+    expect_hr("invalid.null-out", reflect(vs, size, &iid_reflection, NULL), E_FAIL);
+    expect_hr("invalid.interface", reflect(vs, size, &iid_unknown, &out), E_INVALIDARG);
+    expect_u("invalid.interface.out-kept", out == (void *)1, 1);
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

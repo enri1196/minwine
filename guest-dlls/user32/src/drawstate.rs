@@ -2,10 +2,10 @@
 //! at a point as it is, disabled (embossed), dithered, or in one brush. The
 //! last three work on the image as a one-bit mask (`mask.rs`).
 
-use crate::call_e;
-use crate::draw::{DrawTextW, GetSysColorBrush};
-use crate::mask::Canvas;
-use crate::ptr;
+use crate::old::call_e;
+use crate::old::draw::{DrawTextW, GetSysColorBrush};
+use crate::old::mask::Canvas;
+use crate::old::ptr;
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::SPtr;
@@ -84,7 +84,7 @@ fn text_at(hdc: u64, text: u64, n: i32, x: i32, y: i32, cx: i32, cy: i32, format
 /// An icon's own size, from its colour or mask bitmap.
 pub(crate) fn icon_size(icon: u64) -> Option<(i32, i32)> {
     let mut i = IconInfo::default();
-    if crate::cursor::GetIconInfo(nt_types::narrow(icon), nt_types::narrow(ptr::addr_of(&mut i))) == 0 {
+    if crate::old::cursor::GetIconInfo(nt_types::narrow(icon), nt_types::narrow(ptr::addr_of(&mut i))) == 0 {
         return None;
     }
     let i = ptr::GuestPtr::of(&mut i);
@@ -94,7 +94,7 @@ pub(crate) fn icon_size(icon: u64) -> Option<(i32, i32)> {
     let size = if color != 0 { bitmap_size(color) } else { bitmap_size(mask).map(|(w, h)| (w, h / 2)) };
     for b in [color, mask] {
         if b != 0 {
-            crate::mask::delete(b);
+            crate::old::mask::delete(b);
         }
     }
     size
@@ -123,7 +123,7 @@ impl Image {
         }
         match self.ty {
             DST_ICON => {
-                crate::cursor::DrawIconEx(
+                crate::old::cursor::DrawIconEx(
                     nt_types::narrow(hdc),
                     x,
                     y,
@@ -206,7 +206,7 @@ fn draw_state(
         };
         image.units = data;
         if ansi {
-            let Some((b, n)) = crate::tabbed::counted_a_to_w(data, image.n) else {
+            let Some((b, n)) = crate::old::tabbed::counted_a_to_w(data, image.n) else {
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
             (image.units, image.n) = (b.addr(), n);
@@ -272,7 +272,7 @@ fn with_effect(image: &Image, hdc: u64, brush: u64, (x, y): (i32, i32), effect: 
                 return false;
             }
             let ok = m.dither() && m.stamp(hdc, x, y, brush);
-            crate::mask::delete(brush);
+            crate::old::mask::delete(brush);
             ok
         }
     }

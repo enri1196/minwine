@@ -14,7 +14,8 @@
 mod imports;
 
 use gpu_driver::{HardwareId, Text, names};
-use guest_common::ptr::addr_of;
+use guest_common::handle::{HKey, Handle};
+use guest_common::ptr::{GuestPtr, addr_of, start_of_mut};
 use nt_types::abi::{BuffPtr, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
 
 use imports as k;
@@ -52,19 +53,20 @@ pub struct Adapter {
     pub software_version: Text<64>,
 }
 
-struct Key(u64);
+/// An open key, closed when it goes.
+struct Key(HKey);
 
 impl Drop for Key {
     fn drop(&mut self) {
-        k::NtClose(self.0);
+        k::NtClose(self.0.object());
     }
 }
 
 fn open(name: &[u16]) -> Option<Key> {
     let mut us = UnicodeString::counted(BuffPtr::of(name), name.len());
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
-    let mut h = 0u64;
-    (k::NtOpenKey(addr_of(&mut h), KEY_READ, addr_of(&mut oa)) == 0).then_some(Key(h))
+    let mut key = HKey::NULL;
+    (k::NtOpenKey(GuestPtr::of(&mut key), KEY_READ, GuestPtr::of(&mut oa)) == 0).then_some(Key(key))
 }
 
 /// The value `name` of `key`: its type and data, copied into `buf`.
@@ -79,11 +81,11 @@ fn value<'a>(key: &Key, name: &str, buf: &'a mut [u8; 1024]) -> Option<(u32, &'a
     let mut got = 0u32;
     let st = k::NtQueryValueKey(
         key.0,
-        addr_of(&mut us),
+        GuestPtr::of(&mut us),
         KEY_VALUE_PARTIAL_INFORMATION,
-        buf.as_mut_ptr() as u64,
+        start_of_mut(buf),
         buf.len() as u32,
-        addr_of(&mut got),
+        GuestPtr::of(&mut got),
     );
     if st != 0 {
         return None;

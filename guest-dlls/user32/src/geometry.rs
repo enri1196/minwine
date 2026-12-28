@@ -5,10 +5,10 @@
 //! sends while a window moves, sizes, shows, minimizes or maximizes, in
 //! Windows' order (run r2 of `m9_dpi_probe`).
 
-use crate::imports::HeapBlock;
-use crate::ptr::{GuestPtr, GuestSlice};
-use crate::rect::Rc;
-use crate::{call, call_e, notify, proc, ptr};
+use crate::old::imports::HeapBlock;
+use crate::old::ptr::{GuestPtr, GuestSlice};
+use crate::old::rect::Rc;
+use crate::old::{call, call_e, notify, proc, ptr};
 use guest_common::field;
 use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlacement, WindowPos};
 use nt_types::window::{
@@ -384,7 +384,7 @@ fn change_display(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64, ansi: 
     if v == 0 && flags & 2 == 0 {
         // Serve the WM_DISPLAYCHANGE sends to this thread now.
         let mut msg = Msg::default();
-        crate::PeekMessageW(nt_types::narrow(ptr::addr_of(&mut msg)), 0, 0, 0, 0x0040_0000);
+        crate::old::PeekMessageW(nt_types::narrow(ptr::addr_of(&mut msg)), 0, 0, 0, 0x0040_0000);
     }
     v as i32
 }
@@ -528,7 +528,7 @@ impl Pos {
                 cy: i64::from(cy),
                 flags: u64::from(flags),
             };
-            let r = crate::SendMessageW(
+            let r = crate::old::SendMessageW(
                 nt_types::narrow(self.hwnd),
                 private::SETPOS,
                 0,
@@ -574,19 +574,19 @@ impl Pos {
         let wp = self.wp();
         self.committed = call(op::POS_COMMIT, &[wp.addr(), self.calc]);
         if self.committed & pos::CHANGED != 0 {
-            crate::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
+            crate::old::winevents::moved(self.hwnd, field!(wp, WindowPos.flags).read());
         }
     }
 
     /// The WM_NCPAINT and WM_ERASEBKGND due after [`apply`](Self::apply).
     fn paint(&mut self) {
         if self.committed & pos::ERASE != 0 {
-            crate::erase_now(self.hwnd);
+            crate::old::erase_now(self.hwnd);
         }
         // A child moved, shown or hidden: its parent's background now
         // (M9 Task 26, run r3 own-create-child-visible-trace: B.erase).
         if self.committed & pos::PARENT_ERASE != 0 {
-            crate::erase_now(crate::state::GetParent(nt_types::narrow(self.hwnd)));
+            crate::old::erase_now(crate::old::state::GetParent(nt_types::narrow(self.hwnd)));
         }
     }
 
@@ -611,7 +611,7 @@ fn set_window_pos_with(hwnd: u64, after: u64, place: [i32; 4], flags: u32, sourc
     let [x, y, cx, cy] = place;
     let tell = || {
         if minimized != 0 {
-            crate::winevents::raise(minimized, hwnd, we::objid::WINDOW);
+            crate::old::winevents::raise(minimized, hwnd, we::objid::WINDOW);
         }
     };
     let mut p = Pos::new(hwnd);
@@ -640,7 +640,7 @@ fn set_window_pos_with(hwnd: u64, after: u64, place: [i32; 4], flags: u32, sourc
                 p.apply();
             }
             tell();
-            crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
+            crate::old::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
             if changes {
                 p.paint();
                 p.changed();
@@ -649,7 +649,7 @@ fn set_window_pos_with(hwnd: u64, after: u64, place: [i32; 4], flags: u32, sourc
                 // act-minimize-active-trace); one that was minimized already
                 // stays active (D1206).
                 if now_flags & (SWP_HIDEWINDOW | SWP_STATECHANGED) != 0 {
-                    crate::focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 1);
+                    crate::old::focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 1);
                 }
             }
             1
@@ -682,7 +682,7 @@ pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
     }
     let size_first = bits & 512 != 0;
     if size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(
+        crate::old::SendMessageW(
             nt_types::narrow(hwnd),
             WM_SIZE,
             nt_types::narrow(r.size_wparam),
@@ -690,10 +690,10 @@ pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
         );
     }
     if bits & pos::MOVE != 0 {
-        crate::SendMessageW(nt_types::narrow(hwnd), WM_MOVE, 0, nt_types::narrow(r.move_lparam));
+        crate::old::SendMessageW(nt_types::narrow(hwnd), WM_MOVE, 0, nt_types::narrow(r.move_lparam));
     }
     if !size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(
+        crate::old::SendMessageW(
             nt_types::narrow(hwnd),
             WM_SIZE,
             nt_types::narrow(r.size_wparam),
@@ -750,7 +750,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
         owned_hide(hwnd);
     }
     if bits & show::SETPOS != 0 && minimizing {
-        crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
+        crate::old::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
     }
     if bits & show::SETPOS != 0 {
         let src = source | pos::FROM_SHOW;
@@ -767,7 +767,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     // own-restore-owner-trace, act-restore-trace).
     if bits & show::QUERYOPEN != 0 && bits & show::SETPOS != 0 {
         owned_show(hwnd);
-        crate::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
+        crate::old::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
     }
     old as u32
 }
@@ -778,13 +778,13 @@ const SW_PARENTOPENING: u64 = 3;
 /// The visible windows `hwnd` owns hide with it (D366).
 pub(crate) fn owned_hide(hwnd: u64) {
     use nt_types::window::relation as rel;
-    let Some((_b, list)) = crate::listed(hwnd, rel::OWNED) else { return };
+    let Some((_b, list)) = crate::old::listed(hwnd, rel::OWNED) else { return };
     for o in list.iter() {
-        if crate::state::IsWindowVisible(nt_types::narrow(o)) == 0 {
+        if crate::old::state::IsWindowVisible(nt_types::narrow(o)) == 0 {
             continue;
         }
-        crate::kernel_send(o, WM_SHOWWINDOW, 0, SW_PARENTCLOSING);
-        crate::kernel_send(o, WM_SHOWWINDOW, 0, 0);
+        crate::old::kernel_send(o, WM_SHOWWINDOW, 0, SW_PARENTCLOSING);
+        crate::old::kernel_send(o, WM_SHOWWINDOW, 0, 0);
         set_window_pos(o, 0, 0, 0, 0, 0, 0x97, 0);
         call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 1]);
     }
@@ -793,14 +793,14 @@ pub(crate) fn owned_hide(hwnd: u64) {
 /// The windows its minimize hid show again (D366).
 pub(crate) fn owned_show(hwnd: u64) {
     use nt_types::window::relation as rel;
-    let Some((_b, list)) = crate::listed(hwnd, rel::OWNED) else { return };
+    let Some((_b, list)) = crate::old::listed(hwnd, rel::OWNED) else { return };
     for o in list.iter() {
         if call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 2]).0 == 0 {
             continue;
         }
         call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 0]);
-        crate::kernel_send(o, WM_SHOWWINDOW, 1, SW_PARENTOPENING);
-        crate::kernel_send(o, WM_SHOWWINDOW, 1, 0);
+        crate::old::kernel_send(o, WM_SHOWWINDOW, 1, SW_PARENTOPENING);
+        crate::old::kernel_send(o, WM_SHOWWINDOW, 1, 0);
         set_window_pos(o, 0, 0, 0, 0, 0, 0x57, 0);
     }
 }
@@ -914,7 +914,7 @@ fn dwp_entries(p: GuestPtr<DeferBlock>, n: usize) -> GuestSlice<DeferEntry> {
 fn dwp_alloc(cap: u64) -> u64 {
     let cap = cap.max(1);
     let size = size_of::<DeferBlock>() as u64 + size_of::<DeferEntry>() as u64 * cap;
-    let Some(b) = crate::proc::buf(size) else { return 0 };
+    let Some(b) = crate::old::proc::buf(size) else { return 0 };
     let p = GuestPtr::<DeferBlock>::new(b.addr());
     field!(p, DeferBlock.magic).write(DWP_MAGIC);
     field!(p, DeferBlock.count).write(0);
@@ -1083,21 +1083,21 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             };
             u64::from(show_window(hwnd, cmd, pos::FROM_COMPOSITOR))
         }
-        private::FOREGROUND => crate::focus::native_foreground(hwnd),
+        private::FOREGROUND => crate::old::focus::native_foreground(hwnd),
         private::CLIP_RENDER => {
-            crate::clipboard::native_render(hwnd, wp as u32);
+            crate::old::clipboard::native_render(hwnd, wp as u32);
             0
         }
         private::PLAN => {
-            crate::focus::send_steps(wp);
+            crate::old::focus::send_steps(wp);
             0
         }
         private::POWER => {
-            crate::devnotify::tell_setting(hwnd, wp);
+            crate::old::devnotify::tell_setting(hwnd, wp);
             0
         }
         private::IME => {
-            crate::keyboard::send_compositions();
+            crate::old::keyboard::send_compositions();
             0
         }
         private::SETPOS => {

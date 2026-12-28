@@ -5,8 +5,8 @@
 //! see first goes on when that hook has answered, so the caller serves
 //! sent messages until then, as Windows' SendInput does for a hook of the
 //! calling thread.
-use crate::ptr::{self, GuestPtr};
-use crate::{MsgWaitForMultipleObjects, PeekMessageW, call_e};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::{MsgWaitForMultipleObjects, PeekMessageW, call_e};
 use nt_types::Ptr;
 use nt_types::abi::{InputKeyboard, InputMouse, Msg};
 use nt_types::window::{self as op, InjectedInput, mouse as sel};

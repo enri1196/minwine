@@ -1,7 +1,7 @@
 //! The rectangle helpers (M9 Task 26, D365's cheap helpers, D387): run r3's
 //! `help-*` lines. A NULL rectangle answers FALSE with no error.
 
-use crate::ptr::GuestPtr;
+use crate::old::ptr::GuestPtr;
 use nt_types::Ptr;
 use nt_types::abi::Rect;
 

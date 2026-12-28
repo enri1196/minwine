@@ -126,6 +126,8 @@ unsafe impl Pod for VersionsInfo {}
 unsafe impl Pod for VersionsInfoX2 {}
 // SAFETY: as above.
 unsafe impl Pod for DisplayDeviceA {}
+// SAFETY: `repr(transparent)` over a pointer-sized number.
+unsafe impl Pod for crate::context::AdlContext {}
 
 /// An `AdlString` holding `s`, cut to leave its NUL.
 pub fn adl_string(s: &[u8]) -> AdlString {

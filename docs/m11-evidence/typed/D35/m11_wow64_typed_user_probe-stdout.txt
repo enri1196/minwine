@@ -1,0 +1,300 @@
+-- create-and-go
+nccreate: [81: destroyed 1] -> NULL, error 1400, none
+nccalcsize: [83: destroyed 1] -> NULL, error 1400, none
+create: [1: destroyed 1] -> NULL, error 1400, none
+size: [5: destroyed 1] -> NULL, error 77, none
+move: [3: destroyed 1] -> NULL, error 77, none
+showwindow: [18: destroyed 1] -> NULL, error 77, none
+poschanging: -> a handle, error 5, a window
+poschanged: -> a handle, error 5, a window
+parentnotify: [parent: destroyed 1] -> NULL, error 77, none
+top nccreate: [81: destroyed 1] -> NULL, error 1400, none
+top nccalcsize: [83: destroyed 1] -> NULL, error 1400, none
+top create: [1: destroyed 1] -> NULL, error 1400, none
+top size: [5: destroyed 1] -> NULL, error 77, none
+top move: [3: destroyed 1] -> NULL, error 77, none
+top showwindow: [18: destroyed 1] -> NULL, error 77, none
+top poschanging: [46: destroyed 1] -> NULL, error 1400, none
+top poschanged: [47: destroyed 1] -> NULL, error 1400, none
+create-and-go: ok
+-- create-changed
+visible hidden, change 1: cs-at-create 100 40000000 -> style 40000000 width 100
+visible hidden, change 2: cs-at-create 100 50000000 -> style 40000000 width 100
+visible hidden, change 3: cs-at-create 100 40000000 -> style 50000000 width 100
+visible hidden, change 4: show 0 cs-at-create 100 40000000 -> style 50000000 width 100
+visible shown, change 1: show 0 cs-at-create 100 50000000 show 1 -> style 50000000 width 100
+visible shown, change 2: show 0 cs-at-create 100 40000000 show 1 -> style 50000000 width 100
+visible shown, change 3: show 0 cs-at-create 100 50000000 -> style 50000000 width 100
+visible shown, change 4: show 0 cs-at-create 100 50000000 -> style 50000000 width 100
+border hidden, change 1: show 0 cs-at-create 100 40000000 -> style 40000000 width 100
+border hidden, change 2: cs-at-create 100 40800000 -> style 40000000 width 100
+border hidden, change 3: cs-at-create 100 40000000 -> style 40800000 width 100
+border hidden, change 4: cs-at-create 100 40000000 -> style 40800000 width 100
+border shown, change 1: cs-at-create 100 50000000 show 1 -> style 50000000 width 100
+border shown, change 2: show 0 cs-at-create 100 50800000 show 1 -> style 50000000 width 100
+border shown, change 3: show 0 cs-at-create 100 50000000 show 1 -> style 50800000 width 100
+border shown, change 4: show 0 cs-at-create 100 50000000 show 1 -> style 50800000 width 100
+create-changed: ok
+-- create-refused
+minus-one: 1 2 82 -> NULL, error 0, none
+minus-one-kept: 1 [kept] -> NULL, error 0, none
+the window is there: 1
+destroy-kept: [kept] 0 error 0 there 1
+create-refused: ok
+-- destroy-oddly
+again-in-destroy: M.destroy M.destroy K.destroy K.ncdestroy M.ncdestroy(again 1 0) -> 1 error 1400, main 0 kid 0 late 0
+again-in-ncdestroy: M.destroy K.destroy K.ncdestroy M.ncdestroy M.destroy M.ncdestroy(again 1 0) -> 1 error 1400, main 0 kid 0 late 0
+child-in-destroy: M.destroy(child 1 5) K.destroy L.destroy K.ncdestroy L.ncdestroy M.ncdestroy -> 1 error 5, main 0 kid 0 late 0
+owned-in-destroy: M.destroy(owned 1 5) K.destroy K.ncdestroy M.ncdestroy -> 1 error 5, main 0 kid 0 late 1
+kid-moved-away: M.destroy(moved 1 5) M.ncdestroy -> 1 error 5, main 0 kid 1 late 0
+kid-first: M.destroy K.destroy K.ncdestroy(kid 1) M.ncdestroy -> 1 error 5, main 0 kid 0 late 0
+shown-in-destroy: M.destroy(show 0, visible 0) K.destroy K.ncdestroy M.ncdestroy -> 1 error 5, main 0 kid 0 late 0
+child-in-ncdestroy: M.destroy K.destroy K.ncdestroy M.ncdestroy x.ncdestroy(child 0 87) -> 1 error 87, main 0 kid 0 late 0
+in-ncdestroy: M.destroy K.destroy K.ncdestroy M.ncdestroy(prop 1, window 1, text 4, parent 0) -> 1 error 5, main 0 kid 0 late 0
+destroy-oddly: ok
+-- numbers
+ffff own: got ffff send 9/5 got ffff notify 1/5 got ffff timeout 1/5/9 post 1/5 got ffff
+ffff thread: got ffff send 9/5 notify 1/5 got ffff got ffff timeout 1/5/9 post 1/5 got ffff
+10000 own: got 10000 send 9/5 got 10000 notify 1/5 got 10000 timeout 1/5/9 post 1/5 got 10000
+10000 thread: got 10000 send 9/5 notify 1/5 got 10000 got 10000 timeout 1/5/9 post 1/5 got 10000
+10400 own: got 10400 send 9/5 got 10400 notify 1/5 got 10400 timeout 1/5/9 post 1/5 got 10400
+10400 thread: got 10400 send 9/5 notify 1/5 got 10400 got 10400 timeout 1/5/9 post 1/5 got 10400
+1ffff own: got 1ffff send 9/5 got 1ffff notify 1/5 got 1ffff timeout 1/5/9 post 1/5 got 1ffff
+1ffff thread: got 1ffff send 9/5 notify 1/5 got 1ffff got 1ffff timeout 1/5/9 post 1/5 got 1ffff
+20000 own: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+20000 thread: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+7fff000c own: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+7fff000c thread: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+7fff000e own: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+7fff000e thread: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+80000400 own: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+80000400 thread: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+ffffffff own: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+ffffffff thread: send 0/87 notify 0/87 timeout 0/5/7 post 0/87
+post-thread 0/87
+peek 0 0
+numbers: ok
+-- texts
+a-of-w 0: size 0 -> 0 [zzzzz]
+w-of-a 0: size 0 -> 0 [z]
+a-of-w 1: size 1 -> 0 []
+w-of-a 1: size 2 -> 1 [t]
+a-of-w 3: size 3 -> 2 [te]
+w-of-a 3: size 6 -> 4 [tex]
+a-of-w 5: size 5 -> 4 [text]
+w-of-a 5: size 10 -> 4 [text]
+a-of-w 100: size 100 -> 4 [text]
+w-of-a 100: size 200 -> 4 [text]
+a-of-w 65536: -> 0 [zzzzz]
+w-of-a 65536: -> 0 [z]
+a-of-w 16777216: -> 0 [zzzzz]
+w-of-a 16777216: -> 0 [z]
+a-of-w 268435456: -> 0 [zzzzz]
+w-of-a 268435456: -> 0 [z]
+a-of-w 2147483647: -> 0 [zzzzz]
+w-of-a 2147483647: -> 0 [z]
+a-of-w 2147483648: -> 0 [zzzzz]
+w-of-a 2147483648: -> 0 [z]
+a-of-w 4294967295: -> 0 [zzzzz]
+w-of-a 4294967295: -> 0 [z]
+GetWindowTextA of W -1: -> 0 []
+GetWindowTextA of A -1: size 4294967295 -> 0 []
+GetWindowTextW of A -1: -> 0 []
+GetWindowTextA of W 2147483647: -> 0 []
+GetWindowTextA of A 2147483647: size 2147483647 -> 4 [text]
+GetWindowTextW of A 2147483647: -> 0 []
+GetWindowTextA of W -2147483648: -> 0 []
+GetWindowTextA of A -2147483648: size 2147483648 -> 4 [text]
+GetWindowTextW of A -2147483648: -> 0 []
+GetWindowTextA of W 268435456: -> 0 []
+GetWindowTextA of A 268435456: size 268435456 -> 4 [text]
+GetWindowTextW of A 268435456: -> 0 []
+answer 0: size 4 length 0 3 size 4 of w 3 0 size 20 text-w 0 [] size 10 text-a 0 []
+answer 2: size 4 length 2 3 size 4 of w 3 2 size 20 text-w 2 [ab] size 10 text-a 2 [ab]
+answer 3: size 4 length 3 3 size 4 of w 3 3 size 20 text-w 3 [abc] size 10 text-a 3 [abc]
+answer 4: size 4 length 4 3 size 4 of w 3 4 size 20 text-w 4 [abc] size 10 text-a 4 [abc]
+answer 5: size 4 length 4 3 size 4 of w 3 4 size 20 text-w 5 [abc] size 10 text-a 5 [abc]
+answer 100: size 4 length 4 3 size 4 of w 3 4 size 20 text-w 22 [abc] size 10 text-a 12 [abc]
+answer 100000: size 4 length 4 3 size 4 of w 3 4 size 20 text-w 22 [abc] size 10 text-a 12 [abc]
+answer -1: size 4 length -1 3 size 4 of w 3 -1 size 20 text-w 22 [abc] size 10 text-a 12 [abc]
+answer 2147483647: size 4 length 4 3 size 4 of w 3 4 size 20 text-w 22 [abc] size 10 text-a 12 [abc]
+texts: ok
+-- other-process
+text 0
+length 6 6
+count -1: A 0/5 [007a7a7a7a7a7a7a7a] W 6/5 [61 62 63 64 65 66 0 7a 7a ]
+count 0: A 0/5 [7a7a7a7a7a7a7a7a7a] W 0/5 [7a 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 1: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 2: A 1/5 [61007a7a7a7a7a7a7a] W 1/5 [61 0 7a 7a 7a 7a 7a 7a 7a ]
+count 3: A 2/5 [6162007a7a7a7a7a7a] W 2/5 [61 62 0 7a 7a 7a 7a 7a 7a ]
+count 6: A 5/5 [6162636465007a7a7a] W 5/5 [61 62 63 64 65 0 7a 7a 7a ]
+count 7: A 6/5 [616263646566007a7a] W 6/5 [61 62 63 64 65 66 0 7a 7a ]
+count 100: A 6/5 [616263646566007a7a] W 6/5 [61 62 63 64 65 66 0 7a 7a ]
+text 1
+length 0 0
+count -1: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 0: A 0/5 [7a7a7a7a7a7a7a7a7a] W 0/5 [7a 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 1: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 2: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 3: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 6: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 7: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 100: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+text 2
+length 4 4
+count -1: A 0/5 [007a7a7a7a7a7a7a7a] W 4/5 [20ac e4 3042 7a 0 7a 7a 7a 7a ]
+count 0: A 0/5 [7a7a7a7a7a7a7a7a7a] W 0/5 [7a 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 1: A 0/5 [007a7a7a7a7a7a7a7a] W 0/5 [0 7a 7a 7a 7a 7a 7a 7a 7a ]
+count 2: A 1/5 [80007a7a7a7a7a7a7a] W 1/5 [20ac 0 7a 7a 7a 7a 7a 7a 7a ]
+count 3: A 2/5 [80e4007a7a7a7a7a7a] W 2/5 [20ac e4 0 7a 7a 7a 7a 7a 7a ]
+count 6: A 4/5 [80e43f7a007a7a7a7a] W 4/5 [20ac e4 3042 7a 0 7a 7a 7a 7a ]
+count 7: A 4/5 [80e43f7a007a7a7a7a] W 4/5 [20ac e4 3042 7a 0 7a 7a 7a 7a ]
+count 100: A 4/5 [80e43f7a007a7a7a7a] W 4/5 [20ac e4 3042 7a 0 7a 7a 7a 7a ]
+other-process: ok
+-- text-moves
+set-a: 4 1, 9 1, another length: yes
+set-w: 4 1, 9 1, another length: no
+create-a: 4 1, 9 1, another length: yes
+create-w: 4 1, 9 1, another length: yes
+text-moves: ok
+-- class-filled
+class info survived
+class-filled: ok
+-- ended-thread
+out-of-context: set 1 heard 1 on-this 0 unhook-elsewhere 0/6 after its end 0 installed 0 unhook-after 0/6 lost 0
+in-context: set 1 heard 1 on-this 1 unhook-elsewhere 0/6 after its end 0 installed 0 unhook-after 0/6 lost 0
+ended-thread: ok
+-- events-lost
+500 events lost with their thread leave blocks: no
+500 events lost with their thread leave blocks: no
+events-lost: ok
+-- late-hook
+quick set 1
+it has the foreground 1
+after input 1 (1/1460): quick 1 slow 1
+after input 2 (1/77): quick 2 slow 2
+after input 3 (1/77): quick 3 slow 3
+the first call: next answered 0, waited a second or more 0
+the slow hook got the extra information 0; its structure is the same later: 1
+late-hook: ok
+-- message-hook
+mode 1 call 0: 0, message 12 7
+mode 1 call 1: 1, message 12 7
+mode 1 call 2: 0, message 12 7
+mode 1 call 3: 1, message 12 7
+mode 2 call 0: 1, message 0 3
+mode 2 call 1: 1, message 0 3
+mode 2 call 2: 1, message 0 3
+mode 2 call 3: 1, message 0 3
+mode 3 call 0: 1, message 102 20ac
+mode 3 call 1: 1, message 102 20ac
+mode 3 call 2: 1, message 102 80
+mode 3 call 3: 1, message 102 80
+message-hook: ok
+-- properties
+all: one=1 two=2 three=3 -> 6/5
+removed: one=1 two=2 three=3 -> 6/5
+added: one=1 two=2 three=3 -> 6/5
+destroyed: one=1 two=2 three=3 -> 6/1400
+changed: one=1 two=2 three=3 -> 6/5
+stopped: one=1 -> 0/5
+system's own: help 1 reason 1 -> -1
+none left: -> -1
+properties: ok
+-- reasons
+from another process: query 1/5 7 [reason] create 5/5 destroy 5/5 help 21 prop 8 set-prop 1/5
+create on 0: 1/5
+create on 1: 0/1400
+create on 2: 5/5
+create on 3: 0/87
+empty 1/5
+null 0/87
+200 windows with a reason leave blocks: no
+a reason read while it goes is another text: no
+reasons: ok
+-- styles
+own: changing(-16, 84000000 to 80000001, its thread, in-send 0) changed(-16, 84000000 to 84000001, its thread, in-send 0) -> 84000000/5 now 84000001
+of another thread: changing(-16, 84000000 to 80000001, its thread, in-send 1) changed(-16, 84000000 to 84000001, its thread, in-send 1) -> 84000000/5 now 84000001
+altered: changing(-16, 84000001 to 80000001, its thread, in-send 0) changed(-16, 84000001 to 84000041, its thread, in-send 0) -> 84000001/5 now 84000041
+set again meanwhile: changing(-16, 84000041 to 80000001, its thread, in-send 0) changing(-16, 84000041 to 80000080, its thread, in-send 0) changed(-16, 84000041 to 84000080, its thread, in-send 0) changed(-16, 84000041 to 84000001, its thread, in-send 0) -> 84000041/5 now 84000001
+destroyed meanwhile: changing(-16, 84000001 to 80000001, its thread, in-send 0) -> 84000001/1400 now 0
+procedure of another thread's window: 1/5
+userdata of another thread's window: 0/5
+timer of another thread's window: 1/5
+killed 1/5
+style from another process: -> 84000000/5 now 84000001
+exstyle 0/5
+userdata 0/5
+id 0/1401
+procedure 0/5
+read 84000001/5
+read procedure 0/5
+heard here: changing(-16, 84000000 to 80000001, its thread, in-send 1) changed(-16, 84000000 to 84000001, its thread, in-send 1) changing(-20, 0 to 80, its thread, in-send 1) changed(-20, 0 to 80, its thread, in-send 1)
+styles: ok
+-- enabling
+enabled, EnableWindow(0), 0: cancel enable(0) -> 0/5 enabled 0
+enabled, EnableWindow(0), 1: cancel cancel enable(0)[0] enable(0) -> 0/5 enabled 0
+enabled, EnableWindow(0), 2: cancel[0] enable(0) -> 0/5 enabled 0
+enabled, EnableWindow(0), 3: cancel -> 0/1400 enabled 0
+enabled, EnableWindow(0), 4: cancel enable(0) -> 0/5 enabled 0
+enabled, EnableWindow(1), 0: -> 0/5 enabled 1
+enabled, EnableWindow(1), 1: -> 0/5 enabled 1
+enabled, EnableWindow(1), 2: -> 0/5 enabled 1
+enabled, EnableWindow(1), 3: -> 0/5 enabled 1
+enabled, EnableWindow(1), 4: -> 0/5 enabled 1
+disabled, EnableWindow(0), 0: cancel -> 1/5 enabled 0
+disabled, EnableWindow(0), 1: cancel cancel[1] -> 1/5 enabled 0
+disabled, EnableWindow(0), 2: cancel enable(1)[1] -> 1/5 enabled 0
+disabled, EnableWindow(0), 3: cancel -> 1/1400 enabled 0
+disabled, EnableWindow(0), 4: cancel -> 1/5 enabled 0
+disabled, EnableWindow(1), 0: enable(1) -> 1/5 enabled 1
+disabled, EnableWindow(1), 1: enable(1) -> 1/5 enabled 1
+disabled, EnableWindow(1), 2: enable(1) -> 1/5 enabled 1
+disabled, EnableWindow(1), 3: enable(1) -> 1/5 enabled 1
+disabled, EnableWindow(1), 4: enable(1) -> 1/0 enabled 0
+enabling: ok
+-- painting
+0 in BeginPaint: -> 1/5 in-ps 1 type 3 erase 0 end 1/5
+0 in RedrawWindow: -> 1/5 there 1
+14 in BeginPaint: [14: destroyed 1] -> 1/1400 in-ps 1 type 0 erase 1 end 0/1400
+14 in RedrawWindow: [14: destroyed 1] -> 1/1400 there 0
+85 in BeginPaint: [85: destroyed 1] -> 1/1400 in-ps 1 type 0 erase 0 end 0/1400
+85 in RedrawWindow: [85: destroyed 1] -> 1/1400 there 0
+painting: ok
+-- exceptions
+send: e0001234, the DPI context stays: 1, blocks lost: no
+CallWindowProc: e0001234, the DPI context stays: 1, blocks lost: no
+exceptions: CRASHED (e0001234 in KERNELBASE.dll)
+exceptions: FAIL
+-- lists
+children 0: 0 1 2 3 -> 1/5
+children 1: 0 1 3 -> 1/1400
+children 2: 0 1 2 3 -> 1/5
+children 3: 0[new] 1 2 3 -> 1/5
+children 4: 0 -> 0/1234
+children 5: 0 -> 1/1400
+of no window: -> 0/5
+of no thread: -> 1/87
+windows, stopped: 4 
+lists: ok
+-- waits
+0, 0: 258/0
+0, 1: 258/0
+1, 0: 258/0
+1, 1: 258/0
+62, 0: 258/0
+62, 1: 258/0
+63, 0: 258/0
+63, 1: 258/0
+64, 0: 4294967295/87
+64, 1: 4294967295/87
+65, 0: 4294967295/87
+65, 1: 4294967295/87
+2147483647, 0: 3221225473/0
+2147483647, 1: 3221225473/0
+4294967295, 0: 3221225473/0
+4294967295, 1: 3221225473/0
+the fourth: 3
+a message: 5
+waits: ok
+failures: 1

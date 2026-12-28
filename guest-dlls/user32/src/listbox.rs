@@ -7,11 +7,11 @@
 //! list, is this procedure with LBS_COMBOBOX: it tells and asks its combo
 //! box instead of its parent.
 
-use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{GuestPtr, GuestSlice};
-use crate::rect::Rc;
-use crate::{call_e, ptr};
+use crate::old::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::ptr::{GuestPtr, GuestSlice};
+use crate::old::rect::Rc;
+use crate::old::{call_e, ptr};
 use controls::boxtext::{LB_ADDFILE, LB_DIR, list_has_strings as has_strings};
 pub(crate) use controls::boxtext::{
     LB_ADDSTRING, LB_FINDSTRING, LB_FINDSTRINGEXACT, LB_GETTEXT, LB_GETTEXTLEN, LB_INSERTSTRING, LB_SELECTSTRING,
@@ -168,7 +168,7 @@ const LISTBOX: &[u16] = &[76, 105, 115, 116, 66, 111, 120, 0];
 /// ctl-classinfo-listbox).
 pub(crate) fn register(instance: u64) {
     let p = listbox_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    crate::controls::class(LISTBOX, 0x88, p as usize as u64, instance, crate::controls::ARROW, 8);
+    crate::old::controls::class(LISTBOX, 0x88, p as usize as u64, instance, crate::old::controls::ARROW, 8);
 }
 
 // ------------------------------------------------------------ state
@@ -302,7 +302,7 @@ fn heap_free(p: u64) {
 }
 
 fn block(h: u64) -> GuestPtr<Block> {
-    GuestPtr::new(crate::GetWindowLongPtrW(h, 0))
+    GuestPtr::new(crate::old::GetWindowLongPtrW(h, 0))
 }
 
 fn load(h: u64) -> Option<State> {
@@ -385,13 +385,13 @@ fn reserve(st: &mut State, n: u32) -> bool {
 
 /// Who hears the list box: its combo box, or its parent.
 fn owner(h: u64, st: &State) -> u64 {
-    if st.combo != 0 { st.combo } else { crate::state::GetParent(nt_types::narrow(h)) }
+    if st.combo != 0 { st.combo } else { crate::old::state::GetParent(nt_types::narrow(h)) }
 }
 
 fn notify(h: u64, st: &State, code: u32) {
     let o = owner(h, st);
     if o != 0 {
-        let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
+        let id = crate::old::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
         send(o, WM_COMMAND, u64::from(id & 0xFFFF) | (u64::from(code) << 16), h);
     }
 }
@@ -432,7 +432,7 @@ fn copy_string(s: u64) -> Option<u64> {
 /// WM_MEASUREITEM: the height the owner leaves in the local, read back
 /// through its pointer after the send.
 fn measure(h: u64, st: &State, i: u32, data: u64) -> i32 {
-    let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
+    let id = crate::old::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
     let mut mis = MeasureItemStruct {
         ctl_type: ODT_LISTBOX,
         ctl_id: id,
@@ -455,7 +455,7 @@ fn delete_item_message(h: u64, st: &State, i: u32) {
     if style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == 0 && data == 0 {
         return;
     }
-    let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
+    let id = crate::old::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
     let mut dis = DeleteItemStruct {
         ctl_type: ODT_LISTBOX,
         ctl_id: id,
@@ -476,7 +476,7 @@ fn delete_item_message(h: u64, st: &State, i: u32) {
 fn compare_item(h: u64, new: u64, i: u32) -> Ordering {
     let Some(st) = load(h) else { return Ordering::Equal };
     let st = &st;
-    let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
+    let id = crate::old::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
     // The new item is -1 with its data; the locale LOCALE_USER_DEFAULT.
     let mut cis = CompareItemStruct {
         ctl_type: ODT_LISTBOX,
@@ -562,7 +562,11 @@ fn item_at(h: u64, st: &State, style: u32, x: i32, y: i32) -> (u32, bool) {
 
 fn ctlcolor(h: u64, st: &State, hdc: u64) -> u64 {
     let o = owner(h, st);
-    if o != 0 { send(o, WM_CTLCOLORLISTBOX, hdc, h) } else { crate::draw::default_ctlcolor(WM_CTLCOLORLISTBOX, hdc) }
+    if o != 0 {
+        send(o, WM_CTLCOLORLISTBOX, hdc, h)
+    } else {
+        crate::old::draw::default_ctlcolor(WM_CTLCOLORLISTBOX, hdc)
+    }
 }
 
 fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64) {
@@ -570,7 +574,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     let focus = st.flags & FOCUSED != 0 && st.sel.caret == i as i32;
     let disabled = style & WS_DISABLED != 0;
     if style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0 {
-        let id = crate::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
+        let id = crate::old::focus::GetDlgCtrlID(nt_types::narrow(h)) as u32;
         let mut ods = 0;
         if sel {
             ods |= ODS_SELECTED;
@@ -601,12 +605,12 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     }
     let old_text = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 0, 0]).0 as u32;
     if sel && style & LBS_NOSEL == 0 {
-        fill_brush(hdc, r, crate::draw::GetSysColorBrush(COLOR_HIGHLIGHT));
-        set_text_color(hdc, crate::draw::GetSysColor(COLOR_HIGHLIGHTTEXT));
+        fill_brush(hdc, r, crate::old::draw::GetSysColorBrush(COLOR_HIGHLIGHT));
+        set_text_color(hdc, crate::old::draw::GetSysColor(COLOR_HIGHLIGHTTEXT));
     } else {
         fill_brush(hdc, r, brush);
         if disabled {
-            set_text_color(hdc, crate::draw::GetSysColor(COLOR_GRAYTEXT));
+            set_text_color(hdc, crate::old::draw::GetSysColor(COLOR_GRAYTEXT));
         }
     }
     let p = text_of(st, i);
@@ -618,7 +622,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
         if style & LBS_USETABSTOPS != 0 {
             fmt |= 0x40;
         }
-        crate::draw::DrawTextW(
+        crate::old::draw::DrawTextW(
             nt_types::narrow(hdc),
             nt_types::narrow(p),
             -1,
@@ -629,7 +633,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     set_text_color(hdc, old_text);
     if focus {
         let mut f = r.abi();
-        crate::draw::DrawFocusRect(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut f)));
+        crate::old::draw::DrawFocusRect(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut f)));
     }
 }
 
@@ -668,23 +672,23 @@ fn draw_items(h: u64, hdc: u64, brush: u64) {
 /// ctl-lb-setcursel-trace: one WM_CTLCOLORLISTBOX).
 fn redraw(h: u64) {
     let Some(st) = load(h) else { return };
-    if st.flags & NO_REDRAW != 0 || crate::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
+    if st.flags & NO_REDRAW != 0 || crate::old::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
         return;
     }
-    let hdc = crate::GetDC(nt_types::narrow(h));
+    let hdc = crate::old::GetDC(nt_types::narrow(h));
     if hdc == 0 {
         return;
     }
     let brush = ctlcolor(h, &st, hdc);
     draw_items(h, hdc, brush);
-    crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+    crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
 }
 
 /// WM_PAINT: the parent asked twice, for the background and the items (run
 /// r3 ctl-create-listbox-trace, ctl-lb-reset-trace).
 fn paint(h: u64) {
     let mut ps = [0u8; 72];
-    let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
+    let hdc = crate::old::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
     if hdc == 0 {
         return;
     }
@@ -696,7 +700,7 @@ fn paint(h: u64) {
         let brush = ctlcolor(h, &st, hdc);
         draw_items(h, hdc, brush);
     }
-    crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
+    crate::old::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
 }
 
 fn changed_list(h: u64) {
@@ -715,11 +719,11 @@ fn sync_bars(h: u64) {
     let keep = style & LBS_DISABLENOSCROLL != 0;
     if st.flags & HAS_V != 0 && style & LBS_MULTICOLUMN == 0 {
         let v = visible(h, &st);
-        crate::scroll::set_bar(h, crate::scroll::VERT, st.sel.count as i32 - 1, v, st.sel.top as i32, keep);
+        crate::old::scroll::set_bar(h, crate::old::scroll::VERT, st.sel.count as i32 - 1, v, st.sel.top as i32, keep);
     }
     if st.flags & HAS_H != 0 && style & LBS_MULTICOLUMN == 0 {
         let w = rect_of(h).r;
-        crate::scroll::set_bar(h, crate::scroll::HORZ, st.extent - 1, w.max(0) as u32, st.x_off, keep);
+        crate::old::scroll::set_bar(h, crate::old::scroll::HORZ, st.extent - 1, w.max(0) as u32, st.x_off, keep);
     }
 }
 
@@ -1014,11 +1018,11 @@ fn end_track(h: u64, release: bool) -> bool {
     }
     let tracked = st.flags & TRACKED != 0;
     if st.flags & (ABOVE | BELOW) != 0 {
-        crate::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
+        crate::old::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
     }
     st.flags &= !(CAPTURED | TRACKED | ABOVE | BELOW);
     save(h, &st);
-    if release && crate::focus::GetCapture() == h {
+    if release && crate::old::focus::GetCapture() == h {
         release_quietly(h);
     }
     if tracked && let Some(st) = load(h) {
@@ -1033,7 +1037,7 @@ pub(crate) fn release_quietly(h: u64) {
         st.flags |= RELEASING;
         save(h, &st);
     }
-    crate::focus::ReleaseCapture();
+    crate::old::focus::ReleaseCapture();
     if let Some(mut st) = load(h) {
         st.flags &= !RELEASING;
         save(h, &st);
@@ -1055,7 +1059,7 @@ pub(crate) fn tracking(h: u64) -> bool {
 fn drag_step(h: u64) {
     let Some(st) = load(h) else { return };
     if st.flags & CAPTURED == 0 || st.flags & (ABOVE | BELOW) == 0 {
-        crate::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
+        crate::old::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
         return;
     }
     let below = st.flags & BELOW != 0;
@@ -1078,7 +1082,7 @@ fn scroll_to(h: u64, top: i64) {
 
 fn metrics(h: u64) {
     let Some(mut st) = load(h) else { return };
-    let hdc = crate::GetDC(nt_types::narrow(h));
+    let hdc = crate::old::GetDC(nt_types::narrow(h));
     if hdc == 0 {
         return;
     }
@@ -1089,7 +1093,7 @@ fn metrics(h: u64) {
     if old != 0 {
         select(hdc, old);
     }
-    crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+    crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     st.item_h = if ok != 0 { field!(tp, TextMetricW.height).read().max(1) } else { 16 };
     save(h, &st);
 }
@@ -1108,11 +1112,11 @@ fn integral_height(h: u64) {
         return;
     }
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     st.flags |= SIZING;
     save(h, &st);
     // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
-    crate::geometry::set_window_pos(h, 0, 0, 0, wr[2] - wr[0], wr[3] - wr[1] - (c.b - c.t - want), 0x16, 0);
+    crate::old::geometry::set_window_pos(h, 0, 0, 0, wr[2] - wr[0], wr[3] - wr[1] - (c.b - c.t - want), 0x16, 0);
     if let Some(mut st) = load(h) {
         st.flags &= !SIZING;
         save(h, &st);
@@ -1124,7 +1128,7 @@ fn integral_height(h: u64) {
 fn create(h: u64) -> bool {
     let Some(b) = HeapBlock::new_zeroed(size_of::<Block>() as u64) else { return false };
     // The window's until `destroy`.
-    crate::SetWindowLongPtrW(h, 0, b.into_raw());
+    crate::old::SetWindowLongPtrW(h, 0, b.into_raw());
     let mut st = State::default();
     let style = style_of(h);
     if style & LBS_NOREDRAW != 0 {
@@ -1154,7 +1158,7 @@ fn destroy(h: u64) {
         heap_free(st.items);
         heap_free(st.tabs);
         heap_free(block(h).addr());
-        crate::SetWindowLongPtrW(h, 0, 0);
+        crate::old::SetWindowLongPtrW(h, 0, 0);
     }
 }
 
@@ -1201,8 +1205,8 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
         choose(h, st.sel.caret as u32, true);
         return 0;
     }
-    let shift = crate::keyboard::GetKeyState(0x10) < 0;
-    let ctrl = crate::keyboard::GetKeyState(0x11) < 0;
+    let shift = crate::old::keyboard::GetKeyState(0x10) < 0;
+    let ctrl = crate::old::keyboard::GetKeyState(0x11) < 0;
     if wp == 0x20 && style & LBS_EXTENDEDSEL != 0 && st.sel.caret >= 0 {
         // Ctrl+Space kept the item (r3 cc-list-ctrl-space); Shift+Space
         // selects from the anchor; Space the caret item alone.
@@ -1218,7 +1222,7 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
             key_choose(h, i, shift);
             0
         }
-        None => crate::DefWindowProcW(nt_types::narrow(h), WM_KEYDOWN, nt_types::narrow(wp), nt_types::narrow(lp)),
+        None => crate::old::DefWindowProcW(nt_types::narrow(h), WM_KEYDOWN, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
@@ -1285,7 +1289,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
-    crate::query::told(h, m, crate::query::Control::ListBox);
+    crate::old::query::told(h, m, crate::old::query::Control::ListBox);
     match m {
         WM_CREATE => {
             if !create(h) {
@@ -1295,10 +1299,10 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         }
         WM_NCDESTROY => {
             destroy(h);
-            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+            crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         _ if load(h).is_none() => {
-            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+            crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         // DLGC_WANTCHARS | DLGC_WANTARROWS (run r3 ctl-dlgcode-listbox 0x81).
         WM_GETDLGCODE => 0x81,
@@ -1375,8 +1379,8 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         // list's kind and the keys; LBN_SELCHANGE waits for the release
         // (run r5 `t-ls-click`, `t-ls-ext-*`, D449).
         WM_LBUTTONDOWN => {
-            if crate::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
-                crate::focus::SetFocus(nt_types::narrow(h));
+            if crate::old::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
+                crate::old::focus::SetFocus(nt_types::narrow(h));
             }
             let Some(st) = load(h) else { return 0 };
             let (x, y) = mouse_xy(lp);
@@ -1391,7 +1395,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
                 st.flags |= TRACKED;
             }
             save(h, &st);
-            crate::focus::SetCapture(nt_types::narrow(h));
+            crate::old::focus::SetCapture(nt_types::narrow(h));
             if !outside {
                 mouse_pick(h, i, wp, false);
             }
@@ -1401,15 +1405,15 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         // LBN_DBLCLK; the selection stays and the release tells nothing
         // (run r5 `t-ls-dbl`: `L1.ldbl L1.capchg:0 P.cmd:L1,2`, D449).
         WM_LBUTTONDBLCLK => {
-            if crate::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
-                crate::focus::SetFocus(nt_types::narrow(h));
+            if crate::old::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
+                crate::old::focus::SetFocus(nt_types::narrow(h));
             }
             let Some(st) = load(h) else { return 0 };
             let (x, y) = mouse_xy(lp);
             let (_, outside) = item_at(h, &st, style_of(h), x, y);
             if style_of(h) & LBS_COMBOBOX == 0 {
-                crate::focus::SetCapture(nt_types::narrow(h));
-                crate::focus::ReleaseCapture();
+                crate::old::focus::SetCapture(nt_types::narrow(h));
+                crate::old::focus::ReleaseCapture();
             }
             if !outside && let Some(st) = load(h) {
                 notify_if(h, &st, LBN_DBLCLK);
@@ -1440,7 +1444,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
                 st.flags = (st.flags & !(ABOVE | BELOW)) | side | TRACKED;
                 save(h, &st);
                 if was == 0 {
-                    crate::SetTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER), DRAG_SCROLL_MS, 0);
+                    crate::old::SetTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER), DRAG_SCROLL_MS, 0);
                     drag_step(h);
                 }
                 return 0;
@@ -1448,7 +1452,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             if st.flags & (ABOVE | BELOW) != 0 {
                 st.flags &= !(ABOVE | BELOW);
                 save(h, &st);
-                crate::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
+                crate::old::KillTimer(nt_types::narrow(h), nt_types::narrow(DRAG_TIMER));
             }
             if style & LBS_MULTIPLESEL != 0 || st.sel.count == 0 {
                 return 0;
@@ -1471,7 +1475,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
             let combo = load(h).map_or(0, |s| s.combo);
             if end_track(h, m == WM_LBUTTONUP) && m == WM_LBUTTONUP && combo != 0 {
-                crate::combo::list_chosen(combo);
+                crate::old::combo::list_chosen(combo);
             }
             0
         }
@@ -1516,7 +1520,7 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         // `ls-wheel-40x3`: three turns of -40, top 3, D449).
         WM_MOUSEWHEEL => {
             let Some(mut st) = load(h) else { return 0 };
-            let per = match crate::edit::wheel_scroll_lines() {
+            let per = match crate::old::edit::wheel_scroll_lines() {
                 u32::MAX => visible(h, &st),
                 v => v,
             };
@@ -1837,14 +1841,17 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
         // A directory list (D1314). A box without strings has no place for
         // the names (inferred).
         LB_DIR | LB_ADDFILE if !has_strings(style_of(h)) => {
-            drop(crate::dirlist::posted(lp));
+            drop(crate::old::dirlist::posted(lp));
             LB_ERR
         }
-        LB_DIR => {
-            crate::dirlist::lb_dir(wp, lp, |name| insert(h, None, name), || load(h).map_or(0, |s| s.sel.count.into()))
-        }
-        LB_ADDFILE => crate::dirlist::lb_addfile(lp, |name| insert(h, None, name)),
-        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
+        LB_DIR => crate::old::dirlist::lb_dir(
+            wp,
+            lp,
+            |name| insert(h, None, name),
+            || load(h).map_or(0, |s| s.sel.count.into()),
+        ),
+        LB_ADDFILE => crate::old::dirlist::lb_addfile(lp, |name| insert(h, None, name)),
+        _ => crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 
@@ -1852,5 +1859,5 @@ pub extern "system" fn listbox_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetListBoxInfo(h: SPtr) -> u32 {
     let h = nt_types::wide_s(h);
-    crate::SendMessageW(nt_types::narrow(h), LB_GETLISTBOXINFO, 0, 0) as u32
+    crate::old::SendMessageW(nt_types::narrow(h), LB_GETLISTBOXINFO, 0, 0) as u32
 }

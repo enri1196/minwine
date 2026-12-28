@@ -1,0 +1,113 @@
+-- reflect-many
+observe variables ffffffff: 80070057, object as it was
+many: came back: ok
+reflect-many: ok
+-- reflect-claims
+observe nothing changed: 00000000, object there
+  00000000 1 2, 00000000 name 2, 00000000 name, 00000000 2
+observe variables 1000: 80070057, object as it was
+observe variables 70000: 80070057, object as it was
+observe variables' place: 80070057, object as it was
+observe buffers 3: 80070057, object as it was
+observe buffers 70000: 80070057, object as it was
+observe buffers ffffffff: 80070057, object as it was
+observe buffers' place: 80070057, object as it was
+observe bindings 1000: 80070057, object as it was
+observe bindings' place: 80070057, object as it was
+observe creator's place: 80070057, object as it was
+observe buffer's name: 80070057, object as it was
+observe variable's name: 80070057, object as it was
+observe variable's type: 80070057, object as it was
+observe no type: 80070057, object as it was
+observe variable's default: 80070057, object as it was
+observe members 1000: 80070057, object as it was
+observe members' place: 80070057, object as it was
+reflect-claims: CRASHED (c00000fd in ntdll.dll)
+observe a type in itself: 80070057, object as it was
+observe member's type: 80070057, object as it was
+observe stride 0: 80070057, object as it was
+observe stride ffffffff: 80070057, object as it was
+reflect-claims: FAIL
+-- reflect-arguments
+observe reflect nothing: 8876086c
+observe   the place: 00000001
+observe reflect as IUnknown: 80070057
+observe reflect no bytes: 8876086c
+observe reflect a part: 8876086c
+observe reflect more: 8876086c
+observe reflect a wrong checksum: 80004005
+observe reflect without an iid: raises
+observe query without a place: 80004005
+observe call 1: raises
+observe desc nowhere: 80004005
+observe binding nowhere: 80070057
+observe parameter nowhere: 80070057
+observe level nowhere: 80070057
+observe group nowhere: 00000000
+observe buffer without a name is the invalid one: 00000001
+observe type is itself: 00000000
+observe type is its member: 00000001
+observe member past the last is one: 00000001
+observe name past the last is one: 00000000
+observe interface slot: ffffffff
+observe required: 00000000
+observe bitwise: 00000000
+observe references: 00000001
+reflect-arguments: ok
+-- cache-read-only
+observe itemize: 00000000
+observe shape raises: 00000001
+read-only: no cache is left over: ok
+cache-read-only: ok
+-- cache-two
+observe itemize: 00000000
+two: both shape: ok
+observe two: no cache is left over: yes
+cache-two: ok
+-- header-fields
+observe prepare 0: status 20000, used 0 0, reserved changed
+observe convert 0: status 30000, used 2000 8000, reserved as it was
+observe unprepare 0: status 10000, used 2000 8000, reserved changed
+convert: dwUser stays the program's: ok
+prepare: dwUser stays the program's: ok
+observe close: 00000000
+header-fields: ok
+-- open-nowhere
+observe open without a place raises: 00000001
+observe open at a wrong place raises: 00000001
+open-nowhere: ok
+-- bad-arguments
+observe DwmIsCompositionEnabled(NULL): 80070057, error 0
+observe DwmGetCompositionTimingInfo(NULL, NULL): 80070057, error 1234
+observe DwmGetColorizationColor(&first, NULL): 80070057, error 1234
+observe call 3: raises
+observe EnumPrintersW(2, NULL, 4, NULL, 0, NULL, &second): 0, error 87
+observe EnumPrintersW(2, NULL, 4, NULL, 0, &first, NULL): 0, error 87
+observe GetDefaultPrinterW(NULL, NULL): 0, error 87
+observe call 7: raises
+observe XInputGetDSoundAudioDeviceGuids(0, NULL, &capture_guid): a0, error 1234
+observe XInputGetDSoundAudioDeviceGuids(0, &render_guid, NULL): a0, error 1234
+observe UiaHostProviderFromHwnd(own_window, NULL): 80070057, error 0
+observe UiaRaiseAutomationEvent(NULL, 20005): 80070057, error 1234
+observe ScriptFreeCache(NULL): 0, error 1234
+observe call 13: raises
+observe acmStreamConvert(NULL, NULL, 0): 5, error 1234
+observe DwmGetCompositionTimingInfo(own_window, timing): 80070057, error 1234
+observe DwmGetCompositionTimingInfo(NULL, timing): 88980090, error 1234
+observe EnumPrintersW(2, NULL, 3, NULL, 0, &first, &second): 0, error 124
+observe EnumPrintersW(2, NULL, 9, NULL, 0, &first, &second): 0, error 124
+observe OpenPrinterW(NULL, &provider, NULL): 1, error 0
+observe OpenPrinterW(L"none", &provider, NULL): 0, error 1801
+observe GetPrinterW((void *)8, 2, NULL, 0, &first): 0, error 6
+observe ClosePrinter((void *)8): 0, error 6
+observe XInputGetDSoundAudioDeviceGuids(4, &render_guid, &capture_guid): a0, error 1234
+observe XInputGetDSoundAudioDeviceGuids(0, &render_guid, &capture_guid): 48f, error 0
+observe UiaHostProviderFromHwnd(NULL, &provider): 80070057, error 0
+observe   a provider: 00000000
+observe UiaHostProviderFromHwnd((HWND)8, &provider): 80040201, error 0
+observe   a provider: 00000000
+observe UiaHostProviderFromHwnd(own_window, &provider): 0, error 1234
+observe   a provider: 00000001
+observe UiaReturnRawElementProvider(own_window, 0, 0, NULL): 0, error 0
+bad-arguments: ok
+failures: 1

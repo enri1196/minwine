@@ -1,6 +1,6 @@
 //! The Dynamic Data Exchange Management Library (M11, P13, D1316): its
 //! instances, strings, data handles and service names. The conversations are
-//! in [`crate::ddeconv`].
+//! in [`crate::old::ddeconv`].
 //!
 //! DDEML is the protocol of the WM_DDE_* messages with the windows hidden:
 //! each instance has a message-only window ("MinwineDde", found by the
@@ -22,11 +22,11 @@ use nt_types::abi::{Msg, WndClassExW};
 use nt_types::window::{self as op, dde as carried};
 use nt_types::{Ptr, SPtr};
 
-use crate::dde::{Bytes, atom_add, atom_delete, atom_keep, atom_name, copy_bytes};
-use crate::ddeconv::{Connect, Conv};
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice, Monitor};
-use crate::{call_e, dde as wire};
+use crate::old::dde::{Bytes, atom_add, atom_delete, atom_keep, atom_name, copy_bytes};
+use crate::old::ddeconv::{Connect, Conv};
+use crate::old::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::old::ptr::{self, GuestFn, GuestPtr, GuestSlice, Monitor};
+use crate::old::{call_e, dde as wire};
 
 pub(crate) const HEAP: ProcessHeap = ProcessHeap::new();
 
@@ -385,7 +385,7 @@ fn create_string(instance: u32, text: u64, code_page: i32, function: bool) -> u6
     if view(instance).is_none() || text == 0 {
         return fail(instance, err::INVALIDPARAMETER);
     }
-    let converted = if is_wide(code_page, function) { None } else { crate::proc::a_to_w(text) };
+    let converted = if is_wide(code_page, function) { None } else { crate::old::proc::a_to_w(text) };
     let at = converted.as_ref().map_or(text, |b| b.addr());
     let mut buf = [0u16; 256];
     let n = GuestSlice::new(GuestPtr::<u16>::new(at), 256).iter().position(|u| u == 0).unwrap_or(256);
@@ -528,7 +528,7 @@ fn register_classes() {
         let mut wc = WndClassExW {
             cb_size: size_of::<WndClassExW>() as u32,
             wnd_proc: nt_types::narrow(procedure as usize as u64),
-            instance: nt_types::narrow(crate::state::module()),
+            instance: nt_types::narrow(crate::old::state::module()),
             class_name: nt_types::narrow(name.as_ptr() as u64),
             ..WndClassExW::default()
         };
@@ -537,14 +537,14 @@ fn register_classes() {
     };
     one(&INSTANCE_CLASS, instance_proc);
     for c in &CONV_CLASSES {
-        one(c, crate::ddeconv::conversation_proc);
+        one(c, crate::old::ddeconv::conversation_proc);
     }
     CLASSES.store(true, Ordering::Release);
 }
 
 /// A message-only window of class `class`; 0 when there is none.
 pub(crate) fn new_window(class: &[u16]) -> u64 {
-    crate::CreateWindowExW(
+    crate::old::CreateWindowExW(
         0,
         nt_types::narrow(class.as_ptr() as u64),
         0,
@@ -555,7 +555,7 @@ pub(crate) fn new_window(class: &[u16]) -> u64 {
         0,
         nt_types::narrow(u64::MAX - 2),
         0,
-        nt_types::narrow(crate::state::module()),
+        nt_types::narrow(crate::old::state::module()),
         0,
     )
 }
@@ -600,7 +600,7 @@ fn initialize(id_at: u64, callback: u64, flags: u32, reserved: u32, unicode: boo
         push(&mut s.instances, i).then_some(id)
     });
     let Some(id) = id else {
-        crate::DestroyWindow(nt_types::narrow(window));
+        crate::old::DestroyWindow(nt_types::narrow(window));
         return err::MEMORY_ERROR;
     };
     ptr::write_u32(id_at, id);
@@ -625,7 +625,7 @@ pub extern "system" fn DdeInitializeA(id: Ptr, callback: Ptr, flags: u32, reserv
 #[unsafe(no_mangle)]
 pub extern "system" fn DdeUninitialize(instance: u32) -> u32 {
     let Some(v) = view(instance) else { return 0 };
-    crate::ddeconv::end_all(instance);
+    crate::old::ddeconv::end_all(instance);
     unregister(&v, 0);
     let gone = state(|s| {
         s.lists.retain(|l| l.1 != instance);
@@ -649,7 +649,7 @@ pub extern "system" fn DdeUninitialize(instance: u32) -> u32 {
             atom_delete(nt_types::wide_s(m.l_param) as u16);
         }
     });
-    crate::DestroyWindow(nt_types::narrow(v.window));
+    crate::old::DestroyWindow(nt_types::narrow(v.window));
     1
 }
 
@@ -661,12 +661,12 @@ pub(crate) fn drain(window: u64, first: u32, last: u32, drop: impl Fn(&Msg)) {
     loop {
         let mut m = Msg::default();
         let at = nt_types::narrow(ptr::addr_of(&mut m));
-        if crate::PeekMessageW(at, nt_types::narrow(window), first, last, PM_REMOVE_NOYIELD) == 0 {
+        if crate::old::PeekMessageW(at, nt_types::narrow(window), first, last, PM_REMOVE_NOYIELD) == 0 {
             return;
         }
         // It comes whatever is asked for: for the program's own loop.
         if m.message == WM_QUIT {
-            crate::PostQuitMessage(nt_types::wide(m.w_param) as i32);
+            crate::old::PostQuitMessage(nt_types::wide(m.w_param) as i32);
             return;
         }
         drop(&m);
@@ -814,7 +814,7 @@ pub(crate) fn watch(id: u32) {
         (!core::mem::replace(&mut i.timer, true)).then_some(i.window)
     });
     if let Some(w) = start {
-        crate::SetTimer(nt_types::narrow(w), nt_types::narrow(TIMER), TIMER_MS, 0);
+        crate::old::SetTimer(nt_types::narrow(w), nt_types::narrow(TIMER), TIMER_MS, 0);
     }
 }
 
@@ -825,7 +825,7 @@ extern "system" fn instance_proc(hwnd: SPtr, message: u32, wparam: Ptr, lparam: 
     match message {
         dde::msg::INITIATE => {
             if let Some(v) = find() {
-                crate::ddeconv::initiated(&v, wp, wire::unsigned(lparam));
+                crate::old::ddeconv::initiated(&v, wp, wire::unsigned(lparam));
             }
             0
         }
@@ -840,18 +840,18 @@ extern "system" fn instance_proc(hwnd: SPtr, message: u32, wparam: Ptr, lparam: 
             0
         }
         GO_ON => {
-            crate::ddeconv::pump(wp);
+            crate::old::ddeconv::pump(wp);
             0
         }
         WM_TIMER => {
             if let Some(v) = find()
-                && !crate::ddeconv::look_for_dead(v.id)
+                && !crate::old::ddeconv::look_for_dead(v.id)
             {
                 state(|s| s.instance(v.id).map(|i| i.timer = false));
-                crate::KillTimer(hwnd, nt_types::narrow(TIMER));
+                crate::old::KillTimer(hwnd, nt_types::narrow(TIMER));
             }
             0
         }
-        _ => crate::DefWindowProcW(hwnd, message, wparam, lparam),
+        _ => crate::old::DefWindowProcW(hwnd, message, wparam, lparam),
     }
 }

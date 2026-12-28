@@ -351,7 +351,7 @@ static void test_shape_place(void) {
     expect("free cache", ScriptFreeCache(&sc), S_OK);
     check("cache cleared", sc == NULL);
     expect("free null cache", ScriptFreeCache(&sc), S_OK);
-    expect("free null pointer", ScriptFreeCache(NULL), E_INVALIDARG);
+    expect("free null pointer", ScriptFreeCache(NULL), S_OK); // Native run D39 (D1506).
 }
 
 static void test_layout(void) {

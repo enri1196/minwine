@@ -3,8 +3,8 @@
 //! black on white; its black pixels then take a brush's colour on the target
 //! and its white ones leave the target alone.
 
-use crate::call_e;
-use crate::ptr;
+use crate::old::call_e;
+use crate::old::ptr;
 use nt_types::window::{self as op, gdi_dc, gdi_text as t};
 
 const OBJ_FONT: u64 = 6;

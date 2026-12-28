@@ -2,11 +2,11 @@
 //! colours, the caret's rate, the swapped mouse buttons) is this process's
 //! here: no other program sees a change, and neither does the desktop.
 
-use crate::ptr::{self, GuestPtr};
-use crate::query::{ERROR_INVALID_WINDOW_HANDLE, fail, note};
-use crate::rect::Rc;
-use crate::state::foreign;
-use crate::{call, call_e, focus, geometry, imports as k};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::query::{ERROR_INVALID_WINDOW_HANDLE, fail, note};
+use crate::old::rect::Rc;
+use crate::old::state::foreign;
+use crate::old::{call, call_e, focus, geometry, imports as k};
 use controls::{popup, proximity};
 use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::abi::{MonitorInfo, Point, Size};
@@ -60,8 +60,8 @@ pub extern "system" fn SetSysColors(count: i32, elements: Ptr, colors: Ptr) -> u
     }
     let Some((_block, list)) = focus::top_level() else { return 0 };
     for w in list.iter().filter(|w| !foreign(*w)) {
-        crate::SendMessageTimeoutW(narrow(w), WM_SYSCOLORCHANGE, 0, 0, SMTO_ABORTIFHUNG, PATIENCE, 0);
-        crate::RedrawWindow(narrow(w), 0, 0, RDW_EVERYTHING);
+        crate::old::SendMessageTimeoutW(narrow(w), WM_SYSCOLORCHANGE, 0, 0, SMTO_ABORTIFHUNG, PATIENCE, 0);
+        crate::old::RedrawWindow(narrow(w), 0, 0, RDW_EVERYTHING);
     }
     1
 }
@@ -108,16 +108,16 @@ pub extern "system" fn DragDetect(hwnd: SPtr, at: u64) -> u32 {
     const SM_CXDRAG: i32 = 68;
     const SM_CYDRAG: i32 = 69;
     let h = wide_s(hwnd);
-    if crate::state::IsWindow(hwnd) == 0 {
+    if crate::old::state::IsWindow(hwnd) == 0 {
         return fail(ERROR_INVALID_WINDOW_HANDLE);
     }
-    if foreign(h) || crate::keyboard::GetKeyState(VK_LBUTTON) >= 0 {
+    if foreign(h) || crate::old::keyboard::GetKeyState(VK_LBUTTON) >= 0 {
         return 0;
     }
     let (x, y) = (at as u32 as i32, (at >> 32) as u32 as i32);
     let (cx, cy) = (geometry::GetSystemMetrics(SM_CXDRAG) as u32, geometry::GetSystemMetrics(SM_CYDRAG) as u32);
     let left = |p: Point| p.x.abs_diff(x) > cx || p.y.abs_diff(y) > cy;
-    crate::caption::capture_loop(h, |m| match m.message {
+    crate::old::caption::capture_loop(h, |m| match m.message {
         WM_MOUSEMOVE => left(m.pt).then_some(true),
         WM_LBUTTONUP => Some(left(m.pt)),
         WM_KEYDOWN if wide(m.w_param) == VK_ESCAPE => Some(false),
@@ -218,7 +218,7 @@ pub extern "system" fn SetWindowFeedbackSetting(hwnd: SPtr, feedback: u32, flags
         (4, 1..) => 1 | u32::from(GuestPtr::<u32>::new(value).read() != 0) << 1,
         _ => return fail(ERROR_INVALID_PARAMETER),
     };
-    if let Err(e) = crate::station::own_window(wide_s(hwnd)) {
+    if let Err(e) = crate::old::station::own_window(wide_s(hwnd)) {
         return fail(e);
     }
     let (_, e) = note(wide_s(hwnd), kept::FEEDBACK, 3 << bit, new << bit);
@@ -240,7 +240,7 @@ pub extern "system" fn GetWindowFeedbackSetting(hwnd: SPtr, feedback: u32, flags
     if wide(value) != 0 && size.read() != 4 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    if crate::state::IsWindow(hwnd) == 0 {
+    if crate::old::state::IsWindow(hwnd) == 0 {
         return fail(ERROR_INVALID_WINDOW_HANDLE);
     }
     let desktop = geometry::GetDesktopWindow();
@@ -399,10 +399,10 @@ pub extern "system" fn SetMessageQueue(_most: i32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ImpersonateDdeClientWindow(client: SPtr, server: SPtr) -> u32 {
     const SECURITY_IMPERSONATION: u32 = 2;
-    if crate::state::IsWindow(client) == 0 {
+    if crate::old::state::IsWindow(client) == 0 {
         return fail(ERROR_INVALID_WINDOW_HANDLE);
     }
-    if let Err(e) = crate::station::own_window(wide_s(server)) {
+    if let Err(e) = crate::old::station::own_window(wide_s(server)) {
         return fail(e);
     }
     let status = k::RtlImpersonateSelf(SECURITY_IMPERSONATION);
@@ -431,7 +431,7 @@ pub extern "system" fn SoundSentry() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn DrawAnimatedRects(hwnd: SPtr, kind: i32, from: Ptr, to: Ptr) -> u32 {
     const IDANI_CAPTION: i32 = 3;
-    if wide_s(hwnd) != 0 && crate::state::IsWindow(hwnd) == 0 {
+    if wide_s(hwnd) != 0 && crate::old::state::IsWindow(hwnd) == 0 {
         return fail(ERROR_INVALID_WINDOW_HANDLE);
     }
     if kind != IDANI_CAPTION || wide(from) == 0 || wide(to) == 0 {

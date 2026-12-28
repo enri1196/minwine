@@ -1,6 +1,5 @@
-//! Window hooks (M9 Task 46, D442): SetWindowsHookExW and
-//! SetWindowsHookExA (D1085),
-//! UnhookWindowsHookEx, CallNextHookEx and NotifyWinEvent, and the chain
+//! Window hooks (M9 Task 46, D442): SetWindowsHookExW and SetWindowsHookExA (D1085),
+//! UnhookWindowsHookEx, CallNextHookEx, and the chain
 //! runner the rest of user32 calls at Windows' documented points. The
 //! chains live behind the bridge (operation 110); every hook procedure is
 //! called here, in guest code, as Windows calls hooks: from the kernel, so
@@ -13,14 +12,22 @@
 //! installed it (D1085, native run 51442191743; D1093 has the two exceptions).
 //! [`run`] converts between it and the set of the event, or of the hook whose
 //! procedure calls CallNextHookEx.
-use crate::proc::{self, Guard};
-use crate::ptr::GuestPtr;
-use crate::{Record, call_e, ptr};
+
 use core::sync::atomic::{AtomicU32, Ordering};
+
 use guest_common::field;
 use nt_types::abi::{CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, MouseHookStruct, Msg, Peb};
-use nt_types::window::{self as op, HookStep, hook as hk, private, record as rec};
-use nt_types::{Ptr, SPtr};
+use nt_types::window::{self as op, HookStep, MessageRecord, hook as hk, private, record as rec};
+
+use crate::bridge::{ask, fail, set_last};
+use crate::handle::{HHook, HModule, Hwnd};
+use crate::imports::{self as k, HeapBlock};
+use crate::list::List;
+use crate::message::{Charset, HookFn, LParam, LResult, Message, WParam, wm};
+use crate::proc::{self, call_hook};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, Monitor, thread_id};
+use crate::strings::{Text, Unit};
+use crate::window::Window;
 
 pub const WH_MSGFILTER: i32 = -1;
 pub const WH_KEYBOARD: i32 = 2;
@@ -50,9 +57,8 @@ pub const MSGF_SCROLLBAR: i32 = 5;
 
 /// How many hooks of each type (`WH_*` + 1) this process installed and has
 /// not removed: the fast path that keeps a message without hooks off the
-/// bridge. A hook the host removed by itself (its thread ended, a
-/// low-level timeout) leaves its count up: the chain is then asked and
-/// found empty, never skipped.
+/// bridge. A hook the host removed by itself (its thread was terminated) leaves
+/// its count up: the chain is then asked and found empty, never skipped.
 static COUNTS: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
 
 fn slot(id: i32) -> Option<&'static AtomicU32> {
@@ -64,423 +70,460 @@ pub(crate) fn installed(id: i32) -> bool {
     slot(id).is_some_and(|c| c.load(Ordering::Acquire) != 0)
 }
 
-fn forget(id: i32) {
+/// A hook of type `id` is gone.
+pub(crate) fn forget(id: i32) {
     if let Some(c) = slot(id) {
         let _ = c.try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
     }
 }
 
-/// Call hook procedure `r` (a chain step) with parameters whose text is
-/// ANSI (`from_ansi`) or Unicode, or forward it to the thread that installed
-/// it (a low-level hook, whose parameters have no text).
-fn run(r: &HookStep, code: i32, wp: u64, lp: u64, from_ansi: bool) -> u64 {
-    if r.pushed == 0 {
-        return forward(r, code, wp, lp);
-    }
-    let call = |lp| proc::call4(Guard::Fatal, r.proc, code as i64 as u64, wp, lp, 0);
-    let to_ansi = r.text & hk::TEXT_ANSI != 0;
-    let v = if to_ansi == from_ansi || code < 0 || lp == 0 {
-        call(lp)
-    } else {
-        converted(r.id as i32, code, lp, to_ansi, call)
-    };
-    call_e(op::HOOK, &[hk::END]);
-    v
+/// What a hook is called with.
+#[derive(Clone, Copy)]
+struct Call {
+    code: i32,
+    wp: WParam,
+    lp: LParam,
 }
 
-/// `call` with a hook's `lp` whose text is converted to ANSI (`to_ansi`) or
-/// Unicode from the other, for the hook types whose parameters have text:
-/// the names a CREATEWND notification shows, and the text of a sent or
-/// retrieved message ([`sent_text`]). What such a hook may change is copied
+/// Call the hook procedure of the chain's step `r` with parameters whose text is of
+/// `from`, or let the thread that installed it do that (a low-level hook, whose
+/// parameters have no text).
+fn run(r: &HookStep, c: Call, from: Charset) -> LResult {
+    if r.pushed == 0 {
+        return forward(r, c);
+    }
+    let f = FnPtr::<HookFn>::new(r.proc);
+    let call = |lp| call_hook(f, c.code, c.wp, lp);
+    let to = Charset::of(r.text & hk::TEXT_ANSI != 0);
+    let answer =
+        if to == from || c.code < 0 || c.lp.is_zero() { call(c.lp) } else { converted(r.id as i32, c, to, call) };
+    let _ = ask(op::HOOK, (hk::END,));
+    answer
+}
+
+/// `call` with a hook's LPARAM whose text is converted to `to` from the other set, for
+/// the hook types whose parameters have text: the names a CREATEWND notification shows,
+/// and the text of a sent or retrieved message. What such a hook may change is copied
 /// back.
-fn converted(id: i32, code: i32, lp: u64, to_ansi: bool, call: impl FnOnce(u64) -> u64) -> u64 {
+fn converted(id: i32, c: Call, to: Charset, call: impl FnOnce(LParam) -> LResult) -> LResult {
     match id {
-        WH_CBT if code == HCBT_CREATEWND => {
-            let at = GuestPtr::<CbtCreateWnd>::new(lp);
+        WH_CBT if c.code == HCBT_CREATEWND => {
+            let at = c.lp.ptr::<CbtCreateWnd>();
             let mut cbt = at.read();
-            if cbt.lpcs == 0 {
-                return call(lp);
-            }
             let cs = GuestPtr::<CreateStructW>::new(nt_types::wide(cbt.lpcs));
-            proc::with_names(nt_types::wide(cbt.lpcs), to_ansi, |copy| {
-                cbt.lpcs = nt_types::narrow(copy);
-                let v = call(ptr::addr_of(&mut cbt));
-                // The position, the size and the place in the Z order are
-                // the hook's to change (Learn, CBTProc); the names stay.
+            if cs.is_null() {
+                return call(c.lp);
+            }
+            proc::with_names(cs, to, LResult::ZERO, |copy| {
+                cbt.lpcs = copy.arg();
+                let shown = GuestPtr::of(&mut cbt);
+                let answer = call(LParam::at(shown));
+                // The position, the size and the place in the Z order are the hook's to
+                // change (Learn, CBTProc); the names stay.
                 let was = cs.read();
-                cs.write(CreateStructW {
-                    name: was.name,
-                    class: was.class,
-                    ..GuestPtr::<CreateStructW>::new(copy).read()
-                });
-                field!(at, CbtCreateWnd.hwnd_insert_after).write(cbt.hwnd_insert_after);
-                v
+                cs.write(CreateStructW { name: was.name, class: was.class, ..copy.read() });
+                field!(at, CbtCreateWnd.hwnd_insert_after).write(shown.read().hwnd_insert_after);
+                answer
             })
         }
         WH_CALLWNDPROC => {
-            let mut s = GuestPtr::<CwpStruct>::new(lp).read();
-            sent_text(
-                nt_types::wide_s(s.hwnd),
-                s.message,
-                nt_types::wide(s.w_param),
-                nt_types::wide(s.l_param),
-                to_ansi,
-                |wp, lp| {
-                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
-                    call(ptr::addr_of(&mut s))
-                },
-            )
+            let mut s = c.lp.ptr::<CwpStruct>().read();
+            // Native run 51442191743 shows LB_ADDSTRING's and EM_REPLACESEL's text
+            // converted; the other messages are inferred (D1093, D1104).
+            let m = message(s.hwnd, s.message, s.w_param, s.l_param);
+            proc::with_text(m, to, |m| {
+                (s.w_param, s.l_param) = (m.wp.raw(), m.lp.raw());
+                call(LParam::at(GuestPtr::of(&mut s)))
+            })
         }
         WH_CALLWNDPROCRET => {
-            let mut s = GuestPtr::<CwpRetStruct>::new(lp).read();
-            if s.message == proc::WM_GETTEXT {
+            let mut s = c.lp.ptr::<CwpRetStruct>().read();
+            if s.message == wm::GETTEXT {
                 // The text is in the window's character set for every hook
-                // ([`around_sent`]); the size an A hook sees is in the bytes
-                // of a Unicode sender's buffer (native run 51442191743).
-                if to_ansi {
+                // ([`around_sent`]); the size an A hook sees is in the bytes of a Unicode
+                // sender's buffer (native run 51442191743).
+                if to.is_ansi() {
                     s.w_param = s.w_param.saturating_mul(2);
                 }
-                return call(ptr::addr_of(&mut s));
+                return call(LParam::at(GuestPtr::of(&mut s)));
             }
-            sent_text(
-                nt_types::wide_s(s.hwnd),
-                s.message,
-                nt_types::wide(s.w_param),
-                nt_types::wide(s.l_param),
-                to_ansi,
-                |wp, lp| {
-                    (s.w_param, s.l_param) = (nt_types::narrow(wp), nt_types::narrow(lp));
-                    call(ptr::addr_of(&mut s))
-                },
-            )
+            let m = message(s.hwnd, s.message, s.w_param, s.l_param);
+            proc::with_text(m, to, |m| {
+                (s.w_param, s.l_param) = (m.wp.raw(), m.lp.raw());
+                call(LParam::at(GuestPtr::of(&mut s)))
+            })
         }
-        // The next hook after an A hook sees the MSG as that one did: no
-        // conversion back between them (native run 51442191743, D1093).
-        WH_GETMESSAGE if !to_ansi => call(lp),
+        // The next hook after an A hook sees the MSG as that one did: no conversion back
+        // between them (native run 51442191743, D1093).
+        WH_GETMESSAGE if !to.is_ansi() => call(c.lp),
         WH_GETMESSAGE | WH_MSGFILTER | WH_SYSMSGFILTER => {
-            // The MSG itself, which a WH_GETMESSAGE hook may change (Learn,
-            // GetMsgProc), with a character's WPARAM converted meanwhile.
-            let at = GuestPtr::<Msg>::new(lp);
+            // The MSG itself, which a WH_GETMESSAGE hook may change (Learn, GetMsgProc),
+            // with a character's WPARAM converted meanwhile.
+            let at = c.lp.ptr::<Msg>();
+            let wp = field!(at, Msg.w_param);
             let was = at.read();
-            let shown = nt_types::narrow(proc::convert_char(was.message, nt_types::wide(was.w_param), to_ansi));
+            let shown = char_of(was, to);
             if shown != was.w_param {
-                field!(at, Msg.w_param).write(shown);
+                wp.write(shown);
             }
-            let v = call(lp);
+            let answer = call(c.lp);
             let now = at.read();
-            let back = if (now.message, now.w_param) == (was.message, shown) {
-                was.w_param
-            } else {
-                nt_types::narrow(proc::convert_char(now.message, nt_types::wide(now.w_param), !to_ansi))
-            };
+            let back =
+                if (now.message, now.w_param) == (was.message, shown) { was.w_param } else { char_of(now, to.other()) };
             if back != now.w_param {
-                field!(at, Msg.w_param).write(back);
+                wp.write(back);
             }
-            v
+            answer
         }
-        _ => call(lp),
+        _ => call(c.lp),
     }
 }
 
-/// `f` with a sent message's parameters, its text converted to ANSI
-/// (`to_ansi`) or Unicode from the other. Native run 51442191743 shows
-/// LB_ADDSTRING's and EM_REPLACESEL's converted; the other messages are
-/// inferred (D1093, D1104).
-fn sent_text(hwnd: u64, msg: u32, wp: u64, lp: u64, to_ansi: bool, f: impl FnOnce(u64, u64) -> u64) -> u64 {
-    proc::with_text(hwnd, msg, wp, lp, to_ansi, f)
+/// The message of a hook's structure.
+fn message(hwnd: nt_types::SPtr, id: u32, wp: nt_types::Ptr, lp: nt_types::SPtr) -> Message {
+    Message::new(Hwnd::new(hwnd), id, WParam::number(nt_types::wide(wp)), LParam::new(lp))
 }
 
-nt_types::abi_struct! {
-    // Before: `[u64; 6]`, read at `wp + 8 * i`.
-    #[layout(size = 48, no_padding)]
-    /// A hook call forwarded to the thread that installed the hook: a local
-    /// of the calling thread, whose address the host carries as
-    /// `private::HOOK_FORWARD`'s wParam (crates/runtime hooks.rs, FORWARD);
-    /// the hook's thread reads it while the caller waits for the reply.
-    /// Only user32 reads it. The first three are the chain record's hook
-    /// type, sequence and global flag (`hk::BEGIN_AT`'s arguments).
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(crate) struct HookForward {
-        id: u64 = 0,
-        seq: u64 = 8,
-        global: u64 = 16,
-        code: i64 = 24,
-        w_param: u64 = 32,
-        l_param: u64 = 40,
-    }
+/// The WPARAM of `msg` with its character, if it has one, in the set `to`.
+fn char_of(msg: Msg, to: Charset) -> nt_types::Ptr {
+    proc::convert_char(msg.message, WParam::number(nt_types::wide(msg.w_param)), to).raw()
 }
 
-/// A low-level hook of another thread: a sync send to it, served while
-/// this thread waits; a hook that does not answer within the timeout is
-/// removed and the call answers 0 (Learn, LowLevelKeyboardProc).
-fn forward(r: &HookStep, code: i32, wp: u64, lp: u64) -> u64 {
-    let mut block =
-        HookForward { id: r.id, seq: r.sequence, global: r.global, code: i64::from(code), w_param: wp, l_param: lp };
-    let mut s = Record::default();
-    let block = GuestPtr::of(&mut block).addr();
-    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r.thread, block, ptr::addr_of(&mut s)]);
-    if ok == 0 {
-        return 0;
-    }
-    match crate::wait_reply(s.extra, s.lparam, 0) {
-        Some(v) => v,
-        None => {
-            let gone = call_e(op::HOOK, &[hk::REMOVE, r.hook]).0;
-            if gone != 0 {
-                forget((gone >> 32) as u32 as i32);
-            }
-            0
-        }
-    }
+// ------------------------------------------------------------ low-level hooks
+
+/// The structure of a low-level event, KBDLLHOOKSTRUCT or MSLLHOOKSTRUCT, as the host
+/// wrote it.
+type Event = [u64; 4];
+
+/// A hook call on its way to the thread that installed the hook.
+struct Sent {
+    /// Its number, which the message carries.
+    number: u32,
+    /// The chain record's hook type, sequence and global flag (`hk::BEGIN_AT`'s
+    /// arguments).
+    id: u64,
+    sequence: u64,
+    global: u64,
+    code: i32,
+    wp: WParam,
+    event: Event,
 }
 
-/// Call the chain of type `id` for this thread with (`code`, `wp`, `lp`),
-/// whose text, if any, is Unicode: the first procedure's result, 0 when
-/// there is none.
-pub(crate) fn call(id: i32, code: i32, wp: u64, lp: u64) -> u64 {
-    call_text(id, code, wp, lp, false)
+/// The low-level hook calls of this process.
+struct LowLevel {
+    next: u32,
+    /// The event each thread's hook is working on, the newest last.
+    working: List<(u32, Event)>,
+    /// The calls that no thread has taken yet. One that comes late, when the caller waits
+    /// no more, finds nothing of the caller's memory.
+    sent: List<Sent>,
 }
 
-/// [`call`] with text that is ANSI (`ansi`) or Unicode.
-fn call_text(id: i32, code: i32, wp: u64, lp: u64, ansi: bool) -> u64 {
-    if !installed(id) {
-        return 0;
+static LOW_LEVEL: Monitor<LowLevel> = Monitor::new(LowLevel { next: 1, working: List::new(), sent: List::new() });
+
+/// Call the low-level hook of the step `r` about `event`, which its procedure gets a copy
+/// of.
+fn low_level(r: &HookStep, code: i32, wp: WParam, event: Event) -> LResult {
+    let me = thread_id();
+    let kept = LOW_LEVEL.with(|l| l.working.push((me, event)));
+    let mut shown = event;
+    let answer = run(r, Call { code, wp, lp: LParam::at(GuestPtr::of(&mut shown)) }, Charset::Unicode);
+    if kept == Some(true) {
+        LOW_LEVEL.with(|l| l.working.take_last(|w| w.0 == me));
     }
+    answer
+}
+
+/// A low-level hook of another thread: a sync send to it, served while this thread waits.
+/// It gets the system's structure of the event, not the one that the hook before passed on
+/// (native run D36). For a hook that does not answer in time the call answers 0, and the
+/// next event calls it again (native runs D35 and D36).
+fn forward(r: &HookStep, c: Call) -> LResult {
+    let me = thread_id();
+    let number = LOW_LEVEL.with(|l| {
+        let event = l.working.iter().rfind(|w| w.0 == me)?.1;
+        let number = l.next;
+        l.next = l.next.wrapping_add(1).max(1);
+        let Call { code, wp, .. } = c;
+        let sent = Sent { number, id: r.id, sequence: r.sequence, global: r.global, code, wp, event };
+        l.sent.push(sent).then_some(number)
+    });
+    let Some(number) = number.flatten() else { return LResult::ZERO };
+    let mut s = MessageRecord::default();
+    let taken: bool = ask(op::HOOK, (hk::FORWARD, r.thread, number, GuestPtr::of(&mut s))).quiet();
+    let answer = if taken { crate::send::wait_reply(&MessageRecord { flags: 0, ..s }) } else { None };
+    // Nobody took it.
+    let _ = take(number);
+    answer.unwrap_or(LResult::ZERO)
+}
+
+fn take(number: u32) -> Option<Sent> {
+    LOW_LEVEL.with(|l| l.sent.take(|s| s.number == number)).flatten()
+}
+
+/// Sent work for a hook (`private::HOOK_LL` from the host, or `private::HOOK_FORWARD` from
+/// another thread): the chain from that hook, its result the reply.
+pub(crate) fn serve(m: Message) -> LResult {
     let mut r = HookStep::default();
-    if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
-        return 0;
+    match m.id {
+        private::HOOK_LL => {
+            let mut event = Event::default();
+            let at = GuestPtr::of(&mut event);
+            // The hook's type and the event's message.
+            let v: u64 = ask(op::HOOK, (hk::LL_EVENT, m.wp, at)).quiet();
+            let (id, message) = ((v >> 32) as i32, WParam::number(v & 0xFFFF_FFFF));
+            if v == 0 || !ask(op::HOOK, (hk::BEGIN, id, GuestPtr::of(&mut r))).quiet::<bool>() {
+                return LResult::ZERO;
+            }
+            low_level(&r, HC_ACTION, message, at.read())
+        }
+        private::HOOK_FORWARD => {
+            let Some(s) = take(m.wp.uint()) else { return LResult::ZERO };
+            let begun = ask(op::HOOK, (hk::BEGIN_AT, s.id, s.sequence, s.global, GuestPtr::of(&mut r)));
+            if !begun.quiet::<bool>() {
+                return LResult::ZERO;
+            }
+            low_level(&r, s.code, s.wp, s.event)
+        }
+        _ => LResult::ZERO,
     }
-    run(&r, code, wp, lp, ansi)
 }
 
-/// WH_SYSMSGFILTER, then WH_MSGFILTER, for a modal loop's message (Learn,
-/// CallMsgFilter: the second is not called when the first answers
-/// nonzero): true when a hook processed it.
-pub(crate) fn msg_filter(msg: u64, code: i32) -> bool {
-    msg_filter_text(msg, code, false)
+/// The thread ends, and its hooks with it.
+pub(crate) fn thread_gone() {
+    let me = thread_id();
+    LOW_LEVEL.with(|l| l.working.retain(|w| w.0 != me));
 }
 
-/// [`msg_filter`] for a MSG whose text is ANSI (`ansi`) or Unicode.
-pub(crate) fn msg_filter_text(msg: u64, code: i32, ansi: bool) -> bool {
-    call_text(WH_SYSMSGFILTER, code, 0, msg, ansi) != 0 || call_text(WH_MSGFILTER, code, 0, msg, ansi) != 0
+// ------------------------------------------------------------ the chains
+
+/// Call the chain of type `id` for this thread, with text, if any, in UTF-16: the first
+/// procedure's result, 0 when there is none.
+pub(crate) fn call(id: i32, code: i32, wp: WParam, lp: LParam) -> LResult {
+    call_text(id, Call { code, wp, lp }, Charset::Unicode)
+}
+
+fn call_text(id: i32, c: Call, from: Charset) -> LResult {
+    let mut r = HookStep::default();
+    if !installed(id) || !ask(op::HOOK, (hk::BEGIN, id, GuestPtr::of(&mut r))).quiet::<bool>() {
+        return LResult::ZERO;
+    }
+    run(&r, c, from)
+}
+
+/// WH_SYSMSGFILTER, then WH_MSGFILTER, for a modal loop's message, whose text is of `from`
+/// (Learn, CallMsgFilter: the second is not called when the first answers nonzero): true
+/// when a hook processed it.
+pub(crate) fn msg_filter(msg: GuestPtr<Msg>, code: i32, from: Charset) -> bool {
+    let c = Call { code, wp: WParam::ZERO, lp: LParam::at(msg) };
+    call_text(WH_SYSMSGFILTER, c, from).is_true() || call_text(WH_MSGFILTER, c, from).is_true()
 }
 
 /// A CBT notification: true when a hook vetoes the operation.
-pub(crate) fn cbt(code: i32, wp: u64, lp: u64) -> bool {
-    call(WH_CBT, code, wp, lp) != 0
+pub(crate) fn cbt(code: i32, wp: WParam, lp: LParam) -> bool {
+    call(WH_CBT, code, wp, lp).is_true()
 }
 
-/// Sent work for a hook (`private::HOOK_LL` from the host, or
-/// `private::HOOK_FORWARD` from another thread): the chain from that
-/// hook, its result the reply.
-pub(crate) fn serve(message: u32, wp: u64) -> u64 {
-    match message {
-        private::HOOK_LL => {
-            let mut data = [0u8; 32];
-            let v = call_e(op::HOOK, &[hk::LL_EVENT, wp, ptr::addr_of(&mut data)]).0;
-            if v == 0 {
-                return 0;
-            }
-            let (id, msg) = ((v >> 32) as u32 as i32, v as u32);
-            let mut r = HookStep::default();
-            if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
-                return 0;
-            }
-            run(&r, HC_ACTION, u64::from(msg), ptr::addr_of(&mut data), false)
-        }
-        private::HOOK_FORWARD => {
-            let f = GuestPtr::<HookForward>::new(wp).read();
-            let mut r = HookStep::default();
-            if call_e(op::HOOK, &[hk::BEGIN_AT, f.id, f.seq, f.global, ptr::addr_of(&mut r)]).0 == 0 {
-                return 0;
-            }
-            run(&r, f.code as i32, f.w_param, f.l_param, false)
-        }
-        _ => 0,
-    }
-}
-
-/// A procedure call for a sent message (a send of any kind, sent work from
-/// another thread, the messages the system sends): WH_CALLWNDPROC before
-/// it, with wParam nonzero when this thread sent it, and WH_CALLWNDPROCRET
-/// after it, with wParam nonzero (the process sent it). Neither may change
-/// the message (Learn, CallWndProc, CallWndRetProc). `f` is told whether
-/// WH_CALLWNDPROC ran, which may have changed the thread's state (D600).
-/// `ansi`: an A function sent it, so its text is ANSI.
-pub(crate) fn around_sent(
-    hwnd: u64,
-    msg: u32,
-    wp: u64,
-    lp: u64,
-    same_thread: bool,
-    ansi: bool,
-    f: impl FnOnce(bool) -> u64,
-) -> u64 {
+/// A procedure call for a sent message (a send of any kind, sent work from another
+/// thread, the messages the system sends): WH_CALLWNDPROC before it, with wParam nonzero
+/// when this thread sent it, and WH_CALLWNDPROCRET after it, with wParam nonzero (the
+/// process sent it). Neither may change the message (Learn, CallWndProc, CallWndRetProc).
+/// `f` is told whether WH_CALLWNDPROC ran, which may have changed the thread's state
+/// (D600). `from`: the character set of the message's text.
+pub(crate) fn around_sent(m: Message, same_thread: bool, from: Charset, f: impl FnOnce(bool) -> LResult) -> LResult {
     let hooked = installed(WH_CALLWNDPROC);
     if hooked {
-        let mut cwp = CwpStruct {
-            l_param: nt_types::narrow(lp),
-            w_param: nt_types::narrow(wp),
-            message: msg,
-            hwnd: nt_types::narrow(hwnd),
+        let mut shown = CwpStruct {
+            l_param: m.lp.raw(),
+            w_param: m.wp.raw(),
+            message: m.id,
+            hwnd: m.hwnd.raw(),
             ..CwpStruct::default()
         };
-        call_text(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp), ansi);
+        let (wp, lp) = (WParam::number(u64::from(same_thread)), LParam::at(GuestPtr::of(&mut shown)));
+        call_text(WH_CALLWNDPROC, Call { code: HC_ACTION, wp, lp }, from);
     }
-    let result = f(hooked);
+    let answer = f(hooked);
     if installed(WH_CALLWNDPROCRET) {
-        // WM_GETTEXT's answer is shown as the window's procedure gave it, in
-        // the window's character set, whatever the sender's and the hook's
-        // (native run 51442191743, D1093): back from the sender's buffer, as
-        // much of it as the procedure says it filled.
-        let window_ansi = msg == proc::WM_GETTEXT && lp != 0 && crate::IsWindowUnicode(nt_types::narrow(hwnd)) == 0;
-        let text = if msg == proc::WM_GETTEXT && lp != 0 && window_ansi != ansi {
-            proc::text_of(lp, result.min(wp), window_ansi)
-        } else {
-            None
-        };
-        let lp = text.as_ref().map_or(lp, |b| b.addr());
-        let mut ret = CwpRetStruct {
-            l_result: nt_types::narrow(result),
-            l_param: nt_types::narrow(lp),
-            w_param: nt_types::narrow(wp),
-            message: msg,
-            hwnd: nt_types::narrow(hwnd),
-            ..CwpRetStruct::default()
-        };
-        call_text(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret), ansi);
+        answered(m, answer, from);
     }
-    result
+    answer
 }
 
-/// WH_KEYBOARD or WH_MOUSE for hardware input GetMessage or PeekMessage
-/// found (MSG at `msg`, record `r`): true when a hook blocked it, which
-/// is then gone from the queue (removed already, or skipped here) and told
-/// to WH_CBT as HCBT_KEYSKIPPED or HCBT_CLICKSKIPPED.
-pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
+/// WH_CALLWNDPROCRET for `m`, which got `answer`.
+fn answered(m: Message, answer: LResult, from: Charset) {
+    // WM_GETTEXT's answer is shown as the window's procedure gave it, in the window's
+    // character set, whatever the sender's and the hook's (native run 51442191743, D1093):
+    // back from the sender's buffer, as much of it as the procedure says it filled.
+    let text = (m.id == wm::GETTEXT && !m.lp.is_zero() && Charset::of(!m.hwnd.is_unicode()) != from)
+        .then(|| {
+            let n = answer.wide().min(m.wp.wide()) as usize;
+            if from.is_ansi() { given_text::<u8>(m.lp, n) } else { given_text::<u16>(m.lp, n) }
+        })
+        .flatten();
+    let mut shown = CwpRetStruct {
+        l_result: nt_types::narrow(answer.wide()),
+        l_param: text.as_ref().map_or(m.lp, |t| LParam::at(t.start::<u8>())).raw(),
+        w_param: m.wp.raw(),
+        message: m.id,
+        hwnd: m.hwnd.raw(),
+        ..CwpRetStruct::default()
+    };
+    let c = Call { code: HC_ACTION, wp: WParam::number(1), lp: LParam::at(GuestPtr::of(&mut shown)) };
+    call_text(WH_CALLWNDPROCRET, c, from);
+}
+
+/// The first `n` units at `lp`, in the other character set.
+fn given_text<U: Unit>(lp: LParam, n: usize) -> Option<HeapBlock> {
+    Some(Text::<U::Other>::converted(GuestSlice::<U>::new(lp.ptr(), n))?.into_block())
+}
+
+/// The mouse messages, by where the mouse is.
+fn is_mouse(m: u32) -> Option<bool> {
+    match m {
+        // WM_NCMOUSEMOVE to WM_NCXBUTTONDBLCLK: outside the client.
+        0xA0..=0xAD => Some(false),
+        wm::MOUSEMOVE..=wm::MOUSEHWHEEL => Some(true),
+        _ => None,
+    }
+}
+
+/// WH_KEYBOARD or WH_MOUSE for hardware input GetMessage or PeekMessage found (the MSG
+/// `at`, the record `r`): true when a hook blocked it, which is then gone from the queue
+/// (removed already, or skipped here) and told to WH_CBT as HCBT_KEYSKIPPED or
+/// HCBT_CLICKSKIPPED.
+pub(crate) fn input_blocked(at: GuestPtr<Msg>, r: &MessageRecord, remove: bool) -> bool {
+    /// HTCLIENT.
+    const IN_CLIENT: u32 = 1;
     if r.flags & rec::FLAG_INPUT == 0 {
         return false;
     }
     let code = if remove { HC_ACTION } else { HC_NOREMOVE };
-    let p = GuestPtr::<Msg>::new(msg);
-    let (hwnd, m, wp, lp) = (
-        field!(p, Msg.hwnd).read(),
-        field!(p, Msg.message).read(),
-        field!(p, Msg.w_param).read(),
-        field!(p, Msg.l_param).read(),
-    );
-    let blocked = if (0x100..=0x105).contains(&m) && m != 0x102 && m != 0x103 {
-        installed(WH_KEYBOARD) && {
-            let b = call(WH_KEYBOARD, code, nt_types::wide(wp & 0xFF), nt_types::wide(lp)) != 0;
-            if b {
-                call(WH_CBT, HCBT_KEYSKIPPED, nt_types::wide(wp & 0xFF), nt_types::wide(lp));
+    let msg = at.read();
+    let blocked = match msg.message {
+        wm::KEYDOWN | wm::KEYUP | wm::SYSKEYDOWN | wm::SYSKEYUP if installed(WH_KEYBOARD) => {
+            let (key, lp) = (WParam::number(nt_types::wide(msg.w_param & 0xFF)), LParam::new(msg.l_param));
+            let blocked = call(WH_KEYBOARD, code, key, lp).is_true();
+            if blocked {
+                call(WH_CBT, HCBT_KEYSKIPPED, key, lp);
             }
-            b
+            blocked
         }
-    } else if (0x200..=0x20E).contains(&m) || (0xA0..=0xAD).contains(&m) {
-        installed(WH_MOUSE) && {
-            // MOUSEHOOKSTRUCT: the screen point, the window, the hit test
-            // (a non-client message's wParam, else HTCLIENT), the extra
-            // information.
-            let hit = if m < 0x200 { (nt_types::wide(wp) & 0xFFFF) as u32 } else { 1 };
-            let pt = field!(p, Msg.pt).read();
-            let mut mhs = MouseHookStruct {
-                pt,
-                hwnd,
-                hit_test_code: hit,
+        m if installed(WH_MOUSE)
+            && let Some(client) = is_mouse(m) =>
+        {
+            // MOUSEHOOKSTRUCT: the screen point, the window, the hit test (a non-client
+            // message's wParam), the extra information.
+            let mut shown = MouseHookStruct {
+                pt: msg.pt,
+                hwnd: msg.hwnd,
+                hit_test_code: if client {
+                    IN_CLIENT
+                } else {
+                    u32::from(WParam::number(nt_types::wide(msg.w_param)).low())
+                },
                 extra_info: nt_types::narrow(r.extra),
                 ..MouseHookStruct::default()
             };
-            let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
-            if b {
-                call(WH_CBT, HCBT_CLICKSKIPPED, u64::from(m), ptr::addr_of(&mut mhs));
+            let (wp, lp) = (WParam::number(u64::from(m)), LParam::at(GuestPtr::of(&mut shown)));
+            let blocked = call(WH_MOUSE, code, wp, lp).is_true();
+            if blocked {
+                call(WH_CBT, HCBT_CLICKSKIPPED, wp, lp);
             }
-            b
+            blocked
         }
-    } else {
-        false
+        _ => false,
     };
     if blocked && !remove {
-        call_e(op::HOOK, &[hk::SKIP, msg]);
+        let _ = ask(op::HOOK, (hk::SKIP, at));
     }
     blocked
 }
+
+// ------------------------------------------------------------ the functions
 
 /// SetWindowsHookExW (D442): thread hooks of this process's threads and
 /// global hooks, which reach every thread of this process (not other
 /// processes, not even minwine's own children).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowsHookExW(id: i32, proc: Ptr, module: Ptr, thread: u32) -> u64 {
-    let proc = nt_types::wide(proc);
-    let module = nt_types::wide(module);
-    install(id, proc, module, thread, false)
+pub extern "system" fn SetWindowsHookExW(id: i32, f: FnPtr<HookFn>, module: HModule, thread: u32) -> HHook {
+    install(id, f, module, thread, Charset::Unicode)
 }
 
-/// SetWindowsHookExA (D1085): SetWindowsHookExW's hook, whose procedure
-/// takes ANSI text.
+/// SetWindowsHookExA (D1085): SetWindowsHookExW's hook, whose procedure takes ANSI text.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowsHookExA(id: i32, proc: Ptr, module: Ptr, thread: u32) -> u64 {
-    let proc = nt_types::wide(proc);
-    let module = nt_types::wide(module);
-    install(id, proc, module, thread, true)
+pub extern "system" fn SetWindowsHookExA(id: i32, f: FnPtr<HookFn>, module: HModule, thread: u32) -> HHook {
+    install(id, f, module, thread, Charset::Ansi)
 }
 
-fn install(id: i32, proc: u64, module: u64, thread: u32, ansi: bool) -> u64 {
+/// Is `module` a loaded one? Else the error is the last one.
+pub(crate) fn is_loaded(module: HModule) -> bool {
+    let mut name = [0u16; 260];
+    k::GetModuleFileNameW(module, GuestPtr::of(&mut name).cast(), name.len() as u32) != 0
+}
+
+fn install(id: i32, f: FnPtr<HookFn>, module: HModule, thread: u32, set: Charset) -> HHook {
     // The program's exe is no module for a global hook (native run
     // 51456555842, D1094): the host refuses it as it does NULL, which only
     // the low-level hooks may have.
-    let exe = nt_types::wide(field!(ptr::peb(), Peb.image_base_address).read());
-    let module = if thread == 0 && module == exe { 0 } else { module };
+    let exe = HModule::from_wide(nt_types::wide(field!(ptr::peb(), Peb.image_base_address).read()));
+    let module = if thread == 0 && module == exe { HModule::NULL } else { module };
     // Another module has to be loaded, for a low-level hook too: 126 (native
     // run 51538894530, D1097).
-    let named = thread == 0 && module != 0;
-    let mut name = [0u16; 260];
-    if named && crate::imports::GetModuleFileNameW(module, ptr::addr_of(&mut name), 260) == 0 {
-        return 0;
+    let named = thread == 0 && !module.is_null();
+    if named && !is_loaded(module) {
+        return HHook::NULL;
     }
-    let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread), u64::from(ansi)]);
-    if h == 0 {
-        ptr::set_last_error(e);
-        return 0;
-    }
+    // Counted first: from the moment it is in the chain, every message finds it.
     if let Some(c) = slot(id) {
         c.fetch_add(1, Ordering::AcqRel);
     }
-    crate::winevents::hook_set(id, proc, thread, h);
+    let hook: HHook = match ask(op::HOOK, (hk::INSTALL, id, f, module, thread, set)).ok() {
+        Ok(hook) => hook,
+        Err(e) => {
+            forget(id);
+            return fail(e);
+        }
+    };
+    crate::winevents::hook_set(id, f, thread, hook);
     if named {
-        ptr::set_last_error(0);
+        set_last(crate::bridge::Win32::SUCCESS);
     }
-    h
+    hook
 }
 
-/// UnhookWindowsHookEx: FALSE with ERROR_INVALID_HOOK_HANDLE for a handle
-/// that is no hook.
+/// UnhookWindowsHookEx: FALSE with ERROR_INVALID_HOOK_HANDLE for a handle that is no hook.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnhookWindowsHookEx(hhook: SPtr) -> u32 {
-    let hhook = nt_types::wide_s(hhook);
+pub extern "system" fn UnhookWindowsHookEx(hook: HHook) -> u32 {
     // The value carries the hook's type, for the fast path's count.
-    let (ok, e) = call_e(op::HOOK, &[hk::REMOVE, hhook]);
-    if ok == 0 {
-        ptr::set_last_error(e);
-        return 0;
-    }
-    forget(((ok >> 32) as u32) as i32);
-    crate::winevents::hook_gone(hhook);
+    let gone: u64 = match ask(op::HOOK, (hk::REMOVE, hook)).ok() {
+        Ok(gone) => gone,
+        Err(e) => return fail(e),
+    };
+    forget((gone >> 32) as i32);
+    crate::winevents::hook_gone(hook);
     1
 }
 
-/// CallNextHookEx: `hhk` is ignored (Learn); the next hook after the one
-/// this thread is calling, or 0 when there is none (or no hook is being
-/// called).
+/// CallNextHookEx: `hook` is ignored (Learn); the next hook after the one this thread is
+/// calling, or 0 when there is none (or no hook is being called).
 #[unsafe(no_mangle)]
-pub extern "system" fn CallNextHookEx(_hhk: SPtr, code: i32, wp: Ptr, lp: SPtr) -> u64 {
-    let _hhk = nt_types::wide_s(_hhk);
-    let wp = nt_types::wide(wp);
-    let lp = nt_types::wide_s(lp);
+pub extern "system" fn CallNextHookEx(_hook: HHook, code: i32, wp: WParam, lp: LParam) -> LResult {
     let mut r = HookStep::default();
-    if call_e(op::HOOK, &[hk::NEXT, ptr::addr_of(&mut r)]).0 == 0 {
-        return 0;
+    if !ask(op::HOOK, (hk::NEXT, GuestPtr::of(&mut r))).quiet::<bool>() {
+        return LResult::ZERO;
     }
-    run(&r, code, wp, lp, r.text & hk::TEXT_FROM_ANSI != 0)
+    run(&r, Call { code, wp, lp }, Charset::of(r.text & hk::TEXT_FROM_ANSI != 0))
+}
+
+/// `BOOL CallMsgFilterW(LPMSG, int code)`: WH_SYSMSGFILTER, then WH_MSGFILTER.
+#[unsafe(no_mangle)]
+pub extern "system" fn CallMsgFilterW(msg: GuestPtr<Msg>, code: i32) -> u32 {
+    u32::from(msg_filter(msg, code, Charset::Unicode))
+}
+
+/// `BOOL CallMsgFilterA(LPMSG, int code)`: the MSG's text is ANSI.
+#[unsafe(no_mangle)]
+pub extern "system" fn CallMsgFilterA(msg: GuestPtr<Msg>, code: i32) -> u32 {
+    u32::from(msg_filter(msg, code, Charset::Ansi))
 }

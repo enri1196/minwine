@@ -1,0 +1,9 @@
+# M11, D1506: D3DReflect over the shaders of tests/guest-progs/m11_d3dreflect_shaders.h,
+# which Microsoft's compiler made on Windows (native run D43,
+# docs/m11-evidence/typed/D43/), in a 32-bit program. All that the reflection says of each is what Windows'
+# says: FAIL lines where not. Self-checking.
+exe = m11_wow64_d3dreflect_shaders.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

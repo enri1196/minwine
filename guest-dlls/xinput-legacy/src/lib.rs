@@ -10,9 +10,10 @@
 
 mod imports;
 
-use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
-use nt_types::abi::{Guid, XInputState};
+// For the imports of the DLLs that link this crate.
+pub use guest_common::ptr::GuestPtr;
+use nt_types::abi::Guid;
+pub use nt_types::abi::{XInputBatteryInformation, XInputCapabilities, XInputKeystroke, XInputState, XInputVibration};
 
 const ERROR_BAD_ARGUMENTS: u32 = 160;
 const XUSER_MAX_COUNT: u32 = 4;
@@ -23,18 +24,20 @@ const XUSER_MAX_COUNT: u32 = 4;
 /// (Learn: "GUID_NULL if no headset is attached"); a disconnected one is
 /// xinput1_4's `ERROR_DEVICE_NOT_CONNECTED`. A user index beyond 3 or a
 /// NULL pointer is `ERROR_BAD_ARGUMENTS` (inferred).
-pub extern "system" fn XInputGetDSoundAudioDeviceGuids(index: u32, render: Ptr, capture: Ptr) -> u32 {
-    let render = nt_types::wide(render);
-    let capture = nt_types::wide(capture);
-    if index >= XUSER_MAX_COUNT || render == 0 || capture == 0 {
+pub extern "system" fn XInputGetDSoundAudioDeviceGuids(
+    index: u32,
+    render: GuestPtr<Guid>,
+    capture: GuestPtr<Guid>,
+) -> u32 {
+    if index >= XUSER_MAX_COUNT || render.is_null() || capture.is_null() {
         return ERROR_BAD_ARGUMENTS;
     }
     let mut state = XInputState::default();
-    let r = imports::XInputGetState(index, guest_common::ptr::addr_of(&mut state));
+    let r = imports::XInputGetState(index, GuestPtr::of(&mut state));
     if r != 0 {
         return r;
     }
-    GuestPtr::<Guid>::new(render).write(Guid::default());
-    GuestPtr::<Guid>::new(capture).write(Guid::default());
+    render.write(Guid::default());
+    capture.write(Guid::default());
     0
 }

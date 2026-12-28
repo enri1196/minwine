@@ -2938,3 +2938,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the basic plane; a picture, a time or a text that another thread changes during a call writes nothing past the program's
   room; long texts and UTF-8 are compared whole; odd arguments answer as native runs show. Cases
   `m11_kernelbase_text_edges`, `m11_kernelbase_text_own`, their 32-bit twins and `k32_collation_windows`.
+- user32's windows, messages, texts, hooks, WinEvents, properties, styles and painting (D1499), in both widths: a window
+  procedure, a hook, a callback or another thread may destroy or change the window while a call runs; a window can be
+  destroyed again in its own WM_DESTROY; the style of another thread's window can be changed; a low-level hook that is late
+  stays; texts between the character sets fit the program's buffer; the last error is what native runs D35 to D38 show.
+  Cases `m11_typed_user32` and `m11_wow64_typed_user32`.
+- `D3DReflect` says of shaders of the models 4 and 5, of level 9 and of 5.1 what Windows says, classes and interfaces
+  included, and refuses a shader that claims more than it has (D1506). The other small DLLs are repaired where two
+  threads or a bad pointer lost something, and `DwmSetWindowAttribute` takes the sizes and values that Windows takes.
+  Cases `m11_typed_small`, `m11_d3dreflect_shaders`, their 32-bit twins, `m11_typed_small_amd` and `m11_dwm_values`.

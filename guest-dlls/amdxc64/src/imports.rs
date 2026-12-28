@@ -3,6 +3,12 @@
 //! wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn LdrLoadDll(path: u64, flags: u64, name: u64, handle: u64) -> u32;
-    fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
+    fn LdrLoadDll(
+        path: (crate::GuestPtr<u16>), flags: (crate::GuestPtr<u32>), name: (crate::GuestPtr<crate::UnicodeString>),
+        module: (crate::GuestPtr<crate::HModule>),
+    ) -> u32;
+    fn LdrGetProcedureAddress(
+        module: (crate::HModule), name: (crate::GuestPtr<crate::AnsiString>), ordinal: u32,
+        address: (crate::GuestPtr<crate::Provider>),
+    ) -> u32;
 }

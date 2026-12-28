@@ -10,8 +10,11 @@
 # minwine. Which attributes take a zero DWORD is native run r1 of
 # m9_version_probe (run 46490587453, windows-2025, 10.0.26100.33828,
 # docs/m9-evidence/task51-version-r1-windows/, D599); the other expected
-# values are D437's and D599's reading of Windows' documentation.
+# values are native runs D40 and D45 to D47's (docs/m11-evidence/typed/,
+# D1506). `ours`: also asks for margins at NULL, for which Windows raises
+# an exception.
 exe = dwm_attrs.exe
+args = ours
 since = M9
 oracle = no
 profiles = nested-wayland physical-desktop

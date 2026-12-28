@@ -1,0 +1,9 @@
+# M11, D1499: m11_typed_user32 in a 32-bit process.
+# Self-checking: it must exit 0 (D49).
+exe = m11_wow64_typed_user32.exe
+args = ours
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 300
+release-profiles = nested-wayland

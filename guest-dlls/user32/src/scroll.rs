@@ -4,9 +4,9 @@
 //! window. Their state is the NT layer's (op::SCROLL), by
 //! `controls::scroll`'s rules (run r3 `ctl-sb-*`, `ctl-win-*`).
 
-use crate::ptr::GuestPtr;
-use crate::rect::Rc;
-use crate::{call_e, ptr};
+use crate::old::ptr::GuestPtr;
+use crate::old::rect::Rc;
+use crate::old::{call_e, ptr};
 use controls::scroll::{self as sb, Bar};
 use guest_common::field;
 use nt_types::abi::{Msg, ScrollBarInfo, ScrollInfo};
@@ -85,7 +85,7 @@ const SCROLLBAR: &[u16] = &[83, 99, 114, 111, 108, 108, 66, 97, 114, 0];
 /// ctl-classinfo-scrollbar).
 pub(crate) fn register(instance: u64) {
     let p = scrollbar_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    crate::controls::class(SCROLLBAR, 0x88, p as usize as u64, instance, crate::controls::ARROW, 80);
+    crate::old::controls::class(SCROLLBAR, 0x88, p as usize as u64, instance, crate::old::controls::ARROW, 80);
 }
 
 // ------------------------------------------------------------ state
@@ -134,13 +134,13 @@ fn set(h: u64, bar: u32, mask: u32, min: i32, max: i32, page: u32, pos: i32) -> 
 }
 
 fn style(h: u64) -> u32 {
-    crate::GetWindowLongW(nt_types::narrow(h), -16)
+    crate::old::GetWindowLongW(nt_types::narrow(h), -16)
 }
 
 /// After a window's bars were shown or hidden: its frame again (run r3
 /// ctl-win-showscrollbar-both-trace: posing 0x37, nccalc, posed, size).
 fn frame_changed(h: u64) {
-    crate::geometry::set_window_pos(h, 0, 0, 0, 0, 0, SWP_FRAME, 0);
+    crate::old::geometry::set_window_pos(h, 0, 0, 0, 0, 0, SWP_FRAME, 0);
 }
 
 // ------------------------------------------------------------ SCROLLINFO
@@ -195,7 +195,7 @@ pub extern "system" fn GetScrollInfo(h: SPtr, bar: i32, si: Ptr) -> u32 {
         return 0;
     }
     if bar as u32 == SB_CTL {
-        return crate::SendMessageW(nt_types::narrow(h), SBM_GETSCROLLINFO, 0, nt_types::narrow(si)) as u32;
+        return crate::old::SendMessageW(nt_types::narrow(h), SBM_GETSCROLLINFO, 0, nt_types::narrow(si)) as u32;
     }
     match state(h, bar as u32) {
         Ok(s) => {
@@ -223,7 +223,7 @@ pub extern "system" fn SetScrollInfo(h: SPtr, bar: i32, si: Ptr, redraw: u32) ->
         return 0;
     }
     if bar as u32 == SB_CTL {
-        return crate::SendMessageW(
+        return crate::old::SendMessageW(
             nt_types::narrow(h),
             SBM_SETSCROLLINFO,
             nt_types::narrow(u64::from(redraw)),
@@ -252,7 +252,7 @@ pub extern "system" fn SetScrollInfo(h: SPtr, bar: i32, si: Ptr, redraw: u32) ->
 pub extern "system" fn GetScrollPos(h: SPtr, bar: i32) -> i32 {
     let h = nt_types::wide_s(h);
     if bar as u32 == SB_CTL {
-        return crate::SendMessageW(nt_types::narrow(h), SBM_GETPOS, 0, 0) as i32;
+        return crate::old::SendMessageW(nt_types::narrow(h), SBM_GETPOS, 0, 0) as i32;
     }
     match state(h, bar as u32) {
         Ok(s) => s.bar.pos,
@@ -268,7 +268,7 @@ pub extern "system" fn GetScrollPos(h: SPtr, bar: i32) -> i32 {
 pub extern "system" fn SetScrollPos(h: SPtr, bar: i32, pos: i32, redraw: u32) -> i32 {
     let h = nt_types::wide_s(h);
     if bar as u32 == SB_CTL {
-        return crate::SendMessageW(
+        return crate::old::SendMessageW(
             nt_types::narrow(h),
             SBM_SETPOS,
             nt_types::narrow(pos as i64 as u64),
@@ -299,7 +299,7 @@ pub extern "system" fn GetScrollRange(h: SPtr, bar: i32, min: Ptr, max: Ptr) -> 
         return 0;
     }
     if bar as u32 == SB_CTL {
-        crate::SendMessageW(nt_types::narrow(h), SBM_GETRANGE, nt_types::narrow(min), nt_types::narrow(max));
+        crate::old::SendMessageW(nt_types::narrow(h), SBM_GETRANGE, nt_types::narrow(min), nt_types::narrow(max));
         return 1;
     }
     match state(h, bar as u32) {
@@ -328,7 +328,7 @@ pub extern "system" fn SetScrollRange(h: SPtr, bar: i32, min: i32, max: i32, red
     }
     if bar as u32 == SB_CTL {
         let m = if redraw != 0 { SBM_SETRANGEREDRAW } else { SBM_SETRANGE };
-        crate::SendMessageW(
+        crate::old::SendMessageW(
             nt_types::narrow(h),
             m,
             nt_types::narrow(min as i64 as u64),
@@ -347,7 +347,7 @@ pub extern "system" fn SetScrollRange(h: SPtr, bar: i32, min: i32, max: i32, red
 pub extern "system" fn ShowScrollBar(h: SPtr, bar: i32, show: u32) -> u32 {
     let h = nt_types::wide_s(h);
     if bar as u32 == SB_CTL {
-        crate::ShowWindow(nt_types::narrow(h), if show != 0 { 5 } else { 0 });
+        crate::old::ShowWindow(nt_types::narrow(h), if show != 0 { 5 } else { 0 });
         return 1;
     }
     let (v, e) = call_e(op::SCROLL, &[sel::SHOW, h, u64::from(bar as u32), u64::from(show != 0)]);
@@ -366,7 +366,7 @@ pub extern "system" fn ShowScrollBar(h: SPtr, bar: i32, show: u32) -> u32 {
 pub extern "system" fn EnableScrollBar(h: SPtr, bar: u32, arrows: u32) -> u32 {
     let h = nt_types::wide_s(h);
     if bar == SB_CTL {
-        return crate::SendMessageW(nt_types::narrow(h), SBM_ENABLE_ARROWS, nt_types::narrow(u64::from(arrows)), 0)
+        return crate::old::SendMessageW(nt_types::narrow(h), SBM_ENABLE_ARROWS, nt_types::narrow(u64::from(arrows)), 0)
             as u32;
     }
     let (v, e) = call_e(op::SCROLL, &[sel::ENABLE, h, u64::from(bar), u64::from(arrows)]);
@@ -391,7 +391,7 @@ pub extern "system" fn GetScrollBarInfo(h: SPtr, id: i32, sbi: Ptr) -> u32 {
         return 0;
     }
     match id {
-        -4 => crate::SendMessageW(nt_types::narrow(h), SBM_GETSCROLLBARINFO, 0, nt_types::narrow(sbi)) as u32,
+        -4 => crate::old::SendMessageW(nt_types::narrow(h), SBM_GETSCROLLBARINFO, 0, nt_types::narrow(sbi)) as u32,
         -5 | -6 => {
             let bar = if id == -5 { SB_VERT } else { SB_HORZ };
             let s = match state(h, bar) {
@@ -404,7 +404,7 @@ pub extern "system" fn GetScrollBarInfo(h: SPtr, id: i32, sbi: Ptr) -> u32 {
             let Some(g) = WindowBars::of(h) else { return 0 };
             let mut r = if bar == SB_VERT { g.vert() } else { g.horz() };
             let mut wr = [0i32; 4];
-            crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+            crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
             r = Rc { l: r.l + wr[0], t: r.t + wr[1], r: r.r + wr[0], b: r.b + wr[1] };
             fill_barinfo(sbi, r, bar == SB_VERT, &s);
             1
@@ -470,14 +470,14 @@ fn draw_bar(hdc: u64, r: Rc, vertical: bool, bar: &Bar, track: u64, inactive: bo
     let off = inactive || !bar.scrollable();
     let gray = |bit: u32| if off || bar.disabled & bit != 0 { 0x100 } else { 0 };
     let mut a = seg(0, p.arrow).abi();
-    crate::draw::DrawFrameControl(
+    crate::old::draw::DrawFrameControl(
         nt_types::narrow(hdc),
         nt_types::narrow(ptr::addr_of(&mut a)),
         3,
         if vertical { 0 } else { 2 } | gray(sb::DISABLE_LTUP),
     );
     let mut b = seg(len - p.arrow, len).abi();
-    crate::draw::DrawFrameControl(
+    crate::old::draw::DrawFrameControl(
         nt_types::narrow(hdc),
         nt_types::narrow(ptr::addr_of(&mut b)),
         3,
@@ -486,7 +486,7 @@ fn draw_bar(hdc: u64, r: Rc, vertical: bool, bar: &Bar, track: u64, inactive: bo
     fill(hdc, seg(p.arrow, len - p.arrow), track);
     if p.thumb.0 != p.thumb.1 && !off {
         let mut t = seg(p.thumb.0, p.thumb.1).abi();
-        crate::draw::DrawFrameControl(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut t)), 4, 0x10);
+        crate::old::draw::DrawFrameControl(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut t)), 4, 0x10);
     }
 }
 
@@ -504,17 +504,17 @@ impl WindowBars {
             return None;
         }
         let mut wr = [0i32; 4];
-        if crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr))) == 0 {
+        if crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr))) == 0 {
             return None;
         }
         let mut pt = [0i32; 2];
-        crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut pt)));
+        crate::old::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut pt)));
         let mut cr = [0i32; 4];
-        crate::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
+        crate::old::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
         let (x, y) = (pt[0] - wr[0], pt[1] - wr[1]);
-        let d = crate::geometry::GetDpiForWindow(nt_types::narrow(h));
-        let vx = if st & WS_VSCROLL != 0 { crate::geometry::GetSystemMetricsForDpi(2, d) } else { 0 };
-        let hy = if st & WS_HSCROLL != 0 { crate::geometry::GetSystemMetricsForDpi(3, d) } else { 0 };
+        let d = crate::old::geometry::GetDpiForWindow(nt_types::narrow(h));
+        let vx = if st & WS_VSCROLL != 0 { crate::old::geometry::GetSystemMetricsForDpi(2, d) } else { 0 };
+        let hy = if st & WS_HSCROLL != 0 { crate::old::geometry::GetSystemMetricsForDpi(3, d) } else { 0 };
         Some(WindowBars { client: Rc { l: x, t: y, r: x + cr[2], b: y + cr[3] }, vx, hy })
     }
 
@@ -538,7 +538,7 @@ impl WindowBars {
 fn draw_window_bars(h: u64, hdc: u64) {
     let Some(g) = WindowBars::of(h) else { return };
     let inactive = style(h) & WS_DISABLED != 0;
-    let track = crate::draw::GetSysColorBrush(COLOR_SCROLLBAR);
+    let track = crate::old::draw::GetSysColorBrush(COLOR_SCROLLBAR);
     if g.vx > 0
         && let Ok(s) = state(h, SB_VERT)
     {
@@ -550,18 +550,18 @@ fn draw_window_bars(h: u64, hdc: u64) {
         draw_bar(hdc, g.horz(), false, &s.bar, track, inactive);
     }
     if g.vx > 0 && g.hy > 0 {
-        fill(hdc, g.corner(), crate::draw::GetSysColorBrush(COLOR_3DFACE));
+        fill(hdc, g.corner(), crate::old::draw::GetSysColorBrush(COLOR_3DFACE));
     }
 }
 
 fn redraw_window_bars(h: u64) {
-    if crate::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
+    if crate::old::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
         return;
     }
-    let hdc = crate::GetWindowDC(nt_types::narrow(h));
+    let hdc = crate::old::GetWindowDC(nt_types::narrow(h));
     if hdc != 0 {
         draw_window_bars(h, hdc);
-        crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+        crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     }
 }
 
@@ -571,28 +571,33 @@ fn redraw_window_bars(h: u64) {
 /// window's scroll bars.
 pub(crate) fn paint_nonclient(h: u64) {
     let st = style(h);
-    let ex = crate::GetWindowLongW(nt_types::narrow(h), -20);
+    let ex = crate::old::GetWindowLongW(nt_types::narrow(h), -20);
     let child = st & WS_CHILD != 0;
     let edges = st & (WS_BORDER | WS_DLGFRAME | WS_THICKFRAME) != 0
         || ex & (WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_DLGMODALFRAME) != 0;
     if !(child && edges) && st & (WS_VSCROLL | WS_HSCROLL) == 0 {
         return;
     }
-    let hdc = crate::GetWindowDC(nt_types::narrow(h));
+    let hdc = crate::old::GetWindowDC(nt_types::narrow(h));
     if hdc == 0 {
         return;
     }
     if child && edges {
         let mut wr = [0i32; 4];
-        crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+        crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
         let mut r = Rc { l: 0, t: 0, r: wr[2] - wr[0], b: wr[3] - wr[1] };
         let dlg = st & WS_DLGFRAME != 0 && st & 0x00C0_0000 != 0x00C0_0000 || ex & WS_EX_DLGMODALFRAME != 0;
         if st & WS_THICKFRAME != 0 || dlg {
             // EDGE_RAISED, then the face to three pixels.
             let mut b = r.abi();
-            crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0x5, 0xF | 0x2000);
+            crate::old::draw::DrawEdge(
+                nt_types::narrow(hdc),
+                nt_types::narrow(ptr::addr_of(&mut b)),
+                0x5,
+                0xF | 0x2000,
+            );
             r = Rc::from(b);
-            let face = crate::draw::GetSysColorBrush(COLOR_3DFACE);
+            let face = crate::old::draw::GetSysColorBrush(COLOR_3DFACE);
             fill(hdc, Rc { b: r.t + 1, ..r }, face);
             fill(hdc, Rc { t: r.b - 1, ..r }, face);
             fill(hdc, Rc { r: r.l + 1, ..r }, face);
@@ -608,19 +613,24 @@ pub(crate) fn paint_nonclient(h: u64) {
         }
         if ex & WS_EX_CLIENTEDGE != 0 {
             let mut b = r.abi();
-            crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0xA, 0xF | 0x2000);
+            crate::old::draw::DrawEdge(
+                nt_types::narrow(hdc),
+                nt_types::narrow(ptr::addr_of(&mut b)),
+                0xA,
+                0xF | 0x2000,
+            );
             r = Rc::from(b);
         }
         if ex & WS_EX_STATICEDGE != 0 {
             // BDR_SUNKENOUTER.
             let mut b = r.abi();
-            crate::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0x2, 0xF);
+            crate::old::draw::DrawEdge(nt_types::narrow(hdc), nt_types::narrow(ptr::addr_of(&mut b)), 0x2, 0xF);
         }
         // Its title bar (D1314).
-        crate::caption::paint(h, hdc);
+        crate::old::caption::paint(h, hdc);
     }
     draw_window_bars(h, hdc);
-    crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+    crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
 }
 
 // ------------------------------------------------------------ tracking
@@ -641,7 +651,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
     let msg = if vertical { WM_VSCROLL } else { WM_HSCROLL };
     let send = |code: u32, pos: i32| {
         let wp = u64::from(code) | (u64::from(pos as u16) << 16);
-        crate::SendMessageW(nt_types::narrow(notify), msg, nt_types::narrow(wp), nt_types::narrow(control));
+        crate::old::SendMessageW(nt_types::narrow(notify), msg, nt_types::narrow(wp), nt_types::narrow(control));
     };
     let grab = along(at.0, at.1) - p.thumb.0;
     // A scroll bar control is an object of its own (inferred).
@@ -650,18 +660,18 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         (false, true) => we::objid::VSCROLL,
         (false, false) => we::objid::HSCROLL,
     };
-    crate::winevents::raise(we::event::SCROLLING_START, owner, object);
+    crate::old::winevents::raise(we::event::SCROLLING_START, owner, object);
     // The capture first; the thumb's press tells SB_THUMBTRACK at the
     // position and takes the capture again (run r5 `t-sb-ctl-thumb-drag`:
     // `P.vscroll:5,0,S1 S1.capchg:S1`, `t-sb-win-thumb-drag`, D449).
-    crate::focus::SetCapture(nt_types::narrow(owner));
+    crate::old::focus::SetCapture(nt_types::narrow(owner));
     if code == SB_THUMBTRACK {
         send(SB_THUMBTRACK, s.bar.pos);
-        crate::focus::SetCapture(nt_types::narrow(owner));
+        crate::old::focus::SetCapture(nt_types::narrow(owner));
     } else {
         send(code, 0);
     }
-    crate::SetTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER), FIRST_REPEAT_MS, 0);
+    crate::old::SetTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER), FIRST_REPEAT_MS, 0);
     let mut last = at;
     let mut tracked = s.bar.pos;
     let mut m = Msg::default();
@@ -670,17 +680,17 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
     let mut origin = [0i32; 2];
     if !client {
         let mut wr = [0i32; 4];
-        crate::geometry::GetWindowRect(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut wr)));
-        crate::geometry::ClientToScreen(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut origin)));
+        crate::old::geometry::GetWindowRect(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut wr)));
+        crate::old::geometry::ClientToScreen(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut origin)));
         origin = [origin[0] - wr[0], origin[1] - wr[1]];
     }
     loop {
-        if crate::GetMessageW(nt_types::narrow(m.addr()), 0, 0, 0) <= 0 {
+        if crate::old::GetMessageW(nt_types::narrow(m.addr()), 0, 0, 0) <= 0 {
             break;
         }
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_SCROLLBAR (M9 Task 46,
         // D442).
-        if crate::hooks::msg_filter(m.addr(), crate::hooks::MSGF_SCROLLBAR) {
+        if crate::old::hooks::msg_filter(m.addr(), crate::old::hooks::MSGF_SCROLLBAR) {
             continue;
         }
         let (hwnd, message, lp) =
@@ -714,7 +724,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                 if hwnd == nt_types::narrow(owner)
                     && field!(m, Msg.w_param).read() == nt_types::narrow(REPEAT_TIMER) =>
             {
-                crate::SetTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER), REPEAT_MS, 0);
+                crate::old::SetTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER), REPEAT_MS, 0);
                 if code != SB_THUMBTRACK
                     && let Ok(now) = state(owner, bar_id)
                 {
@@ -725,23 +735,23 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                 }
             }
             _ => {
-                crate::TranslateMessage(nt_types::narrow(m.addr()));
-                crate::DispatchMessageW(nt_types::narrow(m.addr()));
+                crate::old::TranslateMessage(nt_types::narrow(m.addr()));
+                crate::old::DispatchMessageW(nt_types::narrow(m.addr()));
             }
         }
-        if crate::focus::GetCapture() != owner {
+        if crate::old::focus::GetCapture() != owner {
             break;
         }
     }
-    crate::KillTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER));
-    if crate::focus::GetCapture() == owner {
-        crate::focus::ReleaseCapture();
+    crate::old::KillTimer(nt_types::narrow(owner), nt_types::narrow(REPEAT_TIMER));
+    if crate::old::focus::GetCapture() == owner {
+        crate::old::focus::ReleaseCapture();
     }
     if code == SB_THUMBTRACK {
         send(SB_THUMBPOSITION, tracked);
     }
     send(SB_ENDSCROLL, 0);
-    crate::winevents::raise(we::event::SCROLLING_END, owner, object);
+    crate::old::winevents::raise(we::event::SCROLLING_END, owner, object);
 }
 
 /// DefWindowProc's WM_NCHITTEST over a window's bars: HTVSCROLL (7) or
@@ -749,7 +759,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
 pub(crate) fn hit_test(h: u64, lp: u64) -> Option<u64> {
     let g = WindowBars::of(h)?;
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     let (x, y) = (i32::from(lp as u16 as i16) - wr[0], i32::from((lp >> 16) as u16 as i16) - wr[1]);
     let inside = |r: Rc| x >= r.l && x < r.r && y >= r.t && y < r.b;
     if g.vx > 0 && inside(g.vert()) {
@@ -767,7 +777,7 @@ pub(crate) fn nc_button_down(h: u64, hit: u64, lp: u64) {
     let Some(g) = WindowBars::of(h) else { return };
     let vertical = hit == 7;
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     let at = (i32::from(lp as u16 as i16) - wr[0], i32::from((lp >> 16) as u16 as i16) - wr[1]);
     let r = if vertical { g.vert() } else { g.horz() };
     track(h, if vertical { SB_VERT } else { SB_HORZ }, r, vertical, at, h, 0, false);
@@ -835,28 +845,28 @@ pub extern "system" fn ScrollWindowEx(
     let clip = nt_types::wide(clip);
     let rgn = nt_types::wide_s(rgn);
     let update = nt_types::wide(update);
-    if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
+    if crate::old::state::IsWindow(nt_types::narrow(h)) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
     let mut cr = [0i32; 4];
-    crate::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
+    crate::old::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
     let client = Rc { l: cr[0], t: cr[1], r: cr[2], b: cr[3] };
     let area = if scroll != 0 { intersect(Rc::read(scroll), client) } else { client };
     let area = if clip != 0 { intersect(area, Rc::read(clip)) } else { area };
     let moved = intersect(shifted(area, dx, dy), area);
-    let pending = crate::GetUpdateRect(nt_types::narrow(h), 0, 0) != 0;
-    if !moved.empty() && crate::state::IsWindowVisible(nt_types::narrow(h)) != 0 {
+    let pending = crate::old::GetUpdateRect(nt_types::narrow(h), 0, 0) != 0;
+    if !moved.empty() && crate::old::state::IsWindowVisible(nt_types::narrow(h)) != 0 {
         // The caret is hidden meanwhile; the caller's last error stays (run
         // r3 ctl-win-scrollwindow 1 12345).
         let e = ptr::last_error();
-        crate::cursor::HideCaret(nt_types::narrow(h));
-        let hdc = crate::GetDC(nt_types::narrow(h));
+        crate::old::cursor::HideCaret(nt_types::narrow(h));
+        let hdc = crate::old::GetDC(nt_types::narrow(h));
         if hdc != 0 {
             move_bits(hdc, moved, dx, dy);
-            crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+            crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
         }
-        crate::cursor::ShowCaret(nt_types::narrow(h));
+        crate::old::cursor::ShowCaret(nt_types::narrow(h));
         ptr::set_last_error(e);
     }
     let (mut parts, mut n) = uncovered(area, moved);
@@ -865,21 +875,21 @@ pub extern "system" fn ScrollWindowEx(
         n = 1;
     }
     if flags & SW_SCROLLCHILDREN != 0 {
-        let mut c = crate::focus::GetWindow(nt_types::narrow(h), 5);
+        let mut c = crate::old::focus::GetWindow(nt_types::narrow(h), 5);
         while c != 0 {
             let mut wr = [0i32; 4];
-            crate::geometry::GetWindowRect(nt_types::narrow(c), nt_types::narrow(ptr::addr_of(&mut wr)));
+            crate::old::geometry::GetWindowRect(nt_types::narrow(c), nt_types::narrow(ptr::addr_of(&mut wr)));
             let mut pt = [wr[0], wr[1]];
-            crate::geometry::ScreenToClient(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut pt)));
+            crate::old::geometry::ScreenToClient(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut pt)));
             // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
-            crate::geometry::set_window_pos(c, 0, pt[0] + dx, pt[1] + dy, 0, 0, 0x15, 0);
-            c = crate::focus::GetWindow(nt_types::narrow(c), 2);
+            crate::old::geometry::set_window_pos(c, 0, pt[0] + dx, pt[1] + dy, 0, 0, 0x15, 0);
+            c = crate::old::focus::GetWindow(nt_types::narrow(c), 2);
         }
     }
     if flags & SW_INVALIDATE != 0 {
         for p in &parts[..n] {
             let mut b = p.abi();
-            crate::InvalidateRect(
+            crate::old::InvalidateRect(
                 nt_types::narrow(h),
                 nt_types::narrow(ptr::addr_of(&mut b)),
                 u32::from(flags & SW_ERASE != 0),
@@ -950,7 +960,7 @@ pub extern "system" fn ScrollWindow(h: SPtr, dx: i32, dy: i32, scroll: Ptr, clip
 
 fn control_rect(h: u64) -> Rc {
     let mut cr = [0i32; 4];
-    crate::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
+    crate::old::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
     Rc { l: cr[0], t: cr[1], r: cr[2], b: cr[3] }
 }
 
@@ -961,16 +971,21 @@ fn vertical(h: u64) -> bool {
 /// Paint the control on `hdc`, asking the parent for its brush with
 /// WM_CTLCOLORSCROLLBAR (run r3 ctl-sb-setinfo-trace: ctlcolor:5).
 fn paint_control(h: u64, hdc: u64) {
-    let parent = crate::state::GetParent(nt_types::narrow(h));
+    let parent = crate::old::state::GetParent(nt_types::narrow(h));
     let brush = if parent != 0 {
-        crate::SendMessageW(nt_types::narrow(parent), WM_CTLCOLORSCROLLBAR, nt_types::narrow(hdc), nt_types::narrow(h))
+        crate::old::SendMessageW(
+            nt_types::narrow(parent),
+            WM_CTLCOLORSCROLLBAR,
+            nt_types::narrow(hdc),
+            nt_types::narrow(h),
+        )
     } else {
-        crate::draw::default_ctlcolor(WM_CTLCOLORSCROLLBAR, hdc)
+        crate::old::draw::default_ctlcolor(WM_CTLCOLORSCROLLBAR, hdc)
     };
     let r = control_rect(h);
     let st = style(h);
     if st & (SBS_SIZEBOX | SBS_SIZEGRIP) != 0 {
-        fill(hdc, r, crate::draw::GetSysColorBrush(COLOR_3DFACE));
+        fill(hdc, r, crate::old::draw::GetSysColorBrush(COLOR_3DFACE));
         return;
     }
     let Ok(s) = state(h, SB_CTL) else { return };
@@ -981,16 +996,16 @@ fn paint_control(h: u64, hdc: u64) {
 /// hide it: a control without the caret leaves HideCaret's and ShowCaret's
 /// ERROR_ACCESS_DENIED (run r3 ctl-sb-setinfo 91 5, ctl-sb-setpos 91 5).
 fn repaint_control(h: u64) {
-    if crate::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
+    if crate::old::state::IsWindowVisible(nt_types::narrow(h)) == 0 {
         return;
     }
-    crate::cursor::HideCaret(nt_types::narrow(h));
-    let hdc = crate::GetDC(nt_types::narrow(h));
+    crate::old::cursor::HideCaret(nt_types::narrow(h));
+    let hdc = crate::old::GetDC(nt_types::narrow(h));
     if hdc != 0 {
         paint_control(h, hdc);
-        crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+        crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     }
-    crate::cursor::ShowCaret(nt_types::narrow(h));
+    crate::old::cursor::ShowCaret(nt_types::narrow(h));
 }
 
 /// The ScrollBar window procedure: its own bar (SB_CTL) by the SBM_*
@@ -1000,16 +1015,16 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
     let h = nt_types::wide_s(h);
     let wp = nt_types::wide(wp);
     let lp = nt_types::wide_s(lp);
-    crate::query::told(h, m, crate::query::Control::ScrollBar);
+    crate::old::query::told(h, m, crate::old::query::Control::ScrollBar);
     match m {
         // DLGC_WANTARROWS (run r3 ctl-dlgcode-scrollbar 0x1).
         WM_GETDLGCODE => 1,
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            let hdc = crate::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
+            let hdc = crate::old::BeginPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             if hdc != 0 {
                 paint_control(h, hdc);
-                crate::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
+                crate::old::EndPaint(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
@@ -1081,14 +1096,14 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
             let Ok(s) = state(h, SB_CTL) else { return 0 };
             let r = control_rect(h);
             let mut tl = [r.l, r.t];
-            crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut tl)));
+            crate::old::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut tl)));
             let sr = Rc { l: tl[0], t: tl[1], r: tl[0] + r.r - r.l, b: tl[1] + r.b - r.t };
             fill_barinfo(lp, sr, vertical(h), &s);
             1
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let at = (i32::from(lp as u16 as i16), i32::from((lp >> 16) as u16 as i16));
-            let parent = crate::state::GetParent(nt_types::narrow(h));
+            let parent = crate::old::state::GetParent(nt_types::narrow(h));
             if parent != 0 && style(h) & (SBS_SIZEBOX | SBS_SIZEGRIP) == 0 {
                 track(h, SB_CTL, control_rect(h), vertical(h), at, parent, h, true);
             }
@@ -1102,18 +1117,25 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
                 0x22 => SB_BOTH,
                 0x24 => SB_TOP,
                 0x23 => SB_BOTTOM,
-                _ => return crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
+                _ => {
+                    return crate::old::DefWindowProcW(
+                        nt_types::narrow(h),
+                        m,
+                        nt_types::narrow(wp),
+                        nt_types::narrow(lp),
+                    );
+                }
             };
-            let parent = crate::state::GetParent(nt_types::narrow(h));
+            let parent = crate::old::state::GetParent(nt_types::narrow(h));
             if parent != 0 {
                 let msg = if vertical(h) { WM_VSCROLL } else { WM_HSCROLL };
-                crate::SendMessageW(
+                crate::old::SendMessageW(
                     nt_types::narrow(parent),
                     msg,
                     nt_types::narrow(u64::from(code)),
                     nt_types::narrow(h),
                 );
-                crate::SendMessageW(
+                crate::old::SendMessageW(
                     nt_types::narrow(parent),
                     msg,
                     nt_types::narrow(u64::from(SB_ENDSCROLL)),
@@ -1122,7 +1144,7 @@ pub extern "system" fn scrollbar_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64
             }
             0
         }
-        _ => crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
+        _ => crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp)),
     }
 }
 

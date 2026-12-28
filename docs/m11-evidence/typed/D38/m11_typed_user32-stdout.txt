@@ -1,0 +1,208 @@
+-- creating
+a child gone in a message is not given: ok
+a top window gone in a message is not given: ok
+nor one that goes while it is shown: ok
+nor one that its parent destroyed: ok
+the program's changes of a CREATESTRUCT are its own: ok
+the program's changes of a CREATESTRUCT are its own: ok
+the program's changes of a CREATESTRUCT are its own: ok
+the program's changes of a CREATESTRUCT are its own: ok
+destroying a top window clears it, a child does not: ok
+a refused window that a hook keeps: ok
+a hook keeps a window: ok
+creating: ok
+-- made-error
+00000000:
+the last error of a window that is made: ok
+00c00000:
+the last error of a window that is made: ok
+00cf0000:
+the last error of a window that is made: ok
+80000000:
+the last error of a window that is made: ok
+80800000:
+the last error of a window that is made: ok
+80400000:
+the last error of a window that is made: ok
+80040000:
+the last error of a window that is made: ok
+80c00000:
+the last error of a window that is made: ok
+80c80000:
+the last error of a window that is made: ok
+80200000:
+the last error of a window that is made: ok
+80100000:
+the last error of a window that is made: ok
+40000000:
+the last error of a window that is made: ok
+40040000:
+the last error of a window that is made: ok
+40200000:
+the last error of a window that is made:
+  has 1/0
+  not 1/5
+the last error of a window that is made: FAIL
+40100000:
+the last error of a window that is made:
+  has 1/0
+  not 1/5
+the last error of a window that is made: FAIL
+made-error: FAIL
+-- destroying
+destroyed again: ok
+destroyed again: ok
+a child destroyed first: ok
+a child destroyed first: ok
+shown or moved while it goes: ok
+destroyed again and again: ok
+destroying: ok
+-- message-numbers
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+a number that no message has: ok
+CallWindowProc calls: ok
+message-numbers: ok
+-- message-quit
+GetMessage answers for the message the hook left: ok
+message-quit: ok
+-- text-sizes
+a size that the place does not have: ok
+a size that the place does not have: ok
+a size that the place does not have: ok
+a size that the place does not have: ok
+a size that the place does not have: ok
+no place: ok
+an answer longer than the text: ok
+an answer longer than the text: ok
+an answer longer than the text: ok
+an answer longer than the text: ok
+an answer longer than the text: ok
+an answer longer than the text: ok
+text-sizes: ok
+-- text-no-size
+a size of 0 leaves the place, one of -1 empties it: ok
+text-no-size: ok
+-- text-lengths
+length: A of W: ok
+length: W of A: ok
+length: A of W: ok
+length: W of A: ok
+length: A of W: ok
+length: W of A: ok
+length: A of W: ok
+length: W of A: ok
+length: A of W: ok
+length: W of A: ok
+text-lengths: ok
+-- text-elsewhere
+the text of another process's window: ok
+the other process agrees: ok
+text-elsewhere: ok
+-- event-threads
+an event hook goes with its thread: ok
+and so do the events it did not take: ok
+event-threads: ok
+-- event-order
+event hooks out of context: ok
+event hooks out of context: ok
+event hooks out of context: ok
+event hooks out of context: ok
+event hooks out of context: ok
+event hooks in context: ok
+event hooks in context: ok
+event hooks in context: ok
+event hooks in context: ok
+event hooks in context: ok
+event-order: ok
+-- late-hooks
+quick 3 slow 3, waited 0
+a hook that was late once hears the next: ok
+the late one's structure stays: ok
+and is the system's: ok
+late-hooks: ok
+-- prop-order
+EnumProps: ok
+EnumProps: ok
+EnumProps: ok
+EnumProps: ok
+EnumProps: ok
+EnumProps: ok
+the system's own are not the program's: ok
+prop-order: ok
+-- prop-null
+a property that is NULL is there: ok
+prop-null: ok
+-- desktop-region
+the desktop window has nothing to paint: ok
+desktop-region: ok
+-- reason-life
+a child has no reason: ok
+a reason goes with its window: ok
+a reason that is read while it goes: ok
+reason-life: ok
+-- style-changes
+a style of an own window: ok
+changed in WM_STYLECHANGING: ok
+destroyed in it: ok
+a style of another thread's window: ok
+style-changes: ok
+-- style-bits
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+styles as they are kept: ok
+a child does not become layered: ok
+style-bits: ok
+-- enable-cancel
+enabled in WM_CANCELMODE: ok
+enable-cancel: ok
+-- paint-gone
+a window that went in BeginPaint: ok
+a window that went in BeginPaint: ok
+EndPaint of no window: ok
+paint-gone: ok
+-- raise-gettext-w
+t_gettext_w: ok
+raise-gettext-w: ok
+-- bad-text
+b_settext: ok
+bad-text: ok
+-- bad-gettext
+b_gettext: ok
+bad-gettext: ok
+-- bad-class
+b_class: ok
+bad-class: ok
+-- bad-register
+b_register: ok
+bad-register: ok
+-- bad-struct
+b_create_struct: ok
+bad-struct: ok
+failures: 1

@@ -9,11 +9,11 @@
 //! six private bytes at offset 24 of DLGWINDOWEXTRA, as Windows keeps its
 //! dialog data there.
 
-use crate::imports::{self as k, HeapBlock};
-use crate::proc::Guard;
-use crate::ptr::{GuestPtr, HeapUnits};
-use crate::rect::Rc;
-use crate::{call_e, ptr};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::proc::Guard;
+use crate::old::ptr::{GuestPtr, HeapUnits};
+use crate::old::rect::Rc;
+use crate::old::{call_e, ptr};
 use controls::dialog::{self as dl, Ctl, Name, Words};
 use core::mem::size_of;
 use guest_common::field;
@@ -123,7 +123,7 @@ const DIALOG: &[u16] = &[35, 51, 50, 55, 55, 48, 0];
 /// ctl-classinfo-dialog).
 pub(crate) fn register(instance: u64) {
     let p = DefDlgProcW as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    crate::controls::class(DIALOG, 0x808, p as usize as u64, instance, crate::controls::ARROW, 30);
+    crate::old::controls::class(DIALOG, 0x808, p as usize as u64, instance, crate::old::controls::ARROW, 30);
 }
 
 // ------------------------------------------------------------ state
@@ -237,11 +237,11 @@ fn save(h: u64, i: &Info) {
 }
 
 fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
-    crate::SendMessageW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+    crate::old::SendMessageW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
 }
 
 fn style_of(h: u64) -> u32 {
-    crate::GetWindowLongW(nt_types::narrow(h), -16)
+    crate::old::GetWindowLongW(nt_types::narrow(h), -16)
 }
 
 fn dlgcode(h: u64, msg: u64) -> u64 {
@@ -272,16 +272,16 @@ pub extern "system" fn DefDlgProcA(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
 }
 
 fn def_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
-    crate::query::told(h, m, crate::query::Control::Dialog);
-    let proc = crate::GetWindowLongPtrW(h, DWLP_DLGPROC);
+    crate::old::query::told(h, m, crate::old::query::Control::Dialog);
+    let proc = crate::old::GetWindowLongPtrW(h, DWLP_DLGPROC);
     if proc != 0 {
-        crate::SetWindowLongPtrW(h, DWLP_MSGRESULT, 0);
+        crate::old::SetWindowLongPtrW(h, DWLP_MSGRESULT, 0);
         let unicode = info(h).is_none_or(|i| i.flags & ANSI == 0);
-        let r = crate::proc::call_proc(Guard::None, proc, unicode, h, m, wp, lp, ansi);
+        let r = crate::old::proc::call_proc(Guard::None, proc, unicode, h, m, wp, lp, ansi);
         if r as u32 != 0 || matches!(m, 0x132..=0x138) && r != 0 {
             return match m {
                 0x132..=0x138 | WM_COMPAREITEM | WM_VKEYTOITEM | WM_CHARTOITEM | WM_QUERYDRAGICON | WM_INITDIALOG => r,
-                _ => crate::GetWindowLongPtrW(h, DWLP_MSGRESULT),
+                _ => crate::old::GetWindowLongPtrW(h, DWLP_MSGRESULT),
             };
         }
     }
@@ -294,9 +294,9 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
         // itself (run r3 dlg-modeless-create-trace: ctlcolor:4,D).
         WM_ERASEBKGND => {
             let brush = send(h, WM_CTLCOLORDLG, wp, h);
-            let brush = if brush != 0 { brush } else { crate::draw::GetSysColorBrush(15) };
+            let brush = if brush != 0 { brush } else { crate::old::draw::GetSysColorBrush(15) };
             let mut cr = [0i32; 4];
-            crate::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
+            crate::old::GetClientRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut cr)));
             let _ = call_e(op::GDI_FILL_RECT, &[wp, ptr::addr_of(&mut cr), brush]);
             1
         }
@@ -304,15 +304,15 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
             if wp == 0 {
                 save_focus(h);
             }
-            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+            crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         WM_ACTIVATE => {
             if wp & 0xFFFF == 0 {
                 save_focus(h);
             } else if let Some(i) = info(h)
                 && i.focus != 0
-                && crate::state::IsWindow(nt_types::narrow(i.focus)) != 0
-                && crate::focus::IsChild(nt_types::narrow(h), nt_types::narrow(i.focus)) != 0
+                && crate::old::state::IsWindow(nt_types::narrow(i.focus)) != 0
+                && crate::old::focus::IsChild(nt_types::narrow(h), nt_types::narrow(i.focus)) != 0
             {
                 set_focus(h, i.focus);
             }
@@ -325,7 +325,9 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
             if let Some(i) = info(h)
                 && i.flags & ENDED == 0
             {
-                let to = if i.focus != 0 && crate::focus::IsChild(nt_types::narrow(h), nt_types::narrow(i.focus)) != 0 {
+                let to = if i.focus != 0
+                    && crate::old::focus::IsChild(nt_types::narrow(h), nt_types::narrow(i.focus)) != 0
+                {
                     i.focus
                 } else {
                     GetNextDlgTabItem(nt_types::narrow(h), 0, 0)
@@ -339,11 +341,11 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
         // WM_CLOSE asks for IDCANCEL (posted, with the Cancel button);
         // a disabled Cancel button beeps.
         WM_CLOSE => {
-            let cancel = crate::state::GetDlgItem(nt_types::narrow(h), IDCANCEL as i32);
-            if cancel != 0 && crate::state::IsWindowEnabled(nt_types::narrow(cancel)) == 0 {
-                crate::cursor::MessageBeep(0);
+            let cancel = crate::old::state::GetDlgItem(nt_types::narrow(h), IDCANCEL as i32);
+            if cancel != 0 && crate::old::state::IsWindowEnabled(nt_types::narrow(cancel)) == 0 {
+                crate::old::cursor::MessageBeep(0);
             } else {
-                crate::PostMessageW(
+                crate::old::PostMessageW(
                     nt_types::narrow(h),
                     WM_COMMAND,
                     nt_types::narrow(u64::from(IDCANCEL) | (BN_CLICKED << 16)),
@@ -356,7 +358,7 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
             let to = if lp & 0xFFFF != 0 {
                 wp
             } else {
-                let focus = crate::focus::GetFocus();
+                let focus = crate::old::focus::GetFocus();
                 GetNextDlgTabItem(nt_types::narrow(h), nt_types::narrow(focus), u32::from(wp != 0))
             };
             if to != 0 {
@@ -374,12 +376,12 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
             i.def_id = wp as u32;
             save(h, &i);
             if old != 0 && old != wp as u32 {
-                let b = crate::state::GetDlgItem(nt_types::narrow(h), old as i32);
+                let b = crate::old::state::GetDlgItem(nt_types::narrow(h), old as i32);
                 if b != 0 && send(b, WM_GETDLGCODE, 0, 0) & DLGC_DEFPUSHBUTTON != 0 {
                     send(b, BM_SETSTYLE, BS_PUSHBUTTON, 1);
                 }
             }
-            let b = crate::state::GetDlgItem(nt_types::narrow(h), wp as i32);
+            let b = crate::old::state::GetDlgItem(nt_types::narrow(h), wp as i32);
             if b != 0 && send(b, WM_GETDLGCODE, 0, 0) & DLGC_UNDEFPUSHBUTTON != 0 {
                 send(b, BM_SETSTYLE, BS_DEFPUSHBUTTON, 1);
             }
@@ -405,22 +407,22 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
                 drop(HeapBlock::from_raw(info_block(h).addr()));
                 let _ = call_e(op::LONG, &[h, PRIVATE, 1, 0, 6, 0]);
             }
-            crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+            crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
         }
         _ => {
             if ansi {
-                crate::DefWindowProcA(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+                crate::old::DefWindowProcA(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
             } else {
-                crate::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
+                crate::old::DefWindowProcW(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
             }
         }
     }
 }
 
 fn save_focus(h: u64) {
-    let f = crate::focus::GetFocus();
+    let f = crate::old::focus::GetFocus();
     if f != 0
-        && crate::focus::IsChild(nt_types::narrow(h), nt_types::narrow(f)) != 0
+        && crate::old::focus::IsChild(nt_types::narrow(h), nt_types::narrow(f)) != 0
         && let Some(mut i) = info(h)
     {
         i.focus = f;
@@ -439,16 +441,16 @@ fn is_push(code: u64) -> bool {
 /// dlg-modal-trace: DM_GETDEFID unless the focus moves between two push
 /// buttons).
 fn set_focus(dlg: u64, to: u64) {
-    let old = crate::focus::GetFocus();
+    let old = crate::old::focus::GetFocus();
     let code = send(to, WM_GETDLGCODE, 0, 0);
     if code & DLGC_HASSETSEL != 0 {
-        send(to, crate::edit::EM_SETSEL, 0, u64::MAX);
+        send(to, crate::old::edit::EM_SETSEL, 0, u64::MAX);
     }
-    crate::focus::SetFocus(nt_types::narrow(to));
+    crate::old::focus::SetFocus(nt_types::narrow(to));
     if old == to {
         return;
     }
-    let old_code = if old != 0 && crate::focus::IsChild(nt_types::narrow(dlg), nt_types::narrow(old)) != 0 {
+    let old_code = if old != 0 && crate::old::focus::IsChild(nt_types::narrow(dlg), nt_types::narrow(old)) != 0 {
         send(old, WM_GETDLGCODE, 0, 0)
     } else {
         0
@@ -460,7 +462,7 @@ fn set_focus(dlg: u64, to: u64) {
     }
     let def = send(dlg, DM_GETDEFID, 0, 0);
     let def_btn = if def >> 16 == DC_HASDEFID {
-        crate::state::GetDlgItem(nt_types::narrow(dlg), (def & 0xFFFF) as i32)
+        crate::old::state::GetDlgItem(nt_types::narrow(dlg), (def & 0xFFFF) as i32)
     } else {
         0
     };
@@ -482,12 +484,12 @@ fn set_focus(dlg: u64, to: u64) {
 /// The dialog's controls in z-order (at most 256).
 fn controls(dlg: u64, out: &mut [(u64, Ctl); 256]) -> usize {
     let mut n = 0;
-    let mut c = crate::focus::GetWindow(nt_types::narrow(dlg), 5);
+    let mut c = crate::old::focus::GetWindow(nt_types::narrow(dlg), 5);
     while c != 0 && n < out.len() {
         let st = style_of(c);
         out[n] = (c, Ctl { style: st, usable: st & WS_VISIBLE != 0 && st & WS_DISABLED == 0 });
         n += 1;
-        c = crate::focus::GetWindow(nt_types::narrow(c), 2);
+        c = crate::old::focus::GetWindow(nt_types::narrow(c), 2);
     }
     n
 }
@@ -496,7 +498,7 @@ fn controls(dlg: u64, out: &mut [(u64, Ctl); 256]) -> usize {
 /// its edit control; 0 for a window elsewhere.
 fn control_with(dlg: u64, mut h: u64) -> u64 {
     while h != 0 {
-        let parent = crate::state::GetParent(nt_types::narrow(h));
+        let parent = crate::old::state::GetParent(nt_types::narrow(h));
         if parent == dlg {
             return h;
         }
@@ -561,8 +563,8 @@ fn checked_in_group(dlg: u64, radio: u64) -> u64 {
 // ------------------------------------------------------------ IsDialogMessage
 
 fn dispatch(msg: u64) -> u32 {
-    crate::TranslateMessage(nt_types::narrow(msg));
-    crate::DispatchMessageW(nt_types::narrow(msg));
+    crate::old::TranslateMessage(nt_types::narrow(msg));
+    crate::old::DispatchMessageW(nt_types::narrow(msg));
     1
 }
 
@@ -580,17 +582,17 @@ fn show_focus_cues(dlg: u64) {
 fn press_default(dlg: u64, focus: u64) {
     let code = if focus != 0 { send(focus, WM_GETDLGCODE, 0, 0) } else { 0 };
     let (id, btn) = if is_push(code) {
-        (crate::focus::GetDlgCtrlID(nt_types::narrow(focus)) as u32, focus)
+        (crate::old::focus::GetDlgCtrlID(nt_types::narrow(focus)) as u32, focus)
     } else {
         let def = send(dlg, DM_GETDEFID, 0, 0);
         if def >> 16 != DC_HASDEFID {
             return;
         }
         let id = (def & 0xFFFF) as u32;
-        (id, crate::state::GetDlgItem(nt_types::narrow(dlg), id as i32))
+        (id, crate::old::state::GetDlgItem(nt_types::narrow(dlg), id as i32))
     };
-    if btn != 0 && crate::state::IsWindowEnabled(nt_types::narrow(btn)) == 0 {
-        crate::cursor::MessageBeep(0);
+    if btn != 0 && crate::old::state::IsWindowEnabled(nt_types::narrow(btn)) == 0 {
+        crate::old::cursor::MessageBeep(0);
         return;
     }
     send(dlg, WM_COMMAND, u64::from(id) | (BN_CLICKED << 16), btn);
@@ -611,9 +613,9 @@ fn mnemonic(dlg: u64, ch: u16) -> bool {
         if code & (DLGC_BUTTON | DLGC_STATIC) == 0 {
             continue;
         }
-        let len = crate::state::default_gettextlength(h, false);
+        let len = crate::old::state::default_gettextlength(h, false);
         let Some(mut b) = HeapUnits::zeroed(2 * len + 2) else { continue };
-        let got = crate::state::default_gettext(h, len + 1, b.addr().addr(), false) as usize;
+        let got = crate::old::state::default_gettext(h, len + 1, b.addr().addr(), false) as usize;
         b.set_len(got.min(b.cap()));
         let text = b.as_slice();
         let hit = text.windows(2).any(|w| w[0] == b'&' as u16 && w[1] != b'&' as u16 && up(w[1]) == up(ch));
@@ -644,12 +646,12 @@ fn mnemonic(dlg: u64, ch: u16) -> bool {
 pub extern "system" fn IsDialogMessageW(dlg: SPtr, msg: Ptr) -> u32 {
     let dlg = nt_types::wide_s(dlg);
     let msg = nt_types::wide(msg);
-    if msg == 0 || dlg == 0 || crate::state::IsWindow(nt_types::narrow(dlg)) == 0 {
+    if msg == 0 || dlg == 0 || crate::old::state::IsWindow(nt_types::narrow(dlg)) == 0 {
         return 0;
     }
     let p = GuestPtr::<Msg>::new(msg);
     let hwnd = field!(p, Msg.hwnd).read();
-    if hwnd != nt_types::narrow(dlg) && crate::focus::IsChild(nt_types::narrow(dlg), hwnd) == 0 {
+    if hwnd != nt_types::narrow(dlg) && crate::old::focus::IsChild(nt_types::narrow(dlg), hwnd) == 0 {
         return 0;
     }
     let m = field!(p, Msg.message).read();
@@ -657,7 +659,7 @@ pub extern "system" fn IsDialogMessageW(dlg: SPtr, msg: Ptr) -> u32 {
     match m {
         WM_KEYDOWN => {
             let code = dlgcode(nt_types::wide_s(hwnd), msg);
-            let focus = crate::focus::GetFocus();
+            let focus = crate::old::focus::GetFocus();
             match wp {
                 0x09 => {
                     if code & (DLGC_WANTTAB | DLGC_WANTALLKEYS) != 0 {
@@ -665,7 +667,7 @@ pub extern "system" fn IsDialogMessageW(dlg: SPtr, msg: Ptr) -> u32 {
                     }
                     show_focus_cues(dlg);
                     // Shift+Tab goes back (M9 Task 27, r3 cc-dlg-shift-tab).
-                    let back = u32::from(crate::keyboard::GetKeyState(0x10) < 0);
+                    let back = u32::from(crate::old::keyboard::GetKeyState(0x10) < 0);
                     let mut next = GetNextDlgTabItem(nt_types::narrow(dlg), nt_types::narrow(focus), back);
                     if next != 0 && send(next, WM_GETDLGCODE, 0, 0) & DLGC_RADIOBUTTON != 0 {
                         next = checked_in_group(dlg, next);
@@ -706,9 +708,9 @@ pub extern "system" fn IsDialogMessageW(dlg: SPtr, msg: Ptr) -> u32 {
                     }
                     // IDCANCEL with the Cancel button (run r3
                     // dlg-isdialogmessage-escape-trace: cmd:2,0,Cancel).
-                    let cancel = crate::state::GetDlgItem(nt_types::narrow(dlg), IDCANCEL as i32);
-                    if cancel != 0 && crate::state::IsWindowEnabled(nt_types::narrow(cancel)) == 0 {
-                        crate::cursor::MessageBeep(0);
+                    let cancel = crate::old::state::GetDlgItem(nt_types::narrow(dlg), IDCANCEL as i32);
+                    if cancel != 0 && crate::old::state::IsWindowEnabled(nt_types::narrow(cancel)) == 0 {
+                        crate::old::cursor::MessageBeep(0);
                     } else {
                         send(dlg, WM_COMMAND, u64::from(IDCANCEL) | (BN_CLICKED << 16), cancel);
                     }
@@ -749,7 +751,7 @@ pub extern "system" fn IsDialogMessageA(dlg: SPtr, msg: Ptr) -> u32 {
     if matches!(m, WM_CHAR | WM_SYSCHAR) {
         let mut copy = p.read();
         let wp = field!(p, Msg.w_param).read();
-        copy.w_param = nt_types::narrow(crate::proc::char_a_to_w(nt_types::wide(wp)));
+        copy.w_param = nt_types::narrow(crate::old::proc::char_a_to_w(nt_types::wide(wp)));
         return IsDialogMessageW(nt_types::narrow(dlg), nt_types::narrow(ptr::addr_of(&mut copy)));
     }
     IsDialogMessageW(nt_types::narrow(dlg), nt_types::narrow(msg))
@@ -783,11 +785,11 @@ fn name_arg(tpl: u64, n: Name, ord: &mut [u16; 2]) -> u64 {
 /// A font's dialog base units: the 52 letters' average width and the
 /// height (Windows' GdiGetCharDimensions for dialogs).
 fn base_units(font: u64) -> (i32, i32) {
-    let hdc = crate::GetDC(0);
+    let hdc = crate::old::GetDC(0);
     if hdc == 0 {
         return (8, 16);
     }
-    let old = if font != 0 { crate::controls::select(hdc, font) } else { 0 };
+    let old = if font != 0 { crate::old::controls::select(hdc, font) } else { 0 };
     let mut tm = TextMetricW::default();
     let tp = GuestPtr::of(&mut tm);
     let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, tp.addr(), 0]);
@@ -797,9 +799,9 @@ fn base_units(font: u64) -> (i32, i32) {
     let (ok2, _) =
         call_e(op::GDI_TEXT, &[t::EXTENT, hdc, letters.as_ptr() as u64, 52, u64::MAX, 0, 0, ptr::addr_of(&mut size)]);
     if old != 0 {
-        crate::controls::select(hdc, old);
+        crate::old::controls::select(hdc, old);
     }
-    crate::ReleaseDC(0, nt_types::narrow(hdc));
+    crate::old::ReleaseDC(0, nt_types::narrow(hdc));
     let bx = if ok2 != 0 && size[0] > 0 { dl::base_x(size[0]) } else { 8 };
     (bx.max(1), height.max(1))
 }
@@ -839,7 +841,7 @@ pub extern "system" fn MapDialogRect(dlg: SPtr, rect: Ptr) -> u32 {
 /// per inch, weight, italic, charset and face (run r3 dlg-font-*: -11,
 /// 400, MS Shell Dlg).
 fn create_font(tpl: u64, f: &dl::Font) -> u64 {
-    let dpi = crate::geometry::GetDpiForSystem().max(96) as i32;
+    let dpi = crate::old::geometry::GetDpiForSystem().max(96) as i32;
     let mut lf = LogFontW {
         height: -dl::mul_div(i32::from(f.points), dpi, 72),
         weight: i32::from(f.weight),
@@ -859,14 +861,14 @@ fn create_font(tpl: u64, f: &dl::Font) -> u64 {
 
 fn keep_on_screen(h: u64) {
     let mut wr = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut wr)));
     let mut work = [0i32; 4];
-    crate::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
+    crate::old::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
     let (w, hh) = (wr[2] - wr[0], wr[3] - wr[1]);
     let x = wr[0].min(work[2] - w).max(work[0]);
     let y = wr[1].min(work[3] - hh).max(work[1]);
     if (x, y) != (wr[0], wr[1]) {
-        crate::geometry::set_window_pos(h, 0, x, y, 0, 0, 0x15, 0);
+        crate::old::geometry::set_window_pos(h, 0, x, y, 0, 0, 0x15, 0);
     }
 }
 
@@ -905,11 +907,11 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     let mut menu_ord = [0u16; 2];
     let menu = match hd.menu {
         Name::None => 0,
-        n => crate::menu::LoadMenuW(nt_types::narrow(inst), nt_types::narrow(name_arg(tpl, n, &mut menu_ord))),
+        n => crate::old::menu::LoadMenuW(nt_types::narrow(inst), nt_types::narrow(name_arg(tpl, n, &mut menu_ord))),
     };
     let mut r = Rc { l: 0, t: 0, r: cw, b: ch };
     let mut rb = r.abi();
-    crate::geometry::AdjustWindowRectEx(
+    crate::old::geometry::AdjustWindowRectEx(
         nt_types::narrow(ptr::addr_of(&mut rb)),
         style & !WS_VISIBLE,
         u32::from(menu != 0),
@@ -921,11 +923,11 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     let mut y = dl::to_pixels(i32::from(hd.y), base.1, false);
     if style & (DS_CENTER | DS_CENTERMOUSE) != 0 {
         let mut work = [0i32; 4];
-        crate::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
+        crate::old::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
         let mut area = Rc { l: work[0], t: work[1], r: work[2], b: work[3] };
         if owner != 0 && style & DS_CENTERMOUSE == 0 {
             let mut o = [0i32; 4];
-            crate::geometry::GetWindowRect(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut o)));
+            crate::old::geometry::GetWindowRect(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut o)));
             area = Rc { l: o[0], t: o[1], r: o[2], b: o[3] };
         }
         x = area.l + (area.r - area.l - ww) / 2;
@@ -935,7 +937,7 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
         y += r.t;
         if style & DS_ABSALIGN == 0 && owner != 0 {
             let mut pt = [0i32; 2];
-            crate::geometry::ClientToScreen(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut pt)));
+            crate::old::geometry::ClientToScreen(nt_types::narrow(owner), nt_types::narrow(ptr::addr_of(&mut pt)));
             x += pt[0];
             y += pt[1];
         }
@@ -948,7 +950,7 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     };
     let mut title_ord = [0u16; 2];
     let title = name_arg(tpl, hd.title, &mut title_ord);
-    let h = crate::CreateWindowExW(
+    let h = crate::old::CreateWindowExW(
         ex,
         nt_types::narrow(class),
         nt_types::narrow(title),
@@ -983,25 +985,25 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     // dlg-owner-enabled 0 in WM_INITDIALOG).
     if modal {
         i.flags |= MODAL;
-        if owner != 0 && crate::state::IsWindowEnabled(nt_types::narrow(owner)) != 0 {
+        if owner != 0 && crate::old::state::IsWindowEnabled(nt_types::narrow(owner)) != 0 {
             i.owner = owner;
         }
     }
     save(h, &i);
-    crate::SetWindowLongPtrW(h, DWLP_DLGPROC, proc);
+    crate::old::SetWindowLongPtrW(h, DWLP_DLGPROC, proc);
     if i.owner != 0 {
-        crate::state::EnableWindow(nt_types::narrow(i.owner), 0);
+        crate::old::state::EnableWindow(nt_types::narrow(i.owner), 0);
     }
     if font != 0 {
         send(h, WM_SETFONT, font, 0);
     }
     if !create_items(h, inst, tpl, &hd, base, font) && style & DS_NOFAILCREATE == 0 {
-        crate::DestroyWindow(nt_types::narrow(h));
+        crate::old::DestroyWindow(nt_types::narrow(h));
         return 0;
     }
     let first = GetNextDlgTabItem(nt_types::narrow(h), 0, 0);
     let r = send(h, WM_INITDIALOG, first, param);
-    if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
+    if crate::old::state::IsWindow(nt_types::narrow(h)) == 0 {
         return 0;
     }
     if r != 0 && first != 0 && info(h).is_some_and(|i| i.flags & ENDED == 0) {
@@ -1015,7 +1017,7 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
             save(h, &i);
         }
         if style & DS_SETFOREGROUND != 0 {
-            crate::focus::SetForegroundWindow(nt_types::narrow(h));
+            crate::old::focus::SetForegroundWindow(nt_types::narrow(h));
         }
     }
     h
@@ -1058,7 +1060,7 @@ fn create_items(dlg: u64, inst: u64, tpl: u64, hd: &dl::Header, base: (i32, i32)
         let x2 = dl::to_pixels(i32::from(it.x) + i32::from(it.cx), base.0, true);
         let y2 = dl::to_pixels(i32::from(it.y) + i32::from(it.cy), base.1, false);
         let data = if it.data_len > 0 { tpl + (it.data_at - 2) as u64 } else { 0 };
-        let c = crate::CreateWindowExW(
+        let c = crate::old::CreateWindowExW(
             ex,
             nt_types::narrow(class),
             nt_types::narrow(title),
@@ -1086,12 +1088,12 @@ fn create_items(dlg: u64, inst: u64, tpl: u64, hd: &dl::Header, base: (i32, i32)
 /// or moving it in z-order (run r3 dlg-modeless-create-trace: posing
 /// 0x57).
 fn show(h: u64) {
-    let cmd = if crate::focus::GetActiveWindow() == h { 4 } else { 1 };
-    crate::ShowWindow(nt_types::narrow(h), cmd);
+    let cmd = if crate::old::focus::GetActiveWindow() == h { 4 } else { 1 };
+    crate::old::ShowWindow(nt_types::narrow(h), cmd);
 }
 
 fn resource(inst: u64, name: u64, ansi: bool) -> Option<u64> {
-    let wide = if ansi && name > 0xFFFF { crate::proc::a_to_w(name) } else { None };
+    let wide = if ansi && name > 0xFFFF { crate::old::proc::a_to_w(name) } else { None };
     let n = wide.as_ref().map_or(name, |b| b.addr());
     let res = k::FindResourceW(inst, n, RT_DIALOG);
     if res == 0 {
@@ -1201,14 +1203,14 @@ pub extern "system" fn CreateDialogParamA(inst: Ptr, name: Ptr, owner: SPtr, pro
 /// through IsDialogMessage, until EndDialog; the dialog destroyed, its
 /// result answered with last error 0 (run r3 dlg-modal-result 44 0).
 pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi: bool) -> i64 {
-    if owner != 0 && crate::state::IsWindow(nt_types::narrow(owner)) == 0 {
+    if owner != 0 && crate::old::state::IsWindow(nt_types::narrow(owner)) == 0 {
         // An invalid owner answers 0, not -1 (Windows documentation; run
         // r3 dlg-modal-garbage-owner 0 1400).
         ptr::set_last_error(INVALID_WINDOW);
         return 0;
     }
     let owner = if owner != 0 && style_of(owner) & WS_CHILD != 0 {
-        crate::focus::GetAncestor(nt_types::narrow(owner), 2)
+        crate::old::focus::GetAncestor(nt_types::narrow(owner), 2)
     } else {
         owner
     };
@@ -1223,32 +1225,32 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
         if i.flags & ENDED != 0 {
             break;
         }
-        if crate::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 0) == 0 {
+        if crate::old::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 0) == 0 {
             if i.flags & SHOWN == 0 {
                 let mut i = i;
                 i.flags |= SHOWN;
                 save(h, &i);
                 show(h);
-                crate::winevents::raise(we::event::DIALOG_START, h, we::objid::WINDOW);
-                crate::UpdateWindow(nt_types::narrow(h));
+                crate::old::winevents::raise(we::event::DIALOG_START, h, we::objid::WINDOW);
+                crate::old::UpdateWindow(nt_types::narrow(h));
                 continue;
             }
             if i.style & DS_NOIDLEMSG == 0 && i.owner != 0 {
                 send(i.owner, WM_ENTERIDLE, 0, h);
             }
         }
-        if crate::GetMessageW(nt_types::narrow(msg.addr()), 0, 0, 0) <= 0 {
+        if crate::old::GetMessageW(nt_types::narrow(msg.addr()), 0, 0, 0) <= 0 {
             quit = Some(nt_types::wide(field!(msg, Msg.w_param).read()));
             break;
         }
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_DIALOGBOX (a message
         // box's loop too, Learn's MessageProc; M9 Task 46, D442).
-        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_DIALOGBOX) {
+        if crate::old::hooks::msg_filter(msg.addr(), crate::old::hooks::MSGF_DIALOGBOX) {
             continue;
         }
         if IsDialogMessageW(nt_types::narrow(h), nt_types::narrow(msg.addr())) == 0 {
-            crate::TranslateMessage(nt_types::narrow(msg.addr()));
-            crate::DispatchMessageW(nt_types::narrow(msg.addr()));
+            crate::old::TranslateMessage(nt_types::narrow(msg.addr()));
+            crate::old::DispatchMessageW(nt_types::narrow(msg.addr()));
         }
     }
     let result = info(h).map_or(0, |i| i.result);
@@ -1256,16 +1258,16 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
         && i.owner != 0
         && i.flags & ENDED == 0
     {
-        crate::state::EnableWindow(nt_types::narrow(i.owner), 1);
+        crate::old::state::EnableWindow(nt_types::narrow(i.owner), 1);
     }
     // One that ended before it was shown never started.
     if info(h).is_some_and(|i| i.flags & SHOWN != 0) {
-        crate::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
+        crate::old::winevents::raise(we::event::DIALOG_END, h, we::objid::WINDOW);
     }
-    crate::DestroyWindow(nt_types::narrow(h));
+    crate::old::DestroyWindow(nt_types::narrow(h));
     if let Some(code) = quit {
         // WM_QUIT ends the dialog and goes back to the caller's loop.
-        crate::PostQuitMessage(code as i32);
+        crate::old::PostQuitMessage(code as i32);
     }
     ptr::set_last_error(0);
     result as i64
@@ -1324,7 +1326,7 @@ pub extern "system" fn DialogBoxParamA(inst: Ptr, name: Ptr, owner: SPtr, proc: 
 pub extern "system" fn EndDialog(h: SPtr, result: SPtr) -> u32 {
     let h = nt_types::wide_s(h);
     let result = nt_types::wide_s(result) as i64;
-    if crate::state::IsWindow(nt_types::narrow(h)) == 0 {
+    if crate::old::state::IsWindow(nt_types::narrow(h)) == 0 {
         ptr::set_last_error(INVALID_WINDOW);
         return 0;
     }
@@ -1338,15 +1340,15 @@ pub extern "system" fn EndDialog(h: SPtr, result: SPtr) -> u32 {
     save(h, &i);
     if first {
         if i.owner != 0 {
-            crate::state::EnableWindow(nt_types::narrow(i.owner), 1);
+            crate::old::state::EnableWindow(nt_types::narrow(i.owner), 1);
         }
-        let f = crate::focus::GetFocus();
-        if f == h || (f != 0 && crate::focus::IsChild(nt_types::narrow(h), nt_types::narrow(f)) != 0) {
-            crate::focus::SetFocus(nt_types::narrow(h));
+        let f = crate::old::focus::GetFocus();
+        if f == h || (f != 0 && crate::old::focus::IsChild(nt_types::narrow(h), nt_types::narrow(f)) != 0) {
+            crate::old::focus::SetFocus(nt_types::narrow(h));
         }
     }
-    crate::geometry::set_window_pos(h, 0, 0, 0, 0, 0, 0x97, 0);
-    crate::PostMessageW(nt_types::narrow(h), WM_NULL, 0, 0);
+    crate::old::geometry::set_window_pos(h, 0, 0, 0, 0, 0, 0x97, 0);
+    crate::old::PostMessageW(nt_types::narrow(h), WM_NULL, 0, 0);
     if first {
         ptr::set_last_error(0);
     }
@@ -1356,7 +1358,7 @@ pub extern "system" fn EndDialog(h: SPtr, result: SPtr) -> u32 {
 // ------------------------------------------------------------ item helpers
 
 fn item(dlg: u64, id: i32) -> u64 {
-    crate::state::GetDlgItem(nt_types::narrow(dlg), id)
+    crate::old::state::GetDlgItem(nt_types::narrow(dlg), id)
 }
 
 /// GetDlgItemText: the item's text (WM_GETTEXT), last error 0; a missing
@@ -1372,7 +1374,7 @@ pub extern "system" fn GetDlgItemTextW(dlg: SPtr, id: i32, buf: Ptr, max: i32) -
         }
         return 0;
     }
-    let n = crate::state::GetWindowTextW(nt_types::narrow(c), nt_types::narrow(buf), max);
+    let n = crate::old::state::GetWindowTextW(nt_types::narrow(c), nt_types::narrow(buf), max);
     ptr::set_last_error(0);
     n as u32
 }
@@ -1388,7 +1390,7 @@ pub extern "system" fn GetDlgItemTextA(dlg: SPtr, id: i32, buf: Ptr, max: i32) -
         }
         return 0;
     }
-    let n = crate::state::GetWindowTextA(nt_types::narrow(c), nt_types::narrow(buf), max);
+    let n = crate::old::state::GetWindowTextA(nt_types::narrow(c), nt_types::narrow(buf), max);
     ptr::set_last_error(0);
     n as u32
 }
@@ -1403,7 +1405,7 @@ pub extern "system" fn SetDlgItemTextW(dlg: SPtr, id: i32, text: Ptr) -> u32 {
     if c == 0 {
         return 0;
     }
-    crate::state::SetWindowTextW(nt_types::narrow(c), nt_types::narrow(text));
+    crate::old::state::SetWindowTextW(nt_types::narrow(c), nt_types::narrow(text));
     ptr::set_last_error(0);
     1
 }
@@ -1416,7 +1418,7 @@ pub extern "system" fn SetDlgItemTextA(dlg: SPtr, id: i32, text: Ptr) -> u32 {
     if c == 0 {
         return 0;
     }
-    crate::state::SetWindowTextA(nt_types::narrow(c), nt_types::narrow(text));
+    crate::old::state::SetWindowTextA(nt_types::narrow(c), nt_types::narrow(text));
     ptr::set_last_error(0);
     1
 }
@@ -1500,7 +1502,7 @@ pub extern "system" fn IsDlgButtonChecked(dlg: SPtr, id: i32) -> u32 {
 pub extern "system" fn CheckRadioButton(dlg: SPtr, first: i32, last: i32, check: i32) -> u32 {
     let dlg = nt_types::wide_s(dlg);
     for id in first.min(last)..=first.max(last) {
-        let c = crate::state::GetDlgItem(nt_types::narrow(dlg), id);
+        let c = crate::old::state::GetDlgItem(nt_types::narrow(dlg), id);
         if c != 0 {
             send(c, BM_SETCHECK, u64::from(id == check), 0);
         }
@@ -1517,7 +1519,7 @@ pub extern "system" fn SendDlgItemMessageW(dlg: SPtr, id: i32, m: u32, wp: Ptr, 
     if c == 0 {
         return 0;
     }
-    crate::SendMessageW(nt_types::narrow(c), m, nt_types::narrow(wp), nt_types::narrow(lp))
+    crate::old::SendMessageW(nt_types::narrow(c), m, nt_types::narrow(wp), nt_types::narrow(lp))
 }
 
 #[unsafe(no_mangle)]
@@ -1529,7 +1531,7 @@ pub extern "system" fn SendDlgItemMessageA(dlg: SPtr, id: i32, m: u32, wp: Ptr, 
     if c == 0 {
         return 0;
     }
-    crate::SendMessageA(nt_types::narrow(c), m, nt_types::narrow(wp), nt_types::narrow(lp))
+    crate::old::SendMessageA(nt_types::narrow(c), m, nt_types::narrow(wp), nt_types::narrow(lp))
 }
 
 // ------------------------------------------------------------ keyboard cues
@@ -1539,7 +1541,7 @@ pub extern "system" fn SendDlgItemMessageA(dlg: SPtr, id: i32, m: u32, wp: Ptr, 
 /// state changes; UIS_INITIALIZE hides both cues while no key was used
 /// (run r3: chguistate:0x3 then upduistate:0x30001).
 pub(crate) fn change_ui_state(h: u64, wp: u64) -> u64 {
-    let parent = crate::state::GetParent(nt_types::narrow(h));
+    let parent = crate::old::state::GetParent(nt_types::narrow(h));
     if style_of(h) & WS_CHILD != 0 && parent != 0 {
         send(parent, WM_CHANGEUISTATE, wp, 0);
         return 0;
@@ -1572,11 +1574,11 @@ pub(crate) fn update_ui_state(h: u64, wp: u64) -> u64 {
         _ => old,
     };
     let _ = call_e(op::UI_STATE, &[h, 1, new]);
-    let mut c = crate::focus::GetWindow(nt_types::narrow(h), 5);
+    let mut c = crate::old::focus::GetWindow(nt_types::narrow(h), 5);
     let mut n = 0;
     while c != 0 && n < 1024 {
         send(c, WM_UPDATEUISTATE, wp, 0);
-        c = crate::focus::GetWindow(nt_types::narrow(c), 2);
+        c = crate::old::focus::GetWindow(nt_types::narrow(c), 2);
         n += 1;
     }
     0

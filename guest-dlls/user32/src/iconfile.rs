@@ -6,10 +6,10 @@
 use controls::icons::{DirHeader, FileEntry};
 use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
-use crate::cursor::{self, CreateIconFromResourceEx, read_file};
-use crate::imports as k;
-use crate::proc;
-use crate::ptr::{self, GuestPtr};
+use crate::old::cursor::{self, CreateIconFromResourceEx, read_file};
+use crate::old::imports as k;
+use crate::old::proc;
+use crate::old::ptr::{self, GuestPtr};
 
 const RT_GROUP_ICON: u64 = 14;
 /// `LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE`.

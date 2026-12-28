@@ -22,8 +22,8 @@
 //! which Learn says so, is inferred. Neither a later change nor a suspend is
 //! told: nothing in the host reports them to programs.
 
-use crate::ptr::{self, GuestPtr};
-use crate::{call_e, imports as k, notify, state::IsWindow};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::{call_e, imports as k, notify, state::IsWindow};
 use guest_common::sync::SpinLock;
 use nt_types::abi::SystemPowerStatus;
 use nt_types::window as op;

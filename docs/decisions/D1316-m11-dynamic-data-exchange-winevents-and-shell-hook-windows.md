@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** D1410, D1419
+- **Amended by:** D1410, D1419, D1499
 - **Superseded by:** —
 
 Package P13 of the broad API work (D1270) gives user32 Dynamic Data Exchange

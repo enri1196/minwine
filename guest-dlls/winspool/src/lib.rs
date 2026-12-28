@@ -20,9 +20,13 @@
 #![no_std]
 #![allow(non_snake_case)]
 
-use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
-use nt_types::SPtr;
+mod ptr;
+
+use guest_common::handle_types;
+use guest_common::hwnd::Hwnd;
+use guest_common::ptr::{GuestPtr, set_last_error};
+use guest_common::win32::Win32;
+use nt_types::abi::DevModeW;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -41,15 +45,20 @@ guest_common::own_entry! {
     OpenPrinterW,
 }
 
-const ERROR_FILE_NOT_FOUND: u32 = 2;
-const ERROR_INVALID_HANDLE: u32 = 6;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_INVALID_LEVEL: u32 = 124;
-const ERROR_INVALID_PRINTER_NAME: u32 = 1801;
+const ERROR_INVALID_LEVEL: Win32 = Win32(124);
+const ERROR_INVALID_PRINTER_NAME: Win32 = Win32(1801);
+
+handle_types! {
+    /// A printer's `HANDLE`. minwine hands out none.
+    HPrinter;
+}
+
+/// `PRINTER_DEFAULTSW`, which is not read.
+pub enum PrinterDefaults {}
 
 /// Fail with `error`: `FALSE`, or the value a function answers on failure.
-fn fail<T>(error: u32, value: T) -> T {
-    ptr::set_last_error(error);
+fn fail<T>(error: Win32, value: T) -> T {
+    set_last_error(error.0);
     value
 }
 
@@ -61,23 +70,21 @@ fn fail<T>(error: u32, value: T) -> T {
 /// (inferred).
 pub extern "system" fn EnumPrintersW(
     _flags: u32,
-    _name: Ptr,
+    _name: GuestPtr<u16>,
     level: u32,
-    _buffer: Ptr,
+    _buffer: GuestPtr<u8>,
     _size: u32,
-    needed: Ptr,
-    returned: Ptr,
+    needed: GuestPtr<u32>,
+    returned: GuestPtr<u32>,
 ) -> u32 {
-    let needed = nt_types::wide(needed);
-    let returned = nt_types::wide(returned);
     if !matches!(level, 1 | 2 | 4 | 5) {
         return fail(ERROR_INVALID_LEVEL, 0);
     }
-    if needed == 0 || returned == 0 {
-        return fail(ERROR_INVALID_PARAMETER, 0);
+    if needed.is_null() || returned.is_null() {
+        return fail(Win32::INVALID_PARAMETER, 0);
     }
-    GuestPtr::<u32>::new(needed).write(0);
-    GuestPtr::<u32>::new(returned).write(0);
+    needed.write(0);
+    returned.write(0);
     1
 }
 
@@ -85,34 +92,42 @@ pub extern "system" fn EnumPrintersW(
 /// no default printer, `ERROR_FILE_NOT_FOUND` (Learn); the buffer and its
 /// size are left as they are (inferred). A NULL `pcchBuffer` is
 /// `ERROR_INVALID_PARAMETER` (inferred).
-pub extern "system" fn GetDefaultPrinterW(_buffer: Ptr, size: Ptr) -> u32 {
-    let size = nt_types::wide(size);
-    if size == 0 {
-        return fail(ERROR_INVALID_PARAMETER, 0);
+pub extern "system" fn GetDefaultPrinterW(_buffer: GuestPtr<u16>, size: GuestPtr<u32>) -> u32 {
+    if size.is_null() {
+        return fail(Win32::INVALID_PARAMETER, 0);
     }
-    fail(ERROR_FILE_NOT_FOUND, 0)
+    fail(Win32::FILE_NOT_FOUND, 0)
 }
 
 /// `BOOL OpenPrinterW(LPWSTR pPrinterName, LPHANDLE phPrinter,
 /// LPPRINTER_DEFAULTSW pDefault)`: no printer of any name, the local print
 /// server (NULL) included (inferred); `*phPrinter` is NULL.
-pub extern "system" fn OpenPrinterW(_name: Ptr, handle: Ptr, _defaults: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    if handle != 0 {
-        guest_common::ptr::write_ptr(handle, 0);
+pub extern "system" fn OpenPrinterW(
+    _name: GuestPtr<u16>,
+    printer: GuestPtr<HPrinter>,
+    _defaults: GuestPtr<PrinterDefaults>,
+) -> u32 {
+    if !printer.is_null() {
+        printer.write(HPrinter::NULL);
     }
     fail(ERROR_INVALID_PRINTER_NAME, 0)
 }
 
 /// `BOOL ClosePrinter(HANDLE hPrinter)`: no printer handle exists.
-pub extern "system" fn ClosePrinter(_printer: SPtr) -> u32 {
-    fail(ERROR_INVALID_HANDLE, 0)
+pub extern "system" fn ClosePrinter(_printer: HPrinter) -> u32 {
+    fail(Win32::INVALID_HANDLE, 0)
 }
 
 /// `BOOL GetPrinterW(HANDLE hPrinter, DWORD Level, LPBYTE pPrinter, DWORD
 /// cbBuf, LPDWORD pcbNeeded)`: no printer handle exists.
-pub extern "system" fn GetPrinterW(_printer: SPtr, _level: u32, _buffer: Ptr, _size: u32, _needed: Ptr) -> u32 {
-    fail(ERROR_INVALID_HANDLE, 0)
+pub extern "system" fn GetPrinterW(
+    _printer: HPrinter,
+    _level: u32,
+    _buffer: GuestPtr<u8>,
+    _size: u32,
+    _needed: GuestPtr<u32>,
+) -> u32 {
+    fail(Win32::INVALID_HANDLE, 0)
 }
 
 /// `LONG DocumentPropertiesW(HWND hWnd, HANDLE hPrinter, LPWSTR
@@ -120,25 +135,25 @@ pub extern "system" fn GetPrinterW(_printer: SPtr, _level: u32, _buffer: Ptr, _s
 /// fMode)`: -1 with `ERROR_INVALID_HANDLE`, no printer handle existing
 /// (D756, observed with a NULL handle and a missing name).
 pub extern "system" fn DocumentPropertiesW(
-    _hwnd: SPtr,
-    _printer: SPtr,
-    _device: Ptr,
-    _output: Ptr,
-    _input: Ptr,
+    _hwnd: Hwnd,
+    _printer: HPrinter,
+    _device: GuestPtr<u16>,
+    _output: GuestPtr<DevModeW>,
+    _input: GuestPtr<DevModeW>,
     _mode: u32,
 ) -> i32 {
-    fail(ERROR_INVALID_HANDLE, -1)
+    fail(Win32::INVALID_HANDLE, -1)
 }
 
 /// `int DeviceCapabilitiesW(LPCWSTR pDevice, LPCWSTR pPort, WORD
 /// fwCapability, LPWSTR pOutput, const DEVMODEW *pDevMode)`: -1, no printer
 /// of the name (D753 §8).
 pub extern "system" fn DeviceCapabilitiesW(
-    _device: Ptr,
-    _port: Ptr,
+    _device: GuestPtr<u16>,
+    _port: GuestPtr<u16>,
     _capability: u16,
-    _output: Ptr,
-    _devmode: Ptr,
+    _output: GuestPtr<u16>,
+    _devmode: GuestPtr<DevModeW>,
 ) -> i32 {
     fail(ERROR_INVALID_PRINTER_NAME, -1)
 }

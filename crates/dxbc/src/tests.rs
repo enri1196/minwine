@@ -195,13 +195,13 @@ fn a_shader_model_5_container_reads_back() {
     assert_eq!(r.variable_named(b"tint"), Some((0, 1)));
     let world = r.variable(&cb, 0).unwrap();
     assert_eq!(world.sm5.start_texture, u32::MAX);
-    let (s, name) = r.type_at(world.base.type_offset).unwrap();
-    assert_eq!((s.class, s.members), (5, 2));
-    assert_eq!(text(name.unwrap()), b"S");
-    let b = r.member(&s, 1).unwrap();
+    let s = r.type_at(world.base.type_offset).unwrap();
+    assert_eq!((s.base.class, s.base.members), (5, 2));
+    assert_eq!(text(s.name.unwrap()), b"S");
+    let b = r.member(&s.base, 1).unwrap();
     assert_eq!(b.offset, 16);
     assert_eq!(text(r.chunk.string(b.name_offset).unwrap()), b"b");
-    let (f4, _) = r.type_at(b.type_offset).unwrap();
+    let f4 = r.type_at(b.type_offset).unwrap().base;
     assert_eq!((f4.rows, f4.columns), (1, 4));
 
     let input = Signature::new(&c, Which::Input).unwrap();
@@ -230,4 +230,85 @@ fn a_broken_container_is_refused() {
     let h = DxbcHeader { magic: *b"DXBC", checksum: [0; 4], one: 1, total_size: total, chunk_count: 1 };
     h.write_to(&mut bad);
     assert!(Container::parse(&bad).is_none(), "a chunk past the end");
+}
+
+/// Where the parts of [`rdef`] are in its chunk.
+mod place {
+    pub const CB: usize = 60;
+    pub const BINDING: usize = CB + 24;
+    pub const VARIABLE: usize = BINDING + 2 * 32;
+    pub const STRUCT: usize = VARIABLE + 2 * 40 + 36;
+    pub const MEMBER: usize = STRUCT + 36;
+}
+
+/// Whether [`rdef`] with `value` at `at` is sound, each variable and member too.
+fn sound_with(at: usize, value: u32) -> bool {
+    let mut chunk = rdef();
+    chunk[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let blob = container(&[(*b"RDEF", chunk)]);
+    let c = Container::parse(&blob).unwrap();
+    let r = Rdef::new(&c).unwrap();
+    let whole = |v: Variable| {
+        let t = r.type_at(v.base.type_offset).unwrap().base;
+        r.variable_sound(&v) && (0..u32::from(t.members)).all(|m| r.sound_member(&t, m).is_some())
+    };
+    r.sound()
+        && (0..r.header.cb_count).all(|b| {
+            let cb = r.constant_buffer(b).unwrap();
+            (0..cb.variable_count)
+                .all(|v| r.variable(&cb, v).is_some_and(|v| r.type_at(v.base.type_offset).is_some() && whole(v)))
+        })
+}
+
+/// What Windows refuses (native run D39, D1506).
+#[test]
+fn a_claim_past_the_chunk_is_not_sound() {
+    use place::*;
+    let kept = u32::from_le_bytes(*b"RD11");
+    assert!(sound_with(28, kept));
+    assert!(sound_with(28, 0x2544_1313), "shader model 5.1");
+    for (what, at, value) in [
+        ("buffers", 0, 1000),
+        ("buffers", 0, u32::MAX),
+        ("buffers' place", 4, 0xFFFF_FFF0),
+        ("bindings", 8, 1000),
+        ("bindings' place", 12, 0xFFFF_FFF0),
+        ("creator", 24, 0xFF_FFFF),
+        ("a buffer's size", 28 + 8, 0),
+        ("a variable's size", 28 + 16, 0),
+        ("a variable's size", 28 + 16, u32::MAX),
+        ("a buffer's name", CB, 0xFF_FFFF),
+        ("variables", CB + 4, 1000),
+        ("variables", CB + 4, u32::MAX),
+        ("variables' place", CB + 8, 0xFFFF_FF00),
+        ("a binding's name", BINDING, 0xFF_FFFF),
+        ("a variable's name", VARIABLE, 0xFF_FFFF),
+        ("a variable's type", VARIABLE + 16, 0xFF_FFFF),
+        ("no type", VARIABLE + 16, 0),
+        ("a variable's default", VARIABLE + 20, 0xFF_FFFF),
+        ("members", STRUCT + 8, 1000 << 16),
+        ("members' place", STRUCT + 12, 0xFF_FFFF),
+        ("a member's name", MEMBER, 0xFF_FFFF),
+        ("a member's type", MEMBER + 4, 0xFF_FFFF),
+    ] {
+        assert!(!sound_with(at, value), "{what}: {value:#x}");
+    }
+}
+
+/// Native run D42.
+#[test]
+fn an_output_of_a_pixel_shader_goes_by_its_name() {
+    assert_eq!(pixel_output(b"SV_Target"), 64);
+    assert_eq!(pixel_output(b"sv_depth"), 65);
+    assert_eq!(pixel_output(b"SV_Position"), 0);
+}
+
+/// The `Aon9` of vs_4_0_level_9_1 and vs_4_0_level_9_3 (native run D42).
+#[test]
+fn a_shader_for_level_9_says_so() {
+    let with = |version| container(&[(*b"Aon9", words(&[24, 0xFFFE_0200, 4, 20, 0, version]))]);
+    let level = |blob: &[u8]| level_9(&Container::parse(blob).unwrap());
+    assert_eq!(level(&with(0xFFFE_0200)), Some(0x9100));
+    assert_eq!(level(&with(0xFFFE_0201)), Some(0x9300));
+    assert_eq!(level(&container(&[])), None);
 }

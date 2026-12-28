@@ -23,11 +23,11 @@ use nt_types::abi::{BuffPtr, ObjectAttributes, Plain, SecurityAttributes, Unicod
 use nt_types::token::{TokenStatistics, class as token_class};
 use nt_types::{Ptr, SPtr};
 
-use crate::dde::Units;
-use crate::focus;
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::proc::{a_to_w, w_to_a};
-use crate::ptr::{self, GuestFn, GuestPtr};
+use crate::old::dde::Units;
+use crate::old::focus;
+use crate::old::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::old::proc::{a_to_w, w_to_a};
+use crate::old::ptr::{self, GuestFn, GuestPtr};
 
 const ERROR_INVALID_FUNCTION: u32 = 1;
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -787,7 +787,7 @@ pub(crate) fn information(h: u64, index: u32, info: u64, length: u32, needed: u6
                 (_, None) => n.station,
             };
             s.push(0);
-            let block = if ansi { w_to_a(s.as_ptr() as u64) } else { crate::proc::w_copy(s.as_ptr() as u64) };
+            let block = if ansi { w_to_a(s.as_ptr() as u64) } else { crate::old::proc::w_copy(s.as_ptr() as u64) };
             let Some(block) = block else { return fail(ERROR_NOT_ENOUGH_MEMORY) as u32 };
             let size = if ansi { ptr::strlen(block.addr()) as usize + 1 } else { 2 * s.len() };
             text = Some(block);

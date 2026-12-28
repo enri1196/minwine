@@ -4,11 +4,11 @@
 //! with SetWindowPos(SWP_FRAMECHANGED | ...) as Windows does (run r3
 //! menu-setmenu-trace `posing:0x37`).
 
-use crate::imports as k;
-use crate::imports::HeapBlock;
-use crate::proc;
-use crate::ptr::GuestPtr;
-use crate::{call, call_e, ptr};
+use crate::old::imports as k;
+use crate::old::imports::HeapBlock;
+use crate::old::proc;
+use crate::old::ptr::GuestPtr;
+use crate::old::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{MenuBarInfo, MenuInfo, MenuItemInfoW, MonitorInfo, Msg, Rect, WndClassExW};
@@ -326,7 +326,7 @@ pub extern "system" fn GetMenuStringA(h: SPtr, id: u32, buffer: Ptr, max: i32, f
 /// SM_CXMENUCHECK and SM_CYMENUCHECK (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetMenuCheckMarkDimensions() -> i32 {
-    let size = |index: i32| crate::geometry::GetSystemMetrics(index) & 0xFFFF;
+    let size = |index: i32| crate::old::geometry::GetSystemMetrics(index) & 0xFFFF;
     size(71) | size(72) << 16
 }
 
@@ -445,7 +445,7 @@ pub extern "system" fn SetMenu(hwnd: SPtr, h: SPtr) -> u32 {
     if menu(m::SET_MENU, &[hwnd, h]) == 0 {
         return 0;
     }
-    crate::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
+    crate::old::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
     ptr::set_last_error(0);
     1
 }
@@ -461,7 +461,7 @@ pub extern "system" fn DrawMenuBar(hwnd: SPtr) -> u32 {
         return 0;
     }
     if bar != 0 {
-        crate::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
+        crate::old::geometry::SetWindowPos(nt_types::narrow(hwnd), 0, 0, 0, 0, 0, FRAME_CHANGED);
     }
     ptr::set_last_error(0);
     1
@@ -631,12 +631,12 @@ pub(crate) fn paint_bar(hwnd: u64) {
     if call_e(op::MENU, &[m::HAS_BAR, hwnd]).0 == 0 {
         return;
     }
-    let hdc = crate::GetWindowDC(nt_types::narrow(hwnd));
+    let hdc = crate::old::GetWindowDC(nt_types::narrow(hwnd));
     if hdc == 0 {
         return;
     }
     let (_, _) = call_e(op::MENU, &[m::DRAW_BAR, hwnd, hdc]);
-    crate::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
+    crate::old::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
 }
 
 // ------------------------------------------------------------ popup menus (D370, D386)
@@ -705,17 +705,17 @@ pub(crate) fn register_system_classes(instance: u64) {
     };
     // 2: a system class (op::REGISTER), Unicode.
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
-    crate::controls::register(instance);
+    crate::old::controls::register(instance);
 }
 
 /// Paint menu window `hwnd` whole (its frame is its own, D386).
 fn paint_popup(hwnd: u64) {
-    let menu = crate::GetWindowLongPtrW(hwnd, EXTRA_MENU);
-    let selected = crate::GetWindowLongPtrW(hwnd, EXTRA_SELECTED);
-    let hdc = crate::GetWindowDC(nt_types::narrow(hwnd));
+    let menu = crate::old::GetWindowLongPtrW(hwnd, EXTRA_MENU);
+    let selected = crate::old::GetWindowLongPtrW(hwnd, EXTRA_SELECTED);
+    let hdc = crate::old::GetWindowDC(nt_types::narrow(hwnd));
     if hdc != 0 {
         let _ = call_e(op::MENU, &[m::DRAW_POPUP, hwnd, hdc, menu, selected]);
-        crate::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
+        crate::old::ReleaseDC(nt_types::narrow(hwnd), nt_types::narrow(hdc));
     }
 }
 
@@ -732,9 +732,9 @@ pub extern "system" fn menu_window_proc(hwnd: SPtr, message: u32, wparam: Ptr, l
         }
         WM_PAINT => {
             let mut ps = [0u8; 72];
-            if crate::BeginPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps))) != 0 {
+            if crate::old::BeginPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps))) != 0 {
                 paint_popup(hwnd);
-                crate::EndPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps)));
+                crate::old::EndPaint(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut ps)));
             }
             0
         }
@@ -745,7 +745,12 @@ pub extern "system" fn menu_window_proc(hwnd: SPtr, message: u32, wparam: Ptr, l
             EndMenu();
             0
         }
-        _ => crate::DefWindowProcW(nt_types::narrow(hwnd), message, nt_types::narrow(wparam), nt_types::narrow(lparam)),
+        _ => crate::old::DefWindowProcW(
+            nt_types::narrow(hwnd),
+            message,
+            nt_types::narrow(wparam),
+            nt_types::narrow(lparam),
+        ),
     }
 }
 
@@ -771,7 +776,7 @@ fn menu_select_ex(owner: u64, menu: u64, i: i32, extra: u32) {
     let id = if popup { i as u32 } else { GetMenuItemID(nt_types::narrow(menu), i) };
     let flags = if popup { (st & 0xFF) | MF_POPUP } else { st & 0xFFFF } | MF_HILITE | extra;
     let wp = u64::from(id & 0xFFFF) | (u64::from(flags & 0xFFFF) << 16);
-    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, nt_types::narrow(wp), nt_types::narrow(menu));
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, nt_types::narrow(wp), nt_types::narrow(menu));
 }
 
 /// The next selectable item from `from` in direction `step` (separators
@@ -796,9 +801,10 @@ fn next_item(menu: u64, from: i32, step: i32) -> i32 {
 /// top, right, bottom.
 fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
     let pt = u64::from(x as u32) | (u64::from(y as u32) << 32);
-    let mon = crate::geometry::MonitorFromPoint(pt, 2);
+    let mon = crate::old::geometry::MonitorFromPoint(pt, 2);
     let mut mi = MonitorInfo { cb_size: size_of::<MonitorInfo>() as u32, ..MonitorInfo::default() };
-    if mon == 0 || crate::geometry::GetMonitorInfoW(nt_types::narrow(mon), nt_types::narrow(ptr::addr_of(&mut mi))) == 0
+    if mon == 0
+        || crate::old::geometry::GetMonitorInfoW(nt_types::narrow(mon), nt_types::narrow(ptr::addr_of(&mut mi))) == 0
     {
         return None;
     }
@@ -853,7 +859,7 @@ fn open_window(menu: u64, owner: u64, x: i32, y: i32, flags: u32, made: impl FnO
 /// A shown `#32768` window for `menu` at (`px`, `py`), `w` by `h`.
 /// `made` is called before it is shown, and without a window too.
 fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32, made: impl FnOnce()) -> u64 {
-    let window = crate::CreateWindowExW(
+    let window = crate::old::CreateWindowExW(
         MENU_EX_STYLE,
         nt_types::narrow(MENU_CLASS.as_ptr() as u64),
         0,
@@ -869,11 +875,11 @@ fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32, made: impl FnOnce())
     );
     made();
     if window != 0 {
-        crate::SetWindowLongPtrW(window, EXTRA_MENU, menu);
-        crate::SetWindowLongPtrW(window, EXTRA_SELECTED, u64::MAX);
+        crate::old::SetWindowLongPtrW(window, EXTRA_MENU, menu);
+        crate::old::SetWindowLongPtrW(window, EXTRA_SELECTED, u64::MAX);
         shown_add(window, menu);
         // SW_SHOWNA: shown without taking the activation.
-        crate::ShowWindow(nt_types::narrow(window), 8);
+        crate::old::ShowWindow(nt_types::narrow(window), 8);
     }
     window
 }
@@ -881,7 +887,7 @@ fn make_window(menu: u64, px: i32, py: i32, w: i32, h: i32, made: impl FnOnce())
 /// A popup's WinEvent (D1316).
 fn popup_event(event: u32, window: u64) {
     if window != 0 {
-        crate::winevents::raise(event, window, we::objid::CLIENT);
+        crate::old::winevents::raise(event, window, we::objid::CLIENT);
     }
 }
 
@@ -889,7 +895,7 @@ fn popup_event(event: u32, window: u64) {
 fn drop_window(window: u64) {
     if window != 0 {
         shown_remove(window);
-        crate::DestroyWindow(nt_types::narrow(window));
+        crate::old::DestroyWindow(nt_types::narrow(window));
     }
 }
 
@@ -899,7 +905,7 @@ fn drop_window(window: u64) {
 fn open_cascade(menu: u64, owner: u64, parent: u64, item: [i32; 4]) -> u64 {
     let (w, h) = popup_size(menu, owner);
     let mut pr = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(parent), nt_types::narrow(ptr::addr_of(&mut pr)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(parent), nt_types::narrow(ptr::addr_of(&mut pr)));
     // The frame is as thick on the top as on the left.
     let frame = item[0] - pr[0];
     let (mut px, mut py) = (pr[2], item[1] - frame);
@@ -918,7 +924,7 @@ fn open_cascade(menu: u64, owner: u64, parent: u64, item: [i32; 4]) -> u64 {
 /// Show item `i` of menu window `window` highlighted.
 fn show_selected(window: u64, i: i32) {
     if window != 0 {
-        crate::SetWindowLongPtrW(window, EXTRA_SELECTED, i as i64 as u64);
+        crate::old::SetWindowLongPtrW(window, EXTRA_SELECTED, i as i64 as u64);
         paint_popup(window);
     }
 }
@@ -960,7 +966,7 @@ fn window_showing(menu: u64) -> u64 {
     SHOWN
         .iter()
         .map(|(w, m)| (w.load(Ordering::Acquire), m.load(Ordering::Acquire)))
-        .find(|&(w, m)| w != 0 && m == menu && crate::state::IsWindow(nt_types::narrow(w)) != 0)
+        .find(|&(w, m)| w != 0 && m == menu && crate::old::state::IsWindow(nt_types::narrow(w)) != 0)
         .map_or(0, |(w, _)| w)
 }
 
@@ -1043,7 +1049,7 @@ const SM_CYDOUBLECLK: i32 = 37;
 fn item_select(owner: u64, menu: u64, i: i32, extra: u32) {
     if state_of(menu, i) & MF_SEPARATOR != 0 {
         let flags = MF_SEPARATOR | MF_GRAYED_DISABLED | extra;
-        crate::SendMessageW(
+        crate::old::SendMessageW(
             nt_types::narrow(owner),
             WM_MENUSELECT,
             nt_types::narrow(u64::from(flags & 0xFFFF) << 16),
@@ -1098,7 +1104,7 @@ fn msg_time(msg: GuestPtr<Msg>) -> u32 {
 
 fn screen_rect(window: u64) -> [i32; 4] {
     let mut r = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(window), nt_types::narrow(ptr::addr_of(&mut r)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(window), nt_types::narrow(ptr::addr_of(&mut r)));
     r
 }
 
@@ -1166,7 +1172,7 @@ impl Levels {
         self.due = None;
         if self.notify {
             let lp = if o.system { u64::from(MF_SYSMENU) << 16 } else { 0 };
-            crate::SendMessageW(
+            crate::old::SendMessageW(
                 nt_types::narrow(self.owner),
                 WM_UNINITMENUPOPUP,
                 nt_types::narrow(o.menu),
@@ -1210,7 +1216,7 @@ impl Levels {
         self.close_to(d + 1);
         self.due = None;
         if self.notify {
-            crate::SendMessageW(
+            crate::old::SendMessageW(
                 nt_types::narrow(self.owner),
                 WM_INITMENUPOPUP,
                 nt_types::narrow(sub),
@@ -1359,7 +1365,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         ptr::set_last_error(1401);
         return 0;
     }
-    if owner == 0 || crate::state::IsWindow(nt_types::narrow(owner)) == 0 {
+    if owner == 0 || crate::old::state::IsWindow(nt_types::narrow(owner)) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
@@ -1372,15 +1378,15 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     }
     let notify = flags & TPM_NONOTIFY == 0;
     if notify {
-        crate::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 1, 0);
-        crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(menu), 0);
-        crate::SendMessageW(nt_types::narrow(owner), WM_INITMENUPOPUP, nt_types::narrow(menu), 0);
+        crate::old::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 1, 0);
+        crate::old::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(menu), 0);
+        crate::old::SendMessageW(nt_types::narrow(owner), WM_INITMENUPOPUP, nt_types::narrow(menu), 0);
     }
     // The menu starts once its window is made and before it is shown, and is
     // about the owner itself: OBJID_MENU is a menu bar's (native run r2, D1419).
     let window = open_window(menu, owner, x, y, flags, || {
-        crate::focus::SetCapture(nt_types::narrow(owner));
-        crate::winevents::raise(we::event::MENU_START, owner, we::objid::WINDOW);
+        crate::old::focus::SetCapture(nt_types::narrow(owner));
+        crate::old::winevents::raise(we::event::MENU_START, owner, we::objid::WINDOW);
     });
     popup_event(we::event::MENU_POPUP_START, window);
     let mut lv = Levels::new(owner, notify);
@@ -1400,12 +1406,12 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             break;
         }
         lv.tick(tick());
-        if crate::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
+        if crate::old::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
             // An empty queue: WM_ENTERIDLE once (run r3
             // menu-track-trace-timer-only `idle:2`), then wait.
             if notify && !idle_sent {
                 idle_sent = true;
-                crate::SendMessageW(
+                crate::old::SendMessageW(
                     nt_types::narrow(owner),
                     WM_ENTERIDLE,
                     nt_types::narrow(MSGF_MENU),
@@ -1413,13 +1419,13 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                 );
                 continue;
             }
-            crate::MsgWaitForMultipleObjects(0, 0, 0, lv.wait_ms(tick()), 0x4FF);
+            crate::old::MsgWaitForMultipleObjects(0, 0, 0, lv.wait_ms(tick()), 0x4FF);
             continue;
         }
         idle_sent = false;
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_MENU (M9 Task 46,
         // D442).
-        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_MENU) {
+        if crate::old::hooks::msg_filter(msg.addr(), crate::old::hooks::MSGF_MENU) {
             continue;
         }
         let message = field!(msg, Msg.message).read();
@@ -1446,7 +1452,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     }
                 }
                 (Pointer::Up(1), _) if !right => {
-                    crate::DispatchMessageW(nt_types::narrow(msg.addr()));
+                    crate::old::DispatchMessageW(nt_types::narrow(msg.addr()));
                 }
                 _ => {}
             }
@@ -1454,7 +1460,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         }
         match message {
             WM_QUIT => {
-                crate::PostQuitMessage(wparam as i32);
+                crate::old::PostQuitMessage(wparam as i32);
                 break;
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -1493,7 +1499,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     0x1B | VK_MENU | VK_F10 => break,
                     // Another key's character chooses by mnemonic (D412).
                     _ => {
-                        crate::TranslateMessage(nt_types::narrow(msg.addr()));
+                        crate::old::TranslateMessage(nt_types::narrow(msg.addr()));
                     }
                 }
             }
@@ -1515,7 +1521,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             // The menu owns the keyboard while it runs.
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => {}
             _ => {
-                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
+                crate::old::DispatchMessageW(nt_types::narrow(msg.addr()));
             }
         }
     }
@@ -1523,19 +1529,19 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     // to the owner (run r3 `capchg:0`; r4 `uninitpopup:sub capchg:0
     // uninitpopup:P`), unless WM_CANCELMODE took the capture already.
     lv.close_to(1);
-    if crate::focus::GetCapture() == owner {
-        crate::focus::ReleaseCapture();
+    if crate::old::focus::GetCapture() == owner {
+        crate::old::focus::ReleaseCapture();
     }
     popup_event(we::event::MENU_POPUP_END, window);
     drop_window(window);
     if notify {
-        crate::SendMessageW(nt_types::narrow(owner), WM_UNINITMENUPOPUP, nt_types::narrow(menu), 0);
+        crate::old::SendMessageW(nt_types::narrow(owner), WM_UNINITMENUPOPUP, nt_types::narrow(menu), 0);
     }
-    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
     if notify {
-        crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 1, 0);
+        crate::old::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 1, 0);
     }
-    crate::winevents::raise(we::event::MENU_END, owner, we::objid::WINDOW);
+    crate::old::winevents::raise(we::event::MENU_END, owner, we::objid::WINDOW);
     let _ = call_e(op::MENU, &[m::TRACK, owner, menu, 0]);
     if let Some(b) = replay {
         let _ = call_e(op::MOUSE, &[nt_types::window::mouse::REPLAY, u64::from(b)]);
@@ -1553,14 +1559,14 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         // WM_COMMAND after the loop (run r3 menu-track-trace-command-down-enter
         // `cmd:201,0,0`), or WM_MENUCOMMAND under MNS_NOTIFYBYPOS.
         if style & MNS_NOTIFYBYPOS != 0 {
-            crate::PostMessageW(
+            crate::old::PostMessageW(
                 nt_types::narrow(owner),
                 WM_MENUCOMMAND,
                 nt_types::narrow(i as u64),
                 nt_types::narrow(level),
             );
         } else {
-            crate::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
+            crate::old::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
         }
         ptr::set_last_error(0);
     }
@@ -1661,7 +1667,7 @@ impl Bar {
             Top::Item(i) => menu_select_ex(self.owner, self.bar, i, extra),
             Top::System => {
                 let flags = MF_SYSMENU | MF_POPUP | MF_HILITE | extra;
-                crate::SendMessageW(
+                crate::old::SendMessageW(
                     nt_types::narrow(self.owner),
                     WM_MENUSELECT,
                     nt_types::narrow(u64::from(flags) << 16),
@@ -1697,7 +1703,7 @@ impl Bar {
         let Some((menu, pos, system)) = self.submenu() else { return false };
         self.lv.close_to(0);
         let lp = u64::from(pos as u32 & 0xFFFF) | (u64::from(system) << 16);
-        crate::SendMessageW(
+        crate::old::SendMessageW(
             nt_types::narrow(self.owner),
             WM_INITMENUPOPUP,
             nt_types::narrow(menu),
@@ -1730,7 +1736,7 @@ impl Bar {
             }
         }
         let mut r = Rect::default();
-        crate::geometry::GetWindowRect(nt_types::narrow(self.owner), nt_types::narrow(ptr::addr_of(&mut r)));
+        crate::old::geometry::GetWindowRect(nt_types::narrow(self.owner), nt_types::narrow(ptr::addr_of(&mut r)));
         (r.left, r.top)
     }
 
@@ -1798,7 +1804,7 @@ impl Bar {
             let (count, first) = mnemonic(menu, c);
             if count == 0 {
                 let flags = MF_POPUP | if system { MF_SYSMENU } else { 0 };
-                let r = crate::SendMessageW(
+                let r = crate::old::SendMessageW(
                     nt_types::narrow(self.owner),
                     WM_MENUCHAR,
                     nt_types::narrow(u64::from(c) | u64::from(flags) << 16),
@@ -1814,7 +1820,7 @@ impl Bar {
         let (count, first) = if self.bar != 0 { mnemonic(self.bar, c) } else { (0, -1) };
         if count == 0 {
             let (menu, flags) = if self.bar != 0 { (self.bar, 0) } else { (self.wrapper, MF_SYSMENU) };
-            let r = crate::SendMessageW(
+            let r = crate::old::SendMessageW(
                 nt_types::narrow(self.owner),
                 WM_MENUCHAR,
                 nt_types::narrow(u64::from(c) | u64::from(flags) << 16),
@@ -1886,7 +1892,7 @@ impl Bar {
                 },
             },
             _ => {
-                crate::TranslateMessage(nt_types::narrow(msg.addr()));
+                crate::old::TranslateMessage(nt_types::narrow(msg.addr()));
                 false
             }
         }
@@ -1972,9 +1978,11 @@ impl Bar {
         let (t0, x0, y0) = self.last_press;
         self.last_press = (time, x, y);
         if self.top == Top::Item(i) && self.lv.n > 0 {
-            let (cx, cy) =
-                (crate::geometry::GetSystemMetrics(SM_CXDOUBLECLK), crate::geometry::GetSystemMetrics(SM_CYDOUBLECLK));
-            let near = time.wrapping_sub(t0) < crate::mouse::GetDoubleClickTime()
+            let (cx, cy) = (
+                crate::old::geometry::GetSystemMetrics(SM_CXDOUBLECLK),
+                crate::old::geometry::GetSystemMetrics(SM_CYDOUBLECLK),
+            );
+            let near = time.wrapping_sub(t0) < crate::old::mouse::GetDoubleClickTime()
                 && (x - x0).abs() <= cx / 2
                 && (y - y0).abs() <= cy / 2;
             return if near { None } else { Some(None) };
@@ -2042,7 +2050,7 @@ impl Bar {
             // The right button's release goes to the owner as ordinary
             // input (r4 `mm-click-file-rclick-open`: `M.rup`, `M.ctxmenu`).
             (Pointer::Up(1), _, _) => {
-                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
+                crate::old::DispatchMessageW(nt_types::narrow(msg.addr()));
             }
             _ => {}
         }
@@ -2063,11 +2071,11 @@ pub(crate) fn bar_loop(owner: u64, lparam: u64) {
 /// submenu item's popup opens with no item selected.
 pub(crate) fn bar_mouse_loop(owner: u64, lparam: u64) {
     let (x, y) = (i32::from(lparam as u16 as i16), i32::from((lparam >> 16) as u16 as i16));
-    run_bar(owner, Start::Mouse(x, y, crate::GetMessageTime() as u32));
+    run_bar(owner, Start::Mouse(x, y, crate::old::GetMessageTime() as u32));
 }
 
 fn run_bar(owner: u64, start: Start) {
-    let child = crate::GetWindowLongW(nt_types::narrow(owner), -16) & 0x4000_0000 != 0;
+    let child = crate::old::GetWindowLongW(nt_types::narrow(owner), -16) & 0x4000_0000 != 0;
     let bar = if child { 0 } else { GetMenu(nt_types::narrow(owner)) };
     if bar == 0 && matches!(start, Start::Mouse(..)) {
         return;
@@ -2088,11 +2096,11 @@ fn run_bar(owner: u64, start: Start) {
         drop_wrapper(wrapper, system);
         return;
     }
-    crate::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 0, 0);
-    crate::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(top_menu), 0);
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_ENTERMENULOOP, 0, 0);
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_INITMENU, nt_types::narrow(top_menu), 0);
     let bar_object = if bar != 0 { we::objid::MENU } else { we::objid::SYSMENU };
-    crate::winevents::raise(we::event::MENU_START, owner, bar_object);
-    crate::focus::SetCapture(nt_types::narrow(owner));
+    crate::old::winevents::raise(we::event::MENU_START, owner, bar_object);
+    crate::old::focus::SetCapture(nt_types::narrow(owner));
     let mut b = Bar {
         owner,
         bar,
@@ -2131,11 +2139,11 @@ fn run_bar(owner: u64, start: Start) {
             break;
         }
         b.lv.tick(tick());
-        if crate::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
-            crate::MsgWaitForMultipleObjects(0, 0, 0, b.lv.wait_ms(tick()), 0x4FF);
+        if crate::old::PeekMessageW(nt_types::narrow(msg.addr()), 0, 0, 0, 1) == 0 {
+            crate::old::MsgWaitForMultipleObjects(0, 0, 0, b.lv.wait_ms(tick()), 0x4FF);
             continue;
         }
-        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_MENU) {
+        if crate::old::hooks::msg_filter(msg.addr(), crate::old::hooks::MSGF_MENU) {
             continue;
         }
         let message = field!(msg, Msg.message).read();
@@ -2151,7 +2159,7 @@ fn run_bar(owner: u64, start: Start) {
         }
         done = match message {
             WM_QUIT => {
-                crate::PostQuitMessage(wparam as i32);
+                crate::old::PostQuitMessage(wparam as i32);
                 true
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => b.key(nt_types::wide(wparam) as u32, msg),
@@ -2159,7 +2167,7 @@ fn run_bar(owner: u64, start: Start) {
             // The loop owns the keyboard (D415).
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => false,
             _ => {
-                crate::DispatchMessageW(nt_types::narrow(msg.addr()));
+                crate::old::DispatchMessageW(nt_types::narrow(msg.addr()));
                 false
             }
         };
@@ -2167,12 +2175,12 @@ fn run_bar(owner: u64, start: Start) {
     // The end (r3 mb-*): the popups, the capture, WM_MENUSELECT(0, 0xFFFF,
     // 0), WM_EXITMENULOOP, then the press given back (D446) or the command.
     b.close_popup(false);
-    if crate::focus::GetCapture() == owner {
-        crate::focus::ReleaseCapture();
+    if crate::old::focus::GetCapture() == owner {
+        crate::old::focus::ReleaseCapture();
     }
-    crate::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
-    crate::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 0, 0);
-    crate::winevents::raise(we::event::MENU_END, owner, bar_object);
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_MENUSELECT, 0xFFFF_0000, 0);
+    crate::old::SendMessageW(nt_types::narrow(owner), WM_EXITMENULOOP, 0, 0);
+    crate::old::winevents::raise(we::event::MENU_END, owner, bar_object);
     let _ = call_e(op::MENU, &[m::TRACK, owner, top_menu, 0]);
     let chosen = b.chosen;
     drop_wrapper(wrapper, system);
@@ -2182,9 +2190,9 @@ fn run_bar(owner: u64, start: Start) {
     if let Some((menu, i, sys)) = chosen {
         let id = GetMenuItemID(nt_types::narrow(menu), i);
         if sys {
-            crate::PostMessageW(nt_types::narrow(owner), WM_SYSCOMMAND, nt_types::narrow(u64::from(id)), 0);
+            crate::old::PostMessageW(nt_types::narrow(owner), WM_SYSCOMMAND, nt_types::narrow(u64::from(id)), 0);
         } else {
-            crate::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
+            crate::old::PostMessageW(nt_types::narrow(owner), WM_COMMAND, nt_types::narrow(u64::from(id & 0xFFFF)), 0);
         }
     }
 }

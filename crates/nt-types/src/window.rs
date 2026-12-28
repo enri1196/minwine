@@ -2682,6 +2682,10 @@ pub mod private {
     /// receiver's to free; from another process wParam is 0 and lParam a
     /// COPYDATASTRUCT whose data is one.
     pub const WIN_EVENT: u32 = 0x7FFF_000F;
+    /// D1499: a new style (wParam: `GWL_STYLE` or `GWL_EXSTYLE`) for the window from
+    /// another thread of the process (lParam, a sync send): the window's own thread sends
+    /// WM_STYLECHANGING and WM_STYLECHANGED, and answers the style before.
+    pub const STYLE: u32 = 0x7FFF_0010;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }

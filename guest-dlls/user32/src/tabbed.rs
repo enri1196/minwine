@@ -1,11 +1,11 @@
 //! TabbedTextOut, GetTabbedTextExtent and GrayString (D1314), over the text
 //! output and the masks of the host's GDI.
 
-use crate::draw::{GetSysColorBrush, metrics, plain_extent};
-use crate::imports::{self as k, HeapBlock};
-use crate::mask::Canvas;
-use crate::ptr::{self, GuestPtr};
-use crate::{call_e, proc};
+use crate::old::draw::{GetSysColorBrush, metrics, plain_extent};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::mask::Canvas;
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::{call_e, proc};
 use nt_types::abi::{Point, Rect};
 use nt_types::window::{self as op, gdi_dc, gdi_text as t};
 use nt_types::{Ptr, SPtr};
