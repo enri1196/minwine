@@ -254,6 +254,35 @@ static void known_locales(void) {
     setlocale(0, "C");
 }
 
+/// What msvcrt_stdio does not print because Wine answers it differently (native run C11).
+static void small_files(void) {
+    F(int, _open, (const char *, int, ...));
+    F(int, _close, (int));
+    F(int, _setmode, (int, int));
+    F(long long, _lseeki64, (int, long long, int));
+    F(int, _access, (const char *, int));
+    F(int, _stat64, (const char *, void *));
+    F(void *, fopen, (const char *, const char *));
+    F(int, fclose, (void *));
+    F(int, setvbuf, (void *, char *, int, size_t));
+    check("_fmode is 0 at first", *(int *)find("_fmode") == 0);
+    seed();
+    int fd = _open(file, 0x302, 0x180);
+    check("_open looks for the end of an empty text", fd >= 3 && left(22, 131));
+    seed();
+    check("_setmode of no mode", _setmode(fd, 0x1234) == -1 && left(22, 77));
+    seed();
+    check("_lseeki64 from no origin", _lseeki64(fd, 0, 7) == -1 && left(22, 87));
+    _close(fd), seed();
+    check("_access of a file there is", _access(file, 0) == 0 && left(77, 77));
+    void *f = fopen(file, "r");
+    check("setvbuf of its own takes an even size", setvbuf(f, 0, 0, 101) == 0 && *(int *)((char *)f + (sizeof(void *) == 8 ? 36 : 24)) == 100);
+    fclose(f), seed();
+    check("_stat64 of no file", _stat64("m11 none.txt", w) == -1 && left(2, 2));
+    seed();
+    check("_stat64 of a pattern", _stat64("*.tmp", w) == -1 && left(2, 2));
+}
+
 static void files(void) {
     F(void *, fopen, (const char *, const char *));
     F(void *, freopen, (const char *, const char *, void *));
@@ -428,6 +457,7 @@ void entry(void) {
     two_units();
     temporary_names();
     known_locales();
+    small_files();
     files();
     ends_of_pages();
     changing_texts();

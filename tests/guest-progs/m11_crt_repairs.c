@@ -1105,7 +1105,9 @@ static void early_ends(void) {
     check("a scan of 0x without digits", scan("0x", (size_t)-1, "%g", &f) == -1 && f == 5);
     check("a scan that ends behind a skipped field", scan("12", (size_t)-1, "%*d%d", &i) == -1 && i == 5);
     check("a scan that ends before a bad format", scan("12", (size_t)-1, "%*i%0d", &i) == -1 && scan("12 ", (size_t)-1, "%*i%0d", &i) == 0 && i == 5);
-    _setmbcp(-3);
+    F(int, _getmbcp, (void));
+    // Native runs C20 and C21: a page of single bytes is no multibyte page.
+    check("_getmbcp after _setmbcp(-3)", _setmbcp(-3) == 0 && _getmbcp() == 0);
     check("_ismbbalpha answers 1", _ismbbalpha('a') == 1);
     check("_ismbbblank answers 1, and 64 for a tab", _ismbbblank(' ') == 1 && _ismbbblank('\t') == 64);
     check("_ismbcupper goes by the page", _ismbcupper(0xc8) == 1);
