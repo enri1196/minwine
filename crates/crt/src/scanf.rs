@@ -171,6 +171,9 @@ struct State<'a, S: Scan> {
     assigned: i32,
     /// A conversion has completed (assigned or suppressed).
     converted: bool,
+    /// The places in the format and in the input behind the last conversion, unless its
+    /// field was full.
+    behind: Option<(usize, usize)>,
 }
 
 impl<S: Scan> State<'_, S> {
@@ -232,9 +235,15 @@ impl<S: Scan> State<'_, S> {
                 self.literal(u32::from(b'%'))
             }
             b'n' => {
+                if S::MSVCRT && self.is_over() {
+                    return Err(Stop::Matching);
+                }
                 if !suppress {
                     let addr = self.s.arg();
-                    self.s.store(addr, self.i as u64, int_size::<S>(size));
+                    let size = int_size::<S>(size);
+                    // msvcrt has no count for a 64-bit variable, and clears it (native run C24).
+                    let count = if S::MSVCRT && size == 8 { 0 } else { self.i as u64 };
+                    self.s.store(addr, count, size);
                 }
                 Ok(())
             }
@@ -260,6 +269,13 @@ impl<S: Scan> State<'_, S> {
             // Same rule; the sizes and width before it are dropped.
             _ => self.literal(u32::from(conv)),
         }
+    }
+
+    /// Whether msvcrt has ended its scan before the `%n` that was just read: it does where a
+    /// conversion used up the input, unless the very next units are `%n` (native runs C24, C33
+    /// and C34) or the field was full (C34 and C35), which a floating one never is.
+    fn is_over(&self) -> bool {
+        self.behind.is_some_and(|(f, i)| f + 2 != self.f && i == self.i) && self.s.input(self.i).is_none()
     }
 
     /// An ordinary format character: the next input unit must equal it.
@@ -399,8 +415,10 @@ impl<S: Scan> State<'_, S> {
         }
     }
 
-    fn done(&mut self, suppress: bool) {
+    /// A conversion is complete; `full` if its field has the width it was given.
+    fn done(&mut self, suppress: bool, full: bool) {
         self.converted = true;
+        self.behind = (!full).then_some((self.f, self.i));
         if !suppress {
             self.assigned += 1;
         }
@@ -479,7 +497,7 @@ impl<S: Scan> State<'_, S> {
             let n = int_size::<S>(if conv == b'p' { Size::Ptr } else { size });
             self.s.store(addr, r.value, n);
         }
-        self.done(suppress);
+        self.done(suppress, r.end >= width);
         Ok(())
     }
 
@@ -541,7 +559,8 @@ impl<S: Scan> State<'_, S> {
             let addr = self.s.arg();
             self.s.store(addr, bits, bytes);
         }
-        self.done(suppress);
+        // A number that fills its field asks for the unit behind it (native run C35).
+        self.done(suppress, false);
         Ok(())
     }
 
@@ -642,7 +661,7 @@ impl<S: Scan> State<'_, S> {
             if chars == 0 || cut(chars) {
                 return Err(if chars == 0 { Stop::Matching } else { Stop::Input });
             }
-            self.done(true);
+            self.done(true, chars == width);
             return Ok(());
         }
         let mut stored = 0u64;
@@ -695,7 +714,7 @@ impl<S: Scan> State<'_, S> {
         if !suppress && terminated {
             self.s.store(dst + unit * stored, 0, unit as usize);
         }
-        self.done(suppress);
+        self.done(suppress, chars == width);
         Ok(())
     }
 
@@ -767,11 +786,15 @@ pub struct Scanned {
 
 /// Scan the input under `cfg`.
 pub fn scan_with<S: Scan>(s: &mut S, cfg: Config) -> Scanned {
-    let mut st = State { s, cfg, f: 0, i: 0, assigned: 0, converted: false };
+    let mut st = State { s, cfg, f: 0, i: 0, assigned: 0, converted: false, behind: None };
     while st.s.fmt(st.f) != 0 {
         match st.directive() {
             Ok(()) => {}
             Err(Stop::Input) if !st.converted || ucrt::<S>() && st.assigned == 0 => {
+                return Scanned { result: EOF, consumed: st.i };
+            }
+            // Also at a bad specification (native run C35).
+            Err(_) if ucrt::<S>() && st.assigned == 0 && st.s.input(st.i).is_none() => {
                 return Scanned { result: EOF, consumed: st.i };
             }
             Err(_) => break,
@@ -904,6 +927,30 @@ mod tests {
         // As the point: a sign alone, and one that a width ends.
         assert_eq!((old("-", "%d").0, old("-", "%f").0, old("-x", "%d").0, old("-", "%1d").0), (EOF, EOF, 0, 0));
         assert_eq!(old("0x1f 2", "%4i%d").0, 2);
+        // A `%n` behind the input's end, by native runs C24 and C33 to C35.
+        let counts = |input: &str, fmt: &str| old(input, fmt).1.mem[0] != 0xee;
+        for (input, fmt) in [
+            ("1", "%*d%n"),
+            ("1x", "%*d%hn"),
+            ("1 ", "%*d %n"),
+            ("1", "%*c%hn"),
+            ("", " %hn"),
+            ("x", "x%hn"),
+            ("12", "%*2d%hn"),
+            ("123", "%*2f%hn"),
+        ] {
+            assert!(counts(input, fmt), "{fmt} of {input:?}");
+        }
+        for (input, fmt) in [
+            ("1", "%*d%hn"),
+            ("1", "%*d %n"),
+            ("1", "%*d%*n%n"),
+            ("1", "%*2d%hn"),
+            ("ab", "%*3c%hn"),
+            ("12", "%*2f%hn"),
+        ] {
+            assert!(!counts(input, fmt), "{fmt} of {input:?}");
+        }
     }
 
     fn units(s: &str) -> Vec<u32> {

@@ -15,8 +15,6 @@ pub use x86::*;
 pub(crate) use boxes::*;
 pub(crate) use loads::*;
 
-guest_common::keeping!();
-
 /// The `Pod` impls of secabi.rs's structures (D1273).
 mod security {
     use super::Pod;

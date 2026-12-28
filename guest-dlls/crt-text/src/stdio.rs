@@ -28,7 +28,7 @@ use crt::locale::Locale;
 use crt::printf::{self, Out};
 use guest_common::field;
 use guest_common::handle::Handle;
-use guest_common::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
+use guest_common::ptr::{GuestPtr, GuestSlice, keeping, start_of, start_of_mut};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::RtlCriticalSection;
 
@@ -36,7 +36,7 @@ use crate::block::Block;
 use crate::errno::{self, EBADF, EINVAL, ERANGE};
 use crate::files::open_wide;
 use crate::imports::*;
-use crate::lock::{Held, hold, hold_at};
+use crate::lock::{Held, hold, hold_at, try_hold_at};
 use crate::lowio::{self, EMFILE, Files, Flags, Refusal, close_in, commit_in};
 use crate::names::{MAX_PATH, NameUnit, wide_result};
 use crate::printf::{GuestEnv, VaPtr, to_result};
@@ -298,7 +298,7 @@ pub struct Stream<S> {
 #[must_use]
 pub struct Locked<S> {
     stream: Stream<S>,
-    _held: Held,
+    held: Held,
 }
 
 impl<S> Deref for Locked<S> {
@@ -309,10 +309,19 @@ impl<S> Deref for Locked<S> {
     }
 }
 
+impl<S> Locked<S> {
+    /// `f`, which reads or writes the program's memory, and then the stream is free, also
+    /// when an exception ends `f`.
+    fn keeping<R>(self, f: impl FnOnce(&Stream<S>) -> R) -> R {
+        let Locked { stream, held } = self;
+        keeping(held, |_| f(&stream)).1
+    }
+}
+
 /// The open stream `file`, held.
 fn lock<S: Streams>(st: S, file: FilePtr, usage: Usage) -> Option<Locked<S>> {
     let Some(section) = st.section(file) else { return usage.invalid(st, None) };
-    let locked = Locked { _held: hold_at(section), stream: Stream { st, file } };
+    let locked = Locked { held: hold_at(section), stream: Stream { st, file } };
     usage.open(locked.stream)?;
     Some(locked)
 }
@@ -329,9 +338,29 @@ fn unlocked<S: Streams>(st: S, file: FilePtr, usage: Usage) -> Option<Stream<S>>
 /// Run `f` on the open stream `file` and end the call; `fail` when there is none.
 pub fn with<S: Streams, T>(st: S, file: FilePtr, usage: Usage, fail: T, f: impl FnOnce(&Stream<S>) -> T) -> T {
     let Some(s) = lock(st, file, usage) else { return fail };
-    let r = f(&s);
-    s.end_call();
-    r
+    s.keeping(|s| {
+        let r = f(s);
+        s.end_call();
+        r
+    })
+}
+
+/// [`with`] for one character, which `f` has or gives itself: the program's memory
+/// is in it only if the stream's buffer is, and only then does it pay for that.
+fn with_one<S: Streams, T>(st: S, file: FilePtr, usage: Usage, fail: T, f: impl FnOnce(&Stream<S>) -> T) -> T {
+    let Some(s) = lock(st, file, usage) else { return fail };
+    let whole = |s: &Stream<S>| {
+        let r = f(s);
+        s.end_call();
+        r
+    };
+    if s.marks().any(Marks::USER_BUFFER) {
+        return s.keeping(whole);
+    }
+    // A copy by its fields: `st` is one byte, and to copy its padding costs more than
+    // the rest of the call.
+    let Locked { stream: Stream { st, file }, held: _held } = s;
+    whole(&Stream { st, file })
 }
 
 /// [`with`] in a `_nolock` function (D894), which neither locks nor ends the call.
@@ -508,7 +537,7 @@ impl<S: Streams> Stream<S> {
     }
 
     fn on_descriptor<T>(&self, f: impl FnOnce(&S::Open) -> Option<T>) -> Option<T> {
-        f(&lowio::hold(self.st, self.fd(), Refusal::Before)?)
+        keeping(lowio::hold(self.st, self.fd(), Refusal::Before)?, |open| f(open)).1
     }
 
     // ---------------------------------------------------------------- writing
@@ -659,10 +688,7 @@ impl<S: Streams> Stream<S> {
     fn start_reading(&self) -> bool {
         let marks = self.marks();
         if !marks.any(Marks::READ.with(Marks::UPDATE)) {
-            // ucrtbase leaves `errno` alone (native run C11).
-            if S::LEGACY_TEXT {
-                errno::set_in(self.st, EBADF);
-            }
+            // `errno` stays what it was (native run C11).
             return self.refuse();
         }
         if marks.any(Marks::WRITE) {
@@ -913,10 +939,22 @@ pub fn flush_all(st: impl Streams) -> bool {
             && let Some(s) = lock(st, s.file, Usage::READ)
             && s.marks().any(Marks::WRITE)
         {
-            ok &= s.flush();
+            ok &= s.keeping(Stream::flush);
         }
     }
     ok
+}
+
+/// Write what the streams still hold, at the end of a process that did not flush them. The
+/// other threads are gone: a stream that one of them held is left alone.
+pub fn flush_at_detach(st: impl Streams) {
+    for s in all(st) {
+        if s.pending() > 0
+            && let Some(_held) = st.section(s.file).and_then(try_hold_at)
+        {
+            s.flush();
+        }
+    }
 }
 
 /// `_flushall`: every stream flushed, and how many are open.
@@ -935,7 +973,7 @@ fn close_all(st: impl Streams, which: impl Fn(Handle) -> bool) -> i32 {
             && let Some(s) = lock(st, s.file, Usage::READ)
             && picked()
         {
-            s.finish();
+            s.keeping(Stream::finish);
             n += 1;
         }
     }
@@ -1050,12 +1088,18 @@ fn byte_or_eof(byte: Option<u8>) -> i32 {
 
 /// `fgetc` and `getc`
 pub fn fgetc_in(st: impl Streams, file: FilePtr) -> i32 {
-    with(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
+    with_one(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
 }
 
 /// `_fgetc_nolock` and `_getc_nolock`
 pub fn fgetc_nolock_in(st: impl Streams, file: FilePtr) -> i32 {
     without(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
+}
+
+/// msvcrt.dll's `_filbuf`: the buffer is filled again, whatever it still holds, and its
+/// first byte taken.
+pub fn filbuf_in(st: impl Streams, file: FilePtr) -> i32 {
+    with(st, file, Usage::READ, EOF, |s| if s.fill() { byte_or_eof(s.read_byte()) } else { EOF })
 }
 
 /// `getchar` and `_fgetchar`
@@ -1070,7 +1114,7 @@ fn put_byte<S: Streams>(s: &Stream<S>, c: i32) -> i32 {
 
 /// `fputc` and `putc`
 pub fn fputc_in(st: impl Streams, c: i32, file: FilePtr) -> i32 {
-    with(st, file, Usage::WRITE, EOF, |s| put_byte(s, c))
+    with_one(st, file, Usage::WRITE, EOF, |s| put_byte(s, c))
 }
 
 /// `_fputc_nolock` and `_putc_nolock`
@@ -1104,7 +1148,7 @@ fn unread_byte<S: Streams>(s: &Stream<S>, c: i32) -> i32 {
 
 /// `ungetc`: `c`, or `EOF`.
 pub fn ungetc_in(st: impl Streams, c: i32, file: FilePtr) -> i32 {
-    with(st, file, Usage::READ, EOF, |s| unread_byte(s, c))
+    with_one(st, file, Usage::READ, EOF, |s| unread_byte(s, c))
 }
 
 /// `_ungetc_nolock`
@@ -1124,7 +1168,7 @@ fn put_wide<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
 
 /// `fgetwc` and `getwc`: a character, or `WEOF`.
 pub fn fgetwc_in(st: impl Streams, file: FilePtr) -> u16 {
-    with(st, file, Usage::READ, WEOF, |s| next_wide(s).unwrap_or(WEOF))
+    with_one(st, file, Usage::READ, WEOF, |s| next_wide(s).unwrap_or(WEOF))
 }
 
 /// `_fgetwc_nolock` and `_getwc_nolock`
@@ -1139,7 +1183,7 @@ pub fn getwchar_in(st: impl Streams) -> u16 {
 
 /// `fputwc` and `putwc`: `c`, or `WEOF`.
 pub fn fputwc_in(st: impl Streams, c: u16, file: FilePtr) -> u16 {
-    with(st, file, Usage::WRITE, WEOF, |s| put_wide(s, c))
+    with_one(st, file, Usage::WRITE, WEOF, |s| put_wide(s, c))
 }
 
 /// `_fputwc_nolock` and `_putwc_nolock`
@@ -1165,7 +1209,7 @@ fn unread_wide<S: Streams>(s: &Stream<S>, c: u16) -> u16 {
 /// `ungetwc` (D764, D767, native run 48496565596): `c`, whose bytes the next read finds,
 /// or `WEOF`.
 pub fn ungetwc_in(st: impl Streams, c: u16, file: FilePtr) -> u16 {
-    with(st, file, Usage::READ, WEOF, |s| unread_wide(s, c))
+    with_one(st, file, Usage::READ, WEOF, |s| unread_wide(s, c))
 }
 
 /// `_ungetwc_nolock`
@@ -1363,7 +1407,8 @@ pub fn setvbuf_in<S: Streams>(st: S, file: FilePtr, buffer: GuestPtr<u8>, mode: 
             s.unbuffer();
             return 0;
         }
-        let size = if S::LEGACY_TEXT { size } else { size & !1 };
+        // Down to an even number (native run C11; Learn, "setvbuf").
+        let size = size & !1;
         let (new, kind) = if buffer.is_null() {
             // Before the old one goes: without memory the stream stays as it is.
             let Some(new) = Block::<S, u8>::new(st, size) else { return -1 };
@@ -1401,8 +1446,11 @@ fn with_closing(ok: Option<bool>) -> i32 {
     if ok == Some(true) { 0 } else { EOF }
 }
 
-/// `_fileno`
-pub fn fileno_in(st: impl Streams, file: FilePtr) -> i32 {
+/// `_fileno`. msvcrt's gives a closed stream's old number (native run r1, 51923981536).
+pub fn fileno_in<S: Streams>(st: S, file: FilePtr) -> i32 {
+    if S::LEGACY_TEXT && !file.is_null() {
+        return field!(file, Iobuf.file).read();
+    }
     without(st, file, Usage::READ, -1, |s| s.fd())
 }
 
@@ -1558,7 +1606,7 @@ const IOCOMMIT: i32 = 0x4000;
 /// `R`; `T`; `D`; `N`; and in ucrtbase `x` after `w`.
 ///
 /// Anything else is no mode (native run C12). msvcrt lets the last character name one of
-/// them again, takes `rw` for `r`, and its `_fdopen` has only the first three. A Unicode
+/// them again and has a `w` that does nothing (`rwb`, `aw`: native run C15), and its `_fdopen` has only the first three. A Unicode
 /// stream (`ccs=`) is no mode in either, for there is none here (D105, D1328).
 fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Option<Mode> {
     // A wide character that is no byte is no mode character.
@@ -1586,7 +1634,7 @@ fn parse_mode<S: Streams, U: Unit>(st: S, mode: GuestPtr<U>, over: bool) -> Opti
             b'R' => b'S',
             b'S' | b'D' | b'T' | b'N' => c,
             b'x' if !S::LEGACY_TEXT && oflags & oflag::TRUNC != 0 => c,
-            b'w' if S::LEGACY_TEXT && oflags & (oflag::WRONLY | oflag::RDWR) == 0 && at(i + 1) == 0 => break,
+            b'w' | b'a' if S::LEGACY_TEXT => c,
             _ => return None,
         };
         if seen >> group & 1 != 0 && c != b'N' {
@@ -1634,8 +1682,8 @@ fn stream_over(st: impl Streams, fd: i32, marks: Marks, owner: Handle) -> FilePt
 
 /// `path` names no file at all: `EINVAL`, without the handler in ucrtbase (native run
 /// C11).
-fn is_empty<S: Crt, U: Unit>(st: S, path: GuestPtr<U>) -> bool {
-    let empty = !S::LEGACY_TEXT && path.read() == U::NUL;
+fn is_empty<U: Unit>(st: impl Crt, path: GuestPtr<U>) -> bool {
+    let empty = path.read() == U::NUL;
     if empty {
         errno::set_in(st, EINVAL);
     }
@@ -1683,14 +1731,14 @@ pub fn fopen_s_in<U: NameUnit>(st: impl Streams, out: GuestPtr<FilePtr>, path: G
 
 /// `freopen`, `freopen_s` and their wide forms (D182, D204, D796, D893): `file`, which is
 /// closed, its errors ignored, and opened again on `path`; NULL leaves it closed. A NULL
-/// path is `EBADF` without the handler (run 42213276670) and leaves the stream alone, as a
-/// bad mode does.
-fn reopen<U: NameUnit>(st: impl Streams, path: GuestPtr<U>, mode: GuestPtr<U>, file: FilePtr) -> FilePtr {
+/// path is `EBADF` without the handler (run 42213276670), in msvcrt `EINVAL` (native run
+/// C11), and leaves the stream alone, as a bad mode does.
+fn reopen<U: NameUnit, S: Streams>(st: S, path: GuestPtr<U>, mode: GuestPtr<U>, file: FilePtr) -> FilePtr {
     let nothing = FilePtr::null();
     let section = st.section(file);
     let (Some(section), false) = (section, mode.is_null()) else { return invalid::fail_in(st, nothing) };
     if path.is_null() {
-        errno::set_in(st, EBADF);
+        errno::set_in(st, if S::LEGACY_TEXT { EINVAL } else { EBADF });
         return nothing;
     }
     if is_empty(st, path) {

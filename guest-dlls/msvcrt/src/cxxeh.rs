@@ -12,29 +12,30 @@ use core::ffi::c_void;
 
 use crt::abi::{ThreadExceptionBlock, ThrowInfo, TypeDescriptor};
 use guest_common::field;
-use guest_common::ptr::{FnPtr, GuestPtr, cdecl};
-use nt_types::Ptr;
+#[cfg(not(target_arch = "x86"))]
+use guest_common::handle::HModule;
+use guest_common::ptr::{FnPtr, GuestPtr};
 use nt_types::abi::ExceptionRecord;
 
-use vcruntime_eh::Runtime;
+use vcruntime_eh::state::{ThreadState, UnexpectedHandler};
+use vcruntime_eh::{Runtime, SeTranslator};
 
 use crate::errno::{self, Ptd};
 use crate::imports;
 
+/// `terminate_handler` (`eh.h`).
+pub type TerminateHandler = extern "C" fn();
+
 /// msvcrt's runtime for the shared glue.
 pub struct Vcrt;
 
-fn block() -> GuestPtr<ThreadExceptionBlock> {
-    field!(errno::ptd(), Ptd.cxx)
-}
-
 impl Runtime for Vcrt {
     fn block() -> GuestPtr<ThreadExceptionBlock> {
-        block()
+        field!(errno::ptd(), Ptd.cxx)
     }
     /// No exception is uncaught any longer then (native run C3, D1462).
     fn terminate() -> ! {
-        field!(block(), ThreadExceptionBlock.unwinding).write(0);
+        field!(Vcrt::block(), ThreadExceptionBlock.unwinding).write(0);
         terminate()
     }
     fn copy_failed() -> ! {
@@ -42,12 +43,12 @@ impl Runtime for Vcrt {
     }
     #[cfg(target_arch = "x86")]
     const COPY_FAILS_AT_ONCE: bool = true;
-    fn se_translator() -> FnPtr<vcruntime_eh::SeTranslator> {
-        FnPtr::new(field!(errno::ptd(), Ptd.se_translator).read())
+    fn se_translator() -> FnPtr<SeTranslator> {
+        field!(errno::ptd(), Ptd.se_translator).read()
     }
     #[cfg(target_arch = "x86")]
     fn rtl_unwind(frame: GuestPtr<vcruntime_eh::eh32::Registration>, record: GuestPtr<ExceptionRecord>) {
-        imports::RtlUnwind(frame.addr(), 0, record.addr(), 0)
+        imports::RtlUnwind(frame, GuestPtr::null(), record, 0)
     }
     #[cfg(not(target_arch = "x86"))]
     fn rtl_unwind_ex(
@@ -58,21 +59,11 @@ impl Runtime for Vcrt {
         context: GuestPtr<vcruntime_eh::Context>,
         history: GuestPtr<vcruntime_eh::UnwindHistoryTable>,
     ) {
-        imports::RtlUnwindEx(
-            frame.addr(),
-            target_ip.addr(),
-            record.addr(),
-            return_value,
-            context.addr(),
-            history.addr(),
-        )
+        imports::RtlUnwindEx(frame, target_ip, record, return_value, context, history)
     }
     #[cfg(not(target_arch = "x86"))]
-    fn rtl_pc_to_file_header(
-        address: GuestPtr<c_void>,
-        base: GuestPtr<guest_common::handle::HModule>,
-    ) -> guest_common::handle::HModule {
-        guest_common::handle::HModule::from_wide(imports::RtlPcToFileHeader(address.addr(), base.addr()))
+    fn rtl_pc_to_file_header(address: GuestPtr<c_void>, base: GuestPtr<HModule>) -> HModule {
+        imports::RtlPcToFileHeader(address, base)
     }
 }
 
@@ -120,7 +111,7 @@ pub extern "system" fn __CxxFrameHandler(
 /// C++ exception (D165); `(NULL, NULL)` is `throw;`.
 #[unsafe(no_mangle)]
 pub extern "system" fn _CxxThrowException(object: GuestPtr<c_void>, info: GuestPtr<ThrowInfo>) -> ! {
-    vcruntime_eh::throw::<Vcrt>(object, info, |record| imports::RtlRaiseException(record.addr()))
+    vcruntime_eh::throw::<Vcrt>(object, info, imports::RtlRaiseException)
 }
 
 /// `void __stdcall __CxxLongjmpUnwind(_JUMP_BUFFER *)` (D1150): what
@@ -135,7 +126,7 @@ pub extern "system" fn __CxxLongjmpUnwind(buffer: GuestPtr<vcruntime_eh::eh32::J
 /// this thread for a C++ exception msvcrt's handler dispatches (D796).
 #[unsafe(no_mangle)]
 pub extern "C" fn __uncaught_exception() -> u8 {
-    u8::from(field!(block(), ThreadExceptionBlock.unwinding).read() != 0)
+    u8::from(state().uncaught() != 0)
 }
 
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID
@@ -165,52 +156,56 @@ pub extern "C" fn __RTCastToVoid(object: GuestPtr<c_void>) -> GuestPtr<c_void> {
 
 // ------------------------------------------------------------- the thread's handlers
 
-fn replace(slot: GuestPtr<u64>, function: Ptr) -> u64 {
+/// The calling thread's exception state, msvcrt's own.
+fn state() -> ThreadState {
+    ThreadState::of::<Vcrt>()
+}
+
+/// `function` into a slot of the thread's block, and what was there.
+fn replace<F>(slot: GuestPtr<FnPtr<F>>, function: FnPtr<F>) -> FnPtr<F> {
     let old = slot.read();
-    slot.write(nt_types::wide(function));
+    slot.write(function);
     old
 }
 
 /// `terminate_handler set_terminate(terminate_handler)`: the calling
 /// thread's (Learn: each thread keeps its own); the previous one, NULL for
 /// the default.
-extern "C" fn set_terminate(function: Ptr) -> u64 {
+extern "C" fn set_terminate(function: FnPtr<TerminateHandler>) -> FnPtr<TerminateHandler> {
     replace(field!(errno::ptd(), Ptd.terminate), function)
 }
 
 /// `terminate_handler _get_terminate(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_terminate() -> u64 {
+pub extern "C" fn _get_terminate() -> FnPtr<TerminateHandler> {
     field!(errno::ptd(), Ptd.terminate).read()
 }
 
 /// `void terminate(void)`: the thread's handler, then `abort` if it returns
 /// or there is none (Learn, "terminate (CRT)").
 extern "C" fn terminate() -> ! {
-    let handler = _get_terminate();
-    if handler != 0 {
-        cdecl::call0(handler);
+    if let Some(handler) = _get_terminate().get() {
+        handler.call(());
     }
     crate::utility::abort()
 }
 
 /// `unexpected_handler set_unexpected(unexpected_handler)`
-extern "C" fn set_unexpected(function: Ptr) -> u64 {
-    replace(field!(block(), ThreadExceptionBlock.unexpected), function)
+extern "C" fn set_unexpected(function: FnPtr<UnexpectedHandler>) -> FnPtr<UnexpectedHandler> {
+    state().replace_unexpected(function)
 }
 
 /// `unexpected_handler _get_unexpected(void)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _get_unexpected() -> u64 {
-    field!(block(), ThreadExceptionBlock.unexpected).read()
+pub extern "C" fn _get_unexpected() -> FnPtr<UnexpectedHandler> {
+    state().unexpected()
 }
 
 /// `void unexpected(void)`: the thread's `set_unexpected` handler, then
 /// `terminate` (Learn, "unexpected (CRT)").
 extern "C" fn unexpected() -> ! {
-    let handler = _get_unexpected();
-    if handler != 0 {
-        cdecl::call0(handler);
+    if let Some(handler) = _get_unexpected().get() {
+        handler.call(());
     }
     terminate()
 }
@@ -218,7 +213,7 @@ extern "C" fn unexpected() -> ! {
 /// `_se_translator_function _set_se_translator(_se_translator_function)`:
 /// the calling thread's function for a structured exception that reaches a
 /// `try` block compiled with `/EHa` (Learn, "_set_se_translator").
-pub extern "C" fn set_se_translator(function: Ptr) -> u64 {
+pub extern "C" fn set_se_translator(function: FnPtr<SeTranslator>) -> FnPtr<SeTranslator> {
     replace(field!(errno::ptd(), Ptd.se_translator), function)
 }
 

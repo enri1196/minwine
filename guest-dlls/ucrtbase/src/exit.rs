@@ -65,10 +65,7 @@ fn clean_up(st: State, cleanup: Cleanup) {
 /// Clean up and end the process. Another thread's `atexit` or `exit` waits for the
 /// tables until the cleaning up is done, and may get them before the process ends.
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
-    {
-        let _tables = startup::hold_tables();
-        clean_up(st, cleanup);
-    }
+    startup::holding_tables(|| clean_up(st, cleanup));
     // Not with the lock: this takes the loader's, and a thread that unloads a DLL has
     // that one when it runs the DLL's table.
     ExitProcess(code as u32)
@@ -106,8 +103,7 @@ pub extern "C" fn quick_exit(status: i32) -> ! {
 }
 
 fn cexit_in(st: State) {
-    let _tables = startup::hold_tables();
-    clean_up(st, Cleanup::Full);
+    startup::holding_tables(|| clean_up(st, Cleanup::Full));
 }
 
 twin! {
@@ -200,11 +196,10 @@ pub extern "C" fn _o_terminate() -> ! {
 
 /// `set_terminate` in `st` (D790): the calling thread's handler of `st`
 /// (Learn: each thread keeps its own), the previous one returned; NULL
-/// restores the default.
+/// restores the default, [`abort`].
 fn set_terminate_in(st: State, handler: FnPtr<TerminateHandler>) -> FnPtr<TerminateHandler> {
-    let slot = st.terminate();
-    let old = slot.read();
-    slot.write(handler);
+    let old = get_terminate_in(st);
+    st.terminate().write(handler);
     old
 }
 
@@ -216,13 +211,16 @@ twin! {
 }
 
 fn get_terminate_in(st: State) -> FnPtr<TerminateHandler> {
-    st.terminate().read()
+    let own = st.terminate().read();
+    if !own.is_null() {
+        return own;
+    }
+    FnPtr::new(abort as *const () as u64) // raw-address: `abort` returns nothing at all, a handler `()`
 }
 
 twin! {
     /// `terminate_handler _get_terminate(void)` (D790): the calling
-    /// thread's handler of the state, NULL for the default. Both start
-    /// NULL here; Windows starts both set (D888: the plain function's open
-    /// defect).
+    /// thread's handler of the state, [`abort`] for the default (native run C34; for
+    /// the twin D888 has only that there is one).
     _get_terminate, _o__get_terminate => get_terminate_in() -> FnPtr<TerminateHandler>
 }

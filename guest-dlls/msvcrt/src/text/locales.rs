@@ -2,13 +2,15 @@
 //! what it does is ucrtbase's (inferred). Whether msvcrt exports a
 //! `_free_locale` was not asked, so there is none here.
 
-use core::mem::offset_of;
 use core::sync::atomic::{AtomicU16, Ordering};
 
 use crt::abi::LocaleObject;
 use crt::locale::{Locale, State};
+use crt_text::block::Block;
+use crt_text::locale::LocalePtr;
+use crt_text::ptr::cstr;
+use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
 
 use super::Vc;
 
@@ -16,39 +18,43 @@ use super::Vc;
 /// `_locale_t`'s `_pctype` points into; those below 0 are 0.
 static PCTYPE: [[AtomicU16; 384]; 3] = [const { [const { AtomicU16::new(0) }; 384] }; 3];
 
-fn pctype(locale: Locale) -> u64 {
-    let table = match locale {
-        Locale::C | Locale::Utf8 => &PCTYPE[0],
-        Locale::Ansi => &PCTYPE[1],
-        Locale::Oem => &PCTYPE[2],
-    };
-    for c in 0..256 {
-        let bits = crt_text::string::narrow_at(Vc, locale, c, 0x1ff);
-        table[128 + c as usize].store(bits as u16, Ordering::Relaxed);
+fn table_of(ctype: Locale) -> &'static [AtomicU16; 384] {
+    &PCTYPE[match ctype {
+        Locale::C | Locale::Utf8 => 0,
+        Locale::Ansi => 1,
+        Locale::Oem => 2,
+    }]
+}
+
+/// Called from `DLL_PROCESS_ATTACH`.
+pub fn init() {
+    for ctype in [Locale::C, Locale::Ansi, Locale::Oem] {
+        for (c, entry) in (0..).zip(&table_of(ctype)[128..]) {
+            entry.store(crt_text::string::narrow_at(Vc, ctype, c, 0x1ff) as u16, Ordering::Relaxed);
+        }
     }
-    table[128].as_ptr() as u64
 }
 
 /// `_locale_t _create_locale(int category, const char *locale)`: the names
 /// `setlocale` takes; any other, and NULL, no locale.
 #[unsafe(no_mangle)]
-pub extern "C" fn _create_locale(category: i32, name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 || !(0..=5).contains(&category) {
-        return 0;
+pub extern "C" fn _create_locale(category: i32, name: GuestPtr<u8>) -> LocalePtr {
+    if name.is_null() || !(0..=5).contains(&category) {
+        return LocalePtr::null();
     }
-    let Some(state) = State(0).set_old(category, ptr::bytes(name, ptr::strlen(name))) else { return 0 };
-    let block = crate::heap::alloc(size_of::<LocaleObject>() as u64, true);
-    if block != 0 {
-        let ctype = state.get(2);
-        GuestPtr::<LocaleObject>::new(block).write(LocaleObject {
-            locinfo: nt_types::narrow(block + offset_of!(LocaleObject, pctype) as u64),
-            pctype: nt_types::narrow(pctype(ctype)),
-            mb_cur_max: ctype.mb_max(),
-            lc_codepage: ctype.codepage(),
-            state: state.0,
-            ..LocaleObject::default()
-        });
-    }
-    block
+    let name = cstr(name);
+    crate::locale::looked_up(category, name);
+    let Some(state) = State(0).set_old(category, name) else { return LocalePtr::null() };
+    let Some(object) = Block::<_, LocaleObject>::zeroed(Vc, 1) else { return LocalePtr::null() };
+    let ctype = state.get(2);
+    let pctype: GuestPtr<u16> = ptr::start_of(&table_of(ctype)[128..]).cast();
+    object.ptr().write(LocaleObject {
+        locinfo: field!(object.ptr(), LocaleObject.pctype).arg(),
+        pctype: pctype.arg(),
+        mb_cur_max: ctype.mb_max(),
+        lc_codepage: ctype.codepage(),
+        state: state.0,
+        ..LocaleObject::default()
+    });
+    object.into_raw()
 }

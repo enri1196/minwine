@@ -1,29 +1,10 @@
 //! D107/D193 locale names, categories and formatting values (D177).
-use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 
 mod names;
 
 use names::EN_US;
 pub use names::Spellings;
-
-/// Each DLL owns a generation; zero in a thread's block means never built.
-#[derive(Debug)]
-pub struct LconvGeneration(AtomicU32);
-impl LconvGeneration {
-    pub const fn initial() -> Self {
-        Self(AtomicU32::new(1))
-    }
-    pub fn current(&self) -> u32 {
-        self.0.load(Ordering::Acquire)
-    }
-    pub fn bump(&self) {
-        let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |n| Some(n.wrapping_add(1).max(1)));
-    }
-    pub fn refresh_generation(&self, recorded: u32) -> Option<u32> {
-        let current = self.current();
-        (recorded != current).then_some(current)
-    }
-}
 
 /// The locales there are data for: "C", and English (United States) in each of
 /// its code pages.

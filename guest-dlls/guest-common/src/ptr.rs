@@ -2884,110 +2884,129 @@ pub fn thread_id() -> u32 {
     nt_types::wide(id) as u32
 }
 
-// ------------------------------------------------------------ what a call owns (D1435)
+// ------------------------------------------------ what a call owns when it faults
 
-/// `guest_common::keeping!();` in a DLL's `ptr.rs`: `keeping`, `give` and
-/// `give_by`, for what a call owns while it uses the program's memory.
-///
-/// A fault there is the program's to handle, as on Windows. If its handler repairs
-/// the memory and goes on, the call goes on. If not, the frames of the call are
-/// abandoned, and Rust does not drop their owners. These functions have a frame
-/// with an exception handler of its own that does, as C's `__finally` (D1434).
-#[macro_export]
-macro_rules! keeping {
-    () => {
-        pub use keeping_frames::{give, give_by, keeping};
+pub use keep::{give, give_by, keeping};
 
-        mod keeping_frames {
-            #[cfg(not(target_arch = "x86"))]
-            use core::ffi::c_void;
+/// [`keeping`], as bcrypt has it since D1435, and [`give`] over it.
+mod keep {
+    #[cfg(any(windows, target_arch = "x86"))]
+    use nt_types::abi::{ExceptionRecord, disposition};
+    #[cfg(target_arch = "x86")]
+    use nt_types::{Ptr, wide};
 
-            use ::nt_types::abi::ExceptionRecord;
-            use $crate::field;
-            use $crate::ptr::{GuestPtr, Pod};
+    use super::{GuestPtr, Pod};
 
-            /// The functions of a [`Kept`], its first field: what the stub calls,
-            /// and what the handler of the stub's frame does.
-            #[repr(C)]
-            struct Frame {
-                run: extern "system" fn(GuestPtr<Frame>),
-                give_up: extern "system" fn(GuestPtr<Frame>),
+    /// The functions of a [`Kept`], its first field: what the stub calls, and what
+    /// the handler of the stub's frame does.
+    #[repr(C)]
+    struct Frame {
+        run: extern "system" fn(GuestPtr<Frame>),
+        give_up: extern "system" fn(GuestPtr<Frame>),
+    }
+
+    /// A call of [`keeping`]'s: a local of its own.
+    #[repr(C)]
+    struct Kept<S, R, F> {
+        frame: Frame,
+        owned: Option<S>,
+        body: Option<F>,
+        result: Option<R>,
+    }
+
+    impl<S, R, F: FnOnce(&mut S) -> R> Kept<S, R, F> {
+        fn view(at: GuestPtr<Frame>) -> *mut Self {
+            at.addr() as *mut Self
+        }
+
+        extern "system" fn run(at: GuestPtr<Frame>) {
+            // SAFETY: `at` is the `kept` of the `keeping` that made this function's
+            // address, which nothing else uses until this returns.
+            let kept = unsafe { &mut *Self::view(at) };
+            if let (Some(owned), Some(body)) = (&mut kept.owned, kept.body.take()) {
+                kept.result = Some(body(owned));
             }
+        }
 
-            /// A call of [`keeping`]'s: a local of its own.
-            #[repr(C)]
-            struct Kept<S, R, F> {
-                frame: Frame,
-                owned: Option<S>,
-                body: Option<F>,
-                result: Option<R>,
+        /// Drop what the abandoned call owned.
+        extern "system" fn give_up(at: GuestPtr<Frame>) {
+            // SAFETY: as above, and `keeping`'s frame is above the stub's and not
+            // unwound yet; `run`, which had a reference to `owned`, is gone.
+            drop(unsafe { (*Self::view(at)).owned.take() });
+        }
+    }
+
+    /// `body`, during which the call owns `owned`: a guard of a lock that others wait
+    /// for, a block of the heap. Then both are the caller's again.
+    ///
+    /// If `body` faults at the program's memory, the exception is the program's to
+    /// handle, as on Windows. A program that repairs the memory and goes on is not
+    /// disturbed. One that does not abandons the frames of the call, whose owners
+    /// Rust does not drop then; `owned` is dropped, as by C's `__finally`.
+    ///
+    /// `body` may change what `owned` has, not which memory it has: the compiler
+    /// does not know that a fault ends `body`, and may store that later.
+    pub fn keeping<S, R, F: FnOnce(&mut S) -> R>(owned: S, body: F) -> (S, R) {
+        let frame = Frame { run: Kept::<S, R, F>::run, give_up: Kept::<S, R, F>::give_up };
+        let mut kept = Kept { frame, owned: Some(owned), body: Some(body), result: None };
+        let at = GuestPtr::of(&mut kept).cast::<Frame>();
+        #[cfg(all(windows, not(target_arch = "x86")))]
+        // SAFETY: the stub calls `run` with `at`, which outlives the call, and returns
+        // normally or is unwound with this function's frame.
+        unsafe {
+            minwine_keeping(at);
+        }
+        #[cfg(all(windows, target_arch = "x86"))]
+        {
+            // `unwound` never ends the call, so there is no `Err`.
+            let run = Kept::<S, R, F>::run as *const () as u64;
+            let _ = super::guarded_call32(unwound, run, [super::narrow(at.addr())]);
+        }
+        #[cfg(not(windows))]
+        (kept.frame.run)(at);
+        match (kept.owned, kept.result) {
+            (Some(owned), Some(result)) => (owned, result),
+            _ => crate::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR),
+        }
+    }
+
+    /// Give the program the new thing `v` at `out`. `end` ends it, if the
+    /// program does not get it because `out` is bad.
+    pub fn give<T: Pod>(out: GuestPtr<T>, v: T, end: impl FnOnce()) {
+        give_by(|| out.write(v), end);
+    }
+
+    /// [`give`] of a thing that takes more than one write: the last one gives
+    /// it.
+    pub fn give_by(write: impl FnOnce(), end: impl FnOnce()) {
+        /// What the program does not have yet.
+        struct Unclaimed<F: FnOnce()>(Option<F>);
+        impl<F: FnOnce()> Drop for Unclaimed<F> {
+            fn drop(&mut self) {
+                if let Some(end) = self.0.take() {
+                    end();
+                }
             }
+        }
+        let (mut unclaimed, ()) = keeping(Unclaimed(Some(end)), |_| write());
+        unclaimed.0 = None;
+    }
 
-            impl<S, R, F: FnOnce(&mut S) -> R> Kept<S, R, F> {
-                fn view(at: GuestPtr<Frame>) -> *mut Self {
-                    at.addr() as *mut Self
-                }
+    // In a section of its own, which a DLL that does not call it does not get; its
+    // handler too, which would stay if it were a function of Rust's.
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    core::arch::global_asm!(
+        r#"
+    .section .text$minwine_keeping,"xr",one_only,minwine_keeping
 
-                extern "system" fn run(at: GuestPtr<Frame>) {
-                    // SAFETY: `at` is the `kept` of the `keeping` that made this
-                    // function's address, which nothing else uses until this returns.
-                    let kept = unsafe { &mut *Self::view(at) };
-                    if let (Some(owned), Some(body)) = (&mut kept.owned, kept.body.take()) {
-                        kept.result = Some(body(owned));
-                    }
-                }
-
-                /// Drop what the abandoned call owned.
-                extern "system" fn give_up(at: GuestPtr<Frame>) {
-                    // SAFETY: as above, and `keeping`'s frame is above the stub's and
-                    // not unwound yet; `run`, which had a reference to `owned`, is gone.
-                    drop(unsafe { (*Self::view(at)).owned.take() });
-                }
-            }
-
-            /// `body`, during which the call owns `owned`, and `owned` again after it.
-            /// If a fault at the program's memory ends `body`, `owned` is dropped.
-            ///
-            /// `body` may change the bytes that `owned` has, not which memory it has:
-            /// the compiler does not know that a fault ends `body`, and may store that
-            /// later.
-            pub fn keeping<S, R, F: FnOnce(&mut S) -> R>(owned: S, body: F) -> (S, R) {
-                let frame = Frame { run: Kept::<S, R, F>::run, give_up: Kept::<S, R, F>::give_up };
-                let mut kept = Kept { frame, owned: Some(owned), body: Some(body), result: None };
-                let at = GuestPtr::of(&mut kept).cast::<Frame>();
-                #[cfg(all(windows, not(target_arch = "x86")))]
-                // SAFETY: the stub calls `run` with `at`, which outlives the call, and
-                // returns normally or is unwound with this function's frame.
-                unsafe {
-                    minwine_keeping(at);
-                }
-                #[cfg(all(windows, target_arch = "x86"))]
-                {
-                    // `unwound` never ends the call, so there is no `Err`.
-                    let run = Kept::<S, R, F>::run as *const () as u64;
-                    let _ = $crate::ptr::guarded_call32(unwound, run, [::nt_types::narrow(at.addr())]);
-                }
-                #[cfg(not(windows))]
-                (kept.frame.run)(at);
-                match (kept.owned, kept.result) {
-                    (Some(owned), Some(result)) => (owned, result),
-                    _ => $crate::rt::fail_fast(::nt_types::NtStatus::INTERNAL_ERROR),
-                }
-            }
-
-            #[cfg(all(windows, not(target_arch = "x86")))]
-            ::core::arch::global_asm!(
-                r#"
-    .text
-
-    // void minwine_keeping(Frame *at): at->run(at) under a frame whose handler
-    // runs when the frame is unwound, and finds `at` in it (StubFrame).
+    // void minwine_keeping(Frame *at): at->run(at), with `at` in the home space above
+    // the callee's, where the handler finds it.
     .globl minwine_keeping
     .def minwine_keeping; .scl 2; .type 32; .endef
     .p2align 4
 minwine_keeping:
     .seh_proc minwine_keeping
-    .seh_handler {unwound}, @unwind
+    .seh_handler minwine_keeping_unwound, @unwind
     sub rsp, 0x38
     .seh_stackalloc 0x38
     .seh_endprologue
@@ -2997,85 +3016,52 @@ minwine_keeping:
     add rsp, 0x38
     ret
     .seh_endproc
+
+    // u32 minwine_keeping_unwound(ExceptionRecord *, u64 frame, ..): once the frame is
+    // given up, at->give_up(at), as what its call owned is too.
+    .def minwine_keeping_unwound; .scl 3; .type 32; .endef
+    .p2align 4
+minwine_keeping_unwound:
+    .seh_proc minwine_keeping_unwound
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    test dword ptr [rcx + {flags}], {unwind}
+    jz 1f
+    mov rcx, [rdx + 0x20]
+    call [rcx + {give_up}]
+1:
+    mov eax, {search}
+    add rsp, 0x28
+    ret
+    .seh_endproc
+    .text
 "#,
-                unwound = sym unwound,
-                run = const ::core::mem::offset_of!(Frame, run),
-            );
+        run = const core::mem::offset_of!(Frame, run),
+        give_up = const core::mem::offset_of!(Frame, give_up),
+        flags = const core::mem::offset_of!(ExceptionRecord, exception_flags),
+        unwind = const ExceptionRecord::UNWIND,
+        search = const disposition::CONTINUE_SEARCH,
+    );
 
-            #[cfg(all(windows, not(target_arch = "x86")))]
-            unsafe extern "system" {
-                fn minwine_keeping(at: GuestPtr<Frame>);
-            }
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    unsafe extern "system" {
+        fn minwine_keeping(at: GuestPtr<Frame>);
+    }
 
-            /// What the stub's frame has above RSP.
-            #[cfg(not(target_arch = "x86"))]
-            #[repr(C)]
-            struct StubFrame {
-                /// The callee's home space.
-                _home: [u64; 4],
-                /// The stub's argument.
-                at: GuestPtr<Frame>,
-            }
-            #[cfg(not(target_arch = "x86"))]
-            const _: () = assert!(::core::mem::offset_of!(StubFrame, at) == 0x20);
-
-            /// The exception handler of [`keeping`]'s frame.
-            #[cfg(not(target_arch = "x86"))]
-            extern "system" fn unwound(
-                record: GuestPtr<ExceptionRecord>,
-                frame: GuestPtr<StubFrame>,
-                _context: GuestPtr<c_void>,
-                _dispatcher: GuestPtr<c_void>,
-            ) -> u32 {
-                give_up(record, || field!(frame, StubFrame.at).read())
-            }
-
-            /// The exception handler of [`keeping`]'s frame, as `Handler32` has it.
-            #[cfg(target_arch = "x86")]
-            extern "system" fn unwound(
-                record: ::nt_types::Ptr,
-                frame: ::nt_types::Ptr,
-                _context: ::nt_types::Ptr,
-                _dispatcher: ::nt_types::Ptr,
-            ) -> u32 {
-                let argument = || $crate::ptr::guarded_arg32(::nt_types::wide(frame), 0);
-                give_up(GuestPtr::new(::nt_types::wide(record)), || GuestPtr::new(::nt_types::wide(argument())))
-            }
-
-            /// Once the frame is given up, what its call owned is too.
-            fn give_up(record: GuestPtr<ExceptionRecord>, call: impl FnOnce() -> GuestPtr<Frame>) -> u32 {
-                if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
-                    let at = call();
-                    // SAFETY: the stub's frame has the address of `keeping`'s `kept`,
-                    // whose frame is above it and not unwound yet, and which begins
-                    // with a `Frame`.
-                    let give_up = unsafe { (*(at.addr() as *const Frame)).give_up };
-                    give_up(at);
-                }
-                ::nt_types::abi::disposition::CONTINUE_SEARCH
-            }
-
-            /// Give the program the new thing `v` at `out`. `end` ends it, if the
-            /// program does not get it because `out` is bad.
-            pub fn give<T: Pod>(out: GuestPtr<T>, v: T, end: impl FnOnce()) {
-                give_by(|| out.write(v), end);
-            }
-
-            /// [`give`] of a thing that takes more than one write: the last one gives
-            /// it.
-            pub fn give_by(write: impl FnOnce(), end: impl FnOnce()) {
-                /// What the program does not have yet.
-                struct Unclaimed<F: FnOnce()>(Option<F>);
-                impl<F: FnOnce()> Drop for Unclaimed<F> {
-                    fn drop(&mut self) {
-                        if let Some(end) = self.0.take() {
-                            end();
-                        }
-                    }
-                }
-                let (mut unclaimed, ()) = keeping(Unclaimed(Some(end)), |_| write());
-                unclaimed.0 = None;
-            }
+    /// The exception handler of [`keeping`]'s frame, as `Handler32` has it: once the frame
+    /// is given up, what its call owned is too.
+    #[cfg(target_arch = "x86")]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    extern "system" fn unwound(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
+        let record = GuestPtr::<ExceptionRecord>::new(wide(record));
+        if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
+            let at = GuestPtr::<Frame>::new(wide(super::guarded_arg32(wide(frame), 0)));
+            // SAFETY: the stub's argument is the address of `keeping`'s `kept`, whose
+            // frame is above it and not unwound yet, and which begins with a `Frame`.
+            let give_up = unsafe { (*(at.addr() as *const Frame)).give_up };
+            give_up(at);
         }
-    };
+        disposition::CONTINUE_SEARCH
+    }
 }

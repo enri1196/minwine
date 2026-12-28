@@ -3,21 +3,24 @@
 //! goes through `guest_common::ptr`.
 
 pub use crt_text::ptr::mxcsr;
+use guest_common::ptr::GuestPtr;
+
+use crate::exception::Vftable;
 
 #[cfg(windows)]
 unsafe extern "C" {
-    static minwine_exception_vftable: u8;
+    static minwine_exception_vftable: Vftable;
 }
 
 /// `exception::vftable` (`exception.rs`).
-pub fn exception_vftable() -> u64 {
+pub fn exception_vftable() -> GuestPtr<Vftable> {
     #[cfg(windows)]
     {
-        &raw const minwine_exception_vftable as u64
+        GuestPtr::new(&raw const minwine_exception_vftable as u64) // raw-address: an object that the assembler makes
     }
     #[cfg(not(windows))]
     {
-        0
+        GuestPtr::null()
     }
 }
 

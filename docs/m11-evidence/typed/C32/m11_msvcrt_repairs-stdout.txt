@@ -1,0 +1,39 @@
+_snprintf in too little: ok
+_snprintf without room for the NUL: ok
+_snprintf_s cuts: ok
+sprintf_s in too little: ok
+_snwprintf_s cuts the text without an error: ok
+_snwprintf_s cuts the NUL with one: ok
+sprintf_s of a bad format: ok
+sprintf_s takes a size without a type for text: ok
+%.1a: ok
+%012.0A has its zeros before 0X: ok
+sscanf %lln: WRONG
+_snprintf_c counts without a buffer: ok
+_sprintf_p_l in too little: ok
+_atoi_l of a number too large: ok
+_wtoi_l of one too small: ok
+strtod loses the sign of an underflow: ok
+_itoa_s in one: ok
+_itoa_s of a negative number in two: ok
+_strerror_s whose prefix does not fit: ok
+_wcsnicoll of no characters compares all: ok
+strncmp gives a sign, in 32 bits the difference: ok
+wcsncmp gives the difference: ok
+fopen in the modes rwb, aw and ww: ok
+fopen of no name: ok
+fgetc of a stream that writes: ok
+setvbuf takes an even size: ok
+freopen without a name: ok
+_getcwd in less than nothing: ok
+_get_osfhandle(-1): ok
+_dup2 to a number too large: ok
+setlocale leaves errno 0: ok
+msvcrt.dll reads no multibyte text behind the count: ok
+ucrtbase.dll reads no multibyte text behind the count: ok
+strcpy of a text that changes has an end: ok
+strcat of a text that changes has an end: ok
+wcscpy of a text that changes has an end: WRONG
+wcscat of a text that changes has an end: WRONG
+threads that open and flush streams end: ok
+wrong: 3

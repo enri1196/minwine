@@ -188,13 +188,11 @@ const TMPNAM: usize = 16;
 /// (`L_tmpnam` bytes), or in the thread's own buffer for NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn tmpnam(str: GuestPtr<u8>) -> GuestPtr<u8> {
-    let out = if str.is_null() { field!(errno::ptd(), Ptd.tmpnam_buf).cast() } else { str };
-    if tmpnam_s_at(Vc, out, TMPNAM) == 0 { out } else { GuestPtr::null() }
+    tmpnam_at(Vc, str, || field!(errno::ptd(), Ptd.tmpnam_buf).cast(), TMPNAM)
 }
 
 /// `wchar_t *_wtmpnam(wchar_t *str)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _wtmpnam(str: GuestPtr<u16>) -> GuestPtr<u16> {
-    let out = if str.is_null() { field!(errno::ptd(), Ptd.wtmpnam_buf).cast() } else { str };
-    if tmpnam_s_at(Vc, out, TMPNAM) == 0 { out } else { GuestPtr::null() }
+    tmpnam_at(Vc, str, || field!(errno::ptd(), Ptd.wtmpnam_buf).cast(), TMPNAM)
 }

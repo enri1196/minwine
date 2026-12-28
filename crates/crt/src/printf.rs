@@ -77,6 +77,9 @@ pub trait Env {
     fn left_out(&self) -> bool {
         false
     }
+    /// The format of one of msvcrt's `_p` functions converts something, whether it is
+    /// found to be good or not.
+    fn converts(&self) {}
     /// Make slot `slot` (from 0) of the `va_list` the next [`Env::arg`]
     /// (the positional `_p` functions, D182).
     fn seek(&mut self, _slot: usize) {}
@@ -350,7 +353,7 @@ pub fn format<C: Unit, E: Env, O: Out<C>>(fmt: u64, env: &mut E, out: &mut O, cf
     // Only the `_p` functions pay for the table: `run` gets its address.
     let slots;
     let positional = if cfg.positional {
-        slots = plan::<C, E>(fmt, env)?;
+        slots = plan::<C, E>(fmt, env, cfg)?;
         slots.as_ref()
     } else {
         None
@@ -385,22 +388,90 @@ fn position<C: Unit, E: Env>(env: &E, p: &mut u64) -> Option<usize> {
     }
 }
 
+/// What a specification takes its argument for: two that take the same one must agree
+/// (native run C33).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Unused,
+    Byte,
+    Short,
+    Int,
+    LongLong,
+    /// msvcrt's `I64`, which is not its `ll`.
+    Int64,
+    /// `I`, `z` and `t`.
+    Size,
+    Pointer,
+    /// A character, wide or not.
+    Char(bool),
+    /// A text, wide or not.
+    Text(bool),
+    Real,
+    /// A width or a precision in msvcrt; ucrtbase's is an `int`.
+    Star,
+    /// Any other conversion.
+    Other(u8),
+}
+
+impl Kind {
+    /// That of the conversion `conv` behind the units `size`.
+    fn of<C: Unit>(size: [u8; 3], conv: u8, cfg: &Config) -> Kind {
+        let wide = || {
+            let size = match size[0] {
+                b'h' => Size::Short,
+                b'l' | b'w' => Size::Long,
+                b'T' => Size::Same,
+                _ => Size::Default,
+            };
+            is_wide::<C>(conv.is_ascii_uppercase(), size, cfg)
+        };
+        match conv {
+            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' => match size {
+                [b'h', b'h', _] if !cfg.msvcrt => Kind::Byte,
+                [b'h', ..] => Kind::Short,
+                [b'I', b'6', b'4'] if cfg.msvcrt => Kind::Int64,
+                [b'j', ..] | [b'l', b'l', _] | [b'I', b'6', b'4'] => Kind::LongLong,
+                [b'I', b'3', b'2'] => Kind::Int,
+                [b'I' | b'z' | b't', ..] => Kind::Size,
+                _ => Kind::Int,
+            },
+            b'c' | b'C' => Kind::Char(wide()),
+            b's' | b'S' => Kind::Text(wide()),
+            b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => Kind::Real,
+            b'p' => Kind::Pointer,
+            _ => Kind::Other(conv),
+        }
+    }
+
+    /// Whether one argument may be both. msvcrt's widths go with a character and not with an
+    /// integer.
+    fn agrees(self, other: Kind) -> bool {
+        self == other || matches!((self, other), (Kind::Star, Kind::Char(false)) | (Kind::Char(false), Kind::Star))
+    }
+
+    /// Whether it takes two slots of a 32-bit caller's `va_list`.
+    fn is_long(self) -> bool {
+        matches!(self, Kind::LongLong | Kind::Int64 | Kind::Real)
+    }
+}
+
 /// Check a `_p` format before anything is written ("printf_p Positional
 /// Parameters", Learn): the slots of its positions if it uses them. Positional
-/// and ordinary
-/// specifications may not be mixed, every parameter from 1 to the highest
-/// used must be used, and positions run from 1 to [`ARGMAX`].
-fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
+/// and ordinary specifications may not be mixed, every parameter from 1 to the highest
+/// used must be used, for one kind of argument, and positions run from 1 to [`ARGMAX`].
+/// msvcrt finds a position behind an ordinary specification only when it gets there (native
+/// run C32).
+fn plan<C: Unit, E: Env>(fmt: u64, env: &E, cfg: &Config) -> Result<Option<Slots>, Error> {
     let step = if C::WIDE { 2 } else { 1 };
     let at = |a: u64| if C::WIDE { u32::from(env.unit(a)) } else { u32::from(env.byte(a)) };
-    let mut used = [false; ARGMAX];
-    let mut wide = [false; ARGMAX];
+    let mut kinds = [Kind::Unused; ARGMAX];
     let (mut positional, mut ordinary, mut highest) = (false, false, 0usize);
-    let mut mark = |n: usize, used: &mut [bool; ARGMAX]| -> Result<(), Error> {
-        if n == 0 || n > ARGMAX {
+    let mut mark = |n: usize, kind: Kind, kinds: &mut [Kind; ARGMAX]| -> Result<(), Error> {
+        let known = n.checked_sub(1).and_then(|i| kinds.get_mut(i)).ok_or(Error::Invalid)?;
+        if *known != Kind::Unused && !known.agrees(kind) {
             return Err(Error::Invalid);
         }
-        used[n - 1] = true;
+        *known = kind;
         highest = highest.max(n);
         Ok(())
     };
@@ -419,6 +490,12 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
             continue;
         }
         let index = position::<C, E>(env, &mut p);
+        if cfg.msvcrt {
+            env.converts();
+            if !positional && index.is_none() {
+                return Ok(None);
+            }
+        }
         while matches!(at(p), 0x2d | 0x2b | 0x20 | 0x23 | 0x30) {
             p += step;
         }
@@ -434,7 +511,7 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
                 match position::<C, E>(env, &mut p) {
                     Some(k) => {
                         positional = true;
-                        mark(k, &mut used)?;
+                        mark(k, if cfg.msvcrt { Kind::Star } else { Kind::Int }, &mut kinds)?;
                     }
                     None => ordinary = true,
                 }
@@ -466,26 +543,19 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<Option<Slots>, Error> {
         match index {
             Some(n) => {
                 positional = true;
-                mark(n, &mut used)?;
-                wide[n - 1] = match conv as u8 {
-                    b'd' | b'i' | b'u' | b'o' | b'x' | b'X' => {
-                        matches!(size, [b'j', ..] | [b'l', b'l', _] | [b'I', b'6', b'4'])
-                    }
-                    b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => true,
-                    _ => false,
-                };
+                mark(n, Kind::of::<C>(size, u8::try_from(conv).unwrap_or(0), cfg), &mut kinds)?;
             }
             None => ordinary = true,
         }
     }
-    if positional && (ordinary || used[..highest].iter().any(|u| !u)) {
+    if positional && (ordinary || kinds[..highest].contains(&Kind::Unused)) {
         return Err(Error::Invalid);
     }
     // The slot of a position: on x86, past the two slots of each earlier
     // 8-byte argument.
     let mut slots = [0u8; ARGMAX];
     for n in 1..ARGMAX {
-        slots[n] = slots[n - 1] + 1 + u8::from(E::X86 && wide[n - 1]);
+        slots[n] = slots[n - 1] + 1 + u8::from(E::X86 && kinds[n - 1].is_long());
     }
     Ok(positional.then_some(slots))
 }
@@ -682,9 +752,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             env.seek(slots[n - 1].into());
         }
         match conv {
-            // Nothing may stand between the two for ucrtbase's `_s` and `_p` functions (native
+            // Nothing may stand between the two for the CRTs' `_s` and `_p` functions (native
             // runs C18 and C19).
-            b'%' if cfg.t_size && !cfg.lenient && p != start + step => return Err(Error::Invalid),
+            b'%' if (cfg.t_size || cfg.msvcrt) && !cfg.lenient && p != start + step => return Err(Error::Invalid),
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
                 // `0X` before a pointer is msvcrt's alone.
@@ -765,6 +835,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             }
             // Learn, "Format specification syntax": such a character is copied.
             _ if cfg.lenient => w.unit(C::from_u32(c)),
+            // So are the ones that would have been a size, by msvcrt's `_s` functions too (native
+            // run C18).
+            b'I' | b'z' | b't' if cfg.msvcrt => w.unit(C::from_u32(c)),
             _ => return Err(Error::Invalid),
         }
     }
@@ -959,6 +1032,8 @@ fn floating<C: Unit, O: Out<C>>(
         prefix[0] = b' ';
         plen = 1;
     }
+    // msvcrt fills with zeros in front of the `0x` too (native run C24).
+    let sign = if cfg.msvcrt { plen } else { prefix.len() };
     let x = f64::from_bits(bits & !(1u64 << 63));
     let style = Style {
         hash: flags.hash,
@@ -976,7 +1051,9 @@ fn floating<C: Unit, O: Out<C>>(
             plen += 2;
         }
         let body = float::legacy_nonfinite(bits, lower, prec, style);
-        return padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+        let (sign, base) = prefix[..plen].split_at(sign.min(plen));
+        return padded(w, flags, width, sign, base.len() + body.len(), |w| {
+            w.ascii(base);
             w.ascii(body.head());
             w.repeat(b'0', body.zeros);
             w.ascii(body.tail());
@@ -1000,13 +1077,12 @@ fn floating<C: Unit, O: Out<C>>(
             prefix[plen] = b'0';
             prefix[plen + 1] = if upper { b'X' } else { b'x' };
             plen += 2;
-            // msvcrt cuts the digits it drops here: `%.0a` of 1.5 is `0x1p+0`,
-            // though `%.2a` rounds (r1).
-            let cut = if cfg.msvcrt && prec == Some(0) { bits & !((1u64 << 52) - 1) } else { bits };
-            float::hex(cut, prec, style)
+            if cfg.msvcrt { float::old_hex(bits, prec, style) } else { float::hex(bits, prec, style) }
         }
     };
-    padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+    let (sign, base) = prefix[..plen].split_at(sign.min(plen));
+    padded(w, flags, width, sign, base.len() + body.len(), |w| {
+        w.ascii(base);
         w.ascii(body.head());
         w.repeat(b'0', body.zeros);
         w.ascii(body.tail());
@@ -1266,7 +1342,12 @@ mod tests {
         assert_eq!(r("%k|%5k|%-05y|%hq|%d", &[I(7)]), "k|k|y|q|7");
         assert_eq!(r("%I0d|%Iq|%I|%z|%jq|%1$d|%b", &[]), "I0d|Iq|I|z|q|$d|b");
         assert_eq!(r("[%j] %d %d", &[I(41), I(42)]), "[] 41 42");
-        assert_eq!(r("%.2a|%.0a|%.0a", &[F(1.999), F(1.5), F(-1.999)]), "0x2.00p+0|0x1p+0|-0x1p+0");
+        assert_eq!(r("%.2a|%.0a|%.0a", &[F(1.999), F(1.5), F(-1.999)]), "0x2.00p+0|0x1p+0|-0x2p+0");
+        // A dropped 8 does not round, zeros come before the `0x`, and the 17 digits there are
+        // round once more (run C24).
+        assert_eq!(r("%.1a|%012.0A", &[F(1.03125 + 1.0 / 64.0), F(-1.0)]), "0x1.1p+0|-000000X1P+0");
+        assert_eq!(r("%.1a", &[F(1.0 + 143.0 / 4096.0)]), "0x1.0p+0");
+        assert_eq!(r("%.15E", &[F(f64::from_bits(0x1162_06ea_7837_420b))]), "6.087753697439500E-225");
         assert_eq!(r("%Ts|%P", &[]), "Ts|P");
         // The end of the format ends the output.
         for f in ["ab%", "ab%5", "ab%h", "ab%I64", "ab%w"] {
@@ -1280,9 +1361,11 @@ mod tests {
         );
         // The functions that check the format.
         let strict = Config { lenient: false, ..cfg };
-        for f in ["%k", "%I0d", "%F", "%", "%h", "%1$d", "%\u{e9}"] {
+        for f in ["%k", "%F", "%", "%h", "%1$d", "%\u{e9}", "%5%", "%-%", "%.3%", "%h%"] {
             assert_eq!(run8(f, &[I(1)], strict), Err(Error::Invalid), "{f}");
         }
+        // Sizes that nothing follows are text there too (run C18).
+        assert_eq!(run8("%I6 %I3 %Ild %zs %ts %I", &[], strict).unwrap(), "I6 I3 Ild zs ts I");
     }
 
     /// Native run r1 (51923981536), section `printf-text`.
@@ -1361,6 +1444,31 @@ mod tests {
         assert_eq!(r("%0$d", &[I(1)]), Err(Error::Invalid));
         assert_eq!(r("%101$d", &[I(1)]), Err(Error::Invalid));
         assert_eq!(r("%1$", &[I(1)]), Err(Error::Invalid));
+        // One argument is of one kind (native run C33).
+        for (one, other) in
+            [("d", "x"), ("d", "I32u"), ("c", "hc"), ("lc", "C"), ("s", "hs"), ("lld", "I64x"), ("f", "a")]
+        {
+            assert!(r(&std::format!("%1$.0{one}%1$.0{other}"), &[I(0)]).is_ok(), "{one} {other}");
+        }
+        for (one, other) in [
+            ("d", "hd"),
+            ("d", "c"),
+            ("d", "s"),
+            ("lld", "d"),
+            ("Id", "lld"),
+            ("p", "x"),
+            ("s", "S"),
+            ("c", "C"),
+            ("f", "d"),
+        ] {
+            assert_eq!(r(&std::format!("%1$.0{one}%1$.0{other}"), &[I(0)]), Err(Error::Invalid), "{one} {other}");
+        }
+        assert_eq!(r("%2$*1$s%1$x", &[I(3), S("a")]).unwrap(), "  a3");
+        assert_eq!(r("%2$*1$s%1$c", &[I(3), S("a")]), Err(Error::Invalid));
+        let old = Config { msvcrt: true, ..pos };
+        assert_eq!(run8("%2$*1$s%1$x", &[I(3), S("a")], old), Err(Error::Invalid));
+        assert_eq!(run8("%2$*1$s%1$c", &[I(33), S("a")], old).unwrap().trim(), "a!");
+        assert_eq!(run8("%1$lld%1$I64d", &[I(3)], old), Err(Error::Invalid));
         // Without the option, a position is invalid as before.
         assert_eq!(run8("%1$d", &[I(1)], CFG), Err(Error::Invalid));
     }

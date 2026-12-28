@@ -6,20 +6,21 @@
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicI32, AtomicI64, Ordering};
-use nt_types::Ptr;
 use nt_types::abi::{ExceptionPointers, SecurityAttributes};
 
 use crt::sort;
+use crt_text::ptr::cstr;
 use crt_text::runtime::Runtime;
 use crt_text::search::{
     Compare, CompareWith, bsearch_in, bsearch_s_in, lfind_in, lfind_s_in, lsearch_in, lsearch_s_in, qsort_in,
     qsort_s_in,
 };
 use crt_text::signal::{EXCEPTION_CONTINUE_SEARCH, Handler, raise_abort_in, raise_in, seh_filter_exe_in, signal_in};
+use crt_text::stdio::{self, Usage};
 use crt_text::thread::{Start, StartEx, beginthread_in, beginthreadex_in, end_thread};
 use guest_common::field;
 use guest_common::handle::Handle;
-use guest_common::ptr::{self, FnPtr, GuestPtr};
+use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, Ptd, RandState};
 use crate::imports::{QueryPerformanceCounter, QueryPerformanceFrequency, RaiseException};
@@ -71,7 +72,7 @@ static START: AtomicI64 = AtomicI64::new(0);
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
     let mut now = 0i64;
-    QueryPerformanceCounter(ptr::addr_of(&mut now));
+    QueryPerformanceCounter(GuestPtr::of(&mut now));
     START.store(now, Ordering::Relaxed);
 }
 
@@ -81,8 +82,8 @@ pub fn init() {
 #[unsafe(no_mangle)]
 pub extern "C" fn clock() -> i32 {
     let (mut now, mut freq) = (0i64, 0i64);
-    if QueryPerformanceCounter(ptr::addr_of(&mut now)) == 0
-        || QueryPerformanceFrequency(ptr::addr_of(&mut freq)) == 0
+    if QueryPerformanceCounter(GuestPtr::of(&mut now)) == 0
+        || QueryPerformanceFrequency(GuestPtr::of(&mut freq)) == 0
         || freq <= 0
     {
         return -1;
@@ -144,7 +145,7 @@ const EXCEPTION_NONCONTINUABLE: u32 = 1;
 /// (D1418).
 #[unsafe(no_mangle)]
 pub extern "C" fn _purecall() -> i32 {
-    RaiseException(STATUS_NOT_IMPLEMENTED, EXCEPTION_NONCONTINUABLE, 0, 0);
+    RaiseException(STATUS_NOT_IMPLEMENTED, EXCEPTION_NONCONTINUABLE, 0, GuestPtr::null());
     abort()
 }
 
@@ -168,36 +169,14 @@ pub extern "C" fn _set_error_mode(mode: i32) -> i32 {
 /// "Assertion failed: message, file file, line line" on stderr, then
 /// `abort` ("_assert, _wassert", Microsoft Learn).
 #[unsafe(no_mangle)]
-pub extern "C" fn _assert(message: Ptr, file: Ptr, line: u32) -> ! {
-    let message = nt_types::wide(message);
-    let file = nt_types::wide(file);
-    let err = crate::stdio::stderr();
-    crate::stdio::with(err, (), |s| {
-        let put = |t: &[u8]| {
-            s.write(t.as_ptr() as u64, t.len() as u64);
-        };
-        put(b"Assertion failed: ");
-        if message != 0 {
-            s.write(message, ptr::strlen(message) as u64);
+pub extern "C" fn _assert(message: GuestPtr<u8>, file: GuestPtr<u8>, line: u32) -> ! {
+    // Bad addresses fault here, where nobody waits for this thread.
+    let [message, file] = [message, file].map(|text| if text.is_null() { &[] } else { cstr(text) });
+    let (digits, first) = crt::fileinfo::decimal(line);
+    stdio::with(Vc, stdio::stderr(Vc), Usage::WRITE, (), |s| {
+        for part in [b"Assertion failed: ", message, b", file ", file, b", line ", &digits[first..], b"\n"] {
+            s.put(part);
         }
-        put(b", file ");
-        if file != 0 {
-            s.write(file, ptr::strlen(file) as u64);
-        }
-        put(b", line ");
-        let mut digits = [0u8; 10];
-        let mut i = digits.len();
-        let mut v = line;
-        loop {
-            i -= 1;
-            digits[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        put(&digits[i..]);
-        put(b"\n");
         s.flush();
     });
     abort()

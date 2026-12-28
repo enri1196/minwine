@@ -12,11 +12,11 @@
 use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
 use crt_text::environ::*;
+use crt_text::initterm::{self, Initializer};
 use crt_text::names::{CP_ACP, narrow_text};
 use guest_common::atomic::Atomic;
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, PTR_BYTES, Pod};
-use nt_types::Ptr;
+use guest_common::ptr::{FnPtr, GuestPtr, Pod};
 use nt_types::abi::OsVersionInfoExW;
 
 use crate::errno::{self, EINVAL};
@@ -134,7 +134,7 @@ fn argv_table<U: EnvUnit>(tables: &'static Tables<U>, wildcards: bool) -> Option
     match built.argv.compare_exchange(GuestPtr::null(), table) {
         Ok(()) => Some((table, count)),
         Err(other) => {
-            heap::release(table.addr());
+            heap::release(table.cast());
             Some((other, count))
         }
     }
@@ -211,17 +211,8 @@ pub extern "C" fn __wgetmainargs(
 /// `void _initterm(_PVFV *first, _PVFV *last)`: each non-NULL entry of
 /// `first..last`, in order.
 #[unsafe(no_mangle)]
-pub extern "C" fn _initterm(first: Ptr, last: Ptr) {
-    let first = nt_types::wide(first);
-    let last = nt_types::wide(last);
-    let mut p = first;
-    while p < last {
-        let f = ptr::read_ptr(p);
-        if f != 0 {
-            ptr::cdecl::call0(f);
-        }
-        p += PTR_BYTES;
-    }
+pub extern "C" fn _initterm(first: GuestPtr<FnPtr<Initializer>>, last: GuestPtr<FnPtr<Initializer>>) {
+    initterm::run(first, last);
 }
 
 // ----------------------------------------------------------- environment
@@ -229,22 +220,22 @@ pub extern "C" fn _initterm(first: Ptr, last: Ptr) {
 /// Called from `DLL_PROCESS_ATTACH`, last; false when the environment
 /// copy cannot be made.
 pub fn init() -> bool {
-    _acmdln.store(GuestPtr::new(GetCommandLineA()));
-    _wcmdln.store(GuestPtr::new(GetCommandLineW()));
+    _acmdln.store(GetCommandLineA());
+    _wcmdln.store(GetCommandLineW());
     if let Some(path) = module_path(Vc) {
         if let Some(narrow) = narrow_text(Vc, CP_ACP, path.ptr()) {
             _pgmptr.store(narrow.into_raw());
         }
         _wpgmptr.store(path.into_raw());
     }
-    let mut room = [0u32; size_of::<OsVersionInfoExW>() / 4];
-    let v = GuestPtr::<OsVersionInfoExW>::new(ptr::addr_of(&mut room));
-    field!(v, OsVersionInfoExW.os_version_info_size).write(size_of::<OsVersionInfoExW>() as u32);
-    if GetVersionExW(v.addr()) != 0 {
-        let major = field!(v, OsVersionInfoExW.major_version).read();
-        let minor = field!(v, OsVersionInfoExW.minor_version).read();
-        _osplatform.store(field!(v, OsVersionInfoExW.platform_id).read(), Ordering::Relaxed);
-        _osver.store(field!(v, OsVersionInfoExW.build_number).read(), Ordering::Relaxed);
+    let mut room = [0u32; size_of::<OsVersionInfoExW>() / size_of::<u32>()];
+    let version = GuestPtr::of(&mut room).cast::<OsVersionInfoExW>();
+    field!(version, OsVersionInfoExW.os_version_info_size).write(size_of_val(&room) as u32);
+    if GetVersionExW(version) != 0 {
+        let major = field!(version, OsVersionInfoExW.major_version).read();
+        let minor = field!(version, OsVersionInfoExW.minor_version).read();
+        _osplatform.store(field!(version, OsVersionInfoExW.platform_id).read(), Ordering::Relaxed);
+        _osver.store(field!(version, OsVersionInfoExW.build_number).read(), Ordering::Relaxed);
         _winmajor.store(major, Ordering::Relaxed);
         _winminor.store(minor, Ordering::Relaxed);
         _winver.store(major << 8 | minor, Ordering::Relaxed);

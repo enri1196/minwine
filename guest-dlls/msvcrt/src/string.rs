@@ -4,159 +4,112 @@
 //! by `exports.def` aliases, as ucrtbase does (D103); the rest are thin
 //! wrappers over guest memory, which compare bytes as `unsigned char`.
 
+use crt::errtext::message;
+use crt_text::ptr::{cstr, span};
+use crt_text::stdio::{self, Usage};
+use crt_text::string::*;
+use crt_text::unit::{clear_units, copy_units};
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::Ptr;
 
 use crate::text::Vc;
-use crt_text::string::{
-    narrow, strcoll_in, strdup_in, stricmp_in, strnicmp_in, strtok_in, tolower_in, toupper_in, wcsnicmp_in,
-};
-
-/// The NUL-terminated string at `addr`, without its terminator.
-fn cstr<'a>(addr: u64) -> &'a [u8] {
-    ptr::bytes(addr, ptr::strlen(addr))
-}
 
 /// `int strcmp(const char *a, const char *b)`: -1, 0 or 1.
 #[unsafe(no_mangle)]
-pub extern "C" fn strcmp(a: Ptr, b: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    cstr(a).cmp(cstr(b)) as i32
+pub extern "C" fn strcmp(a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32 {
+    sign(cstr(a).cmp(cstr(b)))
 }
 
-/// The string at `addr`, at most `n` bytes of it.
-fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
-    let s = GuestPtr::<u8>::new(addr);
-    let mut len = 0u64;
-    while len < n && s.add(len as usize).read() != 0 {
-        len += 1;
-    }
-    ptr::bytes(addr, len as usize)
-}
-
-/// `int strncmp(const char *a, const char *b, size_t n)`: -1, 0 or 1.
+/// `int strncmp(const char *a, const char *b, size_t n)`: -1, 0 or 1; the 32-bit
+/// one's answer is the difference of the bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn strncmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    let n = nt_types::wide(n);
-    bounded(a, n).cmp(bounded(b, n)) as i32
+pub extern "C" fn strncmp(a: GuestPtr<u8>, b: GuestPtr<u8>, n: usize) -> i32 {
+    byte_order(Vc, bounded(a, n), bounded(b, n), true)
 }
 
 /// `char *strchr(const char *s, int c)`: `c` converted to `char`; the
 /// terminator counts.
 #[unsafe(no_mangle)]
-pub extern "C" fn strchr(s: Ptr, c: i32) -> u64 {
-    let s = nt_types::wide(s);
+pub extern "C" fn strchr(s: GuestPtr<u8>, c: i32) -> GuestPtr<u8> {
     let c = c as u8;
     let t = cstr(s);
     if c == 0 {
-        return s + t.len() as u64;
+        return s.add(t.len());
     }
-    t.iter().position(|&b| b == c).map_or(0, |i| s + i as u64)
+    t.iter().position(|&b| b == c).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `char *strrchr(const char *s, int c)`: as `strchr`, the last one.
 #[unsafe(no_mangle)]
-pub extern "C" fn strrchr(s: Ptr, c: i32) -> u64 {
-    let s = nt_types::wide(s);
+pub extern "C" fn strrchr(s: GuestPtr<u8>, c: i32) -> GuestPtr<u8> {
     let c = c as u8;
     let t = cstr(s);
     if c == 0 {
-        return s + t.len() as u64;
+        return s.add(t.len());
     }
-    t.iter().rposition(|&b| b == c).map_or(0, |i| s + i as u64)
+    t.iter().rposition(|&b| b == c).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 // ---------------------------------------------------- reached by the corpus (D178)
 
 /// `void *memchr(const void *s, int c, size_t n)`
 #[unsafe(no_mangle)]
-pub extern "C" fn memchr(s: Ptr, c: i32, n: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let n = nt_types::wide(n);
+pub extern "C" fn memchr(s: GuestPtr<u8>, c: i32, n: usize) -> GuestPtr<u8> {
     if n == 0 {
-        return 0;
+        return GuestPtr::null();
     }
-    ptr::bytes(s, n as usize).iter().position(|&b| b == c as u8).map_or(0, |i| s + i as u64)
+    span(s, n).iter().position(|&b| b == c as u8).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `char *strcpy(char *dst, const char *src)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strcpy(dst: Ptr, src: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    ptr::copy(dst, src, ptr::strlen(src) as u64 + 1);
-    dst
+pub extern "C" fn strcpy(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    crt_text::string::strcpy(dst, src)
 }
 
 /// `char *strcat(char *dst, const char *src)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strcat(dst: Ptr, src: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    strcpy(nt_types::narrow(dst + ptr::strlen(dst) as u64), nt_types::narrow(src));
-    dst
+pub extern "C" fn strcat(dst: GuestPtr<u8>, src: GuestPtr<u8>) -> GuestPtr<u8> {
+    crt_text::string::strcat(dst, src)
 }
 
 /// `char *strncpy(char *dst, const char *src, size_t n)`: pads with NULs.
 #[unsafe(no_mangle)]
-pub extern "C" fn strncpy(dst: Ptr, src: Ptr, n: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    let n = nt_types::wide(n);
-    let k = bounded(src, n).len() as u64;
-    ptr::copy(dst, src, k);
-    ptr::fill(dst + k, n - k, 0);
+pub extern "C" fn strncpy(dst: GuestPtr<u8>, src: GuestPtr<u8>, n: usize) -> GuestPtr<u8> {
+    let k = bounded(src, n).len();
+    copy_units(dst, src, k);
+    clear_units(dst.add(k), n - k);
     dst
 }
 
 /// `char *strstr(const char *s, const char *sub)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strstr(s: Ptr, sub: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let sub = nt_types::wide(sub);
+pub extern "C" fn strstr(s: GuestPtr<u8>, sub: GuestPtr<u8>) -> GuestPtr<u8> {
     let (h, n) = (cstr(s), cstr(sub));
     if n.is_empty() {
         return s;
     }
-    h.windows(n.len()).position(|w| w == n).map_or(0, |i| s + i as u64)
-}
-
-fn set_of(chars: u64) -> [bool; 256] {
-    let mut set = [false; 256];
-    for &b in cstr(chars) {
-        set[usize::from(b)] = true;
-    }
-    set
+    h.windows(n.len()).position(|w| w == n).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `size_t strspn(const char *s, const char *accept)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strspn(s: Ptr, accept: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let accept = nt_types::wide(accept);
+pub extern "C" fn strspn(s: GuestPtr<u8>, accept: GuestPtr<u8>) -> usize {
     let set = set_of(accept);
-    cstr(s).iter().take_while(|&&b| set[usize::from(b)]).count() as u64
+    cstr(s).iter().take_while(|&&b| set[usize::from(b)]).count()
 }
 
 /// `size_t strcspn(const char *s, const char *reject)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strcspn(s: Ptr, reject: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let reject = nt_types::wide(reject);
+pub extern "C" fn strcspn(s: GuestPtr<u8>, reject: GuestPtr<u8>) -> usize {
     let set = set_of(reject);
-    cstr(s).iter().take_while(|&&b| !set[usize::from(b)]).count() as u64
+    cstr(s).iter().take_while(|&&b| !set[usize::from(b)]).count()
 }
 
 /// `char *strpbrk(const char *s, const char *accept)`
 #[unsafe(no_mangle)]
-pub extern "C" fn strpbrk(s: Ptr, accept: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let accept = nt_types::wide(accept);
+pub extern "C" fn strpbrk(s: GuestPtr<u8>, accept: GuestPtr<u8>) -> GuestPtr<u8> {
     let set = set_of(accept);
-    cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(0, |i| s + i as u64)
+    cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(GuestPtr::null(), |i| s.add(i))
 }
 
 /// `int strcoll(const char *a, const char *b)`: byte order in the "C"
@@ -174,85 +127,66 @@ pub extern "C" fn _strdup(s: GuestPtr<u8>) -> GuestPtr<u8> {
 
 /// `size_t wcslen(const wchar_t *s)`
 #[unsafe(no_mangle)]
-pub extern "C" fn wcslen(s: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    ptr::wcslen(s) as u64
-}
-
-fn wide_at(s: u64, i: u64) -> u16 {
-    GuestPtr::<u16>::new(s).add(i as usize).read()
+pub extern "C" fn wcslen(s: GuestPtr<u16>) -> usize {
+    wlen(s)
 }
 
 /// `int wcscmp(const wchar_t *a, const wchar_t *b)`: -1, 0 or 1.
 #[unsafe(no_mangle)]
-pub extern "C" fn wcscmp(a: Ptr, b: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    wcsncmp(nt_types::narrow(a), nt_types::narrow(b), nt_types::narrow(u64::MAX))
+pub extern "C" fn wcscmp(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
+    wcmp(a, b)
 }
 
 /// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
 #[unsafe(no_mangle)]
-pub extern "C" fn wcsncmp(a: Ptr, b: Ptr, n: Ptr) -> i32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    let n = nt_types::wide(n);
-    let mut i = 0;
-    while i < n {
-        let (x, y) = (wide_at(a, i), wide_at(b, i));
-        if x != y || x == 0 {
-            return x.cmp(&y) as i32;
-        }
-        i += 1;
-    }
-    0
+pub extern "C" fn wcsncmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
+    wncmp(a, b, n)
 }
 
 /// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
 #[unsafe(no_mangle)]
-pub extern "C" fn wcscpy(dst: Ptr, src: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    ptr::copy(dst, src, 2 * (ptr::wcslen(src) as u64 + 1));
-    dst
+pub extern "C" fn wcscpy(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
+    crt_text::string::wcscpy(dst, src)
 }
 
 /// `wchar_t *wcsstr(const wchar_t *s, const wchar_t *sub)`
 #[unsafe(no_mangle)]
-pub extern "C" fn wcsstr(s: Ptr, sub: Ptr) -> u64 {
-    let s = nt_types::wide(s);
-    let sub = nt_types::wide(sub);
-    let (h, n) = (ptr::wcslen(s) as u64, ptr::wcslen(sub) as u64);
-    if n == 0 {
+pub extern "C" fn wcsstr(s: GuestPtr<u16>, sub: GuestPtr<u16>) -> GuestPtr<u16> {
+    let (n, m) = (wlen(s), wlen(sub));
+    if m == 0 {
         return s;
     }
-    (0..=h.saturating_sub(n))
-        .take_while(|_| h >= n)
-        .find(|&i| (0..n).all(|j| wide_at(s, i + j) == wide_at(sub, j)))
-        .map_or(0, |i| s + 2 * i)
+    (0..=n.saturating_sub(m))
+        .take_while(|_| m <= n)
+        .map(|i| s.add(i))
+        .find(|p| (0..m).all(|k| p.add(k).read() == sub.add(k).read()))
+        .unwrap_or(GuestPtr::null())
 }
 
 /// `char *strerror(int errnum)`: msvcrt's texts (`crt::errtext`).
 #[unsafe(no_mangle)]
-pub extern "C" fn strerror(errnum: i32) -> u64 {
-    crt::errtext::message(errnum).as_ptr() as u64
+pub extern "C" fn strerror(errnum: i32) -> GuestPtr<u8> {
+    ptr::start_of(message(errnum))
+}
+
+/// `errno`'s message on stderr, after `prefix` and a colon if there is one.
+pub fn report(prefix: &[u8]) {
+    let m = message(crate::errno::get());
+    stdio::with(Vc, stdio::stderr(Vc), Usage::WRITE, (), |s| {
+        if !prefix.is_empty() {
+            s.put(prefix);
+            s.put(b": ");
+        }
+        s.put(&m[..m.len() - 1]);
+        s.put(b"\n");
+        s.flush();
+    });
 }
 
 /// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
 #[unsafe(no_mangle)]
-pub extern "C" fn perror(prefix: Ptr) {
-    let prefix = nt_types::wide(prefix);
-    let m = crt::errtext::message(crate::errno::get());
-    let err = crate::stdio::stderr();
-    crate::stdio::with(err, (), |s| {
-        if prefix != 0 && ptr::read_u8(prefix) != 0 {
-            s.write(prefix, ptr::strlen(prefix) as u64);
-            s.write(b": ".as_ptr() as u64, 2);
-        }
-        s.write(m.as_ptr() as u64, m.len() as u64 - 1);
-        s.write_byte(b'\n');
-        s.flush();
-    });
+pub extern "C" fn perror(prefix: GuestPtr<u8>) {
+    report(if prefix.is_null() { &[] } else { cstr(prefix) });
 }
 
 // ------------------------------------------------------------ character classes
