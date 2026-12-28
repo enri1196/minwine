@@ -1,0 +1,8 @@
+# M11, D1467, self-checking, in a 32-bit process: two threads with one object, HUSKEY or text, and bad places after something is taken: nothing is lost, written behind its end or freed twice (run C44)
+# (tests/guest-progs/m11_shlwapi_races.c).
+exe = m11_wow64_shlwapi_races.exe
+since = M11
+oracle = no
+timeout-seconds = 180
+profiles = no-display
+release-profiles = no-display

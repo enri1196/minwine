@@ -1,11 +1,18 @@
 // level: crt
-// link: advapi32
+// link: advapi32 user32
 // cflags: -fms-extensions
 //
 // What shlwapi.dll promises when another thread changes a text or uses the same object
 // during the call, and when a pointer is bad (D1467). Checked by the program itself
 // (D49): each line is `label: ok` or `label: FAIL`, and the exit code says whether one
 // failed. An argument chooses the checks whose labels have it.
+//
+// m11_shlwapi_strict.c has the checks where Windows itself loses memory or takes a file for a
+// folder (run C44 of docs/m11-evidence/typed), and those of message boxes and of a window
+// procedure that faults: minwine's own promise, and nothing to ask Windows.
+#ifndef STRICT
+#define STRICT 0
+#endif
 #include "m11_shlwapi_ask.h"
 #include <shlguid.h>
 #include <shtypes.h>
@@ -22,6 +29,8 @@ static void check(const char *what, long long wrong) {
 
 static const char *chosen = "";
 #define WANTED(what) (strstr(what, chosen) != NULL)
+#define OURS(what) (STRICT && WANTED(what))
+#define SAME(what) (!STRICT && WANTED(what))
 
 static DWORD handles(void) {
     DWORD n = 0;
@@ -108,7 +117,7 @@ static int content_wrong(void) {
 
 static void changing(void) {
     for (int i = 0; i < 64; i++) text[i] = 'x';
-    if (WANTED("a path to shorten")) check("a path to shorten", during(compact_wrong, 100000, shorter));
+    if (SAME("a path to shorten")) check("a path to shorten", during(compact_wrong, 100000, shorter));
 
     GetTempPathW(MAX_PATH, place);
     letter = lstrlenW(place);
@@ -117,7 +126,7 @@ static void changing(void) {
     file[letter] = 'b';
     CreateDirectoryW(place, NULL);
     CloseHandle(CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
-    if (WANTED("a folder that becomes a file")) check("a folder that becomes a file", during(folder_wrong, 20000, other_place));
+    if (OURS("a folder that becomes a file")) check("a folder that becomes a file", during(folder_wrong, 20000, other_place));
     SetFileAttributesW(file, FILE_ATTRIBUTE_NORMAL);
     DeleteFileW(file);
     place[letter] = 'a';
@@ -128,7 +137,7 @@ static void changing(void) {
     for (int i = 11; i < 200; i++) content[i] = 'y';
     RegCreateKeyExW(HKEY_CURRENT_USER, CLASS L".m11races", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &extension, NULL);
     other_size(0);
-    if (WANTED("a value that grows")) check("a value that grows", during(content_wrong, 20000, other_size));
+    if (SAME("a value that grows")) check("a value that grows", during(content_wrong, 20000, other_size));
     RegCloseKey(extension);
     RegDeleteKeyW(HKEY_CURRENT_USER, CLASS L".m11races");
 }
@@ -197,7 +206,7 @@ static void no_classes(void) {
 
 static void sharing(void) {
     HANDLE t = CreateThread(NULL, 0, second, NULL, 0, NULL);
-    if (WANTED("two that start a query")) check("two that start a query", inits());
+    if (SAME("two that start a query")) check("two that start a query", inits());
     turn = -1;
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
@@ -265,6 +274,16 @@ static void bad_count(void) {
     WCHAR out[100];
     pAssocQueryStringW(0, ASSOCSTR_COMMAND, L".m11races", NULL, out, BAD);
 }
+static HKEY class_key;
+static void bad_key_count(void) {
+    F(HRESULT, AssocQueryStringByKeyW, (DWORD, DWORD, HKEY, LPCWSTR, LPWSTR, DWORD *));
+    WCHAR out[100];
+    pAssocQueryStringByKeyW(0, ASSOCSTR_COMMAND, class_key, NULL, out, BAD);
+}
+static void bad_object_count(void) {
+    WCHAR out[100];
+    asks->lpVtbl->GetString(asks, 0, ASSOCSTR_COMMAND, NULL, out, BAD);
+}
 static void bad_extra(void) {
     F(HRESULT, AssocQueryStringA, (DWORD, DWORD, LPCSTR, LPCSTR, LPSTR, DWORD *));
     char out[100];
@@ -299,6 +318,17 @@ static void bad_title(void) {
     pSHMessageBoxCheckW(NULL, longer, BAD, MB_OK, 0, L"m11 shlwapi races");
 }
 
+/// A dialog with an item whose procedure faults when it is asked for its font.
+static HWND dialog;
+static LRESULT CALLBACK no_font(HWND w, UINT m, WPARAM a, LPARAM b) {
+    if (m == WM_GETFONT) return *(volatile int *)BAD;
+    return DefWindowProcW(w, m, a, b);
+}
+static void bad_font(void) {
+    F(void, PathSetDlgItemPathW, (HWND, int, LPCWSTR));
+    pPathSetDlgItemPathW(dialog, 40, longer);
+}
+
 static void guarded(void (*call)(void)) { GUARDED(call()); }
 
 /// What 50 faults of `call` leave behind, but for a little that the first may set up.
@@ -319,29 +349,91 @@ static DWORD WINAPI starts(void *data) {
     return 7;
 }
 
+/// A title that another thread cuts is a shorter title, and no other box.
+static WCHAR title[64];
+static void cut_title(int odd) { *(volatile WCHAR *)&title[8] = odd ? 0 : 'x'; }
+static int title_wrong(void) {
+    F(int, SHMessageBoxCheckW, (HWND, LPCWSTR, LPCWSTR, UINT, int, LPCWSTR));
+    return pSHMessageBoxCheckW(NULL, L"text", title, MB_YESNO, 5, L"m11 shlwapi races") != IDYES;
+}
+static volatile LONG pressing;
+static DWORD WINAPI presses(void *data) {
+    DWORD pid;
+    (void)data;
+    for (; pressing; Sleep(1))
+        for (HWND w = NULL; (w = FindWindowExW(NULL, w, L"#32770", NULL)) != NULL;)
+            if (GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId()) PostMessageW(w, WM_COMMAND, IDYES, 0);
+    return 0;
+}
+
+static void windows(void) {
+    WNDCLASSW c = {.lpfnWndProc = no_font, .lpszClassName = L"m11-no-font", .hInstance = GetModuleHandleW(NULL)};
+    RegisterClassW(&c);
+    dialog = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 200, 100, NULL, NULL, NULL, NULL);
+    CreateWindowExW(0, L"m11-no-font", L"", WS_CHILD, 0, 0, 120, 20, dialog, (HMENU)(INT_PTR)40, c.hInstance, NULL);
+    leaves("an item without a font", bad_font, 40);
+    DWORD drawn = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (int i = 0; i < 50; i++) guarded(bad_font);
+    DWORD draws = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    if (OURS("an item without a font, its DC")) check("an item without a font, its DC", draws > drawn + 5 ? draws - drawn : 0);
+    DestroyWindow(dialog);
+    leaves("a box's title that is bad", bad_title, 50);
+    if (!OURS("a box's title that changes")) return;
+    for (int i = 0; i < 63; i++) title[i] = 'x';
+    pressing = 1;
+    HANDLE t = CreateThread(NULL, 0, presses, NULL, 0, NULL);
+    check("a box's title that changes", during(title_wrong, 200, cut_title));
+    pressing = 0;
+    WaitForSingleObject(t, INFINITE), CloseHandle(t);
+}
+
+/// Before `Init`, where Windows faults (run C43), there is nothing to say.
+static void before_init(void) {
+    WCHAR out[100];
+    DWORD n = 100;
+    if (!OURS("an object before its start") || made()) return;
+    HRESULT r = 0;
+    GUARDED(r = asks->lpVtbl->GetString(asks, 0, ASSOCSTR_COMMAND, NULL, out, &n));
+    check("an object before its start", fault ? fault : r != HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION) ? r : 0);
+    asks->lpVtbl->Release(asks);
+}
+
 static void faulting(void) {
     F(LONG, SHRegCreateUSKeyW, (LPCWSTR, REGSAM, HUSKEY, HUSKEY *, DWORD));
     F(LONG, SHRegCloseUSKey, (HUSKEY));
     DWORD n = 0;
     LoadLibraryW(L"combase.dll");
     GetSystemTimeAsFileTime(&now);
+    if (STRICT) {
+        leaves("no place for a name of its own", bad_owned, 20);
+        leaves("no place for a command", bad_out, 20);
+        leaves("no place for a command's length", bad_count, 20);
+        RegOpenKeyExW(HKEY_CURRENT_USER, CLASS L"m11races", 0, KEY_READ, &class_key);
+        leaves("no place for the length by a key", bad_key_count, 20);
+        RegCloseKey(class_key);
+        leaves("shared data that is bad", bad_data, 100);
+        pSHRegCreateUSKeyW(KEY, KEY_READ, NULL, &parent, SHREGSET_FORCE_HKCU);
+        leaves("a key's name that is bad", bad_name, 20);
+        pSHRegCloseUSKey(parent);
+        RegDeleteKeyW(HKEY_CURRENT_USER, KEY);
+        if (made() == S_OK) {
+            init();
+            leaves("no place for an object's length", bad_object_count, 20);
+            asks->lpVtbl->Release(asks);
+        }
+        before_init();
+        windows();
+        return;
+    }
     leaves("no place for a size", bad_size, 8);
     leaves("no place for a size in KB", bad_kb, 8);
     leaves("no place for a date", bad_date, 20);
     leaves("no place for an item's name", bad_item, 20);
-    leaves("no place for a name of its own", bad_owned, 20);
     leaves("no place for a shorter path", bad_compact, 50);
     leaves("a folder of the list that is bad", bad_list, 50);
-    leaves("no place for a command", bad_out, 20);
-    leaves("no place for a command's length", bad_count, 20);
     leaves("a verb that is bad", bad_extra, 10);
     leaves("no place for a class's key", bad_key_out, 10);
     leaves("no place for a type", bad_type, 5);
-    leaves("shared data that is bad", bad_data, 100);
-    pSHRegCreateUSKeyW(KEY, KEY_READ, NULL, &parent, SHREGSET_FORCE_HKCU);
-    leaves("a key's name that is bad", bad_name, 20);
-    pSHRegCloseUSKey(parent);
-    RegDeleteKeyW(HKEY_CURRENT_USER, KEY);
     if (made() == S_OK) {
         init();
         leaves("no place for an object's command", bad_object_out, 20);
@@ -350,7 +442,6 @@ static void faulting(void) {
         CloseHandle(t);
         asks->lpVtbl->Release(asks);
     }
-    leaves("a box's title that is bad", bad_title, 50);
 }
 
 int main(int argc, char **argv) {
