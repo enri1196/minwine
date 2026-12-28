@@ -1,0 +1,8 @@
+# M11, D1449 and D1467, self-checking, in a 64-bit process: shlwapi's functions refuse a closed HUSKEY, also when its memory is the program's again
+# (tests/guest-progs/m11_shlwapi_closed_key.c); stricter than Windows.
+exe = m11_shlwapi_closed_key.exe
+since = M11
+oracle = no
+timeout-seconds = 180
+profiles = no-display
+release-profiles = no-display
