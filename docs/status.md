@@ -2829,6 +2829,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   both widths: the call keeps to the object it began with or is `STATUS_INVALID_HANDLE`, and a copy or an export
   stays inside its buffer; keys and hashes can be used while the program holds its heap. Cases
   `m11_bcrypt_races`, `m11_bcrypt_own` and their `m11_wow64_` forms.
+- An algorithm handle of bcrypt.dll that another thread closes during `BCryptSetProperty` (D1433), in both widths:
+  the algorithm that has the handle next keeps its settings. A signature or a decryption that a bad pointer ends
+  leaves no copy of the private key in the heap. The same cases.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.

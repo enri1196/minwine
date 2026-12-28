@@ -23,7 +23,7 @@
 // that object.
 //
 // D1433 adds: a property set on an algorithm's handle that another one has by
-// then; what BCryptSignHash and BCryptDecrypt leave of a private key in the heap
+// then (`own`: Windows goes on in the freed block); what BCryptSignHash and BCryptDecrypt leave of a private key in the heap
 // when one of their pointers is bad; and the process's choice of a registered
 // provider while a thread has the heap (64-bit only, as the test's provider is).
 #define _WIN32_WINNT 0x0A00
@@ -648,7 +648,9 @@ static void algorithm_instead(void) {
 
 /// `BCryptSetProperty` of `name` on an algorithm `before`, whose handle is an
 /// algorithm `after` when `value` is read: that one keeps what it had, and the
-/// call is a success, as if it had come before the end of its own.
+/// call is a success, as if it had come before the end of its own. Windows goes
+/// on in the freed block: a success, STATUS_NOT_SUPPORTED or a crash (native runs
+/// A19 and A20).
 static void set_which(const WCHAR *before, const WCHAR *after, const WCHAR *name, const void *value, ULONG n, const char *what) {
     BYTE was[64] = {0}, is[64] = {0};
     ULONG got;
@@ -911,8 +913,8 @@ int main(int argc, char **argv) {
                  {"key-heap", key_heap, FALSE},
                  {"pair-heap", pair_heap, FALSE},
                  {"secret-heap", secret_heap, FALSE},
-                 {"set-mode", set_mode_which, FALSE},
-                 {"set-length", set_length_which, FALSE},
+                 {"set-mode", set_mode_which, TRUE},
+                 {"set-length", set_length_which, TRUE},
                  {"sign-faults", sign_faults, FALSE},
                  {"decrypt-faults", decrypt_faults, FALSE},
 #ifdef _WIN64

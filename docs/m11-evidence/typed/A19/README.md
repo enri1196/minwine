@@ -10,6 +10,6 @@ Run 52259699542 of `m11-three-games-windows.yml`, 2026-12-28, on GitHub's window
   it had. Both widths.
 - `keypair.sign-fault-rsa`, `keypair.sign-fault-ecdsa`, `keypair.decrypt-fault`: no copy of the private key stays
   in the process heap when a pointer is bad (64 bits). In 32 bits the program itself faulted: it read the free
-  blocks of the heap's walk, some of which have no memory there. Run A20 has the repaired program.
+  blocks of the heap's walk, some of which have no memory there. See run A20.
 - `provider.choice-heap` (64 bits only): a thread that has the heap opens an algorithm while another one that
   opens it waits for the heap. An algorithm whose provider is no longer registered is opened still.

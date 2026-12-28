@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** The locks and waits of ntdll.dll (address waits, critical sections, SRW locks, condition variables, run-once, barriers, resources, lists, handle tables, fiber-local storage) take and give typed pointers and statuses. While ntdll holds one of its own locks it neither reads the program's memory nor calls its functions. A word that another thread may free is read by a load that can fail. It is the first of eight groups of ntdll (D1425 to D1432). It amends D73, D108, D783, D1131, D1218, D1275 and D1277.
+**Decision.** The locks and waits of ntdll.dll (address waits, critical sections, SRW locks, condition variables, run-once, barriers, resources, lists, handle tables, fiber-local storage) take and give typed pointers and statuses. While ntdll holds one of its own locks it runs none of the program's code: it calls none of its functions, and reads its memory only with a load that can fail. It is the first of eight groups of ntdll (D1425 to D1432). It amends D73, D108, D783, D1131, D1218, D1275 and D1277.
 
 **What was wrong.** Each was shown on the DLL before, in both widths unless it says otherwise:
 - *A wait whose address or compare value is not readable* read it with the wait table's list locked. An exception handler that ran there, and every thread that woke or waited in the same list, stood for ever.
@@ -18,7 +18,7 @@
 
 **A load that can fail.** `try_load` is one instruction of ntdll's own. `KiUserExceptionDispatcher` sends an access violation at that instruction to the end of the function, which answers `None`, before a debugger or a handler hears of it. A pop whose load fails looks at the list again: if the entry is no longer first it starts over, else it reads the link as before and the fault is the program's. Inferred: that Windows does this in 32 bits too. There its pops share a lock (native run A16).
 
-**Waits.** The value is compared once before the thread is in the list, where a fault belongs to the program, and once after with `try_load`. A word that is gone ends the wait, whose caller must look again anyway. The value to compare is read once.
+**Waits.** The value is compared once before anything is held, where a fault belongs to the program, and once with `try_load` while the list is locked, before the thread goes into it. That load runs no code of the program's, also when it fails (an access violation or an error of the file behind the page). A word that is gone ends the wait, whose caller must look again anyway. The value to compare is read once. The first form of this repair compared after the thread was in the list, with nothing held: a changed value then cost a second turn of the list's lock and often an alert, and contended SRW locks lost 17 to 30 %.
 
 **Barriers.** The count and the number of the phase are one word. A thread is in the wait list, under a key of barrier and phase, before it counts itself in, and reads nothing of the barrier after that. The last one starts the next phase and wakes the list by its key alone. The memory of a barrier is minwine's own layout, as before.
 
