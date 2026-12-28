@@ -2890,6 +2890,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Automation's standard fonts and pictures and the property frame (oleaut32; D1491), in both widths: several threads can use
   one picture; listeners are told as Windows tells them; a picture destroys what it owns. Cases `m11_typed_controls`,
   `m11_b_p15_frame` and their 32-bit twins.
-- Type libraries, records and calls through them (oleaut32; D1493), in both widths: libraries can be loaded, read and changed
+- Type libraries, records and calls through them (oleaut32; D1493, D1497), in both widths: libraries can be loaded, read and changed
   by several threads, for either width; records hold references and arrays as Windows' do; records and C arrays by value are
   refused as on Windows. Cases `m11_typed_typelib` and `m11_wow64_typed_typelib`.

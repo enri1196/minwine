@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1497
 - **Superseded by:** —
 
 **Decision.** The third and last group of oleaut32 (D1489, D1491): `typelib/`, on the classes of D1480. `old.rs`, which gave

@@ -79,8 +79,9 @@ impl Info {
                 _ => 0,
             };
             let bases = match kind {
-                // One that was made without a base has none (native run D29).
-                kind::DISPATCH if !t.dual() => t.bases.len().min(2),
+                // One that was made without a base has none, and the interface that it
+                // stands for is none (native runs D29 and D32).
+                kind::DISPATCH if !t.dual() => t.bases.len().min(1),
                 kind::DISPATCH => 1,
                 kind::INTERFACE if t.dual() => 1,
                 _ => t.bases.len(),
@@ -231,7 +232,7 @@ impl Info {
                     }
                 }
                 0 if t.dual() && t.bases.is_empty() => special(Which::Dispatch),
-                i if t.dual() && i > 0 => return Err(hr::TYPE_E_ELEMENTNOTFOUND),
+                i if i > 0 && (t.dual() || kind == kind::DISPATCH) => return Err(hr::TYPE_E_ELEMENTNOTFOUND),
                 // A class has the side that `Invoke` has, an interface the other.
                 i => href(i as usize, kind != kind::COCLASS)?,
             }
@@ -421,6 +422,7 @@ implement! {
                 let out = there(out)?;
                 out.write(0);
                 let flags = s.read(|_, t| match t.bases.get(i as usize) {
+                    Some(_) if i > 0 && t.kind == kind::DISPATCH => Err(hr::TYPE_E_ELEMENTNOTFOUND),
                     Some(b) => Ok(b.flags),
                     None if i == 0 && t.dual() => Ok(0),
                     None => Err(hr::TYPE_E_ELEMENTNOTFOUND),

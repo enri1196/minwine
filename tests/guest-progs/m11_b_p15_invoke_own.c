@@ -136,7 +136,12 @@ static void references(void) {
     V_VARIANTREF(arg(VT_VARIANT | VT_BYREF)) = &any;
     V_BSTRREF(arg(VT_BSTR | VT_BYREF)) = &s;
     V_INTREF(arg(VT_INT | VT_BYREF)) = (INT *)&n;
-    invoke("an INT's address for a LONG's", 10, DISPATCH_METHOD, S_OK, "  Change(1, 'mine', I4 5)\n", 99);
+    // Native run D30.
+    invoke("an INT's address for a LONG's", 10, DISPATCH_METHOD, DISP_E_TYPEMISMATCH, "", 2);
+    V_VARIANTREF(arg(VT_VARIANT | VT_BYREF)) = &any;
+    V_BSTRREF(arg(VT_BSTR | VT_BYREF)) = &s;
+    V_I4REF(arg(VT_I4 | VT_BYREF)) = &n;
+    invoke("addresses", 10, DISPATCH_METHOD, S_OK, "  Change(1, 'mine', I4 5)\n", 99);
     check("  all are changed", n == 2 && !wcscmp(s, L"changed") && V_VT(&any) == VT_BOOL);
     V_VT(&any) = VT_I4;
     V_I4(&any) = 5;

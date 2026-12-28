@@ -607,6 +607,143 @@ static void array_as_it_is(void) {
     IRecordInfo_Release(large_info), expect("untouched", numbers.n[0] == 1 && numbers.n[5] == 6);
 }
 
+// Functions that are given an address, and one that returns a CY as a method of a
+// COM object does: in a place that comes after `this`.
+enum { TO_LONG, TO_INT, TO_TEXT, TO_ANY, GIVES_CY, PLACED };
+static const void *place;
+static HRESULT STDMETHODCALLTYPE sets_number(Obj *o, LONG *p) {
+    (void)o, place = p;
+    return *p += 1, S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sets_text(Obj *o, BSTR *p) {
+    (void)o, place = p;
+    return SysReAllocString(p, L"another") ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT STDMETHODCALLTYPE sets_any(Obj *o, VARIANT *p) {
+    (void)o, place = p;
+    VariantClear(p);
+    return p->vt = VT_I4, p->lVal = 8, S_OK;
+}
+static CY *STDMETHODCALLTYPE gives_cy(Obj *o, CY *p) {
+    (void)o;
+    return p->int64 = 12345, p;
+}
+static const void *const placed_vtbl[] = {obj_qi, obj_addref, obj_release, sets_number, sets_number, sets_text, sets_any, gives_cy};
+static Obj placed_object = {placed_vtbl, "placed", 1, NULL};
+static ITypeInfo *placed_type;
+DEFINE_GUID(GUID_Placed, 0x5a1c0df3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+static HREFTYPE standard_base(ICreateTypeInfo *t, REFIID iid) {
+    static ITypeLib *standard;
+    ITypeInfo *base = NULL;
+    HREFTYPE h = 0;
+    if (!standard) LoadTypeLibEx(L"stdole2.tlb", REGKIND_NONE, &standard);
+    if (ITypeLib_GetTypeInfoOfGuid(standard, iid, &base) == S_OK) ICreateTypeInfo_AddRefTypeInfo(t, base, &h);
+    DROP(base);
+    return h;
+}
+static void placed_library(void) {
+    static const VARTYPE to[] = {VT_I4, VT_INT, VT_BSTR, VT_VARIANT};
+    const WCHAR *file = temp_name(L"minwine typed places.tlb");
+    ICreateTypeLib2 *l = NULL;
+    ICreateTypeInfo *t = NULL;
+    CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, file, &l);
+    new_type(l, L"Placed", TKIND_INTERFACE, &GUID_Placed, &t), ICreateTypeInfo_AddImplType(t, 0, standard_base(t, &IID_IUnknown));
+    for (int i = 0; i < PLACED; i++) {
+        TYPEDESC of = of_vt(i < GIVES_CY ? to[i] : VT_I4);
+        ELEMDESC param = {.tdesc = {.lptdesc = &of, .vt = VT_PTR}};
+        FUNCDESC f = {.memid = 20 + i, .funckind = FUNC_PUREVIRTUAL, .invkind = INVOKE_FUNC, .callconv = CC_STDCALL, .cParams = i < GIVES_CY, .lprgelemdescParam = &param, .elemdescFunc.tdesc = of_vt(i < GIVES_CY ? VT_HRESULT : VT_CY)};
+        WCHAR name[8], *all[] = {name, (WCHAR *)L"x"};
+        swprintf(name, 8, L"P%d", i);
+        if (ICreateTypeInfo_AddFuncDesc(t, i, &f) != S_OK || ICreateTypeInfo_SetFuncAndParamNames(t, i, all, 1 + f.cParams) != S_OK) expect("a-function", 0);
+    }
+    result("the-library", ICreateTypeLib2_SaveAllChanges(l), S_OK);
+    placed_type = type_of(load(file), &GUID_Placed);
+}
+static HRESULT give_a_place(int method, VARIANT *arg, UINT *wrong) {
+    DISPPARAMS p = {arg, NULL, 1, 0};
+    place = NULL, *wrong = 77;
+    return ITypeInfo_Invoke(placed_type, &placed_object, 20 + method, DISPATCH_METHOD, &p, NULL, NULL, wrong);
+}
+/// A pointer to a number is the address of a VT_I4 only, an INT's as well
+/// (native run D32).
+static void which_references(void) {
+    LONG n = 5;
+    UINT wrong;
+    VARIANT as_int = var(VT_BYREF | VT_INT, &n), as_long = var(VT_BYREF | VT_I4, &n);
+    placed_library();
+    for (int i = TO_LONG; i <= TO_INT; i++) {
+        result(i ? "a-VT_INT-for-an-INT" : "a-VT_INT-for-a-LONG", give_a_place(i, &as_int, &wrong), DISP_E_TYPEMISMATCH);
+        expect("not-called", !place && n == 5 + i && wrong == 0);
+        result(i ? "a-VT_I4-for-an-INT" : "a-VT_I4-for-a-LONG", give_a_place(i, &as_long, &wrong), S_OK);
+        expect("the-place", place == &n && n == 6 + i);
+    }
+}
+/// What a function writes where a value was given does not reach the program's
+/// VARIANT (native runs D32 and D33).
+static void values_for_pointers(void) {
+    UINT wrong;
+    VARIANT n = var(VT_I4, (void *)5), text = var(VT_BSTR, SysAllocString(L"mine"));
+    const BSTR mine = text.bstrVal;
+    placed_library();
+    result("a-number", give_a_place(TO_LONG, &n, &wrong), S_OK), expect("a-copy", place && place != &n.lVal && n.lVal == 5);
+    result("a-text", give_a_place(TO_TEXT, &text, &wrong), S_OK), expect("a-copy-of-it", place && place != &text.bstrVal && text.bstrVal == mine && !wcscmp(mine, L"mine"));
+    result("a-VARIANT", give_a_place(TO_ANY, &text, &wrong), S_OK), expect("a-copy-of-that", place && place != &text && text.vt == VT_BSTR && text.bstrVal == mine && !wcscmp(mine, L"mine"));
+    VARIANT reference = var(VT_BYREF | VT_VARIANT, &n);
+    result("a-reference", give_a_place(TO_ANY, &reference, &wrong), S_OK), expect("the-VARIANT-itself", place == &n && n.vt == VT_I4 && n.lVal == 8);
+}
+static void given_from_nowhere(void) {
+    DISPPARAMS p = {(VARIANT *)nowhere, NULL, 1, 0};
+    ITypeInfo_Invoke(placed_type, &placed_object, 20 + TO_LONG, DISPATCH_METHOD, &p, NULL, NULL, NULL);
+}
+/// Arguments that are not there: the crash comes before there is something to lose.
+static void arguments_nowhere(void) {
+    placed_library();
+    caught("a first crash", crashes);
+    const int before = heap_blocks();
+    const ULONG r = refs(placed_type);
+    caught("its-argument", given_from_nowhere);
+    ours("nothing-lost", heap_blocks() == before && refs(placed_type) == r);
+}
+/// A method's CY comes in a place, as every structure does (native run D33).
+static void a_cy_result(void) {
+    VARIANT v = var(VT_EMPTY, NULL);
+    DISPPARAMS none = {NULL, NULL, 0, 0};
+    placed_library();
+    result("it-gives", ITypeInfo_Invoke(placed_type, &placed_object, 20 + GIVES_CY, DISPATCH_METHOD, &none, &v, NULL, NULL), S_OK);
+    expect("the-amount", v.vt == VT_CY && v.cyVal.int64 == 12345);
+}
+DEFINE_GUID(GUID_Stood, 0x5a1c0df4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+DEFINE_GUID(GUID_Stands, 0x5a1c0df5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+/// A dispinterface stands for an interface, which is no base of it, or it has
+/// functions of its own (native run D32).
+static void interface_beside(void) {
+    WCHAR *one_name[] = {(WCHAR *)L"DoIt"};
+    for (int own = 0; own < 2; own++) {
+        ICreateTypeLib2 *l = NULL;
+        ICreateTypeInfo *face = NULL, *d = NULL;
+        ITypeInfo *seen = NULL;
+        TYPEATTR *a = NULL;
+        HREFTYPE h = 0;
+        INT flags = 77;
+        MEMBERID id = 77;
+        FUNCDESC f = {.memid = 1, .funckind = FUNC_PUREVIRTUAL, .invkind = INVOKE_FUNC, .callconv = CC_STDCALL, .elemdescFunc.tdesc = of_vt(VT_HRESULT)};
+        CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, temp_name(L"minwine typed stands.tlb"), &l);
+        new_type(l, L"Face", TKIND_INTERFACE, &GUID_Stood, &face), ICreateTypeInfo_AddImplType(face, 0, standard_base(face, &IID_IDispatch));
+        ICreateTypeInfo_AddFuncDesc(face, 0, &f), ICreateTypeInfo_SetFuncAndParamNames(face, 0, one_name, 1);
+        new_type(l, L"Stands", TKIND_DISPATCH, &GUID_Stands, &d), ICreateTypeInfo_AddImplType(d, 0, standard_base(d, &IID_IDispatch));
+        ICreateTypeInfo_AddImplType(d, 1, record_in(d, face).hreftype);
+        f.funckind = FUNC_DISPATCH, f.memid = 2, f.elemdescFunc.tdesc = of_vt(VT_VOID);
+        if (own) result("its-own", ICreateTypeInfo_AddFuncDesc(d, 0, &f), S_OK);
+        result(own ? "both" : "stands", ICreateTypeInfo_LayOut(d), own ? TYPE_E_BADMODULEKIND : S_OK);
+        if (own) return;
+        ICreateTypeInfo_QueryInterface(d, &IID_ITypeInfo, (void **)&seen);
+        result("attributes", ITypeInfo_GetTypeAttr(seen, &a), S_OK), expect("one-base", a && a->cImplTypes == 1);
+        result("the-first", ITypeInfo_GetRefTypeOfImplType(seen, 0, &h), S_OK), result("the-second", ITypeInfo_GetRefTypeOfImplType(seen, 1, &h), TYPE_E_ELEMENTNOTFOUND);
+        result("its-flags", ITypeInfo_GetImplTypeFlags(seen, 1, &flags), TYPE_E_ELEMENTNOTFOUND);
+        result("the-interface's-name", ITypeInfo_GetIDsOfNames(seen, one_name, 1, &id), S_OK), expect("its-number", id == 1);
+    }
+}
+
 static const Part parts[] = {
     {"wide-names", wide_names, 0},
     {"widths", as_others_see_it, 0},
@@ -628,6 +765,11 @@ static const Part parts[] = {
     {"records-by-value", records_by_value, 0},
     {"arrays-by-value", arrays_by_value, 0},
     {"array-as-it-is", array_as_it_is, 0},
+    {"which-references", which_references, 0},
+    {"values-for-pointers", values_for_pointers, 0},
+    {"arguments-nowhere", arguments_nowhere, 0},
+    {"a-cy", a_cy_result, 0},
+    {"stands-for", interface_beside, 0},
 };
 int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

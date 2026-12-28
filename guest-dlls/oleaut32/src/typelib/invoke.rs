@@ -285,18 +285,21 @@ impl Call {
             }
         }
         if want.byref {
-            // `int` and `long` are one type (`real`).
-            let to = match t & !vt::BYREF {
-                vt::INT => vt::I4,
-                vt::UINT => vt::UI4,
-                to => to,
-            };
-            if t & vt::BYREF != 0 && to == plain {
+            // Of exactly this type: also an INT's pointer takes no reference to a
+            // VT_INT, as `int` is VT_I4 here (native run D32).
+            if t == vt::BYREF | plain {
                 return self.args.pointer(arg.v.pointer::<u8>());
             }
-            // What is changed there stays the program's.
-            if plain == vt::VARIANT || t == plain && !matches!(want.kind, Kind::Object(..)) {
+            // The program's VARIANT stays what it is: the function gets a copy of the
+            // value, except of a record (native run D33).
+            if t == vt::RECORD && plain == vt::RECORD {
                 return self.args.pointer(arg.place(&inner));
+            }
+            if plain == vt::VARIANT || t == plain && !matches!(want.kind, Kind::Object(..)) {
+                // A reference in a VARIANT still refers to what is the program's.
+                let copy = if t & vt::BYREF != 0 { Held::owning(arg.v) } else { Held::copy_value(arg.v)? };
+                let copy = self.keep(copy);
+                return self.args.pointer(copy.place(&inner));
             }
             // A reference to something else is refused, also one to a VARIANT
             // that has the right type (Microsoft's KB 244012 and Learn's "In,
@@ -488,7 +491,7 @@ pub fn invoke(
     ready(exception);
     ready(wrong);
     if let (Some(last), args) = ((p.arg_count as usize).checked_sub(1), arguments(&p)) {
-        _ = (args.get(0), args.get(last));
+        _ = (args.ptr().read_once(), args.ptr().add(last).read_once());
     }
     if kinds == 0 || !matches!(kind, kind::INTERFACE | kind::DISPATCH) {
         return Err(hr::DISP_E_MEMBERNOTFOUND);
@@ -548,8 +551,11 @@ fn perform(
     // The value: of `retval`, or a big one that the function returns.
     let mut room = Held::new();
     let mut answer: Option<Real> = None;
-    if is_big(own) {
-        call.args.pointer(room.at())?;
+    // So is a CY of a method, though not of a function that `DispCallFunc` calls
+    // (native run D33).
+    let in_room = is_big(own) || own == vt::CY;
+    if let (true, Ok(Some(own))) = (in_room, &direct) {
+        call.args.pointer(Argument::read(room.at()).place(own))?;
     }
 
     let too_few =
@@ -623,7 +629,7 @@ fn perform(
             t => room.retyped(t),
         },
         (None, Some(_)) if own == vt::VARIANT => room,
-        (None, Some(_)) if own == vt::DECIMAL => room.retyped(vt::DECIMAL),
+        (None, Some(_)) if in_room => room.retyped(own),
         (None, Some(_)) => returned(own, r),
         (None, None) => room,
     };
