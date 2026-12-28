@@ -341,12 +341,7 @@ impl Page {
     /// characters, IBM's, and the private ones; of the other pages every
     /// [`legal`](Page::legal) one (inferred).
     pub fn assigned(self, c: u32) -> bool {
-        self.legal(c)
-            && (!self.kanji()
-                || class_932(c) != 0
-                || matches!(c,
-                    0x8740..=0x875d | 0x875f..=0x8775 | 0x877e | 0x8780..=0x879c
-                    | 0xed40..=0xeeec | 0xeeef..=0xeefc | 0xf040..=0xf9fc | 0xfa40..=0xfc4b))
+        self.legal(c) && (!self.kanji() || class_932(c) != 0)
     }
 
     /// The other case, as `upper` says, of double-byte letter `c`: 932's wide Latin,
@@ -651,9 +646,8 @@ pub const DB_BLANK: u8 = 0x40;
 pub const DB_PRINT: u8 = 0x80;
 
 /// The classes of a legal double-byte character of code page 932, as the
-/// `_ismbc*` functions answer for it: rows 1 to 8 as native run C29 has them. The kanji of
-/// levels 1 and 2 are letters (inferred), and the characters of the vendors' rows are not
-/// classed.
+/// `_ismbc*` functions answer for it (native run C30): rows 1 to 8, NEC's row 13, the kanji of
+/// levels 1 and 2, NEC's selection of IBM's characters, the private rows and IBM's own.
 pub fn class_932(c: u32) -> u8 {
     if !Page(932).legal(c) {
         return 0;
@@ -675,13 +669,24 @@ pub fn class_932(c: u32) -> u8 {
         | 0x8193..=0x8198
         | 0x81a6
         | 0x81f1
-        | 0x81f5..=0x81f7 => DB_PUNCT,
+        | 0x81f5..=0x81f7
+        | 0x8780..=0x8781
+        | 0xeefb..=0xeefc
+        | 0xfa56..=0xfa57 => DB_PUNCT,
         0x814a..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f2..=0x81f4 | 0x81fc => DB_PRINT,
         0x824f..=0x8258 => DB_DIGIT,
         0x8260..=0x8279 | 0x839f..=0x83b6 | 0x8440..=0x8460 => DB_ALPHA | DB_UPPER,
         0x8281..=0x829a | 0x83bf..=0x83d6 | 0x8470..=0x8491 => DB_ALPHA | DB_LOWER,
         0x829f..=0x82f1 | 0x8340..=0x8396 | 0x889f..=0x9872 | 0x989f..=0xeaa4 => DB_ALPHA,
-        0x849f..=0x84be => DB_PRINT,
+        0x8754..=0x875d | 0xed40..=0xeeec | 0xeeef..=0xeef8 | 0xfa40..=0xfa53 | 0xfa5c..=0xfc4b => DB_ALPHA,
+        0x849f..=0x84be
+        | 0x8740..=0x8753
+        | 0x875f..=0x8775
+        | 0x877e
+        | 0x8782..=0x879c
+        | 0xeef9..=0xeefa
+        | 0xf040..=0xf9fc
+        | 0xfa54..=0xfa5b => DB_PRINT,
         _ => 0,
     }
 }
