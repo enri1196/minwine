@@ -45,6 +45,7 @@ mod util;
 mod vkd3d;
 mod vkgen;
 mod wayland;
+mod widereturn;
 mod xfrm;
 
 use std::path::PathBuf;

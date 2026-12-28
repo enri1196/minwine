@@ -86,7 +86,7 @@ guest_common::imports! {
     fn LdrAddDllDirectory(dir: Ptr, cookie: Ptr) -> u32;
     fn LdrRemoveDllDirectory(cookie: Ptr) -> u32;
     fn LdrSetDefaultDllDirectories(flags: u32) -> u32;
-    fn RtlCompactHeap(h: SPtr, flags: u32) -> u64;
+    fn RtlCompactHeap(h: SPtr, flags: u32) -> Ptr as wide;
     fn minwine_dos_devices(op: u32, name: Ptr, target: Ptr, list: Ptr, length: u32, needed: Ptr) -> u32;
     fn minwine_dll_directories(name: Ptr, flags: u32, out: Ptr) -> u32;
     fn LdrGetDllPath(name: Ptr, flags: u32, path: Ptr, rest: Ptr) -> u32;
@@ -101,7 +101,7 @@ guest_common::imports! {
     fn LdrFindEntryForAddress(address: Ptr, entry: Ptr) -> u32;
     fn LdrLockLoaderLock(flags: u32, state: Ptr, cookie: Ptr) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32;
-    fn LdrResolveDelayLoadedAPI(base: Ptr, descriptor: Ptr, dll_hook: Ptr, sys_hook: Ptr, thunk: Ptr, flags: u32) -> u64;
+    fn LdrResolveDelayLoadedAPI(base: Ptr, descriptor: Ptr, dll_hook: Ptr, sys_hook: Ptr, thunk: Ptr, flags: u32) -> Ptr as wide;
     fn LdrResolveDelayLoadsFromDll(base: Ptr, name: Ptr, flags: u32) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtQueryDefaultUILanguage(out: Ptr) -> u32;
@@ -117,12 +117,12 @@ guest_common::imports! {
     fn RtlSetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32;
     fn RtlRestoreThreadPreferredUILanguages(snapshot: Ptr) -> u8;
     fn RtlSetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32;
-    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
-    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u64;
-    fn RtlCreateHeap(flags: u32, base: Ptr, reserve: Ptr, commit: Ptr, lock: Ptr, params: Ptr) -> u64;
-    fn RtlDestroyHeap(heap: SPtr) -> u64;
+    fn RtlReAllocateHeap(heap: SPtr, flags: u32, ptr: Ptr, size: Ptr) -> Ptr as wide;
+    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> Ptr as wide;
+    fn RtlCreateHeap(flags: u32, base: Ptr, reserve: Ptr, commit: Ptr, lock: Ptr, params: Ptr) -> Ptr as wide;
+    fn RtlDestroyHeap(heap: SPtr) -> Ptr as wide;
     fn RtlValidateHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
     fn RtlLockHeap(heap: SPtr) -> u8;
     fn RtlUnlockHeap(heap: SPtr) -> u8;
@@ -152,7 +152,7 @@ guest_common::imports! {
     fn RtlGetThreadErrorMode() -> u32;
     fn RtlSetThreadErrorMode(mode: u32, old: Ptr) -> u32;
     fn RtlGetSystemTimePrecise() -> u64;
-    fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64;
+    fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> Ptr as wide;
     fn RtlImageNtHeaderEx(flags: u32, base: Ptr, size: u64, out: Ptr) -> u32;
     // M6: synchronization objects, waits and threads.
     fn NtCreateEvent(handle: Ptr, access: u32, oa: Ptr, event_type: u32, initial: u8) -> u32;
@@ -250,8 +250,8 @@ guest_common::imports! {
     fn TpSetWait(wait: Ptr, handle: SPtr, timeout: Ptr) -> ();
     fn TpWaitForWait(wait: Ptr, cancel: u32) -> ();
     fn TpReleaseWait(wait: Ptr) -> ();
-    fn RtlEncodePointer(ptr: Ptr) -> u64;
-    fn RtlDecodePointer(ptr: Ptr) -> u64;
+    fn RtlEncodePointer(ptr: Ptr) -> Ptr as wide;
+    fn RtlDecodePointer(ptr: Ptr) -> Ptr as wide;
     fn RtlRaiseException(record: Ptr) -> ();
     fn RtlSetUnhandledExceptionFilter(filter: Ptr) -> ();
     // minwine's private export (D854): the MINWINE_EXIT_STACK report.
@@ -262,7 +262,7 @@ guest_common::imports! {
     fn RtlGetEnabledExtendedFeatures(mask: u64) -> u64;
     fn RtlGetExtendedContextLength2(flags: u32, length: Ptr, mask: u64) -> u32;
     fn RtlInitializeExtendedContext2(buffer: Ptr, flags: u32, context_ex: Ptr, mask: u64) -> u32;
-    fn RtlLocateLegacyContext(context_ex: Ptr, length: Ptr) -> u64;
+    fn RtlLocateLegacyContext(context_ex: Ptr, length: Ptr) -> Ptr as wide;
     // M9 Task 19: the registry calls (D305 to D308).
     fn NtCreateKey(key: Ptr, access: u32, oa: Ptr, title: u32, class: Ptr, options: u32, disposition: Ptr) -> u32;
     fn NtOpenKeyEx(key: Ptr, access: u32, oa: Ptr, options: u32) -> u32;
@@ -287,7 +287,7 @@ guest_common::imports! {
     fn NtCreatePrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
     fn NtOpenPrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
     fn NtDeletePrivateNamespace(handle: SPtr) -> u32;
-    fn RtlCreateBoundaryDescriptor(name: Ptr, flags: u32) -> u64;
+    fn RtlCreateBoundaryDescriptor(name: Ptr, flags: u32) -> Ptr as wide;
     fn RtlAddSIDToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
     fn RtlAddIntegrityLabelToBoundaryDescriptor(slot: Ptr, sid: Ptr) -> u32;
     fn RtlDeleteBoundaryDescriptor(p: Ptr) -> ();
@@ -353,7 +353,7 @@ guest_common::imports! {
     fn DbgUiConvertStateChangeStructure(change: Ptr, event: Ptr) -> u32;
     fn DbgUiConvertStateChangeStructureEx(change: Ptr, event: Ptr) -> u32;
     fn DbgUiDebugActiveProcess(process: SPtr) -> u32;
-    fn DbgUiGetThreadDebugObject() -> u64;
+    fn DbgUiGetThreadDebugObject() -> SPtr as wide_s;
     fn DbgUiStopDebugging(process: SPtr) -> u32;
     fn DbgUiWaitStateChange(change: Ptr, timeout: Ptr) -> u32;
     fn minwine_debug_string(code: u32, parameters: Ptr, count: u32) -> u32;

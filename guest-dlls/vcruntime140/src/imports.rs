@@ -10,7 +10,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlFlsFree(index: u32) -> u32;
     fn RtlFlsGetValue(index: u32, value: (guest_common::ptr::GuestPtr<guest_common::ptr::GuestPtr<crt::abi::ThreadExceptionBlock>>)) -> u32;
     fn RtlFlsSetValue(index: u32, value: (guest_common::ptr::GuestPtr<crt::abi::ThreadExceptionBlock>)) -> u32;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlInterlockedFlushSList(head: (guest_common::ptr::GuestPtr<crate::rtti::NameList>)) -> guest_common::ptr::GuestPtr<crate::rtti::NameNode>;
     fn RtlInterlockedPushEntrySList(head: (guest_common::ptr::GuestPtr<crate::rtti::NameList>), entry: (guest_common::ptr::GuestPtr<crate::rtti::NameNode>)) -> guest_common::ptr::GuestPtr<crate::rtti::NameNode>;

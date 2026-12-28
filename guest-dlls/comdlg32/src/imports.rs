@@ -7,7 +7,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlRaiseStatus(status: u32) -> ();
 }
@@ -31,7 +31,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLogicalDrives() -> u32;
     fn TlsAlloc() -> u32;
     fn TlsFree(index: u32) -> u32;
-    fn TlsGetValue(index: u32) -> u64;
+    fn TlsGetValue(index: u32) -> Ptr as wide;
     fn TlsSetValue(index: u32, value: Ptr) -> u32;
     fn MultiByteToWideChar(
         cp: u32, flags: u32, src: (crate::ptr::GuestPtr<u8>), len: i32, dst: (crate::ptr::GuestPtr<u16>),
@@ -134,7 +134,7 @@ guest_common::imports! { "minwine_gdi32", raw_gdi32;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
-    fn CoTaskMemAlloc(size: Ptr) -> u64;
+    fn CoTaskMemAlloc(size: Ptr) -> Ptr as wide;
     fn CoTaskMemFree(ptr: Ptr) -> ();
 }
 

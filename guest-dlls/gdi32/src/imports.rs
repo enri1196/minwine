@@ -6,7 +6,7 @@
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtAllocateVirtualMemory(process: SPtr, base: Ptr, zero_bits: Ptr, size: Ptr, kind: u32, protect: u32) -> u32;
     fn NtFreeVirtualMemory(process: SPtr, base: Ptr, size: Ptr, kind: u32) -> u32;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, p: Ptr) -> u32;
     fn RtlMultiByteToUnicodeN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32;
     fn RtlUnicodeToMultiByteN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32;

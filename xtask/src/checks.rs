@@ -50,6 +50,7 @@ pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
     }
     errs.extend(source_findings(root, &SOURCE_RULES, list_warnings));
     errs.extend(crate::rawaddr::check(root));
+    errs.extend(crate::widereturn::check(root));
     errs
 }
 

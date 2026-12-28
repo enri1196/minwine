@@ -2,19 +2,19 @@
 //! the import libraries guest-build generates from their `exports.def`.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetCommandLineW() -> u64;
-    fn GetStdHandle(which: u32) -> u64;
+    fn GetCommandLineW() -> Ptr as wide;
+    fn GetStdHandle(which: u32) -> SPtr as wide_s;
     fn WriteFile(file: u64, buffer: u64, len: u32, written: u64, overlapped: u64) -> u32;
     fn ReadFile(file: u64, buffer: u64, len: u32, read: u64, overlapped: u64) -> u32;
-    fn CreateFileW(name: u64, access: u32, share: u32, security: u64, disposition: u32, flags: u32, template: u64) -> u64;
+    fn CreateFileW(name: u64, access: u32, share: u32, security: u64, disposition: u32, flags: u32, template: u64) -> SPtr as wide_s;
     fn GetFileSizeEx(file: u64, size: u64) -> u32;
     fn CloseHandle(h: u64) -> u32;
     fn GetFileAttributesW(name: u64) -> u32;
-    fn FindFirstFileW(pattern: u64, data: u64) -> u64;
+    fn FindFirstFileW(pattern: u64, data: u64) -> SPtr as wide_s;
     fn FindNextFileW(h: u64, data: u64) -> u32;
     fn FindClose(h: u64) -> u32;
-    fn LocalAlloc(flags: u32, size: u64) -> u64;
-    fn LocalFree(p: u64) -> u64;
+    fn LocalAlloc(flags: u32, size: u64) -> Ptr as wide;
+    fn LocalFree(p: u64) -> Ptr as wide;
     fn GetLastError() -> u32;
     fn ExitProcess(exit_code: u32) -> ();
 }

@@ -3,7 +3,7 @@
 //! steam.exe imports nothing else.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetCommandLineW() -> u64;
+    fn GetCommandLineW() -> Ptr as wide;
     fn GetCurrentProcessId() -> u32;
     fn GetLastError() -> u32;
     fn CreateProcessW(
@@ -37,16 +37,16 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegCloseKey(hkey: u64) -> u32;
     fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
     fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
-    fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
+    fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> SPtr as wide_s;
     fn SetEvent(handle: u64) -> u32;
-    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
+    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> SPtr as wide_s;
 }
 
 guest_common::imports! { "minwine_user32", raw_user32;
     fn RegisterClassExW(class: u64) -> u16;
-    fn CreateWindowExW(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, cx: i32, cy: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64;
-    fn DefWindowProcW(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64;
+    fn CreateWindowExW(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, cx: i32, cy: i32, parent: u64, menu: u64, instance: u64, param: u64) -> SPtr as wide_s;
+    fn DefWindowProcW(hwnd: u64, msg: u32, wp: u64, lp: u64) -> SPtr as wide_s;
     fn GetMessageW(msg: u64, hwnd: u64, min: u32, max: u32) -> i32;
     fn TranslateMessage(msg: u64) -> u32;
-    fn DispatchMessageW(msg: u64) -> u64;
+    fn DispatchMessageW(msg: u64) -> SPtr as wide_s;
 }

@@ -7,9 +7,9 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
-    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u64;
+    fn RtlSizeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> Ptr as wide;
     fn RtlRaiseStatus(status: u32) -> ();
     fn NtOpenFile(
         handle: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, oa: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>),

@@ -3,7 +3,7 @@
 //! `exports.def`.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlInitializeCriticalSection(cs: Ptr) -> u32;
     fn RtlEnterCriticalSection(cs: Ptr) -> u32;
@@ -12,8 +12,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> u64;
-    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> u64;
+    fn CreateThread(attributes: Ptr, stack: Ptr, start: Ptr, param: Ptr, flags: u32, tid: Ptr) -> SPtr as wide_s;
+    fn CreateEventW(attributes: Ptr, manual: u32, initial: u32, name: Ptr) -> SPtr as wide_s;
     fn SetEvent(handle: SPtr) -> u32;
     fn WaitForSingleObject(handle: SPtr, ms: u32) -> u32;
     fn CloseHandle(handle: SPtr) -> u32;
