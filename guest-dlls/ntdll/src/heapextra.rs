@@ -13,13 +13,21 @@ use crate::ptr::{FnPtr, GuestFn, GuestPtr, addr_of};
 use crate::stubs;
 
 /// `NTSTATUS RtlEnumProcessHeaps(PRTL_ENUM_HEAPS_ROUTINE EnumRoutine, PVOID
-/// Parameter)`: that a status of failure ends it and is the answer is inferred.
-/// The routine may make and destroy heaps (native run A22).
+/// Parameter)`: the routine's last answer, which ends it when it is no success
+/// (native run 52290304004). The routine may make and destroy heaps (native run
+/// A22).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnumProcessHeaps(routine: FnPtr<HeapRoutine>, parameter: GuestPtr<u8>) -> NtStatus {
     // NULL is called too, as Windows does: an access violation.
     let routine = GuestFn::<HeapRoutine>::new(routine.addr());
-    heaps().map(|h| routine.call((h, parameter))).find(|s| s.is_error()).unwrap_or(NtStatus::SUCCESS)
+    let mut last = NtStatus::SUCCESS;
+    for h in heaps() {
+        last = routine.call((h, parameter));
+        if (last.to_raw() as i32).is_negative() {
+            break;
+        }
+    }
+    last
 }
 
 /// `PRTL_ENUM_HEAPS_ROUTINE`: a heap, and the caller's parameter.

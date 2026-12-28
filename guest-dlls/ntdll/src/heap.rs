@@ -289,8 +289,16 @@ pub(crate) fn give<T>(out: GuestPtr<GuestPtr<T>>, block: HeapBlock) {
     let _ = block.into_raw();
 }
 
-/// Make a heap that is in no list: the process heap, which the PEB names.
-pub(crate) fn create(flags: u32, reserve: u64) -> Option<HHeap> {
+/// Make the process heap, which the PEB names and no list has. It is said to have
+/// the low-fragmentation front end from the start (native run 52290304004).
+pub(crate) fn create_process_heap() -> Option<HHeap> {
+    let h = create(heap::HEAP_GROWABLE, 0)?;
+    heap(h).set_low_fragmentation(&mut Guest);
+    Some(h)
+}
+
+/// Make a heap that is in no list yet.
+fn create(flags: u32, reserve: u64) -> Option<HHeap> {
     let heap = heap::create(&mut Guest, flags, reserve)?;
     if EXITING.load(Ordering::Relaxed) {
         heap.begin_exit(&mut Guest);
@@ -726,10 +734,13 @@ pub extern "system" fn RtlGetProcessHeaps(count: u32, out: GuestPtr<HHeap>) -> u
 const HEAP_COMPATIBILITY_INFORMATION: u32 = 0;
 const HEAP_ENABLE_TERMINATION_ON_CORRUPTION: u32 = 1;
 
+/// The low-fragmentation heap, of `HeapCompatibilityInformation`.
+const LOW_FRAGMENTATION: u32 = 2;
+
 /// `NTSTATUS RtlQueryHeapInformation(PVOID HeapHandle, HEAP_INFORMATION_CLASS
 /// HeapInformationClass, PVOID HeapInformation, SIZE_T HeapInformationLength,
-/// PSIZE_T ReturnLength)`: the compatibility class only, which is 0 (a
-/// standard heap: there is no low-fragmentation front end).
+/// PSIZE_T ReturnLength)`: the compatibility class only: 2 for the process heap
+/// and one that was set to it, 0 for another (native run 52290304004).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryHeapInformation(
     h: HHeap,
@@ -750,7 +761,8 @@ pub extern "system" fn RtlQueryHeapInformation(
     if len < size_of::<u32>() {
         return NtStatus::BUFFER_TOO_SMALL;
     }
-    info.cast::<u32>().write(0);
+    let low_fragmentation = heap(h).low_fragmentation(&Guest);
+    info.cast::<u32>().write(if low_fragmentation { LOW_FRAGMENTATION } else { 0 });
     NtStatus::SUCCESS
 }
 
@@ -769,9 +781,13 @@ pub extern "system" fn RtlSetHeapInformation(h: HHeap, class: u32, info: GuestPt
             if len < size_of::<u32>() {
                 return NtStatus::BUFFER_TOO_SMALL;
             }
-            match info.cast::<u32>().read() {
-                0 | 2 => NtStatus::SUCCESS,
-                _ => NtStatus::INVALID_PARAMETER,
+            // The statuses are Windows' (native run 52290304004).
+            if info.cast::<u32>().read() != LOW_FRAGMENTATION {
+                NtStatus::UNSUCCESSFUL
+            } else if locked(h, 0, |heap| heap.set_low_fragmentation(&mut Guest)) {
+                NtStatus::SUCCESS
+            } else {
+                NtStatus::INVALID_PARAMETER
             }
         }
         _ => NtStatus::NOT_IMPLEMENTED,

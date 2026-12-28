@@ -359,6 +359,9 @@ fn index_byte(n: u64) -> u8 {
 
 /// Set in the stored flags of a fixed-size heap.
 const FIXED: u64 = 1 << 63;
+/// Set in the stored flags of a heap that is said to have the low-fragmentation
+/// front end.
+const LOW_FRAGMENTATION: u64 = 1 << 62;
 
 /// `RtlCreateHeap`: a heap in fresh memory, growable unless `flags` lacks
 /// `HEAP_GROWABLE` and `reserve` is not 0 (then it is `reserve` bytes,
@@ -464,6 +467,22 @@ impl Heap {
 
     fn fixed<M: Memory>(self, m: &M) -> bool {
         self.get(m, H_FLAGS) & FIXED != 0
+    }
+
+    /// Is the heap said to have the low-fragmentation front end? Its blocks come
+    /// from size classes either way.
+    pub fn low_fragmentation<M: Memory>(self, m: &M) -> bool {
+        self.get(m, H_FLAGS) & LOW_FRAGMENTATION != 0
+    }
+
+    /// Say so from now on, under the heap's lock. False for a heap that cannot
+    /// have it: one of fixed size or without a lock (Learn, `HeapSetInformation`).
+    pub fn set_low_fragmentation<M: Memory>(self, m: &mut M) -> bool {
+        let can = !self.fixed(m) && self.serialized(m, 0);
+        if can {
+            self.set(m, H_FLAGS, self.get(m, H_FLAGS) | LOW_FRAGMENTATION);
+        }
+        can
     }
 
     fn executable<M: Memory>(self, m: &M) -> bool {
@@ -1341,6 +1360,23 @@ mod tests {
                 assert!(got.iter().all(|&p| h.size(&m, p) == Some(wanted) && h.free(&mut m, p)));
                 check(&m, h);
             }
+        }
+    }
+
+    #[test]
+    fn a_heap_with_a_lock_that_grows_can_have_the_front_end() {
+        for (flags, reserve, can) in [
+            (HEAP_GROWABLE, 0, true),
+            (HEAP_GROWABLE | HEAP_CREATE_ENABLE_EXECUTE, 0, true),
+            (HEAP_GROWABLE | HEAP_NO_SERIALIZE, 0, false),
+            (0, 0x4_0000, false),
+        ] {
+            let mut m = Mock::default();
+            let h = create(&mut m, flags, reserve).unwrap();
+            assert!(!h.low_fragmentation(&m));
+            assert_eq!(h.set_low_fragmentation(&mut m), can);
+            assert_eq!(h.low_fragmentation(&m), can);
+            assert_eq!(h.serialized(&m, 0), flags & HEAP_NO_SERIALIZE == 0);
         }
     }
 

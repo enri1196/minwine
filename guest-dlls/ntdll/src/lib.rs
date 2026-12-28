@@ -175,7 +175,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
         if slot.read() == 0 {
-            let Some(h) = heap::create(rtl::heap::HEAP_GROWABLE, 0) else { return 0 };
+            let Some(h) = heap::create_process_heap() else { return 0 };
             slot.write(h.raw());
         }
         if !process::init() {
