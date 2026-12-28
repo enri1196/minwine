@@ -55,15 +55,15 @@ text_l! {
     _atodbl_l => atodbl_in(value: GuestPtr<f64>, s: GuestPtr<u8>) -> i32;
     _atof_l => atof_in(s: GuestPtr<u8>) -> f64;
     _atoflt_l => atoflt_in(value: GuestPtr<f32>, s: GuestPtr<u8>) -> i32;
-    _atoi64_l => atoll_in(s: GuestPtr<u8>) -> i64;
-    _atoi_l => atoi_in(s: GuestPtr<u8>) -> i32;
-    _atol_l => atoi_in(s: GuestPtr<u8>) -> i32;
+    _atoi64_l => atoll_l_in(s: GuestPtr<u8>) -> i64;
+    _atoi_l => atoi_l_in(s: GuestPtr<u8>) -> i32;
+    _atol_l => atoi_l_in(s: GuestPtr<u8>) -> i32;
     _atoldbl_l => atoldbl_in(value: GuestPtr<LongDouble>, s: GuestPtr<u8>) -> i32;
     _wcstod_l => strtod_in(s: GuestPtr<u16>, end: GuestPtr<GuestPtr<u16>>) -> f64;
     _wtof_l => atof_in(s: GuestPtr<u16>) -> f64;
-    _wtoi64_l => atoll_in(s: GuestPtr<u16>) -> i64;
-    _wtoi_l => atoi_in(s: GuestPtr<u16>) -> i32;
-    _wtol_l => atoi_in(s: GuestPtr<u16>) -> i32;
+    _wtoi64_l => atoll_l_in(s: GuestPtr<u16>) -> i64;
+    _wtoi_l => atoi_l_in(s: GuestPtr<u16>) -> i32;
+    _wtol_l => atoi_l_in(s: GuestPtr<u16>) -> i32;
 }
 
 /// `strtol` and its relatives: the plain names and the `_l` ones.

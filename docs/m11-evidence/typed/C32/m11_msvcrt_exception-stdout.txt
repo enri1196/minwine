@@ -1,0 +1,47 @@
+default constructor: ok
+what without a text: ok
+from a text: ok
+from a static text: ok
+what: ok
+copy of its own text: ok
+assignment: ok
+assignment of its own text: ok
+assignment to itself: ok
+copy of a static text: ok
+the copy outlives it: ok
+vftable: what: ok
+vftable: delete: ok
+vftable: destroy: ok
+vftable: delete[]: ok
+run-time type: ok
+observe __badioinfo: its handle, osfile: 128
+  pipech: 10
+  lockinitflag: 0
+observe first descriptor: 3
+two descriptors in a row: ok
+observe HeapSize of a block: 803952
+size of an ioinfo: 56
+a block of the table: ok
+__badioinfo: FAILED
+observe open descriptor: its handle, osfile: 1
+  pipech: 10
+  lockinitflag: 4
+observe free descriptor: its handle, osfile: 0
+  pipech: 10
+  lockinitflag: 0
+a descriptor's entry: ok
+observe descriptor in text mode: its handle, osfile: 129
+  pipech: 10
+  lockinitflag: 4
+its text mode: ok
+a handle a program stores: ok
+closed: ok
+observe closed descriptor: its handle, osfile: 0
+  pipech: 10
+  lockinitflag: 4
+with its handle: ok
+observe last descriptor: 2047
+observe errno then: 24
+2048 descriptors: ok
+the last one's entry: ok
+_getdrives: ok

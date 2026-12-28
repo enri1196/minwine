@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1463
+- **Amended by:** D1463, D1464
 - **Superseded by:** —
 
 **Decision.** Run r3 of `tests/guest-progs/m11_os_twins_probe3.c` settles

@@ -5,5 +5,7 @@
 # and binary mode, update streams, positions, setvbuf, freopen, _fdopen,
 # tmpfile, the descriptor functions with errno and doserrno, the file
 # system by name, the environment, and the flush at exit.
+# D1464: what Wine and Windows answer differently is not printed here;
+# m11_msvcrt_repairs checks it against native run C11.
 exe = msvcrt_stdio.exe
 since = M8

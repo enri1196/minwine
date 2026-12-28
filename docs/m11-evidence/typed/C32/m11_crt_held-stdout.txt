@@ -1,0 +1,52 @@
+ucrtbase.dll fputs yes
+ucrtbase.dll fputws yes
+ucrtbase.dll fwrite yes
+ucrtbase.dll fread yes
+ucrtbase.dll fgets yes
+ucrtbase.dll fgetws yes
+ucrtbase.dll fgetpos yes
+ucrtbase.dll fsetpos yes
+ucrtbase.dll printf of a bad text yes
+ucrtbase.dll printf of a bad format yes
+ucrtbase.dll _write yes
+ucrtbase.dll _read yes
+ucrtbase.dll _write in text mode yes
+ucrtbase.dll _read in text mode yes
+ucrtbase.dll setlocale yes
+ucrtbase.dll _wsetlocale yes
+ucrtbase.dll _putenv yes
+ucrtbase.dll getenv yes
+ucrtbase.dll getenv_s yes
+ucrtbase.dll _searchenv yes
+ucrtbase.dll an exit function for a bad table yes
+ucrtbase.dll tmpnam yes
+ucrtbase.dll freopen of a bad name yes
+ucrtbase.dll freopen in a bad mode yes
+ucrtbase.dll all streams yes
+ucrtbase.dll an exit function that faults yes
+msvcrt.dll fputs yes
+msvcrt.dll fputws yes
+msvcrt.dll fwrite yes
+msvcrt.dll fread yes
+msvcrt.dll fgets yes
+msvcrt.dll fgetws yes
+msvcrt.dll fgetpos yes
+msvcrt.dll fsetpos yes
+msvcrt.dll printf of a bad text yes
+msvcrt.dll printf of a bad format yes
+msvcrt.dll _write yes
+msvcrt.dll _read yes
+msvcrt.dll _write in text mode yes
+msvcrt.dll _read in text mode yes
+msvcrt.dll setlocale yes
+msvcrt.dll _wsetlocale yes
+msvcrt.dll _putenv yes
+msvcrt.dll getenv yes
+msvcrt.dll getenv_s yes
+msvcrt.dll _searchenv yes
+msvcrt.dll an exit function for a bad table yes
+msvcrt.dll tmpnam yes
+msvcrt.dll freopen of a bad name yes
+msvcrt.dll freopen in a bad mode yes
+msvcrt.dll all streams yes
+msvcrt.dll an exit function that faults yes

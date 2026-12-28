@@ -26,7 +26,7 @@ use crt_text::math::MathErr;
 use crt_text::signal::ThreadHandlers;
 use guest_common::field;
 use guest_common::handle::Handle;
-use guest_common::ptr::{self, FnPtr, GuestPtr};
+use guest_common::ptr::{FnPtr, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::ExceptionPointers;
 
@@ -73,15 +73,15 @@ impl crt_text::Crt for Msvcrt {
     }
 
     fn strtok_slot(self) -> GuestPtr<GuestPtr<u8>> {
-        field!(errno::ptd(), Ptd.strtok).cast()
+        field!(errno::ptd(), Ptd.strtok)
     }
 
     fn wcstok_slot(self) -> GuestPtr<GuestPtr<u16>> {
-        field!(errno::ptd(), Ptd.wcstok).cast()
+        field!(errno::ptd(), Ptd.wcstok)
     }
 
     fn mbstok_slot(self) -> GuestPtr<GuestPtr<u8>> {
-        field!(errno::ptd(), Ptd.mbstok).cast()
+        field!(errno::ptd(), Ptd.mbstok)
     }
 
     fn strerror_buf(self) -> GuestPtr<[u8; 136]> {
@@ -111,12 +111,11 @@ impl crt_text::Crt for Msvcrt {
     }
 
     fn alloc(self, size: usize, zero: bool) -> GuestPtr<u8> {
-        let size = size as u64;
-        GuestPtr::new(crate::heap::program_block(size, || crate::heap::alloc(size, zero)))
+        crate::heap::alloc(size, zero)
     }
 
     fn free(self, block: GuestPtr<u8>) {
-        crate::heap::release(block.addr());
+        crate::heap::release(block);
     }
 
     fn zone(self) -> (Zone, [ZoneName; 2]) {
@@ -125,13 +124,13 @@ impl crt_text::Crt for Msvcrt {
 
     fn local_time(self) -> [u16; 6] {
         let mut now = nt_types::abi::SystemTime::default();
-        GetLocalTime(ptr::addr_of(&mut now));
+        GetLocalTime(GuestPtr::of(&mut now));
         let f = now.fields();
         [f.month, f.day, f.year, f.hour, f.minute, f.second]
     }
 
     fn ansi_to_wide(self, src: GuestPtr<u8>, n: i32, dst: GuestPtr<u16>, room: i32) -> i32 {
-        MultiByteToWideChar(0, 0, src.addr(), n, dst.addr(), room)
+        MultiByteToWideChar(0, 0, src, n, dst, room)
     }
 }
 
@@ -163,7 +162,7 @@ impl crt_text::runtime::Runtime for Msvcrt {
     }
 
     fn realloc(self, block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
-        GuestPtr::new(crate::heap::realloc(block.arg(), nt_types::narrow(size as u64)))
+        crate::heap::realloc(block, size)
     }
 
     fn environment(self) -> Environment {
@@ -187,7 +186,7 @@ impl crt_text::runtime::Runtime for Msvcrt {
     }
 
     fn flush_all(self) {
-        crate::stdio::flush_all();
+        crt_text::stdio::flush_all(self);
     }
 
     fn exit_now(self, code: i32) -> ! {
@@ -199,7 +198,7 @@ impl crt_text::runtime::Runtime for Msvcrt {
     }
 
     fn thread_handle() -> GuestPtr<Handle> {
-        field!(errno::ptd(), Ptd.thread_handle).cast()
+        field!(errno::ptd(), Ptd.thread_handle)
     }
 
     fn thread_signals(self) -> GuestPtr<ThreadHandlers> {
@@ -211,6 +210,6 @@ impl crt_text::runtime::Runtime for Msvcrt {
     }
 
     fn exception_pointers(self) -> GuestPtr<GuestPtr<ExceptionPointers>> {
-        field!(errno::ptd(), Ptd.exception_pointers).cast()
+        field!(errno::ptd(), Ptd.exception_pointers)
     }
 }

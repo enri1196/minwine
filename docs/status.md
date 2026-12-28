@@ -2881,6 +2881,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - JPEG files as Automation's standard picture (oleaut32; D1490), in both widths: `OleLoadPicture` and its relatives read
   baseline and progressive files in colour and grey, with the pixels of Windows, and write them back as they were. A
   damaged file is refused or shown as far as it goes. Cases `m11_typed_jpeg` and `m11_wow64_typed_jpeg`.
+- The C runtime of older programs (msvcrt; D1464), in both widths: several threads can use one descriptor or stream, as with
+  ucrtbase; a bad pointer that the program catches leaves no file or lock blocked, in either runtime. Formats, scans,
+  `errno`, `setlocale`, `tmpnam` and `_tempnam` answer as native runs C8 to C36 show; the decision lists what stays
+  different. Cases `m11_msvcrt_repairs`, `m11_crt_held`, `m11_crt_io_races` and their 32-bit twins.
 - ntdll's heaps, environment, paths and process state (D1426), in both widths: the current directory, the
   environment and the process parameters stay whole when threads change them at once, and a bad pointer in a call
   for them leaves nothing locked; any number of heaps; a 32-bit program whose address space is full gets memory

@@ -74,10 +74,8 @@ static void dllonexit(void) {
     for (int i = 1; i < COUNT; i++)
         order &= begin[i] == funcs[i % 3];
     expect("entries in registration order", order);
-
-    onexit_t *b = begin, *e = begin - 1;
-    expect("end before begin returns NULL", __dllonexit(f2, &b, &e) == 0);
-    expect("end before begin leaves the table", b == begin && e == begin - 1);
+    // Not a table whose end is before its beginning: Windows writes there (native runs C11
+    // and C20, docs/m11-evidence/typed/).
     free(begin);
 }
 

@@ -238,6 +238,6 @@ pub extern "C" fn _fpreset() {
 /// `int *__fpecode(void)`: this thread's `_fpecode`, what a `SIGFPE` handler
 /// is told.
 #[unsafe(no_mangle)]
-pub extern "C" fn __fpecode() -> u64 {
-    field!(errno::ptd(), Ptd.fpecode).addr()
+pub extern "C" fn __fpecode() -> GuestPtr<i32> {
+    field!(errno::ptd(), Ptd.fpecode)
 }

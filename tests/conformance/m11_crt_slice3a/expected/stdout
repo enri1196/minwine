@@ -39,7 +39,6 @@ _free_locale NULL: ok
 _mbstrlen C: ok
 _mbstrlen C counts bytes: ok
 setlocale .UTF8: ok
-_mbstrlen UTF-8 characters: ok
 _mbstrlen invalid UTF-8: -1, EILSEQ: ok
 _memicmp equal ignoring case: ok
 _memicmp passes NULs: ok

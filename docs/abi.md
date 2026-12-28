@@ -7831,3 +7831,13 @@ This replaces what "M9 COM" says of two things:
   interface pointer in 8 bytes, and a GUID of the process's own. In bytes without that GUID the pointer is not
   used (`crates/com/src/objref.rs`).
 - **The thread state** has no fixed offsets that another DLL reads.
+
+## msvcrt's descriptor table (D1464)
+
+This replaces what "msvcrt's descriptor table (M11, D1230)" says of two things:
+
+- **`lockinitflag`** is 1 from the first file on that a descriptor has, and its CRITICAL_SECTION is initialized
+  then. msvcrt holds it while it uses the descriptor.
+- **`__badioinfo`** has 0x80 (text) in `osfile`.
+
+`_fmode` is 0 until the program writes it, which means text.

@@ -33,6 +33,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 #[macro_use]
 mod macros;
 pub mod console;
@@ -145,7 +147,7 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
         }
         DLL_PROCESS_DETACH => {
             if exit::flush_at_detach() {
-                stdio::flush_at_detach();
+                crt_text::stdio::flush_at_detach(text::Vc);
             }
             if reserved == 0 {
                 errno::rollback();

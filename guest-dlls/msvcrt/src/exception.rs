@@ -6,105 +6,100 @@
 
 use crt::abi::StdExceptionData;
 use guest_common::field;
-use guest_common::ptr::GuestPtr;
+use guest_common::ptr::{self, GuestPtr};
 use guest_common::stdexcept;
-use nt_types::Ptr;
 
-use crate::{heap, ptr};
+use crate::heap;
+use crate::ptr::exception_vftable;
+
+/// `exception::vftable`: two functions, called by the compilers' code only.
+#[repr(C)]
+pub struct Vftable([usize; 2]);
 
 nt_types::abi_struct! {
     #[layout(size = 24, x86 = 12)]
     /// `class exception`.
     #[repr(C)]
-    struct Exception {
-        vfptr: Ptr = 0 | 0,
-        what: Ptr = 8 | 4,
+    pub struct Exception {
+        vfptr: GuestPtr<Vftable> = 0 | 0,
+        what: GuestPtr<u8> = 8 | 4,
         /// Whether `what` is the object's own copy.
         do_free: i32 = 16 | 8,
     }
 }
 
-const UNKNOWN: &core::ffi::CStr = c"Unknown exception";
-
 /// The object at `this` with the message `what`, shared.
-fn construct(this: Ptr, what: Ptr) -> u64 {
-    let this = nt_types::wide(this);
-    let e = GuestPtr::<Exception>::new(this);
-    field!(e, Exception.vfptr).write(nt_types::narrow(ptr::exception_vftable()));
-    field!(e, Exception.what).write(what);
-    field!(e, Exception.do_free).write(0);
+fn construct(this: GuestPtr<Exception>, what: GuestPtr<u8>) -> GuestPtr<Exception> {
+    field!(this, Exception.vfptr).write(exception_vftable());
+    field!(this, Exception.what).write(what);
+    field!(this, Exception.do_free).write(0);
     this
 }
 
-/// `__std_exception_data` of the object at `this`: `what` and `do_free`.
-fn message(this: Ptr) -> GuestPtr<StdExceptionData> {
-    field!(GuestPtr::<Exception>::new(nt_types::wide(this)), Exception.what).cast()
+/// `__std_exception_data` of the object: `what` and `do_free`.
+fn message(this: GuestPtr<Exception>) -> GuestPtr<StdExceptionData> {
+    field!(this, Exception.what).cast()
 }
 
 /// `exception::exception()`.
-pub extern "C" fn default(this: Ptr) -> u64 {
-    construct(this, 0)
+pub extern "C" fn default(this: GuestPtr<Exception>) -> GuestPtr<Exception> {
+    construct(this, GuestPtr::null())
 }
 
 /// `exception::exception(const char *const &what)`: a copy of the text.
-pub extern "C" fn from_text(this: Ptr, what: Ptr) -> u64 {
-    let r = construct(this, GuestPtr::<Ptr>::new(nt_types::wide(what)).read());
+pub extern "C" fn from_text(this: GuestPtr<Exception>, what: GuestPtr<GuestPtr<u8>>) -> GuestPtr<Exception> {
+    construct(this, what.read());
     // The caller's text taken for the object's own is what gets a copy.
-    field!(GuestPtr::<Exception>::new(r), Exception.do_free).write(1);
+    field!(this, Exception.do_free).write(1);
     stdexcept::copy(message(this), message(this), copy_of);
-    r
+    this
 }
 
 /// `exception::exception(const char *const &what, int)`: the text itself.
-pub extern "C" fn from_static(this: Ptr, what: Ptr, _: i32) -> u64 {
-    construct(this, GuestPtr::<Ptr>::new(nt_types::wide(what)).read())
+pub extern "C" fn from_static(this: GuestPtr<Exception>, what: GuestPtr<GuestPtr<u8>>, _: i32) -> GuestPtr<Exception> {
+    construct(this, what.read())
 }
 
 /// `exception::exception(const exception &from)`.
-pub extern "C" fn copy(this: Ptr, from: Ptr) -> u64 {
-    let r = construct(this, 0);
+pub extern "C" fn copy(this: GuestPtr<Exception>, from: GuestPtr<Exception>) -> GuestPtr<Exception> {
+    construct(this, GuestPtr::null());
     stdexcept::copy(message(from), message(this), copy_of);
-    r
+    this
 }
 
 /// `exception &exception::operator=(const exception &from)`.
-pub extern "C" fn assign(this: Ptr, from: Ptr) -> u64 {
+pub extern "C" fn assign(this: GuestPtr<Exception>, from: GuestPtr<Exception>) -> GuestPtr<Exception> {
     if this != from {
         destroy(this);
         copy(this, from);
     }
-    nt_types::wide(this)
+    this
 }
 
 /// `exception::~exception()`.
-pub extern "C" fn destroy(this: Ptr) {
-    let e = GuestPtr::<Exception>::new(nt_types::wide(this));
-    field!(e, Exception.vfptr).write(nt_types::narrow(ptr::exception_vftable()));
-    stdexcept::destroy(message(this), |what| heap::release(what.addr()));
+pub extern "C" fn destroy(this: GuestPtr<Exception>) {
+    field!(this, Exception.vfptr).write(exception_vftable());
+    stdexcept::destroy(message(this), heap::release);
 }
 
 /// `const char *exception::what() const`.
-pub extern "C" fn what(this: Ptr) -> u64 {
-    match field!(GuestPtr::<Exception>::new(nt_types::wide(this)), Exception.what).read() {
-        0 => UNKNOWN.as_ptr() as u64,
-        text => nt_types::wide(text),
-    }
+pub extern "C" fn what(this: GuestPtr<Exception>) -> GuestPtr<u8> {
+    let what = field!(this, Exception.what).read();
+    if what.is_null() { ptr::start_of(b"Unknown exception\0") } else { what }
 }
 
 /// The destructor in the vftable, which `delete` calls: `flags` 1 frees the
 /// memory, 2 says that `this` is an array, whose count is in the word before
 /// it. The memory's address.
-pub extern "C" fn delete(this: Ptr, flags: u32) -> u64 {
+pub extern "C" fn delete(this: GuestPtr<Exception>, flags: u32) -> GuestPtr<u8> {
     let block = if flags & 2 == 0 {
         destroy(this);
-        nt_types::wide(this)
+        this.cast()
     } else {
-        let block = nt_types::wide(this) - size_of::<Ptr>() as u64;
-        let first = GuestPtr::<Exception>::new(nt_types::wide(this));
-        for i in (0..GuestPtr::<u32>::new(block).read() as usize).rev() {
-            destroy(nt_types::narrow(first.add(i).addr()));
-        }
-        block
+        let before = this.cast::<usize>().sub(1);
+        let count = before.cast::<u32>().read() as usize;
+        (0..count).rev().for_each(|i| destroy(this.add(i)));
+        before.cast()
     };
     if flags & 1 != 0 {
         heap::release(block);
@@ -114,7 +109,7 @@ pub extern "C" fn delete(this: Ptr, flags: u32) -> u64 {
 
 /// A block for a copied message.
 fn copy_of(size: usize) -> GuestPtr<u8> {
-    GuestPtr::new(heap::alloc(size as u64, false))
+    heap::alloc(size, false)
 }
 
 // `exception::vftable` (the destructor, `what`), after its run-time type

@@ -209,6 +209,4 @@ macro_rules! dll_entry {
     };
 }
 
-pub mod locale;
-
 pub mod platform;

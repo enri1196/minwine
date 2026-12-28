@@ -15,13 +15,11 @@ use crt::scanf::{Config, EOF};
 use crt_text::conio::vcscanf_in;
 use crt_text::locale::LocalePtr;
 use crt_text::printf::VaPtr;
-use crt_text::scanf::{Read, Source, common_vsscanf, scan_source};
+use crt_text::scanf::common_vsscanf;
+use crt_text::stdio::{FilePtr, stdin, vfscanf_in};
 use crt_text::unit::Unit;
 use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
 
-use crate::errno::{self, EINVAL};
-use crate::stdio::{self, Stream, stdin};
 use crate::text::{Msvcrt, Vc};
 
 const NARROW: Config = Config { wide: false, secure: false, legacy_wide: false };
@@ -29,42 +27,6 @@ const NARROW_S: Config = Config { secure: true, ..NARROW };
 /// `%s` and `%c` are wide in the wide functions.
 const WIDE: Config = Config { wide: true, secure: false, legacy_wide: true };
 const WIDE_S: Config = Config { secure: true, ..WIDE };
-
-/// A locked stream as the scanner's input.
-struct Input {
-    st: Msvcrt,
-    s: Stream,
-    wide: bool,
-}
-
-impl Source for Input {
-    fn next(&self) -> Option<Read> {
-        if self.wide {
-            self.s.get_wide(self.st).ok()
-        } else {
-            let b = self.s.read_byte()?;
-            Some(Read { unit: u32::from(b), bytes: [b, 0, 0, 0], len: 1 })
-        }
-    }
-
-    /// The last character first; C guarantees one, our buffer usually takes
-    /// more.
-    fn give_back(&self, reads: &mut dyn DoubleEndedIterator<Item = Read>) {
-        for r in reads.rev() {
-            if !self.s.unread(&r.bytes[..usize::from(r.len)]) {
-                break;
-            }
-        }
-    }
-}
-
-fn from_stream<U: Unit>(st: Msvcrt, cfg: Config, file: Ptr, format: GuestPtr<U>, va: VaPtr) -> i32 {
-    if format.is_null() {
-        errno::set(EINVAL);
-        return EOF;
-    }
-    stdio::with(nt_types::wide(file), EOF, |s| scan_source(st, cfg, &Input { st, s, wide: cfg.wide }, format, va))
-}
 
 /// The bodies of the variadic exports.
 macro_rules! scans {
@@ -115,24 +77,24 @@ scans! {
 
 // Streams, and stdin.
 scans! {
-    fscanf(file: Ptr, format: GuestPtr<u8>, va: VaPtr) => from_stream(Vc, NARROW, file, format, va);
-    fscanf_l(file: Ptr, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), NARROW, file, format, va);
-    fscanf_s(file: Ptr, format: GuestPtr<u8>, va: VaPtr) => from_stream(Vc, NARROW_S, file, format, va);
-    fscanf_s_l(file: Ptr, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) =>
-        from_stream(Msvcrt(locale), NARROW_S, file, format, va);
-    fwscanf(file: Ptr, format: GuestPtr<u16>, va: VaPtr) => from_stream(Vc, WIDE, file, format, va);
-    fwscanf_l(file: Ptr, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), WIDE, file, format, va);
-    fwscanf_s(file: Ptr, format: GuestPtr<u16>, va: VaPtr) => from_stream(Vc, WIDE_S, file, format, va);
-    fwscanf_s_l(file: Ptr, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) =>
-        from_stream(Msvcrt(locale), WIDE_S, file, format, va);
-    scanf(format: GuestPtr<u8>, va: VaPtr) => from_stream(Vc, NARROW, nt_types::narrow(stdin()), format, va);
-    scanf_l(format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), NARROW, nt_types::narrow(stdin()), format, va);
-    scanf_s(format: GuestPtr<u8>, va: VaPtr) => from_stream(Vc, NARROW_S, nt_types::narrow(stdin()), format, va);
-    scanf_s_l(format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), NARROW_S, nt_types::narrow(stdin()), format, va);
-    wscanf(format: GuestPtr<u16>, va: VaPtr) => from_stream(Vc, WIDE, nt_types::narrow(stdin()), format, va);
-    wscanf_l(format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), WIDE, nt_types::narrow(stdin()), format, va);
-    wscanf_s(format: GuestPtr<u16>, va: VaPtr) => from_stream(Vc, WIDE_S, nt_types::narrow(stdin()), format, va);
-    wscanf_s_l(format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => from_stream(Msvcrt(locale), WIDE_S, nt_types::narrow(stdin()), format, va);
+    fscanf(file: FilePtr, format: GuestPtr<u8>, va: VaPtr) => vfscanf_in(Vc, NARROW, file, format, va);
+    fscanf_l(file: FilePtr, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), NARROW, file, format, va);
+    fscanf_s(file: FilePtr, format: GuestPtr<u8>, va: VaPtr) => vfscanf_in(Vc, NARROW_S, file, format, va);
+    fscanf_s_l(file: FilePtr, format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) =>
+        vfscanf_in(Msvcrt(locale), NARROW_S, file, format, va);
+    fwscanf(file: FilePtr, format: GuestPtr<u16>, va: VaPtr) => vfscanf_in(Vc, WIDE, file, format, va);
+    fwscanf_l(file: FilePtr, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), WIDE, file, format, va);
+    fwscanf_s(file: FilePtr, format: GuestPtr<u16>, va: VaPtr) => vfscanf_in(Vc, WIDE_S, file, format, va);
+    fwscanf_s_l(file: FilePtr, format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) =>
+        vfscanf_in(Msvcrt(locale), WIDE_S, file, format, va);
+    scanf(format: GuestPtr<u8>, va: VaPtr) => vfscanf_in(Vc, NARROW, stdin(Vc), format, va);
+    scanf_l(format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), NARROW, stdin(Vc), format, va);
+    scanf_s(format: GuestPtr<u8>, va: VaPtr) => vfscanf_in(Vc, NARROW_S, stdin(Vc), format, va);
+    scanf_s_l(format: GuestPtr<u8>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), NARROW_S, stdin(Vc), format, va);
+    wscanf(format: GuestPtr<u16>, va: VaPtr) => vfscanf_in(Vc, WIDE, stdin(Vc), format, va);
+    wscanf_l(format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), WIDE, stdin(Vc), format, va);
+    wscanf_s(format: GuestPtr<u16>, va: VaPtr) => vfscanf_in(Vc, WIDE_S, stdin(Vc), format, va);
+    wscanf_s_l(format: GuestPtr<u16>, locale: LocalePtr, va: VaPtr) => vfscanf_in(Msvcrt(locale), WIDE_S, stdin(Vc), format, va);
 }
 
 fn from_console<U: Unit>(st: Msvcrt, cfg: Config, format: GuestPtr<U>, va: VaPtr) -> i32 {
