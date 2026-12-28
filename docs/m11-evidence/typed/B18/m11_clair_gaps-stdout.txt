@@ -1,0 +1,76 @@
+export kernel32.dll!IsProcessInJob: ok
+job-any-succeeds: ok
+observe job-any: 1 0
+job-other: ok
+job-bad-process: ok
+observe job-bad-process-error: 0 6
+observe job-event-handle: 0 6
+export kernel32.dll!GetThreadTimes: ok
+times-self: ok
+times-self-user: ok
+times-ended: ok
+times-bad-handle: ok
+export kernel32.dll!SetThreadGroupAffinity: ok
+group-0: ok
+observe group-1: 0 87
+observe group-reserved: 0 87
+export kernel32.dll!CreateMemoryResourceNotification: ok
+export kernel32.dll!QueryMemoryResourceNotification: ok
+notify-handles: ok
+notify-query: ok
+notify-not-both: ok
+notify-wait-low: ok
+notify-wait-high: ok
+observe notify-low-state: 0 0
+observe notify-high-state: 1 0
+observe notify-type-2: 0 87
+notify-close: ok
+export kernel32.dll!WerRegisterRuntimeExceptionModule: ok
+observe wer-first: 0 0
+wer-17th: FAIL
+export ole32.dll!PropVariantCopy: ok
+pv-lpwstr: ok
+pv-bstr: FAIL
+pv-clsid: ok
+pv-blob: ok
+pv-vector: ok
+pv-unknown: ok
+pv-i4: ok
+pv-unknown-type: ok
+observe pv-unknown-type-hr: -2147352568 3
+export shell32.dll!ShellExecuteExW: ok
+execute-missing: ok
+observe execute-missing-error: 2 2
+observe execute-bad-size: 0 5
+export ws2_32.dll!InetNtopW: ok
+ntop-v4: ok
+ntop-v6: ok
+ntop-short: ok
+ntop-family: ok
+export vcruntime140.dll!__RTtypeid: ok
+rttypeid: ok
+export setupapi.dll!SetupDiGetClassDevsExW: ok
+export setupapi.dll!SetupDiEnumDeviceInfo: ok
+export setupapi.dll!SetupDiGetDeviceInstanceIdW: ok
+export setupapi.dll!SetupDiGetDevicePropertyW: ok
+export setupapi.dll!SetupDiDestroyDeviceInfoList: ok
+export setupapi.dll!CM_Get_Device_IDW: ok
+devs-ex: ok
+observe devprop-flags: 0 1004
+devs-ex-ids-agree: ok
+monitors listed: some
+devs-ex-into: ok
+devs-destroy: ok
+observe devs-ex-machine: 0 120
+observe devs-ex-reserved: 0 87
+observe cm-devinst-0: 5 0
+cm-null-buffer: ok
+export iphlpapi.dll!IcmpCreateFile: ok
+export iphlpapi.dll!IcmpCloseHandle: ok
+export iphlpapi.dll!IcmpSendEcho: ok
+icmp-create: ok
+icmp-short-reply: ok
+observe icmp-short-reply-error: 0 87
+observe icmp-loopback: 1 0
+icmp-close: ok
+fails: 2

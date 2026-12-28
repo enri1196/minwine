@@ -9,111 +9,146 @@
 
 use guest_common::field;
 use nt_types::abi::SlistHeader;
+use nt_types::{NtStatus, Ptr};
 
-use crate::ptr::{self, GuestPtr, cas_u128};
-use nt_types::Ptr;
+use crate::except::RtlRaiseStatus;
+use crate::ptr::{GuestPtr, LoadSize, cas_u128, try_load};
 
-const DEPTH_MASK: u64 = 0xFFFF;
-const SEQUENCE_ONE: u64 = 1 << 16;
-const TYPE_BITS: u64 = 0xF;
+/// An `SLIST_ENTRY`: its `Next`, at the start of a block of the program's.
+#[repr(transparent)]
+pub struct Entry(Ptr);
 
-fn first(hi: u64) -> u64 {
-    hi & !TYPE_BITS
+type EntryPtr = GuestPtr<Entry>;
+
+fn next(entry: EntryPtr) -> GuestPtr<EntryPtr> {
+    entry.cast()
 }
 
-/// The addresses of the header's two words, `Alignment` (depth and
-/// sequence) and `Region` (type bits and the first entry).
-fn words(head: u64) -> (u64, u64) {
-    let h = GuestPtr::<SlistHeader>::new(head);
-    (field!(h, SlistHeader.alignment).addr(), field!(h, SlistHeader.region).addr())
+type HeadPtr = GuestPtr<SlistHeader>;
+
+/// A list's header as it was read: `Alignment` (depth and sequence) and
+/// `Region` (type bits and the first entry).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Header {
+    alignment: u64,
+    region: u64,
 }
 
-fn read(head: u64) -> (u64, u64) {
-    let (lo, hi) = words(head);
-    (ptr::load_u64(lo), ptr::load_u64(hi))
+impl Header {
+    const DEPTH: u64 = 0xFFFF;
+    const SEQUENCE_ONE: u64 = 1 << 16;
+    const TYPE_BITS: u64 = 0xF;
+
+    fn read(head: HeadPtr) -> Header {
+        Header {
+            alignment: field!(head, SlistHeader.alignment).load(),
+            region: field!(head, SlistHeader.region).load(),
+        }
+    }
+
+    fn first(self) -> EntryPtr {
+        EntryPtr::new(self.region & !Header::TYPE_BITS)
+    }
+
+    fn depth(self) -> u16 {
+        self.alignment as u16
+    }
+
+    /// The header with another first entry and depth.
+    fn with(self, first: EntryPtr, depth: u16) -> Header {
+        Header {
+            alignment: (self.alignment & !Header::DEPTH).wrapping_add(Header::SEQUENCE_ONE) | u64::from(depth),
+            region: first.addr() | self.region & Header::TYPE_BITS,
+        }
+    }
+
+    /// `to` in place of this header, if the list still has it.
+    fn change(self, head: HeadPtr, to: Header) -> bool {
+        cas_u128(head.addr(), (self.alignment, self.region), (to.alignment, to.region)).0
+    }
 }
 
-/// The header word after a change of `delta` entries.
-fn next_lo(lo: u64, delta: i64) -> u64 {
-    let depth = ((lo & DEPTH_MASK) as i64 + delta) as u64 & DEPTH_MASK;
-    (lo & !DEPTH_MASK).wrapping_add(SEQUENCE_ONE) | depth
-}
-
-/// `VOID RtlInitializeSListHead(PSLIST_HEADER ListHead)`
+/// `VOID RtlInitializeSListHead(PSLIST_HEADER ListHead)`: raises
+/// `STATUS_DATATYPE_MISALIGNMENT` for one not aligned to 16 bytes (native run
+/// A13), which `cmpxchg16b` needs.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeSListHead(head: Ptr) {
-    let head = nt_types::wide(head);
-    let (lo, hi) = words(head);
-    ptr::store_u64(lo, 0);
-    ptr::store_u64(hi, 0);
+pub extern "system" fn RtlInitializeSListHead(head: HeadPtr) {
+    if !head.addr().is_multiple_of(16) {
+        RtlRaiseStatus(NtStatus::DATATYPE_MISALIGNMENT.0);
+    }
+    field!(head, SlistHeader.alignment).store(0);
+    field!(head, SlistHeader.region).store(0);
 }
 
 /// `PSLIST_ENTRY RtlFirstEntrySList(const SLIST_HEADER *ListHead)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFirstEntrySList(head: Ptr) -> u64 {
-    let head = nt_types::wide(head);
-    first(ptr::load_u64(words(head).1))
+pub extern "system" fn RtlFirstEntrySList(head: HeadPtr) -> EntryPtr {
+    Header::read(head).first()
 }
 
 /// `USHORT RtlQueryDepthSList(PSLIST_HEADER ListHead)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryDepthSList(head: Ptr) -> u16 {
-    let head = nt_types::wide(head);
-    (ptr::load_u64(words(head).0) & DEPTH_MASK) as u16
-}
-
-/// Push the chain `list..=last` (`count` entries); the previous first
-/// entry.
-fn push_list(head: u64, list: u64, last: u64, count: u64) -> u64 {
-    loop {
-        let (lo, hi) = read(head);
-        ptr::write_u64(last, first(hi));
-        let new = (next_lo(lo, count as i64), list | (hi & TYPE_BITS));
-        if cas_u128(head, (lo, hi), new).0 {
-            return first(hi);
-        }
-    }
+pub extern "system" fn RtlQueryDepthSList(head: HeadPtr) -> u16 {
+    Header::read(head).depth()
 }
 
 /// `PSLIST_ENTRY RtlInterlockedPushEntrySList(PSLIST_HEADER ListHead, PSLIST_ENTRY ListEntry)`:
 /// the previous first entry.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPushEntrySList(head: Ptr, entry: Ptr) -> u64 {
-    let head = nt_types::wide(head);
-    let entry = nt_types::wide(entry);
-    push_list(head, entry, entry, 1)
+pub extern "system" fn RtlInterlockedPushEntrySList(head: HeadPtr, entry: EntryPtr) -> EntryPtr {
+    RtlInterlockedPushListSListEx(head, entry, entry, 1)
 }
 
 /// `PSLIST_ENTRY RtlInterlockedPushListSListEx(PSLIST_HEADER ListHead, PSLIST_ENTRY List,
-/// PSLIST_ENTRY ListEnd, ULONG Count)`
+/// PSLIST_ENTRY ListEnd, ULONG Count)`: push the chain `list..=last` of `count`
+/// entries; the previous first entry.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPushListSListEx(head: Ptr, list: Ptr, last: Ptr, count: u32) -> u64 {
-    let head = nt_types::wide(head);
-    let list = nt_types::wide(list);
-    let last = nt_types::wide(last);
-    push_list(head, list, last, count as u64)
+pub extern "system" fn RtlInterlockedPushListSListEx(
+    head: HeadPtr,
+    list: EntryPtr,
+    last: EntryPtr,
+    count: u32,
+) -> EntryPtr {
+    loop {
+        let h = Header::read(head);
+        next(last).write(h.first());
+        if h.change(head, h.with(list, h.depth().wrapping_add(count as u16))) {
+            return h.first();
+        }
+    }
 }
 
 /// `PSLIST_ENTRY RtlInterlockedPushListSList(PSLIST_HEADER ListHead, PSLIST_ENTRY List,
 /// PSLIST_ENTRY ListEnd, ULONG Count)`: on x64, the same as the `Ex` form.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPushListSList(head: u64, list: u64, last: u64, count: u32) -> u64 {
-    push_list(head, list, last, count as u64)
+pub extern "system" fn RtlInterlockedPushListSList(
+    head: HeadPtr,
+    list: EntryPtr,
+    last: EntryPtr,
+    count: u32,
+) -> EntryPtr {
+    RtlInterlockedPushListSListEx(head, list, last, count)
 }
 
 /// `PSLIST_ENTRY RtlInterlockedPopEntrySList(PSLIST_HEADER ListHead)`: NULL
-/// when empty.
+/// when empty. Another thread may pop the entry and free its memory before
+/// this one has read it, which starts again then, as on Windows (native run
+/// A13): only an entry that is in the list raises the fault.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPopEntrySList(head: Ptr) -> u64 {
-    let head = nt_types::wide(head);
+pub extern "system" fn RtlInterlockedPopEntrySList(head: HeadPtr) -> EntryPtr {
     loop {
-        let (lo, hi) = read(head);
-        let entry = first(hi);
-        if entry == 0 {
-            return 0;
+        let h = Header::read(head);
+        let entry = h.first();
+        if entry.is_null() {
+            return entry;
         }
-        let next = ptr::read_u64(entry);
-        if cas_u128(head, (lo, hi), (next_lo(lo, -1), next | (hi & TYPE_BITS))).0 {
+        let Some(after) = try_load(entry.cast(), LoadSize::Eight) else {
+            if Header::read(head) == h {
+                next(entry).read_once();
+            }
+            continue;
+        };
+        if h.change(head, h.with(EntryPtr::new(after), h.depth().wrapping_sub(1))) {
             return entry;
         }
     }
@@ -122,16 +157,11 @@ pub extern "system" fn RtlInterlockedPopEntrySList(head: Ptr) -> u64 {
 /// `PSLIST_ENTRY RtlInterlockedFlushSList(PSLIST_HEADER ListHead)`: the
 /// whole chain, the list left empty.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedFlushSList(head: Ptr) -> u64 {
-    let head = nt_types::wide(head);
+pub extern "system" fn RtlInterlockedFlushSList(head: HeadPtr) -> EntryPtr {
     loop {
-        let (lo, hi) = read(head);
-        let entry = first(hi);
-        if entry == 0 {
-            return 0;
-        }
-        let depth = lo & DEPTH_MASK;
-        if cas_u128(head, (lo, hi), (next_lo(lo, -(depth as i64)), hi & TYPE_BITS)).0 {
+        let h = Header::read(head);
+        let entry = h.first();
+        if entry.is_null() || h.change(head, h.with(EntryPtr::null(), 0)) {
             return entry;
         }
     }

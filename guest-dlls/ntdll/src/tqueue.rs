@@ -51,7 +51,7 @@ use crate::pool::{
 use crate::ptr::{self, GuestPtr, addr_of, call2, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, write_ptr};
 use crate::stubs;
 use crate::sync::{
-    RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWaitOnAddress, RtlWakeAddressAll,
+    RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, wait_changed, wake_word_all,
 };
 use nt_types::{Ptr, SPtr};
 
@@ -166,7 +166,7 @@ fn release_queue(qp: QueuePtr) -> bool {
     } else {
         // For `wait_for_timers`, which may have freed the queue by now: only
         // the address counts.
-        RtlWakeAddressAll(nt_types::narrow(refs));
+        wake_word_all(GuestPtr::<u64>::new(refs));
     }
     last
 }
@@ -174,20 +174,20 @@ fn release_queue(qp: QueuePtr) -> bool {
 /// Wait until the timers of `qp`, all deleted, are gone. False, at once, when
 /// one of them runs this callback, which would wait for itself.
 fn wait_for_timers(qp: QueuePtr) -> bool {
-    lock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    lock(field!(qp, TimerQueue.lock).cast());
     let mut tm = TimerPtr::new(field!(qp, TimerQueue.head).read());
     while !tm.is_null() && !runs_here(tm) {
         tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
     }
-    unlock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    unlock(field!(qp, TimerQueue.lock).cast());
     let refs = field!(qp, TimerQueue.refs).addr();
     while tm.is_null() {
-        let mut v = load_u64(refs);
+        let v = load_u64(refs);
         // In an exit nobody is left to end them (`pool::wait_idle`).
         if v == 1 || crate::exit::alone() {
             return true;
         }
-        RtlWaitOnAddress(nt_types::narrow(refs), nt_types::narrow(addr_of(&mut v)), 8, 0);
+        wait_changed(GuestPtr::<u64>::new(refs), v);
     }
     false
 }
@@ -223,14 +223,14 @@ extern "system" fn fire(_instance: Ptr, tm: Ptr, _tp: Ptr) {
         call2(field!(tm, QueueTimer.callback).read(), field!(tm, QueueTimer.param).read(), 1);
     }
     if fetch_add_u64(running, u64::MAX) == 1 {
-        RtlWakeAddressAll(nt_types::narrow(running));
+        wake_word_all(GuestPtr::<u64>::new(running));
     }
 }
 
 /// Unlink `tm` from its queue, release its pool timer and its block.
 fn finish(tm: TimerPtr) {
     let qp = QueuePtr::new(field!(tm, QueueTimer.queue).read());
-    lock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    lock(field!(qp, TimerQueue.lock).cast());
     let mut at = field!(qp, TimerQueue.head);
     while at.read() != 0 {
         if at.read() == tm.addr() {
@@ -239,7 +239,7 @@ fn finish(tm: TimerPtr) {
         }
         at = field!(TimerPtr::new(at.read()), QueueTimer.next);
     }
-    unlock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    unlock(field!(qp, TimerQueue.lock).cast());
     TpReleaseTimer(nt_types::narrow(field!(tm, QueueTimer.tp).read()));
     let ev = field!(tm, QueueTimer.event).read();
     store_u32(field!(tm, QueueTimer.magic).addr(), 0);
@@ -292,7 +292,7 @@ fn delete(tm: TimerPtr, event: u64) -> NtStatus {
 
 /// The queue's one-thread environment, made on first need; 0 if it cannot be.
 fn timer_thread_env(qp: QueuePtr) -> u64 {
-    lock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    lock(field!(qp, TimerQueue.lock).cast());
     let mut env = field!(qp, TimerQueue.env).read();
     if env == 0 {
         let mut pool = 0u64;
@@ -309,7 +309,7 @@ fn timer_thread_env(qp: QueuePtr) -> u64 {
             }
         }
     }
-    unlock(nt_types::narrow(field!(qp, TimerQueue.lock).addr()));
+    unlock(field!(qp, TimerQueue.lock).cast());
     env
 }
 
@@ -380,10 +380,10 @@ pub extern "system" fn RtlCreateTimer(
     field!(tm, QueueTimer.param).write(context);
     store_u32(field!(tm, QueueTimer.period).addr(), period);
     fetch_add_u64(field!(queue, TimerQueue.refs).addr(), 1);
-    lock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
+    lock(field!(queue, TimerQueue.lock).cast());
     field!(tm, QueueTimer.next).write(field!(queue, TimerQueue.head).read());
     field!(queue, TimerQueue.head).write(tm.addr());
-    unlock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
+    unlock(field!(queue, TimerQueue.lock).cast());
     write_ptr(out, tm.addr());
     arm(tp, due, period);
     NtStatus::SUCCESS.to_raw()
@@ -449,13 +449,13 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: SPtr, event: SPtr) -> u32 {
     }
     let mut pending = false;
     loop {
-        lock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
+        lock(field!(queue, TimerQueue.lock).cast());
         // The first timer not yet being deleted.
         let mut tm = TimerPtr::new(field!(queue, TimerQueue.head).read());
         while !tm.is_null() && load_u64(field!(tm, QueueTimer.deleted).addr()) != 0 {
             tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
         }
-        unlock(nt_types::narrow(field!(queue, TimerQueue.lock).addr()));
+        unlock(field!(queue, TimerQueue.lock).cast());
         if tm.is_null() {
             break;
         }

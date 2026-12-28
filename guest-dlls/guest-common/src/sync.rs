@@ -104,7 +104,7 @@ impl Drop for NoStop {
 // ------------------------------------------------------------ spin locks
 
 /// Give the processor away while another thread holds a lock.
-fn yield_now() {
+pub fn yield_now() {
     let _ = crate::ptr::gate_call(&RawCall::new(Sysno::NtYieldExecution, &[]));
 }
 

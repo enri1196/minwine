@@ -1,0 +1,86 @@
+2000 bytes there, 8000 promised
+  first, 100 asked: 100, right from the start 100, last byte written 100
+  position 100
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 200
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 2000
+  first, 3000 asked: -3, right from the start 1010, last byte written 1010
+  position 1010
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 1110
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 2000
+  first, 5000 asked: -3, right from the start 1010, last byte written 1010
+  position 1010
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 1110
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 2000
+  first, 9000 asked: -3, right from the start 1010, last byte written 1010
+  position 1010
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 1110
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 2000
+6000 bytes there, 9000 promised
+  first, 100 asked: 100, right from the start 100, last byte written 100
+  position 100
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 200
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 6000
+  first, 3000 asked: 3000, right from the start 3000, last byte written 3000
+  position 3000
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 3100
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 6000
+  first, 5000 asked: 5000, right from the start 5000, last byte written 5000
+  position 5000
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 5100
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 6000
+  first, 9000 asked: -3, right from the start 5046, last byte written 5046
+  position 5046
+  again, 100 asked: 100, right from the start 0, last byte written 100
+  position 5146
+  to the start 0
+  from the start, 50 asked: 50, right from the start 50, last byte written 50
+  LZCopy -3, written 6000
+strings made 1
+LoadStringBaseW 0x3: 5, error 777, "three"
+LoadStringBaseW 0x10003: 5, error 777, "three"
+LoadStringBaseW 0x50003: 5, error 777, "three"
+LoadStringBaseW 0xFFFF0003: 5, error 777, "three"
+LoadStringBaseW 0x13: 0, error 1814, ""
+LoadStringBaseW 0x10013: 0, error 1814, ""
+LoadStringBaseW 0xFFFFF: 39, error 777, "LoadStringBaseW 0xFFFFF003: 0, error 1814, ""
+LoadStringBaseW 0xFFF3: 4, error 777, "last"
+LoadStringBaseW 0x1FFF3: 4, error 777, "last"
+kernelbase LoadStringW 0x3: 5, error 777, "three"
+kernelbase LoadStringW 0x10003: 5, error 777, "three"
+kernelbase LoadStringW 0x50003: 5, error 777, "three"
+kernelbase LoadStringW 0xFFFF0003: 5, error 777, "three"
+kernelbase LoadStringW 0x13: 0, error 1814, ""
+kernelbase LoadStringW 0x10013: 0, error 1814, ""
+kernelbase LoadStringW 0xFFFFF: 39, error 777, "kernelbase LoadStringW 0xFFFFF003: 0, error 1814, ""
+kernelbase LoadStringW 0xFFF3: 4, error 777, "last"
+kernelbase LoadStringW 0x1FFF3: 4, error 777, "last"
+user32 LoadStringW 0x3: 5, error 777, "three"
+user32 LoadStringW 0x10003: 5, error 777, "three"
+user32 LoadStringW 0x50003: 5, error 777, "three"
+user32 LoadStringW 0xFFFF0003: 5, error 777, "three"
+user32 LoadStringW 0x13: 0, error 1814, ""
+user32 LoadStringW 0x10013: 0, error 1814, ""
+user32 LoadStringW 0xFFFFF: 39, error 777, "user32 LoadStringW 0xFFFFF003: 0, error 1814, ""
+user32 LoadStringW 0xFFF3: 4, error 777, "last"
+user32 LoadStringW 0x1FFF3: 4, error 777, "last"

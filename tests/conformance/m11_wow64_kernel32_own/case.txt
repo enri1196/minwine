@@ -1,0 +1,9 @@
+# M11, D1443, self-checking, in a 32-bit process: handles used by two threads, wild handles, and what a bad pointer leaves; minwine's own answers
+# (tests/guest-progs/m11_kernel32_edges.c).
+exe = m11_wow64_kernel32_edges.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

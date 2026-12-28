@@ -438,7 +438,7 @@ pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
 // `LoadModule`'s parameter block (D1305).
-pod!(nt_types::procinfo::LoadParms);
+pod!(nt_types::NtStatus, nt_types::procinfo::IoCounters, nt_types::procinfo::LoadParms);
 // Serial ports (D1305).
 pod!(
     nt_types::serial::CommConfig,
@@ -1691,7 +1691,7 @@ impl<T> GuestSlice<T> {
     }
 
     /// The bytes the elements cover.
-    const fn byte_len(self) -> usize {
+    pub const fn byte_len(self) -> usize {
         self.len * size_of::<T>()
     }
 
@@ -2005,6 +2005,16 @@ pub fn load_u32_relaxed(addr: u64) -> u32 {
 #[inline]
 pub fn store_u32_relaxed(addr: u64, v: u32) {
     atomic_u32(addr).store(v, Ordering::Relaxed)
+}
+
+#[inline]
+pub fn load_u64_relaxed(addr: u64) -> u64 {
+    atomic_u64(addr).load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn store_u64_relaxed(addr: u64, v: u64) {
+    atomic_u64(addr).store(v, Ordering::Relaxed)
 }
 
 /// Returns the previous value.
