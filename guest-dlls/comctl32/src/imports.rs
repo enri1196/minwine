@@ -7,7 +7,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
@@ -107,7 +107,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn IsWindowEnabled(hwnd: (crate::handle::Hwnd)) -> u32;
     fn MapDialogRect(hwnd: (crate::handle::Hwnd), rect: (crate::ptr::GuestPtr<nt_types::abi::Rect>)) -> u32;
     fn SetWindowTextW(hwnd: (crate::handle::Hwnd), text: (crate::ptr::GuestPtr<u16>)) -> u32;
-    fn SetTimer(hwnd: (crate::handle::Hwnd), id: Ptr, ms: u32, proc: Ptr) -> u64;
+    fn SetTimer(hwnd: (crate::handle::Hwnd), id: Ptr, ms: u32, proc: Ptr) -> Ptr as wide;
     fn KillTimer(hwnd: (crate::handle::Hwnd), id: Ptr) -> u32;
     fn GetSysColorBrush(index: i32) -> crate::handle::HBrush;
     fn GetSystemMenu(hwnd: (crate::handle::Hwnd), revert: u32) -> crate::handle::HMenu;
@@ -198,8 +198,8 @@ guest_common::imports! { "minwine_user32", raw_user32;
 // `Long` forms move a pointer (D1127).
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_user32", raw_user32_long;
-    fn GetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32) -> u64;
-    fn SetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32, value: u64) -> u64;
+    fn GetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32) -> SPtr as wide_s;
+    fn SetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32, value: u64) -> SPtr as wide_s;
 }
 
 #[cfg(target_arch = "x86")]

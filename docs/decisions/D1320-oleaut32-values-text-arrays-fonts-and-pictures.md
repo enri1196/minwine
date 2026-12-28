@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-26
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1489
 - **Superseded by:** —
 
 Package P15 of the broad API work (D1270) gives oleaut32 its conversions,

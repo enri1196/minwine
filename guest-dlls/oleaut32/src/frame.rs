@@ -24,7 +24,7 @@ use crate::base::{HEAP, Vector, append, place, push, text, with_nul};
 use crate::class;
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::late::{comctl32, user32};
-use crate::typelib::Key;
+use crate::system::Key;
 
 const fn page_iid(d1: u32) -> [u8; 16] {
     of(d1, 0xBAB4, 0x101A, [0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07])
@@ -139,7 +139,8 @@ impl Page {
         const CLSCTX_INPROC_SERVER: u32 = 1;
         let (mut id, mut iid) = (class, IID_IPROPERTYPAGE);
         let page = received(|out| {
-            object::check(k::CoCreateInstance(addr_of(&mut id), 0, CLSCTX_INPROC_SERVER, addr_of(&mut iid), out))
+            let (id, iid) = (GuestPtr::of(&mut id), GuestPtr::of(&mut iid));
+            object::check(k::CoCreateInstance(id, GuestPtr::null(), CLSCTX_INPROC_SERVER, iid, GuestPtr::new(out)))
         })?;
         guest_common::invoke!(page.addr(), IPropertyPage2Vtbl.set_page_site(&site.interface(0)))?;
         let mut p = Page { page, class, title: Vector::new_in(HEAP), size: Size::default(), active: false.into() };
@@ -194,7 +195,7 @@ impl Page {
         let id = com::guid::format(&self.class);
         let value = |sub: &str| -> Result<Option<Vector<u16>>, u32> {
             let key = class::joined(&[&class::text("CLSID\\")?, &id[..id.len() - 1], &class::text(sub)?])?;
-            Ok(Key::open(class::HKEY_CLASSES_ROOT, &key[..key.len() - 1]).and_then(|k| k.value()))
+            Ok(Key::open(crate::handle::HKey::CLASSES_ROOT, &key[..key.len() - 1]).and_then(|k| k.value()))
         };
         let folder = match value("\\HelpDir")? {
             Some(f) => f,

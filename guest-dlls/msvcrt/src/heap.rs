@@ -56,7 +56,7 @@ pub fn resize(block: u64, size: u64) -> u64 {
     RtlReAllocateHeap(heap(), 0, block, size.max(1))
 }
 
-/// The usable size of `block`, or `u64::MAX` if it is not a heap block.
+/// The usable size of `block`, or `usize::MAX` if it is not a heap block.
 pub fn size(block: u64) -> u64 {
     RtlSizeHeap(heap(), 0, block)
 }

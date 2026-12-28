@@ -63,11 +63,10 @@ use cng::status::*;
 use cng::{AlgorithmObject, ObjectHead, fips, random, tag};
 use guest_common::atomic::Atomic;
 use guest_common::field;
-use guest_common::sync::{NoStop, yield_now};
 use handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, Handle, HandleValue, Owned};
 use imports::{self as im, HeapBlock, SecretBlock};
 use nt_types::abi::{BuffPtr, IoStatusBlock, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
-use object::{numbered, tag_at};
+use object::{Held, KIND_BITS, numbered, second_word, tag_at};
 use ptr::{GuestPtr, GuestSlice, buffer};
 
 guest_common::dll_entry!();
@@ -135,18 +134,11 @@ fn units(s: GuestPtr<u16>) -> impl FnMut(usize) -> u16 {
 #[derive(Clone, Copy)]
 struct Algorithm {
     at: GuestPtr<AlgorithmObject>,
-    /// The object's second word, without [`Algorithm::HELD`].
+    /// The object's second word ([`object::second_word`]).
     word: u32,
 }
 
 impl Algorithm {
-    /// The second word's bits that say which algorithm it is.
-    const INDEX: u32 = 0x7F;
-    /// The bit of the second word that a thread sets while it changes or ends
-    /// the object. Taking it checks the object's number in the same step, so a
-    /// block that is something else by then is not written to.
-    const HELD: u32 = 0x80;
-
     /// The algorithm object `h` names: its tag is read first
     /// ([`object::tag_at`]); a wrong tag, or a block not where the heap puts
     /// objects, is `STATUS_INVALID_HANDLE`.
@@ -155,12 +147,12 @@ impl Algorithm {
         if tag_at(at.cast()) != tag::ALGORITHM || !h.wide().is_multiple_of(16) {
             return Err(INVALID_HANDLE);
         }
-        let o = Algorithm { at, word: second_word(at).load() & !Self::HELD };
+        let o = Algorithm { at, word: second_word(field!(at, AlgorithmObject.head)) };
         o.there().then_some(o).ok_or(INVALID_HANDLE)
     }
 
-    fn tag(self) -> GuestPtr<u32> {
-        field!(field!(self.at, AlgorithmObject.head), ObjectHead.tag)
+    fn head(self) -> GuestPtr<ObjectHead> {
+        field!(self.at, AlgorithmObject.head)
     }
 
     fn flags(self) -> GuestPtr<u32> {
@@ -185,30 +177,20 @@ impl Algorithm {
 
     /// Is the object still there, and not another one with its handle?
     fn there(self) -> bool {
-        second_word(self.at).load() & !Self::HELD == self.word && self.tag().load() == tag::ALGORITHM
+        object::is_there(self.head(), tag::ALGORITHM, self.word)
     }
 
     fn state(self) -> Result<State, u32> {
         let [flags, mode, message_block, effective_key] =
             [self.flags(), self.mode(), self.message_block(), self.effective_key()].map(GuestPtr::load);
-        let words = [self.word & Self::INDEX, flags, mode, message_block, effective_key];
+        let words = [self.word & KIND_BITS, flags, mode, message_block, effective_key];
         let state = pseudo::object_state(tag::ALGORITHM, words, self.curve().load());
         // The words are this object's if it is still there after they were read.
         state.filter(|_| self.there()).ok_or(INVALID_HANDLE)
     }
 
-    /// Set [`Self::HELD`], waiting while another thread has it set;
-    /// `STATUS_INVALID_HANDLE` once the object is gone.
-    fn hold(self) -> Result<NoStop, u32> {
-        while self.there() {
-            let held = NoStop::new();
-            if second_word(self.at).compare_exchange(self.word, self.word | Self::HELD) {
-                return Ok(held);
-            }
-            drop(held);
-            yield_now();
-        }
-        Err(INVALID_HANDLE)
+    fn hold(self) -> Result<Held, u32> {
+        Held::take(self.head(), tag::ALGORITHM, self.word)
     }
 
     /// Set what a property changes. An object that is gone by now has it for
@@ -224,25 +206,17 @@ impl Algorithm {
             Change::EffectiveKey(v) => self.effective_key().store(v),
             Change::Curve(c) => self.curve().store(c),
         }
-        second_word(self.at).store(self.word);
     }
 
     /// End the object, whose handle names nothing from here on; its block, or
-    /// `STATUS_INVALID_HANDLE` if another thread ended it first. It stays held,
-    /// so that none takes it any more.
+    /// `STATUS_INVALID_HANDLE` if another thread ended it first.
     fn close(self) -> Result<Option<SecretBlock>, u32> {
-        let _held = self.hold()?;
-        self.tag().store(0);
+        self.hold()?.end();
         Ok(SecretBlock::from_raw(self.at.addr(), size_of::<AlgorithmObject>() as u64))
     }
 }
 
-/// The second word of the algorithm object at `at`.
-fn second_word(at: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
-    field!(field!(at, AlgorithmObject.head), ObjectHead.word1)
-}
-
-const _: () = assert!(cng::tables::ALGS.len() <= Algorithm::INDEX as usize + 1);
+const _: () = assert!(cng::tables::ALGS.len() <= KIND_BITS as usize + 1);
 
 /// Any algorithm handle's state and the value its `ProviderHandle` answers.
 fn algorithm(h: HBcryptAlg) -> Result<(State, HBcryptAlg), u32> {
@@ -301,14 +275,14 @@ fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
     let Some(block) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
     let s = State::open(a, flags);
     let o = Algorithm { at: GuestPtr::new(block.addr()), word: numbered(s.alg as u32) };
-    second_word(o.at).store(o.word);
+    field!(o.head(), ObjectHead.word1).store(o.word);
     o.flags().store(s.flags);
     o.mode().store(s.mode);
     o.message_block().store(s.message_block);
     o.effective_key().store(s.effective_key);
     o.curve().store(s.curve);
     // The tag last: the object is a handle only once it is whole.
-    o.tag().store(tag::ALGORITHM);
+    field!(o.head(), ObjectHead.tag).store(tag::ALGORITHM);
     // The program's handle: BCryptCloseAlgorithmProvider takes it back.
     out.write(HBcryptAlg::from_wide(block.into_raw()));
     SUCCESS

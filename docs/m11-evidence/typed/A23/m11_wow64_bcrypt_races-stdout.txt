@@ -1,0 +1,31 @@
+check key.copy-of-longer yes
+check key.copy-of-other-kind yes
+check hash.copy-of-longer yes
+check key.derive-replaced yes
+  the handle was not given again
+check keypair.verify-replaced yes
+check keypair.export-replaced yes
+check hash.customize-both yes
+check hash.no-memory-under-lock yes
+check key.no-memory-under-lock yes
+check keypair.no-memory-under-lock yes
+check secret.no-memory-under-lock yes
+check keypair.sign-fault-rsa yes
+check keypair.sign-fault-ecdsa yes
+check keypair.decrypt-fault yes
+  exception 0xc0000005 status 0, 1 more
+check given.rsa-decrypted no
+check given.rsa-private yes
+  exception 0xc0000005 status 0, 1 more
+check given.derived no
+part secrets-given: exit code 0x1
+  exception 0 status 0, 0 more
+check given.kdf-key no
+check given.sp800-108 yes
+  exception 0 status 0, 0 more
+check given.pbkdf2 no
+part derived-given: exit code 0x1
+check given.chacha20 yes
+  exception 0xc0000005 in bcrypt.dll
+part after-destroy: exit code 0xc0000005
+done failures=3

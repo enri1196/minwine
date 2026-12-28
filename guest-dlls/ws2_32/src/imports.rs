@@ -6,7 +6,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn NtCreateEvent(
         handle: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, oa: Ptr, event_type: u32, initial: u8,
@@ -53,7 +53,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn TlsAlloc() -> u32;
     fn TlsFree(i: u32) -> u32;
-    fn TlsGetValue(i: u32) -> u64;
+    fn TlsGetValue(i: u32) -> Ptr as wide;
     fn TlsSetValue(i: u32, v: Ptr) -> u32;
     fn GetCurrentProcessId() -> u32;
     // D914: a thread of this DLL's own, and `WSAGetOverlappedResult`'s wait.
@@ -71,7 +71,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> (crate::handle::HModule);
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
     fn GetModuleHandleExW(
         flags: u32, name: (crate::ptr::GuestPtr<u16>), module: (crate::ptr::GuestPtr<crate::handle::HModule>),
     ) -> u32;

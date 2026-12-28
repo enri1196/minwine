@@ -7,12 +7,12 @@ guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
 }
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlUnwindEx(
         frame: Ptr, target: Ptr, record: (crate::ptr::GuestPtr<nt_types::abi::ExceptionRecord>), retval: Ptr,
         context: Ptr, history: Ptr,
-    ) -> u64;
+    ) -> ();
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
     fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();

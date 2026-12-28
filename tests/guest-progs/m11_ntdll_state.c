@@ -4,6 +4,9 @@
 // M11, D1426, self-checking (D49, oracle = no): the state of the process that
 // ntdll keeps (current directory, environment, parameters, heaps) when threads
 // change it at once, and when a pointer of the program's faults.
+//
+// With the argument `own`: what Windows itself does not pass (native run
+// 52263261089). It writes a variable's value while it holds the PEB's lock.
 #include "m11_ntdll_parts.h"
 
 typedef struct { USHORT Length, MaximumLength; WCHAR *Buffer; } STRING16;
@@ -311,7 +314,7 @@ int main(int argc, char **argv) {
         {"fault-expand", faults_expand, FALSE},
         {"fault-parameters", faults_parameters, FALSE},
         {"handler-directory", handler_directory, FALSE},
-        {"handler-query", handler_query, FALSE},
+        {"handler-query", handler_query, TRUE},
         {"heap-then-state", heap_then_state, FALSE},
         {"heaps-validate", validates_heaps, FALSE},
         {"heaps-many", many_heaps, FALSE},

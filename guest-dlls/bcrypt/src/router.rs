@@ -270,7 +270,7 @@ fn block_back(block: GuestPtr<u8>) -> Option<SecretBlock> {
         return None;
     }
     let n = im::RtlSizeHeap(guest_common::heap::process_heap(), 0, block.addr());
-    SecretBlock::from_raw(block.addr(), if n == u64::MAX { 0 } else { n })
+    SecretBlock::from_raw(block.addr(), if n == usize::MAX as u64 { 0 } else { n })
 }
 
 /// The provider's close of algorithm wrapper `at`, whose program handle is
@@ -994,11 +994,10 @@ pub fn pbkdf2(w: &W, password: GuestSlice<u8>, salt: GuestSlice<u8>, rounds: u64
         let _ = call(&hash, Op::DestroyHash, &args![own_handle(&hash)]);
         if st == SUCCESS { Ok(()) } else { Err(st) }
     });
-    if r.is_ok() {
-        out.copy_from(&buf);
-    }
-    cng::hash::wipe(&mut buf);
     drop(own);
+    if r.is_ok() {
+        ptr::write_secret(out.ptr(), buf);
+    }
     r.err().unwrap_or(SUCCESS)
 }
 

@@ -9,7 +9,7 @@ use guest_common::field;
 use guest_common::object::{self, Answer, OK, Object, Shared, code, received};
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, read_ptr, write_u32};
 use nt_types::abi::{DispParams, ExcepInfo, IDispatchVtbl, IErrorInfoVtbl, ITypeInfo2Vtbl, Variant};
-use nt_types::{Ptr, narrow, wide};
+use nt_types::{Ptr, wide};
 
 use super::args::Args;
 use super::info::{INVOKE_PUT, func_of};
@@ -18,8 +18,9 @@ use super::{Info, desc, record, there};
 use crate::base::{HEAP, Vector, push};
 use crate::convert::How;
 use crate::imports::{self as k, ProcessHeap};
+use crate::old::{ptr_value, record_info, set_vt, vt_of};
 use crate::safearray::{SafeArrayCreateVector, SafeArrayPutElement};
-use crate::variant::{Held, VariantChangeTypeEx, ptr_value, record_info, vt_of};
+use crate::variant::{Held, VariantChangeTypeEx};
 
 /// `DISPID_PROPERTYPUT`.
 const PROPERTYPUT: i32 = -3;
@@ -47,7 +48,7 @@ fn returned(t: u16, r: crate::ptr::Returned) -> Held {
             _ => r.value,
         },
     };
-    Held::raw(t, bits)
+    Held::bits(t, bits)
 }
 
 fn is_float(t: u16) -> bool {
@@ -112,14 +113,14 @@ pub extern "system" fn DispCallFunc(
             vt::EMPTY => Held::new(),
             vt::VARIANT => room,
             vt::DECIMAL => {
-                crate::variant::set_vt(room.addr(), vt::DECIMAL);
+                set_vt(room.addr(), vt::DECIMAL);
                 room
             }
             ty::HRESULT => returned(vt::ERROR, r),
             t => returned(t, r),
         };
         if out != 0 {
-            v.give(out);
+            v.give_to(out);
         }
         OK
     })())
@@ -250,7 +251,7 @@ impl Call {
 
     /// The program's VARIANT as the type that is wanted.
     fn convert(&mut self, want: &Real, arg: u64) -> Result<u64, u32> {
-        let mut v = Held::copy(arg)?;
+        let mut v = Held::copy_of(arg)?;
         let t = vt_of(v.addr());
         if want.array || t & vt::ARRAY != 0 || matches!(want.kind, Kind::Record(_)) {
             return if t == want.vartype() { Ok(self.keep(v)) } else { Err(hr::DISP_E_TYPEMISMATCH) };
@@ -265,7 +266,7 @@ impl Call {
                     0 => 0,
                     p => object::query(p, iid).map_err(|_| hr::DISP_E_TYPEMISMATCH)?.into_raw(),
                 };
-                Ok(self.keep(Held::raw(*to, p)))
+                Ok(self.keep(Held::bits(*to, p)))
             }
             Kind::Value(to) => {
                 let v = v.changed(&self.how, *to)?;
@@ -282,7 +283,7 @@ impl Call {
             Some(v) => v,
             None if want.kind.vartype() == vt::VARIANT && !want.array => Held::of(Val::Error(hr::DISP_E_PARAMNOTFOUND)),
             None => {
-                let zero = Held::raw(want.vartype() & !vt::BYREF, 0);
+                let zero = Held::bits(want.vartype() & !vt::BYREF, 0);
                 let at = self.keep(zero);
                 return if want.byref { self.args.word(0) } else { self.same(want, at) };
             }
@@ -302,7 +303,8 @@ fn left_out(v: u64) -> bool {
 fn raise(e: u32, exception: u64) -> Answer {
     if exception != 0 {
         let mut x = ExcepInfo { scode: e, ..Default::default() };
-        if let Ok(i) = received(|o| if k::GetErrorInfo(0, o) == hr::S_OK { OK } else { Err(hr::E_FAIL) }) {
+        if let Ok(i) = received(|o| if k::GetErrorInfo(0, GuestPtr::new(o)) == hr::S_OK { OK } else { Err(hr::E_FAIL) })
+        {
             let i = i.addr();
             // What one of them cannot say stays empty.
             let _ = guest_common::invoke!(i, IErrorInfoVtbl.get_source(addr_of(&mut x.source)));
@@ -365,14 +367,14 @@ fn arrange(p: &DispParams, shown: usize, most: Option<usize>, put: bool) -> Resu
 /// The arguments beyond the last parameter's place, as an array of VARIANTs.
 fn many(p: &DispParams, more: &[u32]) -> Result<Held, u32> {
     let array = SafeArrayCreateVector(vt::VARIANT, 0, more.len() as u32);
-    if array == 0 {
+    if array.is_null() {
         return Err(hr::E_OUTOFMEMORY);
     }
-    let held = Held::raw(vt::ARRAY | vt::VARIANT, array);
+    let held = Held::bits(vt::ARRAY | vt::VARIANT, array.addr());
     for (i, &at) in more.iter().enumerate() {
         let mut i = i as i32;
-        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize).addr();
-        object::check(SafeArrayPutElement(narrow(array), narrow(addr_of(&mut i)), narrow(from)))?;
+        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize);
+        object::check(SafeArrayPutElement(array, GuestPtr::of(&mut i), from.cast()))?;
     }
     Ok(held)
 }
@@ -486,7 +488,7 @@ fn perform(
             let want = Real { byref: false, ..want };
             if let (Kind::Record(r), false) = (&want.kind, want.array) {
                 let info = record::of(r).map_err(all)?;
-                room = Held::record(info.make().map_err(all)?, info.into_interface(0));
+                room = Held::record_of(info.make().map_err(all)?, info.into_interface(0));
             }
             call.args.word(Call::place(&want, room.addr())).map_err(all)?;
             answer = Some(want);
@@ -515,7 +517,7 @@ fn perform(
     }
 
     // An error object from before says nothing of this call.
-    k::SetErrorInfo(0, 0);
+    k::SetErrorInfo(0, GuestPtr::null());
     let r = call.args.call(method(this, c.slot * size_of::<Ptr>()), is_float(own));
     if is_status && r.value as u32 >> 31 != 0 {
         // What a function that fails leaves in its out parameters is nothing
@@ -529,13 +531,13 @@ fn perform(
         (Some(w), _) => {
             let t = w.vartype();
             if t != vt::VARIANT {
-                crate::variant::set_vt(room.addr(), t);
+                set_vt(room.addr(), t);
             }
             room
         }
         (None, Some(d)) if is_big(own) => {
             if d.vartype() == vt::DECIMAL {
-                crate::variant::set_vt(room.addr(), vt::DECIMAL);
+                set_vt(room.addr(), vt::DECIMAL);
             }
             room
         }
@@ -543,7 +545,7 @@ fn perform(
         (None, None) => room,
     };
     if result != 0 {
-        v.give(result);
+        v.give_to(result);
     }
     Ok(None)
 }
@@ -607,8 +609,8 @@ pub extern "system" fn DispGetParam(params: Ptr, position: u32, to: u16, out: Pt
             let i = ids.iter().position(|id| id as u32 == position);
             i.ok_or(hr::DISP_E_PARAMNOTFOUND)? as u32
         };
-        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize).addr();
-        let r = VariantChangeTypeEx(out, narrow(from), USER_LOCALE, 0, to);
+        let from = GuestPtr::<Variant>::new(wide(p.args)).add(at as usize);
+        let r = VariantChangeTypeEx(GuestPtr::new(wide(out)), from, USER_LOCALE, 0, to);
         if r == hr::DISP_E_TYPEMISMATCH && wrong != 0 {
             write_u32(wide(wrong), at);
         }

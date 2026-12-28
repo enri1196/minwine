@@ -37,7 +37,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         param: (crate::ptr::GuestPtr<core::ffi::c_void>), context: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<core::ffi::c_void>>),
     ) -> u32;
     fn RtlGetLastWin32Error() -> u32;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 

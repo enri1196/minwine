@@ -566,7 +566,7 @@ enum Local {
 
 fn heap_size(p: u64) -> Option<u64> {
     let n = imports::RtlSizeHeap(base::process_heap(), 0, p);
-    (n != u64::MAX).then_some(n)
+    (n != usize::MAX as u64).then_some(n)
 }
 
 fn classify(h: u64) -> Option<Local> {

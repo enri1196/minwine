@@ -3,7 +3,7 @@
 //! fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64; // raw-address: guest-common's process_heap! passes numbers
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide; // raw-address: guest-common's process_heap! passes numbers
     fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32; // raw-address: guest-common's process_heap! passes numbers
 }
 

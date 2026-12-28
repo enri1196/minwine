@@ -1,6 +1,7 @@
-# M11, D1424 and D1433: the checks of m11_bcrypt_races that Windows itself does not pass
-# (native runs 52177719874, 52259699542 and 52261011899): a call whose object is replaced meanwhile writes
-# nothing past the program's buffer and does nothing to the later object.
+# M11, D1424, D1433 and D1434: the checks of m11_bcrypt_races that Windows itself does not pass
+# (native runs 52177719874, 52259699542, 52261011899 and 52269941660): a call whose object is replaced meanwhile writes
+# nothing past the program's buffer and does nothing to the later object, nor to the buffer of a destroyed one;
+# and a bad output pointer leaves no plaintext and no derived key in the heap.
 # Self-checking, no golden.
 exe = m11_bcrypt_races.exe
 args = own

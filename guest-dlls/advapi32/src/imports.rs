@@ -8,7 +8,7 @@
 //! so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
     fn RtlLockHeap(heap: (crate::handle::HHeap)) -> u8;
     fn RtlUnlockHeap(heap: (crate::handle::HHeap)) -> u8;
@@ -139,9 +139,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
-    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
-    fn LocalFree(mem: Ptr) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
+    fn LocalAlloc(flags: u32, size: Ptr) -> Ptr as wide;
+    fn LocalFree(mem: Ptr) -> Ptr as wide;
     fn GetEnvironmentVariableW(name: (crate::ptr::GuestPtr<u16>), out: (crate::ptr::GuestPtr<u16>), size: u32) -> u32;
     fn WideCharToMultiByte(
         cp: u32, flags: u32, w: (crate::ptr::GuestPtr<u16>), wn: i32, out: (crate::ptr::GuestPtr<u8>), n: i32,

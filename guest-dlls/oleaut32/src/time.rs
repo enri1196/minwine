@@ -9,9 +9,8 @@ use com::hr;
 
 use guest_common::field;
 use guest_common::object::{Answer, OK, code};
-use guest_common::ptr::GuestPtr;
-use nt_types::Ptr;
-use nt_types::abi::{NumParse, SystemTime, Udate};
+use guest_common::ptr::{GuestPtr, read_bytes_into, write_bytes};
+use nt_types::abi::{NumParse, SystemTime, Udate, Variant};
 
 use crate::convert::flag::{CALENDAR_HIJRI, CALENDAR_THAI};
 use crate::imports::ProcessHeap;
@@ -49,61 +48,55 @@ fn system_time(u: &Parts) -> SystemTime {
     }
 }
 
-fn pack(u: &Parts, lcid: u32, flags: u32, out: Ptr) -> Answer {
-    let out = nt_types::wide(out);
-    if out == 0 {
+fn pack(u: &Parts, lcid: u32, flags: u32, out: GuestPtr<f64>) -> Answer {
+    if out.is_null() {
         return Err(hr::E_INVALIDARG);
     }
     let texts = Texts::new(lcid, flags)?;
-    GuestPtr::<f64>::new(out).write(date::pack(u, flags, |y| texts.century(y))?);
+    out.write(date::pack(u, flags, |y| texts.century(y))?);
     OK
 }
 
 /// `HRESULT VarDateFromUdateEx(UDATE *pudateIn, LCID lcid, ULONG dwFlags,
 /// DATE *pdateOut)`
-pub extern "system" fn VarDateFromUdateEx(from: Ptr, lcid: u32, flags: u32, out: Ptr) -> u32 {
-    let from = nt_types::wide(from);
-    code(if from == 0 {
+pub extern "system" fn VarDateFromUdateEx(from: GuestPtr<Udate>, lcid: u32, flags: u32, out: GuestPtr<f64>) -> u32 {
+    code(if from.is_null() {
         Err(hr::E_INVALIDARG)
     } else {
-        let u = GuestPtr::<Udate>::new(from).read();
+        let u = from.read();
         pack(&parts(&u.time, u.day_of_year), lcid, flags, out)
     })
 }
 
 /// `HRESULT VarDateFromUdate(UDATE *pudateIn, ULONG dwFlags, DATE
 /// *pdateOut)`: the same with the locale 0x0409 (Learn).
-pub extern "system" fn VarDateFromUdate(from: Ptr, flags: u32, out: Ptr) -> u32 {
+pub extern "system" fn VarDateFromUdate(from: GuestPtr<Udate>, flags: u32, out: GuestPtr<f64>) -> u32 {
     VarDateFromUdateEx(from, ENGLISH, flags, out)
 }
 
 /// `HRESULT VarUdateFromDate(DATE dateIn, ULONG dwFlags, UDATE *pudateOut)`:
 /// the Gregorian calendar only.
-pub extern "system" fn VarUdateFromDate(d: f64, flags: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
-    code(if out == 0 || flags & (CALENDAR_HIJRI | CALENDAR_THAI) != 0 {
+pub extern "system" fn VarUdateFromDate(d: f64, flags: u32, out: GuestPtr<Udate>) -> u32 {
+    code(if out.is_null() || flags & (CALENDAR_HIJRI | CALENDAR_THAI) != 0 {
         Err(hr::E_INVALIDARG)
     } else {
         date::unpack(d, flags).and_then(|u| {
-            GuestPtr::<Udate>::new(out).write(Udate { time: system_time(&u), day_of_year: u.day_of_year });
+            out.write(Udate { time: system_time(&u), day_of_year: u.day_of_year });
             OK
         })
     })
 }
 
 /// `INT SystemTimeToVariantTime(LPSYSTEMTIME lpSystemTime, DOUBLE *pvtime)`
-pub extern "system" fn SystemTimeToVariantTime(from: Ptr, out: Ptr) -> i32 {
-    let from = nt_types::wide(from);
-    let done = from != 0 && pack(&parts(&GuestPtr::<SystemTime>::new(from).read(), 0), ENGLISH, 0, out).is_ok();
-    done.into()
+pub extern "system" fn SystemTimeToVariantTime(from: GuestPtr<SystemTime>, out: GuestPtr<f64>) -> i32 {
+    (!from.is_null() && pack(&parts(&from.read(), 0), ENGLISH, 0, out).is_ok()).into()
 }
 
 /// `INT VariantTimeToSystemTime(DOUBLE vtime, LPSYSTEMTIME lpSystemTime)`
-pub extern "system" fn VariantTimeToSystemTime(d: f64, out: Ptr) -> i32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn VariantTimeToSystemTime(d: f64, out: GuestPtr<SystemTime>) -> i32 {
     match date::unpack(d, 0) {
-        Ok(u) if out != 0 => {
-            GuestPtr::<SystemTime>::new(out).write(system_time(&u));
+        Ok(u) if !out.is_null() => {
+            out.write(system_time(&u));
             1
         }
         _ => 0,
@@ -112,19 +105,18 @@ pub extern "system" fn VariantTimeToSystemTime(d: f64, out: Ptr) -> i32 {
 
 /// `INT DosDateTimeToVariantTime(USHORT wDosDate, USHORT wDosTime, DOUBLE
 /// *pvtime)`
-pub extern "system" fn DosDateTimeToVariantTime(day: u32, time: u32, out: Ptr) -> i32 {
+pub extern "system" fn DosDateTimeToVariantTime(day: u32, time: u32, out: GuestPtr<f64>) -> i32 {
     let u = date::from_dos(day as u16, time as u16);
     (u.year <= date::DOS_LAST_YEAR && pack(&u, ENGLISH, 0, out).is_ok()).into()
 }
 
 /// `INT VariantTimeToDosDateTime(DOUBLE vtime, USHORT *pwDosDate, USHORT
 /// *pwDosTime)`
-pub extern "system" fn VariantTimeToDosDateTime(d: f64, day: Ptr, time: Ptr) -> i32 {
-    let (day, time) = (nt_types::wide(day), nt_types::wide(time));
+pub extern "system" fn VariantTimeToDosDateTime(d: f64, day: GuestPtr<u16>, time: GuestPtr<u16>) -> i32 {
     match date::unpack(d, 0).ok().and_then(|u| date::to_dos(&u)) {
-        Some((d, t)) if day != 0 && time != 0 => {
-            GuestPtr::<u16>::new(day).write(d);
-            GuestPtr::<u16>::new(time).write(t);
+        Some((d, t)) if !day.is_null() && !time.is_null() => {
+            day.write(d);
+            time.write(t);
             1
         }
         _ => 0,
@@ -136,15 +128,18 @@ pub extern "system" fn VariantTimeToDosDateTime(d: f64, day: Ptr, time: Ptr) -> 
 /// the call and their number after it. The syntax allowed is that of `dwFlags`
 /// and of `dwInFlags`, which Learn's two pages each call the input flags; that
 /// they add up is inferred.
-pub extern "system" fn VarParseNumFromStr(s: Ptr, lcid: u32, flags: u32, parsed: Ptr, digits: Ptr) -> u32 {
-    let (s, parsed, digits) = (nt_types::wide(s), nt_types::wide(parsed), nt_types::wide(digits));
-    let f = || -> Answer {
-        if s == 0 || parsed == 0 || digits == 0 {
+pub extern "system" fn VarParseNumFromStr(
+    text: GuestPtr<u16>,
+    lcid: u32,
+    flags: u32,
+    parsed: GuestPtr<NumParse>,
+    digits: GuestPtr<u8>,
+) -> u32 {
+    code((|| {
+        if text.is_null() || parsed.is_null() || digits.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         let texts = Texts::new(lcid, flags)?;
-        let (text, parsed, out) =
-            (GuestPtr::<u16>::new(s), GuestPtr::<NumParse>::new(parsed), GuestPtr::<u8>::new(digits));
         let length = (0..).take_while(|&i| text.add(i).read() != 0).count();
         let room = usize::try_from(field!(parsed, NumParse.digits).read()).unwrap_or(0).min(length);
         let mut own = Vec::new_in(ProcessHeap::new());
@@ -153,9 +148,7 @@ pub extern "system" fn VarParseNumFromStr(s: Ptr, lcid: u32, flags: u32, parsed:
         let given = field!(parsed, NumParse.in_flags).read();
         let syntax = (flags | given) & number::flag::STD;
         let (p, r) = number::parse(|i| text.add(i).read(), syntax, &texts, &mut own);
-        for (i, &d) in own.iter().take(p.digits).enumerate() {
-            out.add(i).write(d);
-        }
+        write_bytes(digits, &own[..p.digits.min(room)]);
         parsed.write(NumParse {
             digits: p.digits as i32,
             in_flags: given,
@@ -165,8 +158,7 @@ pub extern "system" fn VarParseNumFromStr(s: Ptr, lcid: u32, flags: u32, parsed:
             power: p.power,
         });
         r.and(OK)
-    };
-    code(f())
+    })())
 }
 
 /// The digits looked at, more than any type has: the rest only count.
@@ -174,22 +166,24 @@ const LOOKED_AT: usize = 64;
 
 /// `HRESULT VarNumFromParseNum(NUMPARSE *pnumprs, BYTE *rgbDig, ULONG
 /// dwVtBits, VARIANT *pvar)`
-pub extern "system" fn VarNumFromParseNum(parsed: Ptr, digits: Ptr, types: u32, out: Ptr) -> u32 {
-    let (parsed, digits, out) = (nt_types::wide(parsed), nt_types::wide(digits), nt_types::wide(out));
-    let f = || -> Answer {
-        if parsed == 0 || digits == 0 || out == 0 {
+pub extern "system" fn VarNumFromParseNum(
+    parsed: GuestPtr<NumParse>,
+    digits: GuestPtr<u8>,
+    types: u32,
+    out: GuestPtr<Variant>,
+) -> u32 {
+    code((|| {
+        if parsed.is_null() || digits.is_null() || out.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let p = GuestPtr::<NumParse>::new(parsed).read();
+        let p = parsed.read();
         let count = usize::try_from(p.digits).map_err(|_| hr::E_INVALIDARG)?;
         if count > LOOKED_AT && p.base_shift != 0 {
             return Err(hr::DISP_E_OVERFLOW);
         }
         let mut own = [0u8; LOOKED_AT];
         let taken = count.min(LOOKED_AT);
-        for (i, d) in own[..taken].iter_mut().enumerate() {
-            *d = GuestPtr::<u8>::new(digits).add(i).read();
-        }
+        read_bytes_into(digits, &mut own[..taken]);
         let p = Parsed {
             digits: taken,
             out: p.out_flags,
@@ -199,8 +193,7 @@ pub extern "system" fn VarNumFromParseNum(parsed: Ptr, digits: Ptr, types: u32, 
         };
         Held::of(number::value(&p, &own, types)?).give(out);
         OK
-    };
-    code(f())
+    })())
 }
 
 guest_common::own_entry! {

@@ -7,7 +7,7 @@
 //! [MS-VBAL] 5.6.9.3 to 5.6.9.8. The language has no VT_I1, VT_UI2, VT_UI4,
 //! VT_UI8, VT_INT and VT_UINT. Windows refuses them with DISP_E_BADVARTYPE in
 //! `+`, `-`, `*`, `/`, `Abs`, `Fix`, `Int` and the comparison, which takes
-//! VT_INT only, and has the bits of a VT_I4 of each in the others
+//! VT_INT only, and on the left only (run D22, 52270444598), and has the bits of a VT_I4 of each in the others
 //! (`m11_b_p15_arith_own` in run r2, 52106714478).
 //!
 //! A string is not here: the caller passes the number it holds, a double.
@@ -461,11 +461,11 @@ pub fn round_cy(c: i64, places: u32) -> Result<i64, u32> {
 
 /// The order of two values, `None` with a NULL. No string is among them.
 pub fn compare(l: Val, r: Val) -> Result<Option<Ordering>, u32> {
-    let known = |v| match v {
-        Val::Int(x, vt::INT) => Ok(Val::Int(x, vt::I4)),
-        v => native(v),
+    let l = match l {
+        Val::Int(x, vt::INT) => Val::Int(x, vt::I4),
+        l => native(l)?,
     };
-    let (l, r) = (known(l)?, known(r)?);
+    let r = native(r)?;
     if let (Val::Error(a), Val::Error(b)) = (l, r) {
         return Ok(Some(a.cmp(&b)));
     }

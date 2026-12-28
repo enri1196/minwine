@@ -2,7 +2,7 @@
 //! import libraries guest-build generates from their `exports.def`.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetCommandLineW() -> u64;
+    fn GetCommandLineW() -> Ptr as wide;
     fn GetFileAttributesW(name: Ptr) -> u32;
     fn ExitProcess(exit_code: u32) -> ();
 }

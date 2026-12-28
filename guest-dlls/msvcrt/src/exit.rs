@@ -70,7 +70,7 @@ fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
     }
     let used = end - begin;
     let capacity = heap::size(begin);
-    if capacity == u64::MAX {
+    if capacity == usize::MAX as u64 {
         return 0;
     }
     let (begin, end) = if capacity < used + PTR_BYTES {
