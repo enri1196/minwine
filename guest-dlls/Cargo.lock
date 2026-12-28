@@ -841,6 +841,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "guest-slots"
+version = "0.0.1"
+dependencies = [
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "heap-core"
 version = "0.0.1"
 
@@ -993,6 +1001,7 @@ dependencies = [
  "crt",
  "guest-build",
  "guest-common",
+ "guest-slots",
  "nt-types",
  "pe-core",
  "rtl",
@@ -1005,6 +1014,7 @@ dependencies = [
  "crt",
  "guest-build",
  "guest-common",
+ "guest-slots",
  "manifest",
  "nt-types",
  "pe-core",

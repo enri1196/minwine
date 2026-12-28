@@ -1,0 +1,20 @@
+[package]
+name = "guest-slots"
+description = "What a DLL keeps for the program between calls, behind handles that are numbers and name nothing once they are closed (D1443)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# no_std, linked into the two cdylibs: the std test harness cannot link it.
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[lints]
+workspace = true
