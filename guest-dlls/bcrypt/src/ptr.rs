@@ -21,12 +21,8 @@ use alloc::vec::Vec;
 #[cfg(target_arch = "x86")]
 use cng::status::INVALID_PARAMETER;
 use cng::status::NO_MEMORY;
-#[cfg(not(target_arch = "x86"))]
-use core::ffi::c_void;
-use guest_common::field;
 #[cfg(target_arch = "x86")]
 use nt_types::Ptr;
-use nt_types::abi::ExceptionRecord;
 
 use crate::handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, HProvider, HandleValue};
 
@@ -221,157 +217,9 @@ impl Answer {
 
 // ------------------------------------------------------------ what a call owns
 
-/// The functions of a [`Kept`], its first field: what the stub calls, and what
-/// the handler of the stub's frame does.
-#[repr(C)]
-struct Frame {
-    run: extern "system" fn(GuestPtr<Frame>),
-    give_up: extern "system" fn(GuestPtr<Frame>),
-}
-
-/// A call of [`keeping`]'s: a local of its own.
-#[repr(C)]
-struct Kept<S, R, F> {
-    frame: Frame,
-    owned: Option<S>,
-    body: Option<F>,
-    result: Option<R>,
-}
-
-impl<S, R, F: FnOnce(&mut S) -> R> Kept<S, R, F> {
-    fn view(at: GuestPtr<Frame>) -> *mut Self {
-        at.addr() as *mut Self // raw-address: a local of ours, not the program's
-    }
-
-    extern "system" fn run(at: GuestPtr<Frame>) {
-        // SAFETY: `at` is the `kept` of the `keeping` that made this function's
-        // address, which nothing else uses until this returns.
-        let kept = unsafe { &mut *Self::view(at) };
-        if let (Some(owned), Some(body)) = (&mut kept.owned, kept.body.take()) {
-            kept.result = Some(body(owned));
-        }
-    }
-
-    /// Drop what the abandoned call owned.
-    extern "system" fn give_up(at: GuestPtr<Frame>) {
-        // SAFETY: as above, and `keeping`'s frame is above the stub's and not
-        // unwound yet; `run`, which had a reference to `owned`, is gone.
-        drop(unsafe { (*Self::view(at)).owned.take() });
-    }
-}
-
-/// `body`, during which the call owns `owned`, and `owned` again after it.
-///
-/// If `body` faults at the program's memory, the exception is the program's to
-/// handle, as on Windows. A program that repairs the memory and goes on is not
-/// disturbed. One that does not abandons the frames of the call, whose owners
-/// Rust does not drop then; `owned` is dropped, as by C's `__finally` (D1434,
-/// D1435). So everything that a call has in the heap while it uses the program's
-/// memory is in the `owned` of a `keeping`.
-///
-/// `body` may change the bytes that `owned` has, not which memory it has: the
-/// compiler does not know that a fault ends `body`, and may store that later.
-pub fn keeping<S, R, F: FnOnce(&mut S) -> R>(owned: S, body: F) -> (S, R) {
-    let frame = Frame { run: Kept::<S, R, F>::run, give_up: Kept::<S, R, F>::give_up };
-    let mut kept = Kept { frame, owned: Some(owned), body: Some(body), result: None };
-    let at = GuestPtr::of(&mut kept).cast::<Frame>();
-    #[cfg(all(windows, not(target_arch = "x86")))]
-    // SAFETY: the stub calls `run` with `at`, which outlives the call, and returns
-    // normally or is unwound with this function's frame.
-    unsafe {
-        minwine_bcrypt_keeping(at);
-    }
-    #[cfg(all(windows, target_arch = "x86"))]
-    {
-        // `unwound` never ends the call, so there is no `Err`.
-        let _ = guarded_call32(unwound, Kept::<S, R, F>::run as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: `guarded_call32` has numbers
-    }
-    #[cfg(not(windows))]
-    (kept.frame.run)(at);
-    match (kept.owned, kept.result) {
-        (Some(owned), Some(result)) => (owned, result),
-        _ => guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR),
-    }
-}
-
-#[cfg(all(windows, not(target_arch = "x86")))]
-core::arch::global_asm!(
-    r#"
-    .text
-
-    // void minwine_bcrypt_keeping(Frame *at): at->run(at) under a frame whose
-    // handler runs when the frame is unwound, and finds `at` in it (StubFrame).
-    .globl minwine_bcrypt_keeping
-    .def minwine_bcrypt_keeping; .scl 2; .type 32; .endef
-    .p2align 4
-minwine_bcrypt_keeping:
-    .seh_proc minwine_bcrypt_keeping
-    .seh_handler {unwound}, @unwind
-    sub rsp, 0x38
-    .seh_stackalloc 0x38
-    .seh_endprologue
-    mov [rsp + 0x20], rcx
-    call [rcx + {run}]
-    nop
-    add rsp, 0x38
-    ret
-    .seh_endproc
-"#,
-    unwound = sym unwound,
-    run = const core::mem::offset_of!(Frame, run),
-);
-
-#[cfg(all(windows, not(target_arch = "x86")))]
-unsafe extern "system" {
-    fn minwine_bcrypt_keeping(at: GuestPtr<Frame>);
-}
-
-/// What the stub's frame has above RSP.
-#[cfg(not(target_arch = "x86"))]
-#[repr(C)]
-struct StubFrame {
-    /// The callee's home space.
-    _home: [u64; 4],
-    /// The stub's argument.
-    at: GuestPtr<Frame>,
-}
-#[cfg(not(target_arch = "x86"))]
-const _: () = assert!(core::mem::offset_of!(StubFrame, at) == 0x20);
-
-/// The exception handler of [`keeping`]'s frame.
-#[cfg(not(target_arch = "x86"))]
-extern "system" fn unwound(
-    record: GuestPtr<ExceptionRecord>,
-    frame: GuestPtr<StubFrame>,
-    _context: GuestPtr<c_void>,
-    _dispatcher: GuestPtr<c_void>,
-) -> u32 {
-    give_up(record, || field!(frame, StubFrame.at).read())
-}
-
-/// The exception handler of [`keeping`]'s frame, as `Handler32` has it.
-#[cfg(target_arch = "x86")]
-extern "system" fn unwound(
-    record: Ptr,      // raw-address: `Handler32` has numbers
-    frame: Ptr,       // raw-address: as above
-    _context: Ptr,    // raw-address: as above
-    _dispatcher: Ptr, // raw-address: as above
-) -> u32 {
-    let record = GuestPtr::new(nt_types::wide(record)); // raw-address: as above
-    give_up(record, || GuestPtr::new(nt_types::wide(guarded_arg32(nt_types::wide(frame), 0)))) // raw-address: as above
-}
-
-/// Once the frame is given up, what its call owned is too.
-fn give_up(record: GuestPtr<ExceptionRecord>, call: impl FnOnce() -> GuestPtr<Frame>) -> u32 {
-    if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
-        let at = call();
-        // SAFETY: the stub's frame has the address of `keeping`'s `kept`, whose
-        // frame is above it and not unwound yet, and which begins with a `Frame`.
-        let give_up = unsafe { (*(at.addr() as *const Frame)).give_up }; // raw-address: a local of ours, not the program's
-        give_up(at);
-    }
-    nt_types::abi::disposition::CONTINUE_SEARCH
-}
+// Everything that a call has in the heap while it uses the program's memory is in the
+// `owned` of a `keeping` (D1434, D1435); `give` and `give_by` give out a new handle.
+guest_common::keeping!();
 
 /// What `each` makes of every one of `from`, in their order. Those that are made
 /// are the call's while the next one is.
@@ -401,27 +249,6 @@ pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
         probe_write(GuestSlice::new(dst, secret.len()));
         write_bytes(dst, secret);
     });
-}
-
-/// Give the program the new handle `h` at `out`. `end` ends what it names, if
-/// the program does not get it because `out` is bad.
-pub fn give<H: Pod>(out: GuestPtr<H>, h: H, end: impl FnOnce()) {
-    give_by(|| out.write(h), end);
-}
-
-/// [`give`] of a handle that takes more than one write: the last one gives it.
-pub fn give_by(write: impl FnOnce(), end: impl FnOnce()) {
-    /// What the program has no handle of.
-    struct Unclaimed<F: FnOnce()>(Option<F>);
-    impl<F: FnOnce()> Drop for Unclaimed<F> {
-        fn drop(&mut self) {
-            if let Some(end) = self.0.take() {
-                end();
-            }
-        }
-    }
-    let (mut unclaimed, ()) = keeping(Unclaimed(Some(end)), |_| write());
-    unclaimed.0 = None;
 }
 
 /// The bytes of the program's output buffer at `output`, handed to `f`,
