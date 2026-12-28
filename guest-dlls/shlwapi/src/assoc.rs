@@ -53,14 +53,10 @@ fn open(root: HKey, path: &[Part]) -> Answer<Option<RegKey>> {
     Ok(RegKey::opened(|out| k::RegOpenKeyExW(root, path.ptr(), 0, KEY_READ, out)).ok())
 }
 
-/// The class `prefix` and `name`: of the machine alone with its flag.
-/// `ASSOCF_NOUSERSETTINGS` leaves the user's classes in (run C43).
-fn class(flags: u32, prefix: &str, name: &[u16]) -> Answer<Option<RegKey>> {
-    if flags & assoc::ASSOCF_PER_MACHINE_ONLY == 0 {
-        open(HKey::CLASSES_ROOT, &[Ascii(prefix), Units(name)])
-    } else {
-        open(HKey::LOCAL_MACHINE, &[Ascii("Software\\Classes\\"), Ascii(prefix), Units(name)])
-    }
+/// The class `prefix` and `name`. `ASSOCF_NOUSERSETTINGS` and `ASSOCF_PER_MACHINE_ONLY` leave the
+/// user's classes in (runs C43 and C46).
+fn class(prefix: &str, name: &[u16]) -> Answer<Option<RegKey>> {
+    open(HKey::CLASSES_ROOT, &[Ascii(prefix), Units(name)])
 }
 
 /// The program's own key with all the rights it can have, which it closes.
@@ -158,6 +154,14 @@ fn verb(key: HKey, extra: Option<&Text>) -> Answer<Option<Text>> {
     Ok(Some(first).filter(|name| !name.is_empty()))
 }
 
+/// A value of `sub` below the key's verb.
+fn verb_value(key: HKey, extra: Option<&Text>, sub: &str, name: &str) -> Answer<Option<Text>> {
+    match verb(key, extra)? {
+        Some(verb) => filled(key, &[Ascii("shell\\"), Units(verb.units()), Ascii(sub)], name),
+        None => Ok(None),
+    }
+}
+
 // ---------------------------------------------------------- the programs
 
 /// The file that starts as `name`: as `SearchPath` finds it, an `.exe` without an
@@ -217,9 +221,9 @@ fn version_text(program: &Text, what: &str) -> Answer<Option<Text>> {
 
 /// Learn, "Application Registration": `FriendlyAppName`, else the version information's
 /// `FileDescription`, else the file's name.
-fn app_name(flags: u32, program: &Text) -> Answer<Text> {
+fn app_name(program: &Text) -> Answer<Text> {
     let file = assoc::file_name(program.units());
-    if let Some(key) = class(flags, "Applications\\", file)?
+    if let Some(key) = class("Applications\\", file)?
         && let Some(name) = filled(key.get(), &[], "FriendlyAppName")?
     {
         return direct(name);
@@ -260,7 +264,7 @@ struct Found {
     ext: Option<RegKey>,
     /// The class that the extension's key names.
     named: Option<Text>,
-    /// The key of the class; an extension's own when it names none.
+    /// The key of the class.
     class: Option<RegKey>,
 }
 
@@ -277,19 +281,19 @@ impl Found {
                 found.name = joined(&[Units(ext)])?;
                 // The dot alone has no key.
                 if ext.len() > 1 {
-                    found.ext = class(flags, "", ext)?;
+                    found.ext = class("", ext)?;
                 }
                 if let Some(ext) = &found.ext {
                     found.named = filled(ext.get(), &[], "")?;
                 }
                 if let Some(progid) = &found.named {
-                    found.class = class(flags, "", progid.units())?;
+                    found.class = class("", progid.units())?;
                 }
             }
             Named::Clsid(id) => {
                 found.kind = Kind::Clsid;
                 found.name = joined(&[Units(id)])?;
-                found.class = class(flags, "CLSID\\", id)?;
+                found.class = class("CLSID\\", id)?;
             }
             Named::Executable(file) => {
                 found.kind = Kind::Executable;
@@ -297,12 +301,12 @@ impl Found {
                 let end = if file.contains(&u16::from(b'.')) { "" } else { ".exe" };
                 if !file.is_empty() {
                     let file = joined(&[Units(file), Ascii(end)])?;
-                    found.class = class(flags, "Applications\\", file.units())?;
+                    found.class = class("Applications\\", file.units())?;
                 }
             }
             Named::Class(name) => {
                 found.name = joined(&[Units(name)])?;
-                found.class = class(flags, "", name)?;
+                found.class = class("", name)?;
             }
         }
         Ok(found)
@@ -317,8 +321,8 @@ impl Found {
     }
 
     /// What the first key with an answer gives. After the class come the keys for files of
-    /// a kind: those of the extension and of its perceived type, `Unknown` when no class is
-    /// named, and `*` (`Folder` with its flag). That the perceived type's comes third is
+    /// a kind: those of the extension and of its perceived type, `Unknown` when there is
+    /// no class, and `*` (`Folder` with its flag). That the perceived type's comes third is
     /// inferred from Learn. `BaseClass` is not followed (run C45).
     fn first<T>(&self, mut ask: impl FnMut(HKey) -> Answer<Option<T>>) -> Answer<T> {
         let is_file = self.kind == Kind::Extension;
@@ -329,7 +333,7 @@ impl Found {
         {
             return Ok(answer);
         }
-        let mut below = |prefix: &str, name: &[u16]| match class(self.flags, prefix, name)? {
+        let mut below = |prefix: &str, name: &[u16]| match class(prefix, name)? {
             Some(key) => ask(key.get()),
             None => Ok(None),
         };
@@ -349,7 +353,7 @@ impl Found {
             }
         }
         let has = |flag: u32| self.flags & flag != 0;
-        let unknown = is_file && self.named.is_none() && !has(assoc::ASSOCF_INIT_IGNOREUNKNOWN);
+        let unknown = is_file && self.class.is_none() && !has(assoc::ASSOCF_INIT_IGNOREUNKNOWN);
         let rest = [
             (unknown, "Unknown"),
             (has(assoc::ASSOCF_INIT_DEFAULTTOFOLDER), "Folder"),
@@ -365,10 +369,15 @@ impl Found {
 
     /// A value of `sub` below the verb.
     fn of_verb(&self, extra: Option<&Text>, sub: &str, name: &str) -> Answer<Text> {
-        self.first(|key| match verb(key, extra)? {
-            Some(verb) => filled(key, &[Ascii("shell\\"), Units(verb.units()), Ascii(sub)], name),
-            None => Ok(None),
-        })
+        self.first(|key| verb_value(key, extra, sub, name))
+    }
+
+    /// What a query answers for a value that no key has.
+    fn missing(&self) -> u32 {
+        match (self.kind, &self.class) {
+            (Kind::Class | Kind::Key, Some(_)) => assoc::NO_FILE,
+            _ => assoc::NO_ASSOCIATION,
+        }
     }
 
     /// The program that the verb starts, a file that is there. With `as_it_is` a name in
@@ -391,9 +400,7 @@ impl Found {
         if self.kind != Kind::Executable {
             // That it comes before a program that is not there is inferred.
             return match or_error(self.of_verb(extra, "", "FriendlyAppName"), assoc::NO_ASSOCIATION) {
-                Err(assoc::NO_ASSOCIATION) => {
-                    app_name(self.flags, &or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?)
-                }
+                Err(assoc::NO_ASSOCIATION) => app_name(&or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?),
                 name => direct(name?),
             };
         }
@@ -402,12 +409,13 @@ impl Found {
             Err(_) if k::GetFileAttributesW(self.name.ptr()) == crate::paths::INVALID_FILE_ATTRIBUTES => {
                 Err(assoc::NOT_FOUND)
             }
-            Err(_) => app_name(self.flags, &self.name),
-            Ok(program) => app_name(self.flags, &program),
+            Err(_) => app_name(&self.name),
+            Ok(program) => app_name(&program),
         }
     }
 
-    /// `ASSOCSTR_FRIENDLYDOCNAME`: the class's name, or `EXT File` for an extension.
+    /// `ASSOCSTR_FRIENDLYDOCNAME`: the class's name, or for an extension the class that it
+    /// names and that is not there, or `EXT File`.
     fn doc_name(&self) -> Answer<Text> {
         if matches!(self.kind, Kind::Clsid | Kind::Executable) {
             return Err(assoc::NO_ASSOCIATION);
@@ -421,7 +429,10 @@ impl Found {
             }
         }
         if self.kind != Kind::Extension {
-            return Err(assoc::NO_FILE);
+            return Err(self.missing());
+        }
+        if let (None, Some(lost)) = (&self.class, &self.named) {
+            return Ok(joined(&[Units(lost.units())])?);
         }
         let mut name = Text::of(self.name.units().iter().skip(1).map(|&c| letter(c, Case::Upper)))?;
         name.push(" File".encode_utf16())?;
@@ -431,16 +442,16 @@ impl Found {
     /// `ASSOCSTR_PROGID`.
     fn class_name(&self) -> Answer<Text> {
         let own = match (self.kind, &self.class) {
-            (Kind::Extension, _) => match &self.named {
-                Some(name) => Some(joined(&[Units(name.units())])?),
-                None if self.flags & assoc::ASSOCF_INIT_IGNOREUNKNOWN == 0 => Some(joined(&[Ascii("Unknown")])?),
-                None => None,
+            (Kind::Extension, class) => match &self.named {
+                Some(name) if class.is_some() => Some(joined(&[Units(name.units())])?),
+                _ if self.flags & assoc::ASSOCF_INIT_IGNOREUNKNOWN == 0 => Some(joined(&[Ascii("Unknown")])?),
+                _ => None,
             },
             (Kind::Class, Some(_)) => Some(joined(&[Units(self.name.units())])?),
             (Kind::Clsid, Some(key)) => filled(key.get(), &[Ascii("ProgID")], "")?,
             _ => None,
         };
-        own.ok_or(assoc::NO_ASSOCIATION)
+        own.ok_or(self.missing())
     }
 
     /// The string at `place`.
@@ -461,13 +472,25 @@ impl Found {
             Place::Value(name) | Place::Verbless(name) => self.first(|key| filled(key, &[], name)),
             Place::Tip(name) => match self.first(|key| filled(key, &[], name)) {
                 Err(assoc::NO_ASSOCIATION) if is_file => Ok(joined(&[Ascii(assoc::TIP)])?),
+                Err(assoc::NO_ASSOCIATION) => Err(self.missing()),
                 tip => tip,
             },
             Place::OfExtension(name) => {
                 let value = self.ext.as_ref().map(|key| filled(key.get(), &[], name)).transpose()?.flatten();
-                value.ok_or(if self.kind == Kind::Class { assoc::NO_FILE } else { assoc::NO_ASSOCIATION })
+                value.ok_or(self.missing())
             }
-            Place::Subkey(sub) => self.first(|key| filled(key, &[Ascii(sub)], "")),
+            Place::DefaultIcon => match self.first(|key| filled(key, &[Ascii("DefaultIcon")], "")) {
+                Err(assoc::NO_ASSOCIATION) => {
+                    let program = or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?;
+                    // That a registered program's own icon is asked for is inferred: one
+                    // without has none (run C45).
+                    match class("Applications\\", assoc::file_name(program.units()))? {
+                        Some(key) => filled(key.get(), &[Ascii("DefaultIcon")], "")?.ok_or(assoc::NO_ASSOCIATION),
+                        None => Ok(program),
+                    }
+                }
+                own => own,
+            },
             Place::ExtraSubkey(sub) => {
                 let extra = extra.filter(|extra| !extra.is_empty()).ok_or(assoc::NO_ASSOCIATION)?;
                 self.first(|key| filled(key, &[Ascii(sub), Ascii("\\"), Units(extra.units())], ""))
@@ -484,17 +507,29 @@ impl Found {
                 own => own,
             },
             Place::DdeTopic => match self.of_verb(extra, "\\ddeexec\\topic", "") {
-                Err(assoc::NO_ASSOCIATION) => Ok(joined(&[Ascii("System")])?),
+                Err(assoc::NO_ASSOCIATION) => {
+                    // It takes a command. A file of no class has the one of `Unknown`, which a
+                    // prefix need not have.
+                    if !is_file || self.class.is_some() || extra.is_some() {
+                        self.of_verb(extra, "\\command", "")?;
+                    }
+                    Ok(joined(&[Ascii("System")])?)
+                }
                 own => own,
             },
-            Place::Protocol => match (self.kind, &self.class, &self.ext) {
-                (Kind::Extension, _, None) => Ok(joined(&[Ascii("*:")])?),
-                (Kind::Extension, ..) => Ok(joined(&[Ascii("file:")])?),
-                (Kind::Class, Some(key), _) => Ok(match value(key.get(), &[], "URL Protocol")? {
-                    Some(_) => joined(&[Units(self.name.units()), Ascii(":")])?,
-                    // Inferred, as for a file of the class.
-                    None => joined(&[Ascii("file:")])?,
-                }),
+            Place::Protocol => match (self.kind, &self.class) {
+                (Kind::Extension, class) => {
+                    let own = match (class, &self.ext) {
+                        (None, Some(ext)) => verb_value(ext.get(), extra, "\\command", "")?.is_some(),
+                        (class, _) => class.is_some(),
+                    };
+                    Ok(joined(&[Ascii(if own { "file:" } else { "*:" })])?)
+                }
+                (Kind::Class, Some(key)) => {
+                    self.of_verb(extra, "\\command", "")?;
+                    value(key.get(), &[], "URL Protocol")?.ok_or(assoc::NO_FILE)?;
+                    Ok(joined(&[Units(self.name.units()), Ascii(":")])?)
+                }
                 _ => Err(assoc::NO_ASSOCIATION),
             },
             Place::Gone => Err(hr::E_INVALIDARG),
@@ -514,20 +549,23 @@ impl Found {
             2 if self.kind == Kind::Executable => reopened(self.class.as_ref().ok_or(assoc::NO_ASSOCIATION)?.get()),
             2 => {
                 let program = or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?;
-                let key = class(self.flags, "Applications\\", assoc::file_name(program.units()))?;
+                let key = class("Applications\\", assoc::file_name(program.units()))?;
                 reopened(key.ok_or(assoc::NO_ASSOCIATION)?.get())
             }
             // ASSOCKEY_CLASS: the first there is.
-            3 => self.first(|key| reopened(key).map(Some)),
+            3 => self.first(|key| reopened(key).map(Some)).map_err(|e| match (e, self.kind) {
+                (assoc::NO_ASSOCIATION, Kind::Class) => assoc::NOT_FOUND,
+                _ => e,
+            }),
             // ASSOCKEY_BASECLASS: that of every file, which each Windows has. A prefix of
             // minwine's has none until a program makes it: there the class of `BaseClass`, as
             // Learn has it, is better than no key.
             4 if self.kind == Kind::Extension => {
                 const ASSOCF_IGNOREBASECLASS: u32 = 0x200;
                 let own = self.class.as_ref().filter(|_| self.flags & ASSOCF_IGNOREBASECLASS == 0);
-                let base = match (class(self.flags, "*", &[])?, own) {
+                let base = match (class("*", &[])?, own) {
                     (None, Some(own)) => match filled(own.get(), &[], "BaseClass")? {
-                        Some(name) => class(self.flags, "", name.units())?,
+                        Some(name) => class("", name.units())?,
                         None => None,
                     },
                     (all, _) => all,
@@ -563,12 +601,16 @@ impl Found {
 /// Give the program the answer to a query of a string, in a buffer of `room` units, which
 /// `*count` said before there was an answer to lose. A failure leaves an empty text and the
 /// count as it is; a text that is too long is cut, or with `ASSOCF_NOTRUNCATE` left out.
+///
+/// The functions for bytes are another matter (run C46): they leave the buffer alone when they
+/// fail, want room for two bytes a unit, and call a text whole that they cut, whose length they
+/// say.
 fn give_text<T: Unit>(answer: Answer<Text>, flags: u32, out: GuestPtr<T>, room: u32, count: GuestPtr<u32>) -> u32 {
     let room = room as usize;
     let text = match answer {
         Ok(text) => text,
         Err(e) => {
-            if !out.is_null() && room != 0 {
+            if T::WIDE && !out.is_null() && room != 0 {
                 out.write(T::NUL);
             }
             return e;
@@ -576,7 +618,16 @@ fn give_text<T: Unit>(answer: Answer<Text>, flags: u32, out: GuestPtr<T>, room: 
     };
     let whole = flags & assoc::ASSOCF_NOTRUNCATE != 0;
     let given = |text: &mut Text| -> Result<u32, NoMemory> {
-        let need = T::made(text.units(), <[T]>::len)? + 1;
+        if !T::WIDE {
+            let (answer, n) = match (out.is_null(), room) {
+                (true, _) => (hr::S_FALSE, text.byte_len()),
+                (_, 0) => (hr::S_OK, 0),
+                _ => (hr::S_OK, put(text.units(), out, room)?.len + 1),
+            };
+            count.write(n as u32);
+            return Ok(answer);
+        }
+        let need = text.units().len() + 1;
         let answer = if out.is_null() {
             hr::S_FALSE
         } else if room == 0 {

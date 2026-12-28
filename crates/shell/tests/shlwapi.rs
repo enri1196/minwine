@@ -4,7 +4,7 @@
 
 use shell::color::{adjust_luma, hls_to_colorref};
 use shell::dates;
-use shell::matchspec::path_match_by;
+use shell::matchspec::{PMSF_DONT_STRIP_SPACES, PMSF_MULTIPLE, path_match_by};
 use shell::nprintf::{self, Call, Form, Room};
 use shell::paths::{self, Fit};
 use shell::text::{NUL, Text, TextMut, upper};
@@ -114,6 +114,7 @@ const NAMES: Probe = run!("C43", "m11_shlwapi_probe2");
 const C43: Probe = run!("C43", "m11_shlwapi_probe4");
 const C44: Probe = run!("C44", "m11_shlwapi_probe5");
 const C45: Probe = run!("C45", "m11_shlwapi_probe6");
+const C46: Probe = run!("C46", "m11_shlwapi_probe7");
 
 fn hex(words: &str) -> Vec<u32> {
     words.split_whitespace().map(|w| u32::from_str_radix(w, 16).unwrap()).collect()
@@ -165,8 +166,10 @@ fn table(files: &[Vec<u16>], specs: &[Vec<u16>], lines: &[&str]) {
     assert_eq!(specs.len(), lines.len());
     for (spec, line) in specs.iter().zip(lines) {
         let native = line.split_once(": ").unwrap().1.split(',').next().unwrap();
-        let ours: Vec<_> =
-            files.iter().map(|f| u8::from(path_match_by(&f[..], &spec[..], upper)).to_string()).collect();
+        let ours: Vec<_> = files
+            .iter()
+            .map(|f| u8::from(path_match_by(&f[..], &spec[..], PMSF_MULTIPLE, upper)).to_string())
+            .collect();
         assert_eq!(ours.join(" "), native, "{:?}", String::from_utf16_lossy(spec));
     }
 }
@@ -183,9 +186,41 @@ fn patterns() {
         table(&C45.list("T *const files[] ="), &C45.list("T *const specs[] ="), &C45.answers(form, "pattern "));
     }
     let pairs = C41.list("*const specs[][2] =");
-    let ours: Vec<_> =
-        pairs.chunks(2).map(|p| u8::from(path_match_by(&p[0][..], &p[1][..], upper)).to_string()).collect();
+    let ours: Vec<_> = pairs
+        .chunks(2)
+        .map(|p| u8::from(path_match_by(&p[0][..], &p[1][..], PMSF_MULTIPLE, upper)).to_string())
+        .collect();
     assert_eq!(ours.join(" "), C41.answers("partsW", "match: ")[0]);
+}
+
+/// `PathMatchSpecEx` with each flag, and `PathMatchSpec` after the stroke.
+#[test]
+fn patterns_with_flags() {
+    const STRIP: u32 = PMSF_DONT_STRIP_SPACES;
+    for form in ["patternsA", "patternsW"] {
+        let (files, specs) = (C46.list("T *const files[] ="), C46.list("T *const specs[] ="));
+        let lines = C46.answers(form, "pattern ");
+        assert_eq!((files.len(), specs.len(), lines.len()), (14, 99, 99));
+        for (spec, line) in specs.iter().zip(lines) {
+            let one = |file: &[u16], flags| u8::from(path_match_by(file, &spec[..], flags, upper));
+            let cell = |f: &Vec<u16>| {
+                let four = [0, PMSF_MULTIPLE, STRIP, STRIP | PMSF_MULTIPLE].map(|flags| one(f, flags).to_string());
+                format!("{}/{}", four.concat(), one(f, PMSF_MULTIPLE))
+            };
+            let ours: Vec<_> = files.iter().map(cell).collect();
+            assert_eq!(ours.join(" "), line.split_once("]: ").unwrap().1, "{:?}", String::from_utf16_lossy(spec));
+        }
+        // Only these two bits are flags: `a` against `a`, `b;a` and ` a`.
+        for line in C46.answers(form, "flags ") {
+            let (flags, answers) = line.split_once(": ").unwrap();
+            let flags = u32::from_str_radix(flags, 16).unwrap();
+            let ours = ["a", "b;a", " a"].map(|spec| {
+                let matched = path_match_by(&wide("a")[..], &wide(spec)[..], flags, upper);
+                u8::from(!matched).to_string()
+            });
+            assert_eq!(ours.join(" "), answers, "{flags:x}");
+        }
+    }
 }
 
 /// Lines such as `short 3 in 7: 1 [...]`.

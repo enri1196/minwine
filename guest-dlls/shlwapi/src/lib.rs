@@ -155,7 +155,8 @@ guest_common::own_entry! {
 
 /// `shell::matchspec` decides, with letters of one case for the other's.
 fn matches(file: &impl shell::text::Text, spec: &impl shell::text::Text) -> u32 {
-    shell::matchspec::path_match_by(file, spec, |c| letter(c, Case::Upper)).into()
+    use shell::matchspec::PMSF_MULTIPLE;
+    shell::matchspec::path_match_by(file, spec, PMSF_MULTIPLE, |c| letter(c, Case::Upper)).into()
 }
 
 /// `BOOL PathMatchSpecW(LPCWSTR pszFile, LPCWSTR pszSpec)` (D740 item 4):

@@ -50,12 +50,14 @@ fn is_everything(spec: &(impl Text + ?Sized), from: usize, end: usize) -> bool {
 
 /// Whether the whole `name` matches `spec[from..end]`. A `*` that is not the
 /// last one starts what follows it at a character of the name, never at its end,
-/// and with a last `.*` after it takes the rest of the name, dot or not.
+/// and with a last `.*` after it takes the rest of the name, dot or not. With `strip` the
+/// spaces behind a `*` are skipped, as those at the start of a pattern are.
 fn glob(
     name: &(impl Text + ?Sized),
     spec: &(impl Text + ?Sized),
     from: usize,
     end: usize,
+    strip: bool,
     fold: &impl Fn(u16) -> u16,
 ) -> bool {
     let (mut n, mut p) = (0, from);
@@ -70,6 +72,9 @@ fn glob(
                     return true;
                 }
                 p += 1;
+                while strip && p < end && spec.at(p) == SPACE {
+                    p += 1;
+                }
                 star = Some((p, n));
                 continue;
             }
@@ -77,7 +82,8 @@ fn glob(
             // nor is the space of a last `*. `.
             _ if c == NUL => {
                 let before = |n, c| p >= from + n && spec.at(p - n) == c;
-                let missed = |s| (s == STAR && !before(1, STAR)) || (s == SPACE && before(1, DOT) && before(2, STAR));
+                let missed =
+                    |s| (s == STAR && !before(1, STAR)) || (strip && s == SPACE && before(1, DOT) && before(2, STAR));
                 return s.is_none_or(|s| p + 1 == end && missed(s));
             }
             Some(s) if s == ANY || s == c || fold(s) == fold(c) => (n, p) = (n + 1, p + 1),
@@ -100,15 +106,16 @@ fn matches_one(
     spec: &(impl Text + ?Sized),
     from: usize,
     end: usize,
+    strip: bool,
     fold: &impl Fn(u16) -> u16,
 ) -> bool {
     let wild = |back: usize| from + back <= end && is_wild(spec.at(end - back));
     let without = |back: usize| {
         let cut = end - back;
-        (cut == from || spec.at(cut - 1) != STAR) && glob(name, spec, from, cut, fold)
+        (cut == from || spec.at(cut - 1) != STAR) && glob(name, spec, from, cut, strip, fold)
     };
     is_everything(spec, from, end)
-        || glob(name, spec, from, end, fold)
+        || glob(name, spec, from, end, strip, fold)
         || (wild(1) && spec.at(end - 1) == ANY && without(1))
         || (wild(1) && wild(3) && spec.at(end - 2) == DOT && without(3))
 }
@@ -120,24 +127,33 @@ pub fn path_match_spec(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized))
     match_spec(name, spec, PMSF_MULTIPLE)
 }
 
-/// `PathMatchSpec`: whether `name` matches one of the `;`-separated patterns of
-/// `spec`, each without its leading spaces; an empty list matches every name, an
-/// empty pattern the empty one. These rules give every answer of runs
-/// 52351796023, 52354630882 and 52358195642; `fold` makes the cases of a letter one.
-pub fn path_match_by(name: &(impl Text + ?Sized), spec: &(impl Text + ?Sized), fold: impl Fn(u16) -> u16) -> bool {
-    if spec.at(0) == NUL {
+/// `PathMatchSpecEx`: whether `name` matches the pattern `spec`, an empty one matching the
+/// empty name alone. With [`PMSF_MULTIPLE`] it matches one of the `;`-separated patterns, an
+/// empty list matching every name; without it a `;` is a character like others. Spaces at
+/// the start and behind a `*` are skipped but with [`PMSF_DONT_STRIP_SPACES`]; other flags say
+/// nothing. `PathMatchSpec` is the one with `PMSF_MULTIPLE`. These rules give every answer of
+/// runs 52351796023, 52354630882, 52358195642 and 52373578846 (D1467); `fold` makes the cases
+/// of a letter one.
+pub fn path_match_by(
+    name: &(impl Text + ?Sized),
+    spec: &(impl Text + ?Sized),
+    flags: u32,
+    fold: impl Fn(u16) -> u16,
+) -> bool {
+    let (list, strip) = (flags & PMSF_MULTIPLE != 0, flags & PMSF_DONT_STRIP_SPACES == 0);
+    if list && spec.at(0) == NUL {
         return true;
     }
     let mut from = 0;
     loop {
-        while spec.at(from) == u16::from(b' ') {
+        while strip && spec.at(from) == SPACE {
             from += 1;
         }
         let mut end = from;
-        while !matches!(spec.at(end), NUL | SEMICOLON) {
+        while spec.at(end) != NUL && !(list && spec.at(end) == SEMICOLON) {
             end += 1;
         }
-        if matches_one(name, spec, from, end, &fold) {
+        if matches_one(name, spec, from, end, strip, &fold) {
             return true;
         }
         if spec.at(end) == NUL {
@@ -185,7 +201,7 @@ mod tests {
 
     fn m(name: &str, spec: &str) -> bool {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        path_match_by(&w(name)[..], &w(spec)[..], fold)
+        path_match_by(&w(name)[..], &w(spec)[..], PMSF_MULTIPLE, fold)
     }
 
     #[test]

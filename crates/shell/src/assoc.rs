@@ -25,7 +25,6 @@ pub const ASSOCF_INIT_DEFAULTTOSTAR: u32 = 0x4;
 pub const ASSOCF_INIT_DEFAULTTOFOLDER: u32 = 0x8;
 pub const ASSOCF_NOTRUNCATE: u32 = 0x20;
 pub const ASSOCF_INIT_IGNOREUNKNOWN: u32 = 0x400;
-pub const ASSOCF_PER_MACHINE_ONLY: u32 = 0x8000;
 
 /// `HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)`.
 pub const NO_ASSOCIATION: u32 = 0x8007_0483;
@@ -158,8 +157,8 @@ pub enum Place {
     Tip(&'static str),
     /// A value of the extension's own key.
     OfExtension(&'static str),
-    /// The default value of a subkey of the class.
-    Subkey(&'static str),
+    /// The class's icon, or the program's.
+    DefaultIcon,
     /// The default value of the subkey `pszExtra` of a subkey of the class.
     ExtraSubkey(&'static str),
     /// A value of a subkey of the verb.
@@ -168,7 +167,8 @@ pub enum Place {
     DdeApplication,
     /// The DDE topic, or `System`.
     DdeTopic,
-    /// `file:`, or the name of a protocol with its colon.
+    /// `file:`, `*:` for a file that only `Unknown` opens, or the name of a protocol with
+    /// its colon.
     Protocol,
     /// The class's own name.
     Name,
@@ -194,7 +194,7 @@ pub fn place(what: u32) -> Option<Place> {
         12 => Place::Tip("QuickTip"),
         13 => Place::Tip("TileInfo"),
         14 => Place::OfExtension("Content Type"),
-        15 => Place::Subkey("DefaultIcon"),
+        15 => Place::DefaultIcon,
         16 => Place::ExtraSubkey("shellex"),
         17 => Place::Verb("DropTarget", "Clsid"),
         18 => Place::Verb("command", "DelegateExecute"),

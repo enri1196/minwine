@@ -492,15 +492,16 @@ pub extern "system" fn ChrCmpIW(a: u16, b: u16) -> i32 {
     k::CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE, start_of_mut(&mut a), 1, start_of_mut(&mut b), 1) - EQUAL
 }
 
-/// `BOOL ChrCmpIA(WORD w1, WORD w2)`: the second byte counts where the first one begins a
-/// character.
+/// `BOOL ChrCmpIA(WORD w1, WORD w2)`: the second byte of `w1` counts where the first one begins
+/// a character; `w2` is a text of up to two bytes (run C46).
 #[unsafe(no_mangle)]
 pub extern "system" fn ChrCmpIA(a: u16, b: u16) -> i32 {
-    let len = |c: u16| 1 + i32::from(k::IsDBCSLeadByte(c as u8) != 0);
-    let (a_len, b_len) = (len(a), len(b));
-    let (mut a, mut b) = (a.to_le_bytes(), b.to_le_bytes());
+    const UP_TO_NUL: i32 = -1;
+    let a_len = 1 + i32::from(k::IsDBCSLeadByte(a as u8) != 0);
+    let ([low, high], mut a) = (b.to_le_bytes(), a.to_le_bytes());
+    let mut b = [low, high, 0];
     let (a, b) = (start_of_mut(&mut a), start_of_mut(&mut b));
-    k::CompareStringA(LOCALE_USER_DEFAULT, NORM_IGNORECASE, a, a_len, b, b_len) - EQUAL
+    k::CompareStringA(LOCALE_USER_DEFAULT, NORM_IGNORECASE, a, a_len, b, UP_TO_NUL) - EQUAL
 }
 
 /// `StrIsIntlEqual`'s answer, which Learn describes with the same words, but that a count

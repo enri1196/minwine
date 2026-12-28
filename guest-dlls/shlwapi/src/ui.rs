@@ -350,12 +350,16 @@ const CHECK: u16 = 102;
 /// key above the last one).
 const SUPPRESSED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\DontShowMeThisDialogAgain";
 
-/// The buttons of the three types that Learn lists.
+/// The buttons of a type: Learn lists three, and Windows shows each of `MessageBox` (run C46).
 fn buttons(style: u32) -> Option<&'static [(&'static str, u16)]> {
     Some(match style & 0xF {
         0 => &[("OK", 1)],
         1 => &[("OK", 1), ("Cancel", IDCANCEL)],
+        2 => &[("&Abort", 3), ("&Retry", 4), ("&Ignore", 5)],
+        3 => &[("&Yes", 6), ("&No", 7), ("Cancel", IDCANCEL)],
         4 => &[("&Yes", 6), ("&No", 7)],
+        5 => &[("&Retry", 4), ("Cancel", IDCANCEL)],
+        6 => &[("Cancel", IDCANCEL), ("&Try Again", 10), ("&Continue", 11)],
         _ => return None,
     })
 }
@@ -516,7 +520,7 @@ extern "system" fn box_proc(dialog: Hwnd, message: u32, w: WParam, l: LParam) ->
         }
         WM_COMMAND => {
             let id = w.low();
-            if ![1, IDCANCEL, 6, 7].contains(&id) {
+            if !matches!(id, 1..=7 | 10 | 11) {
                 return LResult::ZERO;
             }
             let checked = late::IsDlgButtonChecked(dialog, i32::from(CHECK)) == BST_CHECKED;
@@ -527,8 +531,8 @@ extern "system" fn box_proc(dialog: Hwnd, message: u32, w: WParam, l: LParam) ->
     }
 }
 
-/// The box: its button, and whether it is to be the last one. `None` for a type that
-/// Learn does not list, and for a dialog that does not come.
+/// The box: its button, and whether it is to be the last one. A type that is none has no box
+/// and the answer 0 (run C46). `None` for a dialog that does not come.
 fn checked_box(owner: Hwnd, text: &Text, title: &Text, style: u32) -> Result<Option<(i32, bool)>, NoMemory> {
     let icon = match style & 0xF0 {
         0 => HIcon::NULL,
@@ -536,7 +540,10 @@ fn checked_box(owner: Hwnd, text: &Text, title: &Text, style: u32) -> Result<Opt
         s @ (0x10 | 0x20 | 0x30 | 0x40) => late::LoadIconW(HModule::NULL, IconId(32512 + (s >> 4) as Ptr)),
         _ => return Ok(None),
     };
-    let Some(list) = buttons(style) else { return Ok(None) };
+    let Some(list) = buttons(style) else {
+        k::SetLastError(Win32::INVALID_PARAMETER);
+        return Ok(Some((0, false)));
+    };
     let mut t = template(list, !icon.is_null(), text.units(), title.units())?;
     let mut asked = Asked { style, icon, text: text.ptr() };
     let (template, asked) = (start_of_mut(&mut t.0), GuestPtr::of(&mut asked));
@@ -549,8 +556,7 @@ fn checked_box(owner: Hwnd, text: &Text, title: &Text, style: u32) -> Result<Opt
 
 widths! {
     /// `int SHMessageBoxCheck(HWND hwnd, LPCTSTR pszText, LPCTSTR pszCaption, UINT
-    /// uType, int iDefault, LPCTSTR pszRegVal)`: -1 for a type that Learn does not list
-    /// (inferred). Without a name there is nothing to remember, and without a title it is
+    /// uType, int iDefault, LPCTSTR pszRegVal)`: -1 for a box that does not come. Without a name there is nothing to remember, and without a title it is
     /// the program's name (run C45).
     fn SHMessageBoxCheckA/SHMessageBoxCheckW(
         owner: Hwnd, text: GuestPtr<T>, title: GuestPtr<T>, style: u32, default: i32, name: GuestPtr<T>,

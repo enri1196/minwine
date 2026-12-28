@@ -191,25 +191,30 @@ widths! {
         shown.and_then(|text| put_last(text, path, room)).is_ok().into()
     }
     /// `void PathSetDlgItemPath(HWND hDlg, int id, PCTSTR pszPath)`: the path
-    /// shortened to the control's client width in the control's font.
-    fn PathSetDlgItemPathA/PathSetDlgItemPathW(dialog: Hwnd, id: i32, path: GuestPtr<T>) {
+    /// shortened to the control's client width in the control's font; in a control without
+    /// one the whole path, and without a path an empty text. Learn says `void`; Windows
+    /// answers TRUE, or FALSE without the control (run C46).
+    fn PathSetDlgItemPathA/PathSetDlgItemPathW(dialog: Hwnd, id: i32, path: GuestPtr<T>) -> u32 {
         let control = late::GetDlgItem(dialog, id);
         if control.is_null() {
-            return;
+            return FALSE;
         }
         let path = optional(path);
         // The control's procedure is the program's.
         let font = window_font(control);
-        let Ok(Some(text)) = copied(path) else { return };
+        let set = |text: Text| keeping(text, |text| late::SetWindowTextW(control, text.ptr())).1;
+        let Ok(text) = copied(path) else { return FALSE };
+        let text = text.unwrap_or(Text::new());
+        if font.is_null() || text.is_empty() {
+            return set(text);
+        }
         let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
         late::GetClientRect(control, GuestPtr::of(&mut rect));
         let dc = WindowDc::of(control, font);
         let shown = compact(dc.get(), &text, (rect.right - rect.left).max(0) as u32);
         drop(dc);
         drop(text);
-        if let Ok(shown) = shown {
-            keeping(shown, |shown| late::SetWindowTextW(control, shown.ptr()));
-        }
+        shown.map_or(FALSE, set)
     }
     /// `BOOL PathFindOnPath(PTSTR pszPath, PZPCTSTR ppszOtherDirs)`: something with this
     /// name, which has no folder in it (run C41); the buffer holds `MAX_PATH` characters.

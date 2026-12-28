@@ -184,18 +184,18 @@ pub extern "system" fn IStream_WritePidl(stream: GuestPtr<IStream>, list: List) 
 /// as long as its size says, but for bytes after its end (run C43).
 #[unsafe(no_mangle)]
 pub extern "system" fn IStream_ReadPidl(stream: GuestPtr<IStream>, out: GuestPtr<List>) -> u32 {
-    /// Run C43 refuses this size and more before it reads the list; where between 4096 and
-    /// this the limit is was not asked.
-    const TOO_LARGE: u32 = 0x7F00_0000;
     /// The end alone.
     const SMALLEST: u32 = 2;
+    /// A list of 49,154 bytes is read, and one of 65,538 refused before it is (run C46); that
+    /// the limit is that of 16 bits is inferred.
+    const LARGEST: u32 = 0xFFFF;
     out.write(GuestPtr::null());
     let mut size = 0u32;
     let r = late::IStream_Read(stream, GuestPtr::of(&mut size).cast(), size_of::<u32>() as u32);
     if r != hr::S_OK {
         return r;
     }
-    if !(SMALLEST..TOO_LARGE).contains(&size) {
+    if !(SMALLEST..=LARGEST).contains(&size) {
         return INVALID_DATA;
     }
     let Some(block) = CoTaskBlock::new(size.into()) else { return hr::E_OUTOFMEMORY };
