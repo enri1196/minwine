@@ -7,8 +7,8 @@
 // colorization colour, so the expected values are Windows 11 24H2's: which
 // attributes take a zero DWORD is native run r1 of m9_version_probe
 // (10.0.26100, D599), which the client run confirms (D606), as is the
-// colorization colour; sizes and ranges are native runs D40 and D45's
-// (D1506). Relations only: no addresses or handles.
+// colorization colour; sizes and ranges are native runs D40, D45
+// and D46's (D1506). Relations only: no addresses or handles.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -111,8 +111,9 @@ int main(int argc, char **argv) {
     // Windows raises an exception for no margins (native run D40).
     if (argc > 1)
         expect("extend null margins", DwmExtendFrameIntoClientArea(h, NULL), E_INVALIDARG);
-    expect("extend null window", DwmExtendFrameIntoClientArea(NULL, &m), E_HANDLE);
-    expect("extend destroyed window", DwmExtendFrameIntoClientArea(gone, &m), E_HANDLE);
+    // Native run D46.
+    expect("extend null window", DwmExtendFrameIntoClientArea(NULL, &m), E_INVALIDARG);
+    expect("extend destroyed window", DwmExtendFrameIntoClientArea(gone, &m), E_INVALIDARG);
 
     // DwmGetColorizationColor: 10.0.26100's default theme colour, opaque
     // (the client run and r1 of m9_version_probe, D606).

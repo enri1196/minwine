@@ -68,12 +68,12 @@ fn restriction(row: &str, what: &str) {
 }
 
 /// `HRESULT DwmSetWindowAttribute(HWND, DWORD dwAttribute, LPCVOID
-/// pvAttribute, DWORD cbAttribute)`, as 10.0.26100 answers (D437, D599): a
-/// window that does not exist is E_HANDLE; a buffer smaller than a RECT
-/// for the two bounds attributes (and a DWORD for 40) is
+/// pvAttribute, DWORD cbAttribute)`, as 10.0.26100 answers (D437, D599,
+/// D1506): a window that does not exist is E_HANDLE; four bytes and more,
+/// but fewer than the attribute has, are
 /// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`; an attribute that
 /// cannot be set (one only DwmGetWindowAttribute takes, an unknown one), a
-/// NULL value, a size other than 4 or a value out of range is
+/// NULL value, another size or a value that it does not take is
 /// E_INVALIDARG. The attributes are not kept: none has an effect here and
 /// minwine has no DwmGetWindowAttribute.
 #[unsafe(no_mangle)]
@@ -110,14 +110,11 @@ pub extern "system" fn DwmSetWindowAttribute(hwnd: Hwnd, attribute: u32, value: 
 
 /// `HRESULT DwmExtendFrameIntoClientArea(HWND, const MARGINS *)`: S_OK, as
 /// with composition on; margins other than zero are a restriction, since
-/// the frame is the compositor's (D437). A window that does not exist is
-/// E_HANDLE, NULL margins E_INVALIDARG.
+/// the frame is the compositor's (D437). A window that does not exist (native
+/// run D46) and NULL margins are E_INVALIDARG.
 #[unsafe(no_mangle)]
 pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: Hwnd, margins: GuestPtr<Margins>) -> u32 {
-    if im::IsWindow(hwnd) == 0 {
-        return E_HANDLE;
-    }
-    if margins.is_null() {
+    if im::IsWindow(hwnd) == 0 || margins.is_null() {
         return E_INVALIDARG;
     }
     let Margins { left, right, top, bottom } = margins.read();
