@@ -2904,3 +2904,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   strings of a block that `GetFileVersionInfoW` made; a manifest may name two versions of one private assembly; names of
   resources may be long in UTF-8. Cases `m11_kernelbase_resources_edges`, `m11_kernelbase_resources_own` and their
   32-bit twins.
+- kernelbase's registry (D1447), in both widths: what the functions answer when a room is too small, a pointer is bad or a
+  value is missing is what native runs show, and a stored text gets no NUL that the program did not have; a predefined
+  key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
+  process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
+  `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.

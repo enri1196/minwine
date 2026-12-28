@@ -550,11 +550,29 @@ fn copy_tree(from: HKey, to: HKey, place: &[u16]) -> R<()> {
     Ok(())
 }
 
+/// Do the keys have one class, but for its case, or both none? One that cannot be asked has
+/// any (inferred).
+fn of_one_class(a: HKey, b: HKey) -> R<bool> {
+    let (a, b) = match (query(a, kc::FULL), query(b, kc::FULL)) {
+        (Err(Win32::ACCESS_DENIED), _) | (_, Err(Win32::ACCESS_DENIED)) => return Ok(true),
+        (a, b) => (a?, b?),
+    };
+    fn class(info: &Info) -> impl Iterator<Item = u16> {
+        let head: KeyFullInformation = info.head();
+        info.units(head.class_offset, head.class_length).iter().map(|&c| rtl::case::upcase(c))
+    }
+    Ok(class(&a).eq(class(&b)))
+}
+
+/// Windows copies between keys of one class only (runs B33 and B34).
 fn copy<T: Form>(from: HKey, sub: GuestPtr<T>, to: HKey) -> R<()> {
     touch!(sub);
     let sub = name(sub)?;
     let to = Key::of(to)?;
     let from = Key::of(from)?.at(sub.units(), ka::READ)?;
+    if !of_one_class(from.handle(), to.handle())? {
+        return Err(Win32::INVALID_PARAMETER);
+    }
     let place = name_of(to.handle())?;
     copy_tree(from.handle(), to.handle(), &place)
 }

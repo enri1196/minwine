@@ -200,7 +200,8 @@ impl OpenKey {
         Ok((OpenKey(key), disposition))
     }
 
-    /// Open or make `path` below `root`, and the keys above it that are not there.
+    /// Open or make `path` below `root`, and the keys above it that are not there, which get
+    /// its class too (run B34).
     pub fn create_path(root: HKey, path: &[u16], new: &New<'_>) -> R<(OpenKey, u32)> {
         // The whole path first: the common case, and links and views stay the NT layer's.
         match OpenKey::create(root, path, new) {
@@ -209,7 +210,7 @@ impl OpenKey {
             made => return made,
         }
         let access = ka::CREATE_SUB_KEY | new.access & ka::WOW64_RES;
-        let above = New { access, options: new.options, ..New::default() };
+        let above = New { access, options: new.options, class: new.class, ..New::default() };
         let mut parent: Option<OpenKey> = None;
         let mut names = path.split(|&c| c == BACKSLASH).filter(|name| !name.is_empty()).peekable();
         while let Some(name) = names.next() {

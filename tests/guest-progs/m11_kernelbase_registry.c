@@ -292,7 +292,7 @@ static void k_self(void) {
         wcscat(path, L"\\a");
     }
     printf("K-self: %lu keys below each other\n", n);
-    check(n && n < 1000, "K-self the copy ends");
+    check(n == 1, "K-self the copy ends where it meets itself");
     RegCloseKey(below);
     gone();
 }
@@ -919,23 +919,24 @@ static void k_tree(void) {
     static const struct {
         const char *what;
         const WCHAR *from, *from_class, *to, *to_class;
+        LSTATUS wanted;
     } trees[] = {
-        {"to the parent, no class", L"p\\c", NULL, L"p", NULL},
-        {"to the parent of class", L"p\\c", NULL, L"p", L"class"},
-        {"of class to the parent", L"p\\c", L"class", L"p", NULL},
-        {"to the grandparent", L"p\\q\\c", NULL, L"p", NULL},
-        {"to a sister", L"p\\c", NULL, L"p\\d", NULL},
-        {"to a sister of class", L"p\\c", NULL, L"p\\d", L"class"},
-        {"to a cousin", L"p\\c", NULL, L"q\\d", NULL},
-        {"to a key with a long name", L"p\\c", NULL, L"q\\a-name-of-thirty-letters-or-so", NULL},
-        {"of a key with a long name", L"p\\a-name-of-thirty-letters-or-so", NULL, L"q", NULL},
-        {"to a name that begins alike", L"p", NULL, L"pq", NULL},
-        {"to a shorter name", L"pq", NULL, L"p", NULL},
-        {"of class to a sister", L"p", L"class", L"q", NULL},
-        {"of class to a sister of it", L"p", L"class", L"q", L"class"},
-        {"of class to a sister of CLASS", L"p", L"class", L"q", L"CLASS"},
-        {"of class to a sister of another", L"p", L"class", L"q", L"other"},
-        {"of class to one of a longer", L"p", L"class", L"q", L"classes"},
+        {"to the parent, no class", L"p\\c", NULL, L"p", NULL, 0},
+        {"to the parent of class", L"p\\c", NULL, L"p", L"class", 0},
+        {"of class to the parent", L"p\\c", L"class", L"p", NULL, 0},
+        {"to the grandparent", L"p\\q\\c", NULL, L"p", NULL, 0},
+        {"to a sister", L"p\\c", NULL, L"p\\d", NULL, 0},
+        {"to a sister of class", L"p\\c", NULL, L"p\\d", L"class", 87},
+        {"to a cousin", L"p\\c", NULL, L"q\\d", NULL, 0},
+        {"to a key with a long name", L"p\\c", NULL, L"q\\a-name-of-thirty-letters-or-so", NULL, 0},
+        {"of a key with a long name", L"p\\a-name-of-thirty-letters-or-so", NULL, L"q", NULL, 0},
+        {"to a name that begins alike", L"p", NULL, L"pq", NULL, 0},
+        {"to a shorter name", L"pq", NULL, L"p", NULL, 0},
+        {"of class to a sister", L"p", L"class", L"q", NULL, 87},
+        {"of class to a sister of it", L"p", L"class", L"q", L"class", 0},
+        {"of class to a sister of CLASS", L"p", L"class", L"q", L"CLASS", 0},
+        {"of class to a sister of another", L"p", L"class", L"q", L"other", 87},
+        {"of class to one of a longer", L"p", L"class", L"q", L"classes", 87},
     };
     fresh_with(0);
     for (int i = 0; i < (int)(sizeof trees / sizeof *trees); i++)
@@ -950,8 +951,10 @@ static void k_tree(void) {
             if (full)
                 RegCreateKeyExW(a, L"below", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
             sprintf(what, "K-tree: %s%s", trees[i].what, full ? ", with a key" : "");
-            SAY_KEY(what, RegCopyTreeW(a, NULL, b));
+            LSTATUS copied = RegCopyTreeW(a, NULL, b);
             RegQueryInfoKeyW(b, NULL, NULL, NULL, &keys, NULL, NULL, &values, NULL, NULL, NULL, NULL);
+            printf("%s: %ld\n", what, copied);
+            check(copied == trees[i].wanted && values == !copied, "K-tree keys of one class are copied");
             printf("K-tree: there are then %lu keys and %lu values\n", keys, values);
             RegCloseKey(a), RegCloseKey(b);
         }
@@ -965,6 +968,7 @@ static void k_tree(void) {
         RegOpenKeyExW(key, L"p", 0, KEY_ALL_ACCESS, &a);
         RegQueryInfoKeyW(a, class, &n, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
         printf("K-tree: the class of a key above one made with a class: \"%ls\"\n", class);
+        check(!wcscmp(class, L"class"), "K-tree the keys above get the class");
         RegCloseKey(a);
         RegCreateKeyExW(key, L"one", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &a, NULL);
         RegCreateKeyExW(key, L"two", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &b, NULL);

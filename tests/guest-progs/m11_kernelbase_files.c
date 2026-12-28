@@ -995,13 +995,15 @@ static void f_kept(void) {
     CreateDirectoryW(L"there", NULL);
     spill(L"file", "text", 4);
     for (DWORD how = CREATE_NEW; how <= TRUNCATE_EXISTING; how++) {
-        printf("F-kept: with a backslash, disposition %lu: a folder %lu,", how, made(L"there\\", how, 0, &has));
-        printf(" a folder for backup %lu,", made(L"there\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
-        printf(" a file %lu,", made(L"file\\", how, 0, &has));
-        printf(" a file for backup %lu,", made(L"file\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
-        printf(" nothing %lu,", made(L"none\\", how, 0, &has));
-        printf(" nothing for backup %lu;", made(L"none\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
-        printf(" there is then a \"none\": %d\n", is_there(L"none"));
+        DWORD folder = made(L"there\\", how, 0, &has), file = made(L"file\\", how, 0, &has), none = made(L"none\\", how, 0, &has);
+        printf("F-kept: with a backslash, disposition %lu: a folder %lu, a file %lu, nothing %lu", how, folder, file, none);
+        printf("; for backup %lu,", made(L"there\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" %lu,", made(L"file\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" %lu\n", made(L"none\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        // Run B34.
+        check(folder == ERROR_PATH_NOT_FOUND && file == ERROR_DIRECTORY, "F-kept a backslash behind what is there");
+        check(none == (how == OPEN_EXISTING || how == TRUNCATE_EXISTING ? ERROR_FILE_NOT_FOUND : ERROR_DIRECTORY) && !is_there(L"none"),
+              "F-kept no file is made with a backslash");
         RemoveDirectoryW(L"none"), DeleteFileW(L"none");
     }
     DeleteFileW(L"file");
