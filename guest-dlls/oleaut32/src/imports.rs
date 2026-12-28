@@ -5,9 +5,9 @@
 //! there is nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
-    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64;
-    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64; // raw-address: guest-common's process_heap! passes numbers
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> u64; // raw-address: guest-common's process_heap! passes numbers
+    fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8; // raw-address: guest-common's process_heap! passes numbers
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

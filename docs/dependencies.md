@@ -96,18 +96,21 @@ libc is already pinned in §1a. Their licences are MIT, Apache-2.0, Zlib
 or Unicode-3.0, alone or as alternatives. self_cell is "Apache-2.0 OR
 GPL-2.0-only" and is used under Apache-2.0.
 
-## 1d. PNG icon images (D441)
+## 1d. PNG icon images (D441) and JPEG pictures (D1490)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
 | `zune-png` | 0.5.2 (`=0.5.2`, `default-features = false`) | crates.io; crate SHA-256 `5a321146329f7617ba0a5b26982cba45b7ce78163135aba78be25850aefcea80` | MIT OR Apache-2.0 OR Zlib | `crates/nt-layer` (`cursors::png`) and `crates/gdiplus` (`png`, D744), so the host runtime only (never a guest DLL) | Decodes PNG images in icon and cursor resources, which come from the guest; its `PngEncoder` (no feature needed) is GDI+'s PNG encoder for GdipSaveImageToFile (D744), adding no package. Features off: `sse` (SIMD paths not needed at 256 x 256 pixels) and `std` (only runtime CPU detection and `std::error::Error`); `log` stays off. The chunk checks, size limit and dropped ancillary chunks are minwine's (D441). The user chose it over `png` 0.18.1 on 2026-11-25. |
+| `zune-jpeg` | 0.5.19 (`=0.5.19`, `default-features = false`) | crates.io; crate SHA-256 `e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15` | MIT OR Apache-2.0 OR Zlib | `crates/automation` (`jpeg`), so oleaut32.dll, in both widths | Decodes the JPEG files of `OleLoadPicture`. `no_std` with `alloc`, for which oleaut32 has a global allocator (D1490). Features off: `x86` and `neon` (SIMD paths), `scaled`, `std`, `log`; `arith` stays off (Windows refuses arithmetic coding). The limits of size are minwine's. The user approved it on 2026-12-27. |
 
-Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
+Their closure adds 5 crates.io packages to `Cargo.lock`, and nothing else
+(`zune-jpeg` and `zune-core` to `guest-dlls/Cargo.lock` and `fuzz/Cargo.lock`):
 
 | Crate | Version | Crate SHA-256 | Licence | `unsafe` lines | Pulled by |
 |---|---|---|---|---|---|
 | `zune-png` | 0.5.2 | `5a321146329f7617ba0a5b26982cba45b7ce78163135aba78be25850aefcea80` | MIT OR Apache-2.0 OR Zlib | 12 | `nt-layer` |
-| `zune-core` | 0.5.3 | `d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b` | MIT OR Apache-2.0 OR Zlib | 10 | zune-png (no features) |
+| `zune-jpeg` | 0.5.19 | `e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15` | MIT OR Apache-2.0 OR Zlib | 224 | `automation` |
+| `zune-core` | 0.5.6 | `7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a` | MIT OR Apache-2.0 OR Zlib | 10 | zune-png and zune-jpeg (no features) |
 | `zune-inflate` | 0.2.54 | `73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02` | MIT OR Apache-2.0 OR Zlib | 0 | zune-png (`zlib` only) |
 | `simd-adler32` | 0.3.10 | `3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea` | MIT | 36 | zune-inflate's `zlib` (no default features) |
 
@@ -450,7 +453,8 @@ for SHAKE in PSS and OAEP; no crate is added. `rsa` and `dsa` need
 `alloc`, which `bcrypt.dll` did not have: the user decided D617 item 4 on
 2026-12-01, and bcrypt.dll's `#[global_allocator]` is now `ptr::Heap`,
 process-heap blocks wiped before they are freed, on the stable allocator
-API of Rust 1.100.1 (D622, D623). No other guest DLL has a Rust allocator.
+API of Rust 1.100.1 (D622, D623). oleaut32.dll has the other one, for
+zune-jpeg (D1490).
 Task 38's slice 2a (D624) added to `crates/cng`, and so to both lockfiles,
 `rsa`, `crypto-bigint` (feature `alloc` too), `elliptic-curve`, `ecdsa`,
 `p256`, `p384`, `p521`, `k256`, `bp256`, `bp384` (features `arithmetic`
