@@ -1,0 +1,217 @@
+-- get-occupied
+get into one that has an object: 00000000, calls: one- two+
+  it has two
+get no such field: 80028017, calls: none
+  type d, one
+get a NULL text: 00000000, calls: one-
+  type 8, NULL
+get without a copy: 00000000, calls: one-
+  type 400d, the field itself: 1, array NULL
+get-occupied: ok
+-- put-flags
+put with 4, itself: 00000000, calls: two+ two+ two- one- (the field: one) two+ two- two-
+  then: object two, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 4, a copy: 00000000, calls: two+ two+ two- one- (the field: one) two+ two-
+  then: object two, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 8, itself: 00000000, calls: two+ two+ two- one- (the field: one) two+ two- two-
+  then: object two, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 8, a copy: 00000000, calls: two+ two+ two- one- (the field: one) two+ two-
+  then: object two, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 0, itself: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 0, a copy: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 1, itself: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 1, a copy: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 12, itself: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put with 12, a copy: 80070057, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+  the VARIANT: d two
+put a text into an object: 80020005, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+put nothing into an object: 80020005, calls: none
+  then: object one, v of type 0, text NULL, array NULL, inner 0 none
+put-flags: ok
+-- locked
+clear: 8002000d, calls: one- two-
+  then: object none, v of type 0, text NULL, array there, inner 7 two
+copy over it: 8002000d, calls: one- two-
+  then: object none, v of type 0, text NULL, array there, inner 7 two
+copy of it: 00000000, calls: one+ two+ two+
+  then: object one, v of type d, text there, array there, inner 7 two
+  the copy: array there, locks 0
+put another array: 8002000d, calls: none
+  the array: as it was
+put another array itself: 8002000d, calls: none
+  the array: as it was
+destroy: 8002000d, calls: one- two-
+locked: ok
+-- references
+a reference to a number
+  get: 00000000, calls: none
+    type 4003, the same address 1
+  copy: 00000000, calls: none
+    type 4003, the same address 1
+  put: 00000000, calls: none
+    type 3, the same address 0
+  put itself: 00000000, calls: none
+    type 3, the same address 0
+a reference to an object
+  get: 00000000, calls: none
+    type 400d, the same address 1
+  copy: 00000000, calls: none
+    type 400d, the same address 1
+  put: 00000000, calls: two+ two+ two-
+    type d, the same address 0
+  put itself: 00000000, calls: none
+    type d, the same address 0
+a reference to a text
+  get: 00000000, calls: none
+    type 4008, the same address 1
+  copy: 00000000, calls: none
+    type 4008, the same address 1
+  put: 00000000, calls: none
+    type 8, the same address 0
+  put itself: 00000000, calls: none
+    type 8, the same address 0
+a reference to a VARIANT
+  get: 00000000, calls: none
+    type 400c, the same address 1
+  copy: 00000000, calls: none
+    type 400c, the same address 1
+  put: 00000000, calls: none
+    type 3, the same address 0
+  put itself: 00000000, calls: none
+    type 3, the same address 0
+references: ok
+-- changing
+put, and it changes: 80070057, calls: info+ info-
+  then: object none, v of type 0, text NULL, array NULL, inner 0 none
+put itself, and it changes: 80070057, calls: none
+  then: object none, v of type 0, text NULL, array NULL, inner 0 none
+changing: ok
+-- matching
+itself: 1
+another: 0
+one that says no GUID: 00000000
+matching: ok
+-- retvals
+made: 00000000
+  what is there before: nothing
+a record that answers 00000000: 00000000, calls: valued+
+  the result: type 24, argument 77, 2 references, scode 00000000
+  what is there before: nothing
+a record that answers 00000001: 00000000, calls: valued+
+  the result: type 24, argument 77, 2 references, scode 00000000
+  what is there before: nothing
+a record that answers 80070005: 80020009, calls: valued+
+  the result: type 0, argument 77, 2 references, scode 80070005
+  what is there before: nothing
+a record that answers 80020009: 80020009, calls: valued+
+  the result: type 0, argument 77, 2 references, scode 80020009
+  what is there before: nothing
+a text that answers 00000000: 00000000, calls: none
+  the result: type 8, argument 77, 1 references, scode 00000000
+  the text's block is given again: 0
+  what is there before: nothing
+a text that answers 00000001: 00000000, calls: none
+  the result: type 8, argument 77, 1 references, scode 00000000
+  the text's block is given again: 0
+  what is there before: nothing
+a text that answers 80070005: 80020009, calls: none
+  the result: type 0, argument 77, 1 references, scode 80070005
+  the text's block is given again: 0
+  what is there before: nothing
+a text that answers 80020009: 80020009, calls: none
+  the result: type 0, argument 77, 1 references, scode 80020009
+  the text's block is given again: 0
+the pair: 00000000
+a number put: 00000000, calls: valued.invoke(0, 4, 1 arguments, type 3, 1 references)
+  the field: as it was
+an object put: 00000000, calls: two+ valued.invoke(0, 4, 1 arguments, type 9, 1 references) two-
+  the field: as it was
+a number put where there is none: 80028029, calls: none
+a number put by reference: 80020005, calls: none
+  the field: as it was
+an object put by reference: 00000000, calls: two+ two+ two- valued- two+ two-
+  the field: another
+a number put by reference where there is none: 80020005, calls: none
+retvals: ok
+-- replaced
+saved: 00000000
+the first: 00000000 First
+delete: 1 0
+move: 0 2
+saved: 00000000
+loaded while the first is there: 00000000 First
+  the same: 1
+the library again: 80029c4a
+the file that was moved: 80004003 NULL
+  the same: 0
+replaced: ok
+-- widths
+saved: 00000000
+with 2: 00000000, system 3, the first one 0
+with 22: 00000000, system 3, the first one 0
+with 42: 00000000, system 3, the first one 1
+with 62: 00000000, system 3, the first one 0
+with 82: 80070057
+with 3: 80070057
+with 12: 80070057
+widths: ok
+-- no-text
+no text: 00000000, name 00000000
+an empty text: 00000000, name 00000000
+laid out: 00000000
+made, no text: 00000000, type 8, NULL
+made, an empty text: 00000000, type 8, there
+saved: 00000000
+loaded, no text: 00000000, type 8, NULL
+loaded, an empty text: 00000000, type 8, there
+no-text: ok
+-- spelling
+another spelling: 00000000 1 DoIt
+the spelling it has, in a text that is read only: spelling: CRASHED (c0000005 in KERNELBASE.dll)
+spelling: FAIL
+-- own-function-race
+own-function-race: CRASHED (c0000005 in OLEAUT32.dll)
+own-function-race: CRASHED (c0000005 in OLEAUT32.dll)
+own-function-race: CRASHED (c0000005 in OLEAUT32.dll)
+own-function-race: FAIL
+-- own-crash-in-ids
+ended: ok
+some-crashed: ok
+after: ok
+numbers: ok
+own-crash-in-ids: ok
+-- own-clear-again
+clear: ok
+clear-meanwhile: ok
+not-there-meanwhile: FAIL
+released-once: FAIL
+empty: ok
+own-clear-again: FAIL
+-- own-put-crash
+a crash in Release: CRASHED (c0000005 in m11_typed_records_probe.exe)
+it-crashed: ok
+put-or-not: FAIL
+not-the-old-one: FAIL
+references of the description: as many
+own-put-crash: FAIL
+-- own-put-changing
+put: FAIL (80070057, not 00000000)
+put-there: FAIL
+own-put-changing: FAIL
+failures: 5
