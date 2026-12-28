@@ -244,33 +244,43 @@ static int mapped(void) {
     return n;
 }
 static void CALLBACK import_raises(void *p, const char *name) { (void)name, ++*(int *)p, RaiseException(0xE0000002, 0, 0, NULL); }
-/// A copy of this program with the checksum its header is to have.
-static HANDLE summed_file(void) {
+/// The first `length` bytes at most of a copy of this program, with the checksum the header is
+/// to have.
+static HANDLE summed_file(DWORD length) {
     static BYTE bytes[1 << 20];
     WCHAR from[MAX_PATH];
     DWORD n = 0;
     GetModuleFileNameW(NULL, from, MAX_PATH), CopyFileW(from, file(L"m11ldrs.exe"), FALSE);
     HANDLE f = CreateFileW(file(L"m11ldrs.exe"), GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     ReadFile(f, bytes, sizeof bytes, &n, NULL);
+    if (n > length) n = length, SetFilePointer(f, (LONG)n, NULL, FILE_BEGIN), SetEndOfFile(f);
     unsigned at = pr32(bytes, 0x3C) + 0x58, sum = pw_checksum(bytes, n, at);
     SetFilePointer(f, (LONG)at, NULL, FILE_BEGIN), WriteFile(f, &sum, 4, &n, NULL), CloseHandle(f);
     return CreateFileW(file(L"m11ldrs.exe"), GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 }
 static void verified(void) {
     GET(LdrVerifyImageMatchesChecksum);
-    HANDLE f = summed_file();
+    HANDLE f = summed_file(MAXDWORD);
     int called = 0, before = mapped();
     for (int i = 0; i < 32; i++) CAUGHT(LdrVerifyImageMatchesChecksum(f, import_raises, &called, NULL));
     int left = mapped() - before;
     SAY(called == 32 && left < 8, "%d calls, %d views are left", called, left);
     check(called == 32 && left < 8, "verify.no-view-left");
+    CloseHandle(f);
+    // A file that ends before the section with its imports.
+    f = summed_file(4096);
+    LONG status = 0;
+    called = 0;
+    CAUGHT(status = LdrVerifyImageMatchesChecksum(f, import_raises, &called, NULL));
+    SAY(!raised && status == (LONG)0xC0000221 && !called, "status %#lx, raises %#lx, %d calls", status, raised, called);
+    check(!raised && status == (LONG)0xC0000221 && !called, "verify.a-cut-file");
     CloseHandle(f), DeleteFileW(file(L"m11ldrs.exe")), no_files();
 }
 typedef struct { HANDLE Section; ULONG Access; void *Attributes; ULONG Protection, Allocation; } SECTION_INFO;
 typedef struct { ULONG Size, Flags; void *Callback, *Parameter; SECTION_INFO Section; USHORT Characteristics; } VERIFY_INFO;
 static void verified_section(void) {
     GET(LdrVerifyImageMatchesChecksumEx);
-    HANDLE f = summed_file();
+    HANDLE f = summed_file(MAXDWORD);
     DWORD before, after, old;
     VERIFY_INFO *info = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     *info = (VERIFY_INFO){.Size = sizeof *info, .Flags = 2, .Section = {.Access = SECTION_ALL_ACCESS, .Protection = PAGE_READONLY, .Allocation = SEC_COMMIT}};
@@ -446,15 +456,15 @@ static void large_ids(void) {
     check(!LdrFindResource_U(b + 1, six, 3, &at), "resource.id");
     LONG status = 0;
     CAUGHT(status = LdrFindResource_U(b + 1, five, 3, &at));
-    SAY(!raised && status == (LONG)0xC000008A, "status %#lx, raises %#lx", status, raised);
-    check(!raised && status == (LONG)0xC000008A, "resource.large-id");
+    SAY(!raised && status == (LONG)0xC0000141, "status %#lx, raises %#lx", status, raised);
+    check(!raised && status == (LONG)0xC0000141, "resource.large-id");
 }
 
 // ------------------------------------------------------- places
 
 /// What is asked for a place that is not all there.
 static void places(void) {
-    GET(RtlImageNtHeaderEx); GET(RtlFindExportedRoutineByName); GET(LdrGetDllFullName);
+    GET(RtlImageNtHeaderEx); GET(LdrGetDllFullName);
     HMODULE k = GetModuleHandleA("kernel32.dll");
     void *at = NULL;
     // The headers start within the size, and end behind it.
@@ -465,7 +475,6 @@ static void places(void) {
     LONG status = 0;
     CAUGHT(status = RtlImageNtHeaderEx(0, b, 4096, &at));
     check(!raised && status == (LONG)0xC000007B && !at, "headers.end-behind-the-size");
-    check(!RtlFindExportedRoutineByName((BYTE *)k + 1, "GetTickCount"), "export.of-a-flat-file");
     WCHAR text[4] = {0x7777, 0x7777, 0x7777, 0x7777};
     for (USHORT room = 0; room < 2; room++) {
         STRING16 s = {0, room, text};
@@ -568,6 +577,12 @@ static void context_stacks(void) {
     void **fixed = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
     LEAVES_NOTHING("context-stack", RtlAllocateActivationContextStack(fixed));
 }
+/// The handle of a file mapped flat is no loaded module's. Windows reads the module as if it
+/// were flat, and raises (run A36).
+static void flat_exports(void) {
+    GET(RtlFindExportedRoutineByName);
+    check(!RtlFindExportedRoutineByName((BYTE *)GetModuleHandleA("kernel32.dll") + 1, "GetTickCount"), "export.of-a-flat-file");
+}
 
 int main(int argc, char **argv) {
     static const Part parts[] = {
@@ -578,7 +593,7 @@ int main(int argc, char **argv) {
         {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, TRUE},
         {"delay-loaded", delay_loaded, TRUE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
         {"contexts", contexts, FALSE}, {"contexts-made", contexts_made, FALSE}, {"context-stacks", context_stacks, TRUE},
-        {"large-ids", large_ids, FALSE}, {"places", places, FALSE},
+        {"large-ids", large_ids, FALSE}, {"places", places, FALSE}, {"flat-exports", flat_exports, TRUE},
     };
     return run_parts(parts, ARRAYSIZE(parts), argc, argv);
 }

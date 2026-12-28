@@ -901,7 +901,7 @@ fn put_text<const N: usize>(to: GuestPtr<u16>, b: &Blob<'_>, s: blob::Str, end: 
 /// ACTIVATION_CONTEXT_INFO_CLASS Class, PVOID Buffer, SIZE_T Length, PSIZE_T Returned)`:
 /// the basic (1), detailed (2), assembly-detailed (3), run-level (5) and
 /// compatibility (6) classes. `Returned` is 0 unless there is an answer, and it may be NULL
-/// only if there is a buffer (run A35).
+/// only if there is a buffer (run A35); no buffer has a length of 0 (run A36).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryInformationActivationContext(
     flags: u32,
@@ -919,6 +919,9 @@ pub extern "system" fn RtlQueryInformationActivationContext(
     }
     if class == 0 || class > LAST {
         return NtStatus::INVALID_PARAMETER_3;
+    }
+    if out.is_null() && len != 0 {
+        return NtStatus::INVALID_PARAMETER_4;
     }
     if returned.is_null() && len == 0 {
         return NtStatus::INVALID_PARAMETER_6;
@@ -1224,8 +1227,10 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
     }
     match section {
         blob::SECTION_COM_SERVER_REDIRECTION => {}
-        5 | 6 | 9..=11 => return KEY_NOT_FOUND,
-        1..=3 | 7 | 8 | 12 | 13 => return INVALID_DATA_FORMAT,
+        5 | 6 | 9 => return KEY_NOT_FOUND,
+        // Sections of texts.
+        1..=3 | 7 | 11 => return INVALID_DATA_FORMAT,
+        // Run A36: 8, 10, 12 and 13 too.
         _ => return SECTION_NOT_FOUND,
     }
     let class = guid.cast::<[u8; 16]>().read();
@@ -1247,10 +1252,10 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
 /// `NTSTATUS RtlQueryActivationContextApplicationSettings(DWORD Flags, HANDLE ActCtx,
 /// const WCHAR *Namespace, const WCHAR *Settings, WCHAR *Buffer, SIZE_T Size, SIZE_T *Written)`:
 /// a setting's text (`QueryActCtxSettingsW`); NULL namespace is the 2005
-/// WindowsSettings one.
+/// WindowsSettings one. Flags change nothing (run A36).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryActivationContextApplicationSettings(
-    flags: u32,
+    _flags: u32,
     h: Context,
     namespace: GuestPtr<u16>,
     name: GuestPtr<u16>,
@@ -1264,11 +1269,9 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
     };
     let Some(held) = ActCtxRef::new(o) else { return KEY_NOT_FOUND };
     let find = |held: &mut ActCtxRef| {
-        // A context without settings has none, whatever else is wrong (run A35).
-        let b = held.blob().filter(|b| b.count(blob::S_SETTING) != 0).ok_or(KEY_NOT_FOUND)?;
-        if flags != 0 || name.is_null() {
-            return Err(NtStatus::INVALID_PARAMETER);
-        }
+        // A context without settings has none, whatever else is wrong (run A35), and none is
+        // the one without a name (run A36).
+        let b = held.blob().filter(|b| b.count(blob::S_SETTING) != 0 && !name.is_null()).ok_or(KEY_NOT_FOUND)?;
         let (mut spaces, mut names) = ([0u16; 128], [0u16; 128]);
         let namespace = if namespace.is_null() {
             let default = manifest::schema::WS_2005.encode_utf16();

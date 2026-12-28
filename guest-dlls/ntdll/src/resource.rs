@@ -354,11 +354,16 @@ impl Tree {
         Ok(child)
     }
 
-    /// The entry of `directory` for `want`, or `missing`.
+    /// The entry of `directory` for `want`, or `missing`. A text is compared with no ID that is
+    /// too large to be one (run A36).
     fn find(&self, directory: Directory, want: KeyArg, missing: NtStatus) -> Result<Entry, NtStatus> {
         for e in self.entries(directory)? {
-            if self.key(e)?.matches(want) {
+            let key = self.key(e)?;
+            if key.matches(want) {
                 return Ok(e);
+            }
+            if want.as_id().is_none() && matches!(key, Key::Id(id) if id > u16::MAX.into()) {
+                return Err(NtStatus::INVALID_ADDRESS);
             }
         }
         Err(missing)
@@ -730,6 +735,10 @@ fn find<T: Node>(module: HModule, info: GuestPtr<LdrResourceInfo>, level: u32, o
     }
     if out.is_null() || info.is_null() && level != 0 {
         return NtStatus::ACCESS_VIOLATION;
+    }
+    if T::DIRECTORY && level == 3 {
+        // Below a language there is no directory (run A36).
+        return find_in::<T>(module, path_of(info, 2)).err().unwrap_or(NO_LANGUAGE);
     }
     status(find_in::<T>(module, path_of(info, level)).map(|found| found.at).map(|at| out.write(at)))
 }

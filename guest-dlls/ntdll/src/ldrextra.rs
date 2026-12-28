@@ -11,8 +11,8 @@ use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::{NtStatus, Ptr};
 
 use crate::image::{
-    ModuleRef, RtlImageDirectoryEntryToData, RtlImageNtHeader, RtlImageRvaToVa, base_of, entry_for, find, module_entry,
-    untagged,
+    ModuleRef, RtlImageDirectoryEntryToData, RtlImageNtHeader, RtlImageRvaToVa, base_of, entry_for, find,
+    headers_there, module_entry, without_flat,
 };
 use crate::mem::Guest;
 use crate::ownhandle::OwnedHandle;
@@ -98,10 +98,14 @@ pub extern "system" fn LdrGetDllHandleByName(
 /// `NTSTATUS LdrGetDllHandleByMapping(PVOID BaseAddress, PVOID *DllHandle)`:
 /// the loaded module that is the image mapped at `BaseAddress`, and a
 /// reference to it. The image is known by its headers: the time stamp, the
-/// checksum, the size, the entry point (inferred).
+/// checksum, the size, the entry point (inferred). The handle of a file mapped flat is one,
+/// that of a file mapped as an image for its resources is none (run A36).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetDllHandleByMapping(mapping: HModule, out: GuestPtr<HModule>) -> NtStatus {
-    let image = untagged(mapping);
+    if mapping.is_null() {
+        return NtStatus::INVALID_PARAMETER;
+    }
+    let image = without_flat(mapping);
     let Some(like) = identity(image) else { return NtStatus::INVALID_IMAGE_FORMAT };
     let is = |module| identity(module) == Some(like);
     let pick = || module_entry(image).or_else(|| find(|e| is(base_of(e)))).map(base_of);
@@ -154,20 +158,24 @@ pub extern "system" fn LdrQueryModuleServiceTags(
 
 /// `NTSTATUS LdrGetKnownDllSectionHandle(PCWSTR DllName, BOOLEAN KnownDlls32,
 /// PHANDLE SectionHandle)`: the section `\KnownDlls\DllName` or
-/// `\KnownDlls32\DllName`, with the access a mapping needs (inferred, as that a path
-/// of more units than a `UNICODE_STRING` counts is `STATUS_NAME_TOO_LONG`).
+/// `\KnownDlls32\DllName`, with the access a mapping to read or run needs. No name is the
+/// directory itself, which is no section; the longest one is a `UNICODE_STRING`'s with its
+/// NUL (run A36).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetKnownDllSectionHandle(
     name: GuestPtr<u16>,
     wow64: u8,
     section: GuestPtr<Handle>,
 ) -> NtStatus {
-    /// `SECTION_QUERY`, `_MAP_WRITE`, `_MAP_READ`, `_MAP_EXECUTE`.
-    const ACCESS: u32 = 0xF;
+    /// `SECTION_QUERY`, `_MAP_READ`, `_MAP_EXECUTE`.
+    const ACCESS: u32 = 0xD;
     const LONGEST: usize = u16::MAX as usize / 2;
     let dir = if wow64 != 0 { r"\KnownDlls32\" } else { r"\KnownDlls\" };
     let path = match text::collected(dir.encode_utf16().chain(ptr::wide_str(name).iter())) {
-        Ok(path) if path.len() > LONGEST => return NtStatus::NAME_TOO_LONG,
+        Ok(path) if path.len() == dir.len() => return NtStatus::OBJECT_TYPE_MISMATCH,
+        Ok(path) if path.len() - dir.len() >= LONGEST => return NtStatus::NAME_TOO_LONG,
+        // Longer with its directory than any object's name.
+        Ok(path) if path.len() > LONGEST => return NtStatus::OBJECT_NAME_NOT_FOUND,
         Ok(path) => path,
         Err(status) => return status,
     };
@@ -289,32 +297,45 @@ fn verify_view(view: &View, file: Handle, told: Told) -> Result<u16, NtStatus> {
         return Err(NtStatus::IMAGE_CHECKSUM_MISMATCH);
     }
     if let Some(callback) = told.callback.get() {
-        imports(view.module(), |name| callback.call((told.parameter, name)));
+        // The status of any exception on Windows (run A35, of a callback that raises).
+        imports(view.module(), |name| callback.call((told.parameter, name)))
+            .ok_or(NtStatus::IMAGE_CHECKSUM_MISMATCH)?;
     }
     Ok(sums.characteristics)
 }
 
-/// Call `f` with the name of every DLL that the image at `flat`, a file, imports.
-fn imports(flat: HModule, f: impl Fn(GuestPtr<u8>)) {
+/// Call `f` with the name of every DLL that the image at `flat`, a file, imports. `None` if
+/// the file ends before its headers or a name does.
+fn imports(flat: HModule, f: impl Fn(GuestPtr<u8>)) -> Option<()> {
     /// `IMAGE_DIRECTORY_ENTRY_IMPORT`.
     const IMPORTS: u16 = 1;
     /// The words of an `IMAGE_IMPORT_DESCRIPTOR`, and which is `Name`.
     const DESCRIPTOR: usize = 5;
     const NAME: usize = 3;
+    let nt = RtlImageNtHeader(flat);
+    if nt.is_null() || !headers_there(nt) {
+        return None;
+    }
     let mut len = 0u32;
     let first = RtlImageDirectoryEntryToData(flat, 0, IMPORTS, GuestPtr::of(&mut len)).cast::<u32>();
     if first.is_null() {
-        return;
+        return Some(());
     }
-    let nt = RtlImageNtHeader(flat);
     for i in 0..len as usize / (4 * DESCRIPTOR) {
-        let name = first.add(DESCRIPTOR * i + NAME).read();
+        let name = try_load(first.add(DESCRIPTOR * i + NAME).cast(), LoadSize::Four)? as u32;
         let at = if name == 0 { GuestPtr::null() } else { RtlImageRvaToVa(nt, flat, name, GuestPtr::null()) };
         if at.is_null() {
             break;
         }
-        f(at.cast());
+        let name = at.cast::<u8>();
+        // Up to its NUL.
+        let mut units = 0;
+        while try_load(name.add(units), LoadSize::One)? != 0 {
+            units += 1;
+        }
+        f(name);
     }
+    Some(())
 }
 
 /// `EndOfFile` of `file`.
@@ -427,20 +448,19 @@ struct DataFile {
     handle: HModule,
     /// NUL-terminated.
     path: Text,
-    size: usize,
 }
 
 static DATA_FILES: SharedList<DataFile> = SharedList::new();
 
 /// `NTSTATUS LdrAddLoadAsDataTable(PVOID DllHandle, PCWSTR FilePath, SIZE_T
 /// FileSize, HANDLE FileHandle, PACTIVATION_CONTEXT ActCtx)`: a handle has one file, the
-/// last one (run A35). The file handle and the activation context are not kept: nothing
-/// gives them back. Five arguments on Windows (run r1, D1400).
+/// last one (run A35). The size, the file handle and the activation context are not kept:
+/// nothing gives them back. Five arguments on Windows (run r1, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrAddLoadAsDataTable(
     module: HModule,
     path: GuestPtr<u16>,
-    size: usize,
+    _size: usize,
     _file: Handle,
     _context: GuestPtr<c_void>,
 ) -> NtStatus {
@@ -448,7 +468,7 @@ pub extern "system" fn LdrAddLoadAsDataTable(
         Ok(path) => path,
         Err(status) => return status,
     };
-    let Some(own) = DATA_FILES.add(DataFile { handle: module, path, size }) else { return NtStatus::NO_MEMORY };
+    let Some(own) = DATA_FILES.add(DataFile { handle: module, path }) else { return NtStatus::NO_MEMORY };
     while DATA_FILES.take(|cookie, f| f.handle == module && cookie < own).is_some() {}
     NtStatus::SUCCESS
 }
@@ -466,28 +486,15 @@ pub extern "system" fn LdrGetFileNameFromLoadAsDataTable(module: HModule, out: G
 }
 
 /// `NTSTATUS LdrRemoveLoadAsDataTable(PVOID DllHandle, PVOID *BaseModule,
-/// PSIZE_T FileSize, ULONG Flags)`: the view's address, without the handle's
-/// low bits.
+/// PSIZE_T FileSize, ULONG Flags)`: Windows leaves both places as they are, bad ones
+/// too, whatever the flags (run A36).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrRemoveLoadAsDataTable(
     module: HModule,
-    base: GuestPtr<HModule>,
-    size: GuestPtr<usize>,
+    _base: GuestPtr<HModule>,
+    _size: GuestPtr<usize>,
     _flags: u32,
 ) -> NtStatus {
-    // A bad place is an exception while the file is still in the table.
-    if !base.is_null() {
-        base.probe_write();
-    }
-    if !size.is_null() {
-        size.probe_write();
-    }
-    let Some(f) = DATA_FILES.take(|_, f| f.handle == module) else { return NtStatus::ENTRYPOINT_NOT_FOUND };
-    if !base.is_null() {
-        base.write(untagged(f.handle));
-    }
-    if !size.is_null() {
-        size.write(f.size);
-    }
-    NtStatus::SUCCESS
+    let taken = DATA_FILES.take(|_, f| f.handle == module);
+    if taken.is_some() { NtStatus::SUCCESS } else { NtStatus::ENTRYPOINT_NOT_FOUND }
 }

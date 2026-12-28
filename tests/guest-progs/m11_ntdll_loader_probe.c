@@ -1080,6 +1080,123 @@ static void debugging(void) {
     LINE("destroyed", RtlDestroyQueryDebugBuffer(q));
 }
 
+// ------------------------------------------------------- after run A36
+
+/// The first `length` bytes of a copy of this program, its checksum made right if `sum`.
+static HANDLE cut_file(const char *path, DWORD length, BOOL sum) {
+    static BYTE bytes[1 << 20];
+    DWORD n = 0;
+    CloseHandle(changed(path, 0, 0, TRUE));
+    HANDLE f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    ReadFile(f, bytes, length, &n, NULL), SetFilePointer(f, (LONG)n, NULL, FILE_BEGIN), SetEndOfFile(f);
+    DWORD at = *(DWORD *)(bytes + 0x3C) + 0x58;
+    if (sum && at + 4 <= n) {
+        unsigned right = pw_checksum(bytes, n, at);
+        SetFilePointer(f, (LONG)at, NULL, FILE_BEGIN), WriteFile(f, &right, 4, &n, NULL);
+    }
+    CloseHandle(f);
+    return CreateFileA(path, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+}
+static void cut_files(void) {
+    GET(LdrVerifyImageMatchesChecksum);
+    static const DWORD lengths[] = {0, 1, 2, 63, 64, 128, 200, 256, 300, 512, 1024, 2048, 4096, 8192};
+    char path[MAX_PATH];
+    GetTempPathA(sizeof path - 32, path), sprintf(path + strlen(path), "m11ldrp%lu.cut", GetCurrentProcessId());
+    for (size_t i = 0; i < ARRAYSIZE(lengths); i++)
+        for (int told = 0; told < 2; told++) {
+            USHORT c = 0;
+            HANDLE f = cut_file(path, lengths[i], TRUE);
+            imports = 0;
+            SEE("cut file", LdrVerifyImageMatchesChecksum(f, told ? import : NULL, NULL, &c));
+            printf(" %lu bytes, a callback %d: imports %d, characteristics %d\n", lengths[i], told, imports > 0, c != 0);
+            CloseHandle(f);
+        }
+    DeleteFileA(path);
+}
+/// Files mapped as data whose tree has an ID in the place of `at` that is no ID.
+static void no_ids(void) {
+    GET(LdrFindResource_U); GET(LdrEnumResources);
+    static const DWORD at[] = {0x610, 0x618}, ids[] = {0xFFFF, 0x10000, 0x7FFFFFFF};
+    pw_res r[] = {{NULL, 6, NULL, 1, 0, "six", 3}, {NULL, 7, NULL, 1, 0, "other", 5}};
+    static const ULONG_PTR paths[][3] = {{6, 1, 0}, {7, 1, 0}, {8, 1, 0}, {5, 1, 0}, {0xFFFF, 1, 0}, {(ULONG_PTR)L"FIVE", 1, 0}, {(ULONG_PTR)L"", 1, 0}};
+    for (size_t i = 0; i < ARRAYSIZE(at); i++)
+        for (size_t k = 0; k < ARRAYSIZE(ids); k++) {
+            pw_build(0, 0x180000000ull, r, 2);
+            printf("observe the ID in the file: %lu\n", (ULONG)pr32(pw_file, at[i]));
+            pw32(pw_file, at[i], ids[k]);
+            BYTE *b = VirtualAlloc(NULL, pw_len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            memcpy(b, pw_file, pw_len);
+            for (size_t p = 0; p < ARRAYSIZE(paths); p++) {
+                void *e;
+                SEE("ID that is none", LdrFindResource_U(b + 1, (ULONG_PTR *)paths[p], 3, &e)), printf(" entry %d is %#lx, path %d\n", (int)i, ids[k], (int)p);
+            }
+            ULONG count = 50;
+            static BYTE list[4096];
+            SEE("list with it", LdrEnumResources(b + 1, NULL, 0, &count, list)), printf(" %lu\n", count);
+        }
+}
+static void directories(void) {
+    GET(LdrFindResourceDirectory_U);
+    HMODULE k = own_resources(LOAD_LIBRARY_AS_DATAFILE);
+    static const ULONG_PTR paths[][3] = {{16, 1, 0x409}, {16, 1, 0x410}, {16, 9, 0x409}, {99, 1, 0x409}, {16, 1, 0}};
+    for (size_t i = 0; i < ARRAYSIZE(paths); i++) {
+        void *e = (void *)1;
+        SEE("directory of a language", LdrFindResourceDirectory_U(k, (ULONG_PTR *)paths[i], 3, &e)), printf(" %d: %d\n", (int)i, e != (void *)1);
+    }
+    LINE("directory of a language, no place", LdrFindResourceDirectory_U(k, (ULONG_PTR *)paths[0], 3, NULL));
+    LINE("directory of a language, bad place", LdrFindResourceDirectory_U(k, (ULONG_PTR *)paths[0], 3, no_page()));
+}
+/// Which of two wrong arguments is told.
+static void two_wrongs(void) {
+    GET(RtlQueryInformationActivationContext); GET(RtlFindActivationContextSectionGuid); GET(RtlFindActivationContextSectionString);
+    GET(RtlQueryActivationContextApplicationSettings); GET(LdrGetDllHandleByMapping); GET(LdrRemoveLoadAsDataTable);
+    HANDLE h = context_of(FILES);
+    BYTE b[200];
+    SIZE_T n;
+    for (ULONG class = 0; class < 10; class += class ? 8 : 1) {
+        LINE("no buffer with a size", RtlQueryInformationActivationContext(0, h, NULL, class, NULL, 100, &n));
+        LINE("no buffer with a size, no place", RtlQueryInformationActivationContext(0, h, NULL, class, NULL, 100, NULL));
+        LINE("bad flags", RtlQueryInformationActivationContext(0x100, h, NULL, class, b, sizeof b, &n));
+        LINE("bad flags, no buffer with a size", RtlQueryInformationActivationContext(0x100, h, NULL, class, NULL, 100, &n));
+        LINE("bad flags, no place", RtlQueryInformationActivationContext(0x100, h, NULL, class, NULL, 0, NULL));
+    }
+    for (ULONG flag = 1; flag; flag <<= 1) SEE("query, flag", RtlQueryInformationActivationContext(flag, NULL, NULL, 1, b, sizeof b, &n)), printf(" %#lx\n", flag);
+    LINE("wrong context, no buffer with a size", RtlQueryInformationActivationContext(0, INVALID_HANDLE_VALUE, NULL, 1, NULL, 100, &n));
+    LINE("wrong context", RtlQueryInformationActivationContext(0, INVALID_HANDLE_VALUE, NULL, 1, b, sizeof b, &n));
+    ACTCTX_SECTION_KEYED_DATA d = {.cbSize = sizeof d}, small = {.cbSize = 4};
+    static const GUID guid = {0x6D313131, 0x6C64, 0x7270, {1, 2, 3, 4, 5, 6, 7, 8}};
+    STRING16 name;
+    set(&name, L"m11none.dll");
+    for (ULONG id = 0; id < 13; id += 4) {
+        SEE("guid with no context", RtlFindActivationContextSectionGuid(0, NULL, id, &guid, &d)), printf(" %lu\n", id);
+        SEE("guid with small data", RtlFindActivationContextSectionGuid(0, NULL, id, &guid, &small)), printf(" %lu\n", id);
+        SEE("guid with a wrong flag", RtlFindActivationContextSectionGuid(8, NULL, id, &guid, &d)), printf(" %lu\n", id);
+        SEE("guid with an extension", RtlFindActivationContextSectionGuid(0, &guid, id, &guid, &d)), printf(" %lu\n", id);
+        SEE("string with no context", RtlFindActivationContextSectionString(0, NULL, id, &name, &d)), printf(" %lu\n", id);
+        SEE("string with small data", RtlFindActivationContextSectionString(0, NULL, id, &name, &small)), printf(" %lu\n", id);
+    }
+    HANDLE with = context_of(SETTINGS);
+    static const WCHAR space[] = L"http://schemas.microsoft.com/SMI/2016/WindowsSettings";
+    WCHAR w[20];
+    for (ULONG flag = 1; flag; flag <<= 1) SEE("a setting, flag", RtlQueryActivationContextApplicationSettings(flag, with, space, L"longPathAware", w, 20, &n)), printf(" %#lx\n", flag);
+    LINE("a setting, empty name", RtlQueryActivationContextApplicationSettings(0, with, space, L"", w, 20, &n));
+    LINE("a setting, no place with a size", RtlQueryActivationContextApplicationSettings(0, with, space, L"longPathAware", NULL, 20, &n));
+    LINE("a setting, wrong context", RtlQueryActivationContextApplicationSettings(0, INVALID_HANDLE_VALUE, space, L"longPathAware", w, 20, &n));
+    void *out = (void *)1;
+    for (int bits = 1; bits < 4; bits++) SEE("by a handle with bits", LdrGetDllHandleByMapping((BYTE *)GetModuleHandleA("kernel32.dll") + bits, &out)), printf(" %d\n", bits);
+    LINE("removed, a bad size", LdrRemoveLoadAsDataTable(no_page(), NULL, no_page(), 0));
+}
+/// The names a known DLL is asked for by.
+static void known_names(void) {
+    GET(LdrGetKnownDllSectionHandle);
+    static const WCHAR *const names[] = {L"KERNEL32.DLL", L"kernel32", L"KnownDllPath", L"\\KnownDlls\\kernel32.dll", L"\\", L"a\\b", L".", L" "};
+    for (size_t i = 0; i < ARRAYSIZE(names); i++) {
+        HANDLE h = NULL;
+        SEE("known DLL by the name", LdrGetKnownDllSectionHandle(names[i], FALSE, &h)), printf(" %ls: %d\n", names[i], h != NULL);
+        if (h) CloseHandle(h);
+    }
+}
+
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"headers", headers, FALSE}, {"sections", sections, FALSE}, {"exports", exports, FALSE}, {"listed", listed, FALSE},
@@ -1091,6 +1208,8 @@ int main(int argc, char **argv) {
         {"delay-loaded", delay_loaded, FALSE},
         {"notices", notices, FALSE}, {"data-table", data_table, FALSE}, {"checksums", checksums, FALSE}, {"resources", resources, FALSE},
         {"messages", messages, FALSE}, {"contexts", contexts, FALSE}, {"debugging", debugging, FALSE},
+        {"cut-files", cut_files, FALSE}, {"no-ids", no_ids, FALSE}, {"directories", directories, FALSE}, {"two-wrongs", two_wrongs, FALSE},
+        {"known-names", known_names, FALSE},
     };
     return run_parts(parts, ARRAYSIZE(parts), argc, argv);
 }

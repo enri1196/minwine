@@ -11,6 +11,7 @@ use core::mem::{offset_of, size_of};
 
 use nt_types::NtStatus;
 use nt_types::abi::{LdrDataTableEntry, ListEntry, Peb, PebLdrData, UnicodeString};
+use nt_types::layout::PAGE_SIZE;
 
 use guest_common::field;
 use guest_common::handle::HModule;
@@ -353,6 +354,25 @@ pub extern "system" fn RtlImageNtHeaderEx(
     NtStatus::SUCCESS
 }
 
+/// Can the headers at `nt` and the section table behind them be read? A file mapped flat may
+/// end before they do.
+pub(crate) fn headers_there(nt: GuestPtr<NtHeaders>) -> bool {
+    /// The file header and a PE32+ optional header, the larger one.
+    const FIXED: usize = OPTIONAL_HEADER + 240;
+    let there = |from: GuestPtr<u8>, bytes: usize| {
+        (0..bytes)
+            .step_by(PAGE_SIZE as usize)
+            .chain(bytes.checked_sub(1))
+            .all(|i| try_load(from.add(i), LoadSize::One).is_some())
+    };
+    let start = nt.cast::<u8>();
+    there(start, FIXED) && {
+        let h = headers(nt);
+        let table = OPTIONAL_HEADER + usize::from(h.size_of_optional_header().infallible());
+        there(start, table + size_of::<ImageSectionHeader>() * usize::from(h.number_of_sections().infallible()).min(96))
+    }
+}
+
 /// The sections, at most 96, of the NT headers at `nt`.
 fn sections(nt: GuestPtr<NtHeaders>) -> impl Iterator<Item = Section<'static, GuestImage>> {
     let h = headers(nt);
@@ -432,9 +452,18 @@ pub(crate) fn is_flat(module: HModule) -> bool {
     module.wide() & DATAFILE != 0
 }
 
+/// Where a file mapped flat starts, and any other handle as it is.
+pub(crate) fn without_flat(module: HModule) -> HModule {
+    without(module, DATAFILE)
+}
+
 /// Where the image of the handle `module` starts.
 pub(crate) fn untagged(module: HModule) -> HModule {
-    HModule::from_wide(module.wide() & !TAGS)
+    without(module, TAGS)
+}
+
+fn without(module: HModule, tags: u64) -> HModule {
+    HModule::from_wide(module.wide() & !tags)
 }
 
 /// `PVOID RtlImageDirectoryEntryToData(PVOID Base, BOOLEAN MappedAsImage,
