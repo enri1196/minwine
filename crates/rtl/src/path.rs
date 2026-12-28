@@ -257,7 +257,10 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         PathType::DriveRelative => {
             if cwd_drive && ascii_upper(name[0]) == ascii_upper(cwd[0]) {
                 o.extend(cwd);
-                if !o.ends_with_sep() {
+                // `C:` alone is the directory without its separator.
+                if name.len() == 2 {
+                    o.len -= usize::from(o.len > 3 && o.ends_with_sep());
+                } else if !o.ends_with_sep() {
                     o.push(BS);
                 }
             } else {
@@ -341,8 +344,12 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         if !o.ends_with_sep() {
             o.push(BS);
         }
-    } else if last_was_dot && o.ends_with_sep() && o.len > root.max(3) {
-        o.len -= 1;
+    } else if last_was_dot {
+        o.len -= usize::from(o.ends_with_sep() && o.len > root.max(3));
+        // What is last now ends as a last component does.
+        while o.len > root && matches!(o.buf[o.len - 1], DOT | SPACE) {
+            o.len -= 1;
+        }
     }
     if unc && unc_parts == 2 && !ends_with_sep && o.ends_with_sep() && !last_was_dot {
         // `\\server\share` names the share itself, without the separator
@@ -602,7 +609,11 @@ mod tests {
             ("D:x", r"D:\x"),
             ("a:", r"a:\"),
             ("1:", r"1:\"),
-            ("C:", r"C:\work\"),
+            // Native run 52296322397, and the two with a space below.
+            ("C:", r"C:\work"),
+            ("C: ", r"C:\work\"),
+            (r" \.", r"C:\work\"),
+            (r"C:\work \.", r"C:\work"),
             ("C:.", r"C:\work"),
             ("C:..", r"C:\"),
             (".", r"C:\work"),

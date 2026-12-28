@@ -409,35 +409,28 @@ const CREATE_EMPTY: u32 = 4;
 
 /// `NTSTATUS RtlCreateEnvironmentEx(PVOID SourceEnvironment, PVOID
 /// *Environment, ULONG Flags)`: a copy of the source, or of the process's
-/// block for NULL. phnt has the flags. With a source, an unknown one,
-/// `TRANSLATE_FROM_OEM` without `TRANSLATE` and `TRANSLATE` with `EMPTY` are
-/// `STATUS_INVALID_PARAMETER_3`, `EMPTY` alone `STATUS_INVALID_PARAMETER_MIX`
-/// (native run 52290304004). Without one they are taken (run 52106714478, D1416),
-/// and change nothing (inferred): the process's own block is never translated.
+/// block for NULL. phnt has the flags. `TRANSLATE` wants a source and `EMPTY`
+/// none, or they are `STATUS_INVALID_PARAMETER_MIX`; an unknown flag, both of
+/// these and `TRANSLATE_FROM_OEM` without `TRANSLATE` are
+/// `STATUS_INVALID_PARAMETER_3` (native runs 52290304004 and 52296322397).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironmentEx(
     source: GuestPtr<u16>,
     environment: GuestPtr<GuestPtr<u16>>,
     flags: u32,
 ) -> NtStatus {
-    if !source.is_null() {
-        match flags {
-            0 | CREATE_TRANSLATE | CREATE_TRANSLATED_OEM => {}
-            CREATE_EMPTY => return NtStatus::INVALID_PARAMETER_MIX,
-            _ => return NtStatus::INVALID_PARAMETER_3,
+    let made = match (flags, source.is_null()) {
+        (0, true) => block_of_process(),
+        (0, false) => {
+            // Without its two NULs: the new pages have them, whatever becomes of
+            // the source meanwhile.
+            let units = whole(source).len() - 2;
+            block_from(GuestSlice::new(source, units))
         }
-    }
-    let made = if flags & CREATE_EMPTY != 0 {
-        allocate(2)
-    } else if source.is_null() {
-        block_of_process()
-    } else if flags & CREATE_TRANSLATE != 0 {
-        translated(source.cast(), flags & CREATE_FROM_OEM != 0)
-    } else {
-        // Without its two NULs: the new pages have them, whatever becomes of
-        // the source meanwhile.
-        let units = whole(source).len() - 2;
-        block_from(GuestSlice::new(source, units))
+        (CREATE_TRANSLATE | CREATE_TRANSLATED_OEM, false) => translated(source.cast(), flags & CREATE_FROM_OEM != 0),
+        (CREATE_EMPTY, true) => allocate(2),
+        (CREATE_TRANSLATE | CREATE_TRANSLATED_OEM | CREATE_EMPTY, _) => Err(NtStatus::INVALID_PARAMETER_MIX),
+        _ => Err(NtStatus::INVALID_PARAMETER_3),
     };
     status(made.map(|block| give(environment, block)))
 }

@@ -400,6 +400,8 @@ NT(ULONG, RtlDosSearchPath_U, const WCHAR *, const WCHAR *, const WCHAR *, ULONG
 NT(LONG, RtlDosSearchPath_Ustr, ULONG, STRING16 *, STRING16 *, STRING16 *, STRING16 *, STRING16 *, STRING16 **, SIZE_T *, SIZE_T *);
 NT(LONG, RtlNtPathNameToDosPathName, ULONG, void *, ULONG *, WCHAR **);
 NT(LONG, RtlIsApiSetImplemented, const char *);
+NT(LONG, RtlGetFullPathName_UEx, const WCHAR *, ULONG, WCHAR *, WCHAR **, ULONG *);
+NT(LONG, LdrSetDllDirectory, STRING16 *);
 
 /// The kind of heap `h`, and what a set of it to `to` answers.
 static BOOL kind_is(HANDLE h, ULONG kind) {
@@ -414,6 +416,8 @@ static LONG NTAPI answers_at(HANDLE h, void *left) {
 }
 
 static void answers_heap(void) {
+    ULONG ends = 77;
+    check(HeapQueryInformation(NULL, HeapEnableTerminationOnCorruption, &ends, sizeof ends, NULL) == FALSE || ends == 1, "heap.ends-on-corruption");
     HANDLE h = HeapCreate(0, 0, 0), alone = HeapCreate(HEAP_NO_SERIALIZE, 0, 0), fixed = HeapCreate(0, 0, 0x10000);
     check(kind_is(GetProcessHeap(), 2) && kind_is(h, 0) && kind_is(alone, 0) && kind_is(fixed, 0), "heap.kind-new");
     check(sets_kind(h, 2) && kind_is(h, 2) && sets_kind(h, 2), "heap.kind-set");
@@ -470,14 +474,18 @@ static void answers_environment(void) {
     check(kept == 1, "set.name-kept");
     FreeEnvironmentStringsW(all);
 
-    static const struct { ULONG flags; LONG status; } made[] = {{0, 0}, {1, 0}, {3, 0}, {2, 0xC00000F1}, {4, 0xC0000030}, {5, 0xC00000F1}, {8, 0xC00000F1}};
-    for (size_t i = 0; i < ARRAYSIZE(made); i++) {
-        void *e = NULL;
-        LONG s = RtlCreateEnvironmentEx("a=1\0b=2\0\0\0\0\0\0\0", &e, made[i].flags);
-        SAY(s == made[i].status, "flags %lu: %#lx", made[i].flags, s);
-        check(s == made[i].status && !e == !!s, "create.flags");
-        if (e) RtlDestroyEnvironment(e);
-    }
+    // With a source, and without.
+    static const LONG made[][2] = {
+        {0, 0}, {0, 0xC0000030}, {0xC00000F1, 0xC00000F1}, {0, 0xC0000030}, {0xC0000030, 0}, {0xC00000F1, 0xC00000F1}, {0xC00000F1, 0xC00000F1}, {0xC00000F1, 0xC00000F1}, {0xC00000F1, 0xC00000F1},
+    };
+    for (ULONG flags = 0; flags < ARRAYSIZE(made); flags++)
+        for (int without = 0; without < 2; without++) {
+            void *e = NULL;
+            LONG s = RtlCreateEnvironmentEx(without ? NULL : "a=1\0b=2\0\0\0\0\0\0\0", &e, flags);
+            SAY(s == made[flags][without], "flags %lu %s: %#lx", flags, without ? "without a source" : "with one", s);
+            check(s == made[flags][without] && !e == !!s, "create.flags");
+            if (e) RtlDestroyEnvironment(e);
+        }
 }
 
 static void answers_paths(void) {
@@ -503,10 +511,53 @@ static void answers_paths(void) {
             check(ok, "path.answers");
         }
 
+    // The answer goes to the last argument; a status is given back.
+    GET(RtlGetFullPathName_UEx); GET(RtlGetFullPathName_U);
+    WCHAR b[40];
+    ULONG needs = 77;
+    check(!RtlGetFullPathName_UEx(L"win.ini", sizeof b, b, NULL, &needs) && needs == 36, "path.ex");
+    check(RtlGetFullPathName_UEx(L" ", sizeof b, b, NULL, &needs) == (LONG)0xC0000033 && !needs, "path.ex-none");
+    check(RtlGetFullPathName_U(L"C:", sizeof b, b, NULL) == 20 && !wcscmp(b, L"C:\\Windows"), "path.drive");
+    check(RtlGetFullPathName_U(L"C: ", sizeof b, b, NULL) == 22 && !wcscmp(b, L"C:\\Windows\\"), "path.drive-space");
+
+    // A device in a directory that is not there, and a name that is too long.
+    GET(RtlDosPathNameToNtPathName_U_WithStatus); GET(RtlFreeUnicodeString);
+    static WCHAR many[32767];
+    for (int i = 0; i < 32766; i++) many[i] = i % 100 == 99 ? L'\\' : L'a';
+    STRING16 name, nt_path = {0}, fixed = {0, sizeof b, b}, *used;
+    BOOLEAN invalid = 77;
+    ULONG type = 77;
+    set(&name, (WCHAR *)L"C:\\m11-not-there\\nul");
+    check(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, &invalid, &type, NULL) == (LONG)0xC0000033 && invalid == 1 && !type, "path.device-nowhere");
+    check(RtlDosPathNameToNtPathName_U_WithStatus(name.Buffer, &nt_path, NULL, NULL) == (LONG)0xC0000033, "nt-path.device-nowhere");
+    check(!RtlDosPathNameToNtPathName_U_WithStatus(L"C:\\Windows\\nul", &nt_path, NULL, NULL) && nt_path.Length == 14, "nt-path.device");
+    RtlFreeUnicodeString(&nt_path);
+    name = (STRING16){65532, 65532, many};
+    check(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, &invalid, &type, NULL) == (LONG)0xC0000033 && !invalid && type == 5, "path.too-long");
+
     // `.\` is the current directory's with 2, else the path's; an empty path is the
     // current directory for one of the functions.
-    WCHAR b[40];
     check(RtlDosSearchPath_U(L"", L"win.ini", NULL, sizeof b, b, NULL) == 36 && !_wcsicmp(b, L"C:\\Windows\\win.ini"), "search.empty-path");
+    // An empty part is it for both, but not what comes after the last `;`. A `.`
+    // anywhere in the name leaves the extension out of one of them.
+    static const struct { const WCHAR *path, *name; ULONG n; LONG status; } finds[] = {
+        {L";C:\\", L"win.ini", 36, 0}, {L"C:\\;;C:\\", L"win", 36, 0}, {L";", L"win.ini", 36, 0}, {L"C:\\;", L"win.ini", 0, 0xC000000F},
+        {L"", L"win", 36, 0xC000000F}, {L"C:\\Windows", L".\\win", 0, 0}, {L"C:\\Windows", L"win", 36, 0},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(finds); i++) {
+        WCHAR c[40];
+        STRING16 path, name, extension, fixed = {0, sizeof c, c}, *used;
+        set(&path, (WCHAR *)finds[i].path), set(&name, (WCHAR *)finds[i].name), set(&extension, (WCHAR *)L".ini");
+        wcscpy(b, L"##");
+        ULONG n = RtlDosSearchPath_U(finds[i].path, finds[i].name, L".ini", sizeof b, b, NULL);
+        LONG s = RtlDosSearchPath_Ustr(0, &path, &name, &extension, &fixed, NULL, &used, NULL, NULL);
+        BOOL ok = n == finds[i].n && s == finds[i].status && (n || !b[0]);
+        SAY(ok, "\"%ls\" in \"%ls\": %lu, %#lx, first %#x", finds[i].name, finds[i].path, n, s, b[0]);
+        check(ok, "search.parts");
+    }
+    STRING16 dir, win, two = {0, 4, b}, new = {0};
+    set(&dir, (WCHAR *)L"C:\\Windows"), set(&win, (WCHAR *)L"win.ini");
+    check(RtlDosSearchPath_Ustr(0, &dir, &win, NULL, &two, &new, NULL, NULL, NULL) == (LONG)0xC000000D && !new.Buffer, "search.which");
     for (ULONG flags = 0; flags < 4; flags += 2) {
         STRING16 path, name, fixed = {0, sizeof b, b}, *used;
         SIZE_T prefix = 77, needs = 77;
@@ -528,6 +579,26 @@ static void answers_paths(void) {
     check(!RtlNtPathNameToDosPathName(0, &path, &kind, &part) && kind == 3 && !part && !wcscmp(b, L"C:\\x"), "dos-form.null-part");
 
     check(!RtlIsApiSetImplemented("api-ms-win-core-file-l1-1-0") && RtlIsApiSetImplemented("api-ms-win-core-file-l1-1-0.dll") == (LONG)0xC000000D, "api-set.dll");
+}
+
+/// The directories of the DLL search: which are refused.
+static void answers_directories(void) {
+    GET(LdrSetDllDirectory); GET(LdrAddDllDirectory);
+    static const struct { const WCHAR *name; LONG status; } adds[] = {
+        {L"C:\\Windows", 0}, {L"C:/Windows", 0}, {L"\\\\?\\C:\\Windows", 0}, {L"sub", 0xC000000D}, {L"", 0xC000000D},
+        {L"\\Windows", 0xC0000034}, {L"C:\\m11-not-there", 0xC0000034},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(adds); i++) {
+        STRING16 dir;
+        void *cookie = NULL;
+        set(&dir, (WCHAR *)adds[i].name);
+        LONG s = LdrAddDllDirectory(&dir, &cookie);
+        SAY(s == adds[i].status, "\"%ls\": %#lx", adds[i].name, s);
+        check(s == adds[i].status && !cookie == !!s, "directory.add");
+    }
+    STRING16 dir;
+    set(&dir, (WCHAR *)L"C:\\Windows;C:\\");
+    check(LdrSetDllDirectory(&dir) == (LONG)0xC000000D && GetDllDirectoryW(0, NULL) == 1, "directory.two");
 }
 
 // ------------------------------------------------------- what a bad pointer leaves
@@ -616,6 +687,7 @@ int main(int argc, char **argv) {
         {"answers-heap", answers_heap, FALSE},
         {"answers-environment", answers_environment, FALSE},
         {"answers-paths", answers_paths, FALSE},
+        {"answers-directories", answers_directories, FALSE},
         {"leaves-part", leaves_part, FALSE},
         {"leaves-result", leaves_result, TRUE},
     };

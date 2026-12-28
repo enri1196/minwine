@@ -28,7 +28,9 @@ static void take_low(void) {
     for (BYTE *at = NULL; !high(at) && VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize) {
         BYTE *from = (BYTE *)(((ULONG_PTR)m.BaseAddress + 0xFFFF) & ~(ULONG_PTR)0xFFFF);
         BYTE *end = (BYTE *)m.BaseAddress + m.RegionSize;
-        if (m.State != MEM_FREE || from >= end || !from) continue;
+        // At 0 there is no asking for a place.
+        if (!from) from += 0x10000;
+        if (m.State != MEM_FREE || from >= end) continue;
         if (high(end)) end = (BYTE *)0x80000000;
         for (SIZE_T step = 0x10000000; step >= 0x10000; step /= 16)
             for (; (SIZE_T)(end - from) >= step && VirtualAlloc(from, step, MEM_RESERVE, PAGE_NOACCESS); from += step) {}

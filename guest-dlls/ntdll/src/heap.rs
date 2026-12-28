@@ -739,8 +739,9 @@ const LOW_FRAGMENTATION: u32 = 2;
 
 /// `NTSTATUS RtlQueryHeapInformation(PVOID HeapHandle, HEAP_INFORMATION_CLASS
 /// HeapInformationClass, PVOID HeapInformation, SIZE_T HeapInformationLength,
-/// PSIZE_T ReturnLength)`: the compatibility class only: 2 for the process heap
-/// and one that was set to it, 0 for another (native run 52290304004).
+/// PSIZE_T ReturnLength)`: the compatibility class: 2 for the process heap and one
+/// that was set to it, 0 for another (native run 52290304004); and 1 for the
+/// class of termination on corruption, set or not (native run 52296322397).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryHeapInformation(
     h: HHeap,
@@ -749,7 +750,7 @@ pub extern "system" fn RtlQueryHeapInformation(
     len: usize,
     ret: GuestPtr<usize>,
 ) -> NtStatus {
-    if class != HEAP_COMPATIBILITY_INFORMATION {
+    if !matches!(class, HEAP_COMPATIBILITY_INFORMATION | HEAP_ENABLE_TERMINATION_ON_CORRUPTION) {
         return NtStatus::INVALID_PARAMETER;
     }
     if !heap(h).valid(&Guest) {
@@ -761,8 +762,11 @@ pub extern "system" fn RtlQueryHeapInformation(
     if len < size_of::<u32>() {
         return NtStatus::BUFFER_TOO_SMALL;
     }
-    let low_fragmentation = heap(h).low_fragmentation(&Guest);
-    info.cast::<u32>().write(if low_fragmentation { LOW_FRAGMENTATION } else { 0 });
+    info.cast::<u32>().write(match class {
+        HEAP_ENABLE_TERMINATION_ON_CORRUPTION => 1,
+        _ if heap(h).low_fragmentation(&Guest) => LOW_FRAGMENTATION,
+        _ => 0,
+    });
     NtStatus::SUCCESS
 }
 

@@ -84,7 +84,8 @@ fn snapshot() -> Result<State, NtStatus> {
 /// `NTSTATUS LdrSetDllDirectory(PCUNICODE_STRING DllDirectory)`: replaces
 /// the directory. NULL restores the default order; an empty string
 /// (`Length` 0) sets none and takes the current directory out of the
-/// order (D912; how kernelbase hands "" over is inferred).
+/// order (D912; how kernelbase hands "" over is inferred). One with a `;` in it
+/// is `STATUS_INVALID_PARAMETER` (native run 52296322397).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrSetDllDirectory(dir: GuestPtr<UnicodeString>) -> NtStatus {
     let new = if dir.is_null() {
@@ -95,6 +96,7 @@ pub extern "system" fn LdrSetDllDirectory(dir: GuestPtr<UnicodeString>) -> NtSta
             State::Empty
         } else {
             match copied(units) {
+                Ok(text) if text.contains(&SEMICOLON) => return NtStatus::INVALID_PARAMETER,
                 Ok(text) => State::Dir(text),
                 Err(s) => return s,
             }
@@ -205,18 +207,22 @@ static DEFAULT_FLAGS: AtomicU32 = AtomicU32::new(0);
 
 /// `NTSTATUS LdrAddDllDirectory(PCUNICODE_STRING NewDirectory,
 /// PDLL_DIRECTORY_COOKIE Cookie)`: a path that is not absolute is
-/// `STATUS_INVALID_PARAMETER`.
+/// `STATUS_INVALID_PARAMETER`; one of the current drive, and a directory that is
+/// not there, `STATUS_OBJECT_NAME_NOT_FOUND` (native run 52296322397).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrAddDllDirectory(dir: GuestPtr<UnicodeString>, cookie: GuestPtr<DirectoryCookie>) -> NtStatus {
     let dir = match copied(counted(dir.read())) {
         Ok(dir) => dir,
         Err(s) => return s,
     };
-    if !matches!(
-        rtl::path::path_type(&dir),
-        PathType::UncAbsolute | PathType::DriveAbsolute | PathType::Rooted | PathType::LocalDevice
-    ) {
-        return NtStatus::INVALID_PARAMETER;
+    match rtl::path::path_type(&dir) {
+        PathType::UncAbsolute | PathType::DriveAbsolute | PathType::LocalDevice => {
+            if let Err(s) = path::is_there(&dir) {
+                return s;
+            }
+        }
+        PathType::Rooted => return NtStatus::OBJECT_NAME_NOT_FOUND,
+        _ => return NtStatus::INVALID_PARAMETER,
     }
     let Some(added) = USER_DIRS.add(dir) else { return NtStatus::NO_MEMORY };
     let remove = || drop(USER_DIRS.take(|c, _| c == added));

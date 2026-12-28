@@ -175,7 +175,8 @@ static void nt_names(void) {
         StringBuffer b = {us(room), {room, room, sizeof room, sizeof room, 0, NULL}, {0}};
         part = L"elsewhere";
         EQUAL(RtlNtPathNameToDosPathName(0, &b, &type, &part), ST_INVALID_PARAMETER);
-        part = NULL;
+        // Where it is comes in, and goes out; NULL stays NULL (native run 52290304004).
+        part = room + lstrlenW(room) - lstrlenW(cases[i].part);
         EQUAL(RtlNtPathNameToDosPathName(0, &b, &type, &part), 0);
         CHECK(same(&b.String, cases[i].dos) && type == cases[i].type && !lstrcmpW(part, cases[i].part));
         EQUAL(RtlNtPathNameToDosPathName(1, &b, &type, &part), ST_INVALID_PARAMETER);
@@ -299,12 +300,8 @@ static void environments(void) {
     EQUAL(RtlCreateEnvironmentEx("a=\x82\0b=2\0", &block, 3), 0);
     CHECK(is(block, L"a", L"\xE9") && is(block, L"b", L"2"));
     RtlDestroyEnvironment(block);
-    // Neither is refused on Windows (run 52106714478): what comes is inferred.
-    for (ULONG flags = 2; flags <= 8; flags += 6) {
-        EQUAL(RtlCreateEnvironmentEx(NULL, &block, flags), 0);
-        CHECK(is(block, L"p04", L"process"));
-        RtlDestroyEnvironment(block);
-    }
+    // Native run 52296322397: STATUS_INVALID_PARAMETER_3.
+    for (ULONG flags = 2; flags <= 8; flags += 6) EQUAL(RtlCreateEnvironmentEx(NULL, &block, flags), 0xC00000F1);
 
     static const WCHAR strings[] = L"one=1\0two=2\0";
     // Without its last NUL (run 52106714478), and with it.

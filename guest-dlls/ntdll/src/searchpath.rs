@@ -308,11 +308,16 @@ pub(crate) fn has_extension(name: &[u16]) -> bool {
     name[last..].contains(&u16::from(b'.'))
 }
 
-/// The first file `name`, a relative one, with `extension` when it has none,
-/// along the `;`-separated directories of `path`: its name.
+/// The first file of `name` and `extension`, a relative one, along the
+/// `;`-separated directories of `path`: its name. A `;` ends a directory, so an
+/// empty one, which is the current directory, has one after it (native run
+/// 52296322397).
 pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Option<Text>, NtStatus> {
-    let extension = if has_extension(name) { &[] } else { extension };
-    for dir in path.split(|&u| u == SEMICOLON).filter(|d| !d.is_empty()) {
+    let ended = path.strip_suffix(&[SEMICOLON]).unwrap_or(path);
+    if path.is_empty() {
+        return Ok(None);
+    }
+    for dir in ended.split(|&u| u == SEMICOLON) {
         if let Some(full) = exists(dir, name, extension)? {
             return Ok(Some(full));
         }
@@ -323,9 +328,10 @@ pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Opti
 /// `ULONG RtlDosSearchPath_U(PCWSTR Path, PCWSTR FileName, PCWSTR Extension,
 /// ULONG BufferLength, PWSTR Buffer, PWSTR *FilePart)`: lengths in bytes; the
 /// bytes the full path needs with its terminator when they do not fit, 0 when
-/// no directory has the file. A name that is no relative one is taken as it
-/// is, without the extension. An empty path is the current directory, but not for
-/// `RtlDosSearchPath_Ustr` (native run 52290304004).
+/// no directory has the file; the buffer has an empty text then. A name that is no
+/// relative one is taken as it is, without the extension, which one with a `.`
+/// anywhere does not get either. An empty path is the current directory, but not
+/// for `RtlDosSearchPath_Ustr` (native runs 52290304004 and 52296322397).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosSearchPath_U(
     path: GuestPtr<u16>,
@@ -337,13 +343,18 @@ pub extern "system" fn RtlDosSearchPath_U(
 ) -> u32 {
     let found = copied_all([path, name, extension].map(terminated)).and_then(|[path, name, extension]| {
         let relative = path_type(&name) == PathType::Relative;
+        let extension = if name.contains(&u16::from(b'.')) { &[] } else { &*extension };
         let found = match name.is_empty() {
             true => None,
-            false if relative && path.is_empty() => find(&[u16::from(b'.')], &name, &extension)?,
-            false if relative => find(&path, &name, &extension)?,
+            false if relative && path.is_empty() => exists(&[], &name, extension)?,
+            false if relative => find(&path, &name, extension)?,
             false => exists(&[], &name, &[])?,
         };
         FullPath::new(&found.ok_or(NtStatus::NO_SUCH_FILE)?)
     });
+    if size >= 2 && !buffer.is_null() {
+        // For the program, if it is told no path.
+        buffer.write(0);
+    }
     found.map_or(0, |path| path.give(size, buffer, file_part))
 }

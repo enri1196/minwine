@@ -11,7 +11,8 @@ use rtl::pathtext;
 use crate::heap::HeapBlock;
 use crate::image::{RtlImageNtHeader, headers};
 use crate::path::{
-    FullPath, RelativeName, RtlDosPathNameToNtPathName_U_WithStatus, RtlDosPathNameToRelativeNtPathName_U_WithStatus,
+    self, FullPath, RelativeName, RtlDosPathNameToNtPathName_U_WithStatus,
+    RtlDosPathNameToRelativeNtPathName_U_WithStatus,
 };
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::resource::map_file;
@@ -28,11 +29,13 @@ pub(crate) struct Output {
     dynamic: GuestPtr<UnicodeString>,
     /// The string used is stored here.
     used: GuestPtr<GuestPtr<UnicodeString>>,
-    /// The bytes needed are stored here when no string has them: with the
-    /// terminator, but for the call without a string (native run 52290304004); 0
-    /// otherwise.
+    /// The bytes needed are stored here when no string has them, 0 otherwise:
+    /// with the terminator, but for a path of up to `MAX_PATH` and a call without a
+    /// string (native runs 52290304004 and 52296322397).
     required: GuestPtr<usize>,
 }
+
+const MAX_PATH: usize = 260;
 
 impl Output {
     /// NULL arguments are none; with neither string only `required` is an
@@ -76,7 +79,7 @@ impl Output {
         let bytes = 2 * (text.len() + 1);
         let refuse = |s: NtStatus| {
             if !self.required.is_null() {
-                let no_string = self.fixed.is_null() && self.dynamic.is_null();
+                let no_string = self.fixed.is_null() && self.dynamic.is_null() && bytes <= 2 * MAX_PATH;
                 self.required.write(if no_string { bytes - 2 } else { bytes });
             }
             Err(s)
@@ -127,8 +130,10 @@ pub(crate) fn status(r: Result<(), NtStatus>) -> NtStatus {
 /// NameInvalid, RTL_PATH_TYPE *InputPathType, SIZE_T *BytesRequired)`: a
 /// short buffer without a dynamic string is `STATUS_BUFFER_TOO_SMALL`. The prefix
 /// is 0 on a failure and without a file part, and so is `BytesRequired` when the
-/// path fits. A device has no type, and neither has a name that is none, which is
-/// not said to be invalid (native run 52290304004).
+/// path fits. A device has no type, and neither has a name that is none. Only a
+/// device in a directory that is not there is said to be invalid; a path that is
+/// too long is `STATUS_OBJECT_NAME_INVALID` as well (native runs 52290304004 and
+/// 52296322397).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlGetFullPathName_UstrEx(
@@ -146,14 +151,27 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
     if !invalid.is_null() {
         invalid.write(0);
     }
-    let made = copied(counted(name.read())).map(|name| (path_type(&name), FullPath::new(&name)));
-    let Ok((of, path)) = made else { return NtStatus::NO_MEMORY };
+    let name = match copied(counted(name.read())) {
+        Ok(name) => name,
+        Err(s) => return s,
+    };
+    let path = FullPath::new(&name);
     let has_type = match &path {
         Ok(path) => !path.device,
         Err(s) => *s != NtStatus::OBJECT_NAME_INVALID,
     };
+    let path = match path {
+        Err(NtStatus::NAME_TOO_LONG) => Err(NtStatus::OBJECT_NAME_INVALID),
+        Ok(path) if path.device && !path::device_has_directory(&name) => {
+            if !invalid.is_null() {
+                invalid.write(1);
+            }
+            Err(NtStatus::OBJECT_NAME_INVALID)
+        }
+        path => path,
+    };
     if !kind.is_null() {
-        kind.write(if has_type { of } else { PathType::Unknown } as u32);
+        kind.write(if has_type { path_type(&name) } else { PathType::Unknown } as u32);
     }
     status(path.and_then(|path| out.put_path(path, prefix)))
 }
@@ -184,13 +202,15 @@ pub extern "system" fn RtlDosSearchPath_Ustr(
     extension: GuestPtr<UnicodeString>,
     fixed: GuestPtr<UnicodeString>,
     dynamic: GuestPtr<UnicodeString>,
-    out: GuestPtr<GuestPtr<UnicodeString>>,
+    used: GuestPtr<GuestPtr<UnicodeString>>,
     prefix: GuestPtr<usize>,
     required: GuestPtr<usize>,
 ) -> NtStatus {
-    let out = Output::new(fixed, dynamic, out, required);
+    let out = Output::new(fixed, dynamic, used, required);
     give_prefix(prefix, 0);
-    if flags & !7 != 0 || path.is_null() || name.is_null() {
+    // With two places the program must learn which one has the name.
+    let unknown = !fixed.is_null() && !dynamic.is_null() && used.is_null();
+    if flags & !7 != 0 || path.is_null() || name.is_null() || unknown {
         return NtStatus::INVALID_PARAMETER;
     }
     let found = copied_all([path, name, extension].map(optional))
@@ -212,6 +232,7 @@ fn search(flags: u32, path: &[u16], name: &[u16], extension: &[u16]) -> Result<F
     }
     let along_path = path_type(name) == PathType::Relative && !(flags & DOTS_ARE_CURRENT != 0 && dotted());
     let found = if along_path {
+        let extension = if searchpath::has_extension(name) { &[] } else { extension };
         searchpath::find(path, name, extension)?
     } else {
         match searchpath::exists(&[], name, &[])? {

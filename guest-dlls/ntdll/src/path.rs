@@ -20,6 +20,7 @@ use crate::stubs;
 use crate::text::{self, Text, copied, copied_all, counted, gathered};
 
 const BACKSLASH: u16 = b'\\' as u16;
+const COLON: u16 = b':' as u16;
 
 /// `RTL_RELATIVE_NAME_U`: the name below a directory that is open. It is empty
 /// here always, for the NT path is absolute.
@@ -56,6 +57,9 @@ impl NtPath {
         let directory = directory_for(name)?;
         let mut units = text::zeroed(path::scratch_len(name, &directory))?;
         let (len, file_part) = path::nt_path(name, &directory, &mut units).map_err(status)?;
+        if len <= LONGEST_DEVICE && !device_has_directory(name) {
+            return Err(NtStatus::OBJECT_NAME_INVALID);
+        }
         let bytes = 2 * (len + 1);
         let buffer = HeapBlock::new(bytes as u64).ok_or(NtStatus::NO_MEMORY)?;
         let to = buffer.start::<u16>();
@@ -85,6 +89,16 @@ impl NtPath {
         let _ = self.buffer.into_raw();
         self.string
     }
+}
+
+/// The units of `\??\CONOUT$`: no device's NT path is longer.
+const LONGEST_DEVICE: usize = 11;
+
+/// Is the directory there that `name` puts its device in, if it is one
+/// (`C:\x\NUL`)? Without it Windows takes the name for none, but for
+/// `RtlGetFullPathName_U` (native run 52296322397).
+pub(crate) fn device_has_directory(name: &[u16]) -> bool {
+    path::dos_device(name).is_none_or(|(start, _)| start == 0 || name[start - 1] == COLON || exists(&name[..start]))
 }
 
 /// The process parameters' `CurrentDirectory`, for the holder of the PEB lock.
@@ -199,33 +213,43 @@ pub extern "system" fn RtlGetFullPathName_U(
     buffer: GuestPtr<u16>,
     file_part: GuestPtr<GuestPtr<u16>>,
 ) -> u32 {
+    full_path(name, size, buffer, file_part).unwrap_or(0)
+}
+
+fn full_path(
+    name: GuestPtr<u16>,
+    size: u32,
+    buffer: GuestPtr<u16>,
+    file_part: GuestPtr<GuestPtr<u16>>,
+) -> Result<u32, NtStatus> {
     if !file_part.is_null() {
         file_part.write(GuestPtr::null());
     }
-    if name.is_null() {
-        return 0;
-    }
-    let path = copied(wide_str(name)).and_then(|name| FullPath::new(&name));
-    path.map_or(0, |path| path.give(size, buffer, file_part))
+    let path = FullPath::new(&copied(text::terminated(name))?)?;
+    Ok(path.give(size, buffer, file_part))
 }
 
-/// `ULONG RtlGetFullPathName_UEx(PWSTR FileName, ULONG BufferLength, PWSTR Buffer,
-/// PWSTR *FilePart, RTL_PATH_TYPE *InputPathType)`: `RtlGetFullPathName_U`
-/// that also gives the input's path type (as the oracle and ReactOS
-/// declare it; phnt's `NTSTATUS` and `BytesRequired` are not what it
-/// does).
+/// `NTSTATUS RtlGetFullPathName_UEx(PCWSTR FileName, ULONG BufferLength, PWSTR
+/// Buffer, PWSTR *FilePart, ULONG *BytesRequired)`: `RtlGetFullPathName_U` with a
+/// status, its answer at `BytesRequired` (native run 52296322397, as phnt declares
+/// it; that a short buffer is `STATUS_BUFFER_TOO_SMALL` is inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetFullPathName_UEx(
     name: GuestPtr<u16>,
     size: u32,
     buffer: GuestPtr<u16>,
     file_part: GuestPtr<GuestPtr<u16>>,
-    kind: GuestPtr<u32>,
-) -> u32 {
-    if !kind.is_null() {
-        kind.write(if name.is_null() { PathType::Unknown } else { RtlDetermineDosPathNameType_U(name) } as u32);
+    required: GuestPtr<u32>,
+) -> NtStatus {
+    let (n, s) = match full_path(name, size, buffer, file_part) {
+        Ok(n) if n < size => (n, NtStatus::SUCCESS),
+        Ok(n) => (n, NtStatus::BUFFER_TOO_SMALL),
+        Err(s) => (0, s),
+    };
+    if !required.is_null() {
+        required.write(n);
     }
-    RtlGetFullPathName_U(name, size, buffer, file_part)
+    s
 }
 
 /// The NT path of the DOS path at `name`, as a heap `UNICODE_STRING` in `nt`
@@ -398,11 +422,17 @@ pub extern "system" fn RtlDoesFileExists_U(name: GuestPtr<u16>) -> u8 {
 
 /// Is there a file `name`?
 pub(crate) fn exists(name: &[u16]) -> bool {
-    let Ok((mut nt, _)) = NtPath::new(name) else { return false };
+    is_there(name).is_ok()
+}
+
+/// [`exists`], with why not.
+pub(crate) fn is_there(name: &[u16]) -> Result<(), NtStatus> {
+    let (mut nt, _) = NtPath::new(name)?;
     let mut attributes = nt.attributes();
     // A `FILE_BASIC_INFORMATION`, which is not looked at.
     let mut basic = [0u64; 5];
-    stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes).arg(), GuestPtr::of(&mut basic).arg()) == 0
+    let s = stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes).arg(), GuestPtr::of(&mut basic).arg());
+    if s == 0 { Ok(()) } else { Err(NtStatus(s)) }
 }
 
 /// `BOOLEAN RtlIsNameInExpression(PUNICODE_STRING Expression, PUNICODE_STRING Name,
