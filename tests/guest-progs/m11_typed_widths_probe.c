@@ -5,7 +5,8 @@
 // libraries: the sizes and offsets that a library has when it is loaded for the
 // other kind of process, which names of files can be saved and loaded, what
 // PutFieldNoCopy does with references and with a pointer's field, what Invoke
-// leaves in the result when it does not get to the method. It prints names,
+// leaves in the result when it does not get to the method, and what combase does
+// with a record that lacks its description or its value (D1494). It prints names,
 // numbers and answers; its files are in the temporary folder.
 #define ANOTHER_RECORDS_PROBE
 #include "m11_typed_records_probe.c"
@@ -248,7 +249,30 @@ static void other_errors(void) {
         }
 }
 
-static const Part width_parts[] = {{"other-widths", other_widths, 0}, {"file-names", file_names, 0}, {"odd-puts", odd_puts, 0}, {"typed-references", typed_references, 0}, {"other-errors", other_errors, 0}};
+/// A PROPVARIANT with a record, whose description or value is missing (D1494).
+static void bare_records(void) {
+    // The likeliest crash comes last.
+    for (int about = 1; about >= 0; about--)
+        for (int value = 1; value >= 0; value--) {
+            PROPVARIANT v, d;
+            memset(&v, 0, sizeof v), memset(&d, 0xCC, sizeof d);
+            // "info" counts, and copies and clears an `Inner`.
+            Inner *r = CoTaskMemAlloc(sizeof *r);
+            *r = (Inner){5, NULL};
+            v.vt = VT_RECORD, v.pszVal = value ? (char *)r : NULL, ((void **)&v.pszVal)[1] = about ? &info : NULL;
+            info.count = 1;
+            printf("%s, %s", value ? "a value" : "no value", about ? "a description" : "no description"), fflush(stdout);
+            HRESULT hr = PropVariantCopy(&d, &v);
+            printf(": copy %08lx, type %x, value %s, %ld references", HR(hr), d.vt, !d.pszVal ? "NULL" : d.pszVal == v.pszVal ? "the same" : "another", info.count);
+            if (hr == S_OK) PropVariantClear(&d);
+            const int before = heap_blocks();
+            hr = PropVariantClear(&v);
+            const int after = heap_blocks();
+            printf("; clear %08lx, type %x, %d blocks fewer, %ld references\n", HR(hr), v.vt, before - after, info.count), fflush(stdout);
+        }
+}
+
+static const Part width_parts[] = {{"other-widths", other_widths, 0}, {"file-names", file_names, 0}, {"odd-puts", odd_puts, 0}, {"typed-references", typed_references, 0}, {"other-errors", other_errors, 0}, {"bare-records", bare_records, 0}};
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
