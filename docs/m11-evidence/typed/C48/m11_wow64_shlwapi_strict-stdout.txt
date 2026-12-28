@@ -1,0 +1,11 @@
+a folder that becomes a file: FAIL (2935)
+no place for a name of its own: FAIL (6600)
+no place for a command: FAIL (9816)
+no place for a command's length: FAIL (9800)
+no place for the length by a key: FAIL (46600)
+shared data that is bad: FAIL (5800)
+a key's name that is bad: FAIL (26600)
+no place for an object's length: ok
+an object before its start: FAIL (3221225477)
+an item without a font: ok
+an item without a font, its DC: FAIL (50)
