@@ -2947,3 +2947,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   included, and refuses a shader that claims more than it has (D1506). The other small DLLs are repaired where two
   threads or a bad pointer lost something, and `DwmSetWindowAttribute` takes the sizes and values that Windows takes.
   Cases `m11_typed_small`, `m11_d3dreflect_shaders`, their 32-bit twins, `m11_typed_small_amd` and `m11_dwm_values`.
+- ntdll's module lists, load notices, delayed loads, resources, messages and activation contexts (D1428), in both widths:
+  a module found by name is the one that was asked for even when other threads load and free DLLs, and a DLL that another
+  thread is unloading gives no reference; satellites stay while they are read, any number of them; a bad pointer leaves no
+  reference, view, context or lock behind; unusual arguments are answered as native runs A35 to A38 show, and the
+  decision lists what stays different. Cases `m11_ntdll_loader`, `m11_ntdll_loader_own` and their 32-bit twins.

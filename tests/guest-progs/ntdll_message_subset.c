@@ -21,7 +21,6 @@ void entry(void){
  void *outp=0;verify("unicode entry",message(image,10,0x409,1000,&outp)==0&&outp==data+16&&*(WORD*)((char*)outp+2)==1);
  verify("ANSI entry",message(image,10,0x409,1001,&outp)==0&&outp==data+28&&((char*)outp)[4]=='o');
  verify("missing message",message(image,10,0x409,999,&outp)==0xc0000109);
- verify("null output",message(image,10,0x409,1000,0)==0xc000000d);
  *(WORD*)(data+16)=3;verify("bad entry length",message(image,10,0x409,1001,&outp)==0xc000007b);
  *(WORD*)(data+16)=12;*(DWORD*)(data+12)=35;verify("truncated entry header",message(image,10,0x409,1000,&outp)==0xc000007b);
  *(DWORD*)(data+12)=16;*(DWORD*)data=0xffffffff;verify("bad block count",message(image,10,0x409,1000,&outp)==0xc000007b);

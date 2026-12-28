@@ -6,8 +6,8 @@
 //   unsupported conversion letters and optional returned length.
 // - RtlLoadString: native run r2 of m9_mui_probe (M9 Task 41 slice 3, D668
 //   item 3) shows an empty entry succeeding with length 0, a language name
-//   choosing the language and the language name output filled; flags other
-//   than 0 stay the D183 subset's STATUS_NOT_IMPLEMENTED (not observed).
+//   choosing the language and the language name output filled; flag 1
+//   succeeds, any other is refused (native run A35, D1428).
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -66,7 +66,8 @@ int main(void) {
     check("missing block: STATUS_RESOURCE_NAME_NOT_FOUND", L(m, 40, NULL, 0, &s, &len, NULL, NULL) == (LONG)0xC000008B);
     check("NULL string pointer: STATUS_INVALID_PARAMETER", L(m, 1, NULL, 0, NULL, &len, NULL, NULL) == (LONG)0xC000000D);
     check("a language: en-US", L(m, 1, L"en-US", 0, &s, &len, NULL, NULL) == 0 && len == 5 && memcmp(s, L"Hello", 10) == 0);
-    check("flags: STATUS_NOT_IMPLEMENTED", L(m, 1, NULL, 1, &s, &len, NULL, NULL) == (LONG)0xC0000002);
+    check("flag 1", L(m, 1, NULL, 1, &s, &len, NULL, NULL) == 0 && len == 5);
+    check("flag 2: STATUS_INVALID_PARAMETER", L(m, 1, NULL, 2, &s, &len, NULL, NULL) == (LONG)0xC000000D);
     WCHAR lang[16];
     ULONG lang_len = 16;
     check("language name output: en-US", L(m, 1, NULL, 0, &s, &len, lang, &lang_len) == 0 && lang_len == 6 &&

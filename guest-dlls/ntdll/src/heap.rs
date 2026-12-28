@@ -110,18 +110,37 @@ impl Drop for Unlocked {
 }
 
 /// Each heap of the process in turn, held.
-pub(crate) fn held_heaps() -> impl Iterator<Item = HeldHeap> {
-    let process = core::iter::once_with(|| {
-        let heap = process_heap();
-        lock(heap);
-        HeldHeap { heap, cookie: 0 }
-    });
-    let mut at = 0;
-    process.chain(core::iter::from_fn(move || {
-        let (cookie, held) = HeldHeap::next(at)?;
-        at = cookie;
+pub(crate) fn held_heaps() -> HeldHeaps {
+    HeldHeaps { last: None }
+}
+
+/// The iterator of [`held_heaps`]. It has the cookie of the last heap, 0 for the
+/// process heap.
+pub(crate) struct HeldHeaps {
+    last: Option<u64>,
+}
+
+impl HeldHeaps {
+    /// The next heap is the last one again, if it is still there.
+    pub(crate) fn again(&mut self) {
+        self.last = self.last.and_then(|cookie| cookie.checked_sub(1));
+    }
+}
+
+impl Iterator for HeldHeaps {
+    type Item = HeldHeap;
+
+    fn next(&mut self) -> Option<HeldHeap> {
+        let held = if let Some(last) = self.last {
+            HeldHeap::next(last)?.1
+        } else {
+            let heap = process_heap();
+            lock(heap);
+            HeldHeap { heap, cookie: 0 }
+        };
+        self.last = Some(held.cookie);
         Some(held)
-    }))
+    }
 }
 
 /// The heaps of the process by name: another thread may destroy one at any time.

@@ -634,7 +634,7 @@ impl Line {
     /// The module and offset of `pc`, for the 32-bit DLLs' `nm` (D1131);
     /// false if no module holds it.
     fn module(&mut self, pc: u32) -> bool {
-        let Some(e) = crate::image::entry_for(u64::from(pc)) else { return false };
+        let Some(e) = crate::image::entry_for(GuestPtr::<u8>::new(pc.into())) else { return false };
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
         let chars = GuestPtr::<u16>::new(name.buffer.addr());
@@ -740,7 +740,7 @@ pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
 /// tables; x86 has none, and asks the loader list (D1131).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64 {
-    let b = crate::image::entry_for(nt_types::wide(pc))
+    let b = crate::image::entry_for(GuestPtr::<u8>::new(nt_types::wide(pc)))
         .map_or(0, |e| nt_types::wide(field!(e, LdrDataTableEntry.dll_base).read()));
     ptr::write_ptr(nt_types::wide(base), b);
     b

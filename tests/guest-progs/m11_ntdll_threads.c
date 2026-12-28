@@ -383,6 +383,14 @@ static void threads(void) {
     RAISES("thread.bad-place-for-ids", FAULT, RtlCreateUserThread(me, NULL, FALSE, 0, 0, 0, counts, NULL, &h, no_page()));
     check(h && ends(h, 10000), "thread.handle-before-the-ids");
     check(becomes(&count, 4), "thread.all-ran");
+    // Its own handle of the thread goes, whether or not the ids can be written.
+    DWORD before = 0, after = 0;
+    GetProcessHandleCount(me, &before);
+    for (int i = 0; i < 32; i++) CAUGHT(RtlCreateUserThread(me, NULL, FALSE, 0, 0, 0, counts, NULL, NULL, no_page()));
+    check(becomes(&count, 36), "thread.all-ran-without-places");
+    GetProcessHandleCount(me, &after);
+    SAY(after < before + 16, "%lu handles before, %lu after", before, after);
+    check(after < before + 16, "thread.no-handle-left");
     ANSWERS("thread.no-process", 0xC0000008, RtlCreateUserThread(NULL, NULL, FALSE, 0, 0, 0, counts, NULL, &h, NULL));
     RAISES("delay.no-time", FAULT, RtlDelayExecution(FALSE, NULL));
     RAISES("delay.bad-place", FAULT, RtlDelayExecution(FALSE, no_page()));

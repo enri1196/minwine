@@ -28,7 +28,10 @@
 //!   queues each `TP_IO` object's callback on the object's pool. A packet
 //!   runs a callback only for a started operation
 //!   (`TpStartAsyncIoOperation`); one that was discarded by a cancelling
-//!   wait runs none. Neither the port nor the thread is ever released.
+//!   wait runs none. Neither the port nor the thread is ever released. A file
+//!   keeps the key it was associated with for as long as it is open, so the key
+//!   is a number that is looked up ([`IO_OBJECTS`]), not the object's address:
+//!   a packet that comes after the object has gone is nobody's (D1428).
 //!
 //! Everything lives in process-heap blocks, the structs below. Each is made
 //! whole before anything else can reach it, handed out as its address, and
@@ -41,7 +44,7 @@
 
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use guest_common::atomic::Atomic;
 use guest_common::handle::{HModule, Handle};
@@ -249,12 +252,13 @@ nt_types::abi_struct! {
         /// The activation context active when the object was made, with a
         /// reference; its callbacks run with it (D315).
         activation: GuestPtr<ActCtxObject> = 80 | 52,
-        /// Timers: the due time (system time), the period (ms), whether set (1),
-        /// the next timer in the timer list.
+        /// Timers: the due time (system time), the period (ms), whether set (1).
+        /// I/O: its [key](io_key) instead of the due time.
         due: u64 = 88 | 56,
         period: u32 = 96 | 64,
         set: u32 = 100 | 68,
-        timer_next: ObjPtr = 104 | 72,
+        /// The next in the list of its kind: [`TIMERS`] or [`IO_OBJECTS`].
+        list_next: ObjPtr = 104 | 72,
         /// Waits: the wait thread it is armed in, NULL when not armed, its slot
         /// there, its handle (NULL when lost, [`drop_bad_handles`]) and its
         /// deadline (system time, or [`NO_DEADLINE`]). They change under the wait
@@ -705,7 +709,10 @@ fn hold(o: ObjPtr) {
 /// Drop a reference to `o`; the last frees it.
 fn release(o: ObjPtr) {
     if field!(o, Object.refs).fetch_sub(1) == 1 {
-        crate::actctx::RtlReleaseActivationContext(field!(o, Object.activation).read().arg());
+        if Kind::of(o) == Kind::Io {
+            forget_io(o);
+        }
+        crate::actctx::RtlReleaseActivationContext(field!(o, Object.activation).read());
         let p = field!(o, Object.pool).read();
         free(o);
         leave_pool(p);
@@ -1004,6 +1011,7 @@ impl NewObject {
         if pool.is_null() {
             return Err(NtStatus::NO_MEMORY);
         }
+        field!(pool, Pool.users).read_once();
         // Whole before anything else can reach it (D691).
         let block = zeroed::<Object>().ok_or(NtStatus::NO_MEMORY)?;
         let o: ObjPtr = block.start();
@@ -1015,7 +1023,7 @@ impl NewObject {
         field!(o, Object.cancel_callback).write(environment.cancel_callback);
         field!(o, Object.finalize).write(environment.finalize);
         field!(o, Object.runs_long).write(environment.runs_long);
-        crate::actctx::RtlGetActiveActivationContext(field!(o, Object.activation).arg());
+        crate::actctx::RtlGetActiveActivationContext(field!(o, Object.activation));
         field!(pool, Pool.users).fetch_add(1);
         let _ = block.into_raw();
         Ok(NewObject { object: o, group: environment.group })
@@ -1396,18 +1404,18 @@ struct Schedule {
     period: u32,
 }
 
-/// Unlink `t` from the timer list.
-fn unlist(timers: &mut WriteGuard<'_, ObjPtr>, t: ObjPtr) {
-    let next = field!(t, Object.timer_next).read();
-    if **timers == t {
-        **timers = next;
+/// Unlink `o` from the list of its kind, whose lock the caller holds.
+fn unlist(first: &mut ObjPtr, o: ObjPtr) {
+    let next = field!(o, Object.list_next).read();
+    if *first == o {
+        *first = next;
         return;
     }
-    let mut at = **timers;
+    let mut at = *first;
     while !at.is_null() {
-        let link = field!(at, Object.timer_next);
+        let link = field!(at, Object.list_next);
         at = link.read();
-        if at == t {
+        if at == o {
             link.write(next);
             return;
         }
@@ -1430,7 +1438,7 @@ fn set_timer(t: ObjPtr, schedule: Option<Schedule>) -> bool {
         field!(t, Object.period).write(period);
         set.write(1);
         hold(t);
-        field!(t, Object.timer_next).write(*timers);
+        field!(t, Object.list_next).write(*timers);
         *timers = t;
     }
     TIMERS_CHANGED.fetch_add(1, Ordering::AcqRel);
@@ -1467,7 +1475,7 @@ fn due_timers(due: &mut [ObjPtr; 32]) -> (usize, u64) {
     let (mut n, mut next) = (0, NO_DEADLINE);
     let mut t = *timers;
     while !t.is_null() {
-        let after = field!(t, Object.timer_next).read();
+        let after = field!(t, Object.list_next).read();
         let at = field!(t, Object.due);
         if at.read() <= t_now {
             if n == due.len() {
@@ -2060,6 +2068,65 @@ fn io_port() -> Option<Handle> {
     start_once(&IO_THREAD, io_thread).then_some(port)
 }
 
+/// The I/O objects there are, which the packets of their files look for: lists, each
+/// of the objects whose keys have its number as their last bits. An object
+/// leaves before it is freed, and nobody takes a new reference to one that is found
+/// here: a packet takes over the reference of its started operation, and an object
+/// without one may be on its way out.
+static IO_OBJECTS: [RwLock<ObjPtr>; 64] = [const { RwLock::new(GuestPtr::null()) }; 64];
+/// The key given last.
+static LAST_IO_KEY: AtomicUsize = AtomicUsize::new(0);
+
+/// The list that an object with `key` is in.
+fn io_list(key: usize) -> &'static RwLock<ObjPtr> {
+    &IO_OBJECTS[key % IO_OBJECTS.len()]
+}
+
+/// The key of I/O object `o`, written before it is in its list.
+fn io_key(o: ObjPtr) -> GuestPtr<u64> {
+    field!(o, Object.due)
+}
+
+/// The object in the list from `o` on whose key is `key`, NULL if there is none.
+fn find_io(mut o: ObjPtr, key: usize) -> ObjPtr {
+    while !o.is_null() && io_key(o).read() != key as u64 {
+        o = field!(o, Object.list_next).read();
+    }
+    o
+}
+
+/// `o` can be found from now on, by the key that is returned: a number that no object
+/// here has, and not 0. In a 32-bit process the numbers begin again after 2^32 objects:
+/// one that a living object has is passed over, and only a file still open since then
+/// could be taken for another's.
+fn list_io(o: ObjPtr) -> usize {
+    loop {
+        let key = LAST_IO_KEY.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let mut first = io_list(key).write();
+        if key != 0 && find_io(*first, key).is_null() {
+            io_key(o).write(key as u64);
+            field!(o, Object.list_next).write(*first);
+            *first = o;
+            return key;
+        }
+    }
+}
+
+/// `o` goes: no packet finds it any more. One that was never listed is none here either.
+fn forget_io(o: ObjPtr) {
+    unlist(&mut io_list(io_key(o).read() as usize).write(), o);
+}
+
+/// The started operation whose packet came with `key`, and its object. `None` for a
+/// packet that nobody started (ignored, as documented for StartThreadpoolIo), also when
+/// its object has gone.
+fn started_operation(key: usize) -> Option<(ObjPtr, Operation)> {
+    let first = io_list(key).read();
+    let o = find_io(*first, key);
+    // Under the lock, so that `o` stays until the operation's reference is the caller's.
+    if o.is_null() { None } else { end_operation(o, true).map(|operation| (o, operation)) }
+}
+
 /// How a started operation of an I/O object ends.
 enum Operation {
     /// With its callback, which has the start's count and reference.
@@ -2086,24 +2153,25 @@ fn end_operation(o: ObjPtr, discard_first: bool) -> Option<Operation> {
     Some(Operation::Discarded)
 }
 
-/// The I/O thread: each packet's key is a `TP_IO` object; a started
+/// The I/O thread: each packet's key is that of a `TP_IO` object; a started
 /// operation's packet queues its callback with the start's count and
-/// reference, a discarded one releases its reference, and one nobody
-/// started is ignored (documented, StartThreadpoolIo).
+/// reference, a discarded one releases its reference.
 extern "system" fn io_thread(_: GuestPtr<c_void>) -> NtStatus {
     loop {
-        let (mut o, mut apc_context) = (ObjPtr::null(), GuestPtr::<c_void>::null());
+        let (mut key, mut apc_context) = (0usize, GuestPtr::<c_void>::null());
         let mut iosb = IoStatusBlock::default();
-        let (key, context) = (GuestPtr::of(&mut o).arg(), GuestPtr::of(&mut apc_context).arg());
+        let (key_at, context) = (GuestPtr::of(&mut key).arg(), GuestPtr::of(&mut apc_context).arg());
         let port = IO_PORT.load().arg();
-        match NtStatus(stubs::NtRemoveIoCompletion(port, key, context, GuestPtr::of(&mut iosb).arg(), 0)) {
-            NtStatus::SUCCESS if !o.is_null() => {}
+        let status = NtStatus(stubs::NtRemoveIoCompletion(port, key_at, context, GuestPtr::of(&mut iosb).arg(), 0));
+        if status == NtStatus::ABANDONED_WAIT_0 || status.is_error() {
             // The port is closed.
-            s if s == NtStatus::ABANDONED_WAIT_0 || s.is_error() => return NtStatus::SUCCESS,
-            _ => continue,
+            return NtStatus::SUCCESS;
         }
-        match end_operation(o, true) {
-            Some(Operation::Callback) => {
+        if status != NtStatus::SUCCESS {
+            continue;
+        }
+        match started_operation(key) {
+            Some((o, Operation::Callback)) => {
                 let outcome = Outcome {
                     status: nt_types::wide(iosb.status) as u32,
                     apc_context,
@@ -2112,7 +2180,7 @@ extern "system" fn io_thread(_: GuestPtr<c_void>) -> NtStatus {
                 };
                 queue(o, outcome);
             }
-            Some(Operation::Discarded) => release(o),
+            Some((o, Operation::Discarded)) => release(o),
             None => {}
         }
     }
@@ -2137,7 +2205,7 @@ fn discard_started(o: ObjPtr) {
 
 /// `NTSTATUS TpAllocIoCompletion(PTP_IO *IoReturn, HANDLE File, PTP_IO_CALLBACK Callback,
 /// PVOID Context, PTP_CALLBACK_ENVIRON CallbackEnviron)`: the file is associated with the
-/// process's thread-pool port, the object as its key (D268).
+/// process's thread-pool port, by the object's key (D268).
 #[unsafe(no_mangle)]
 pub extern "system" fn TpAllocIoCompletion(
     out: GuestPtr<GuestPtr<Io>>,
@@ -2149,12 +2217,15 @@ pub extern "system" fn TpAllocIoCompletion(
     if out.is_null() || file.is_null() {
         return refuse();
     }
+    // The file is the port's for good: a bad place shows itself before.
+    out.probe_write();
     let object = match NewObject::new(Kind::Io, callback, context, e) {
         Ok(object) => object,
         Err(status) => return status,
     };
     let Some(port) = io_port() else { return NtStatus::INSUFFICIENT_RESOURCES };
-    let mut info = FileCompletionInformation { port: port.arg(), key: object.object.arg() };
+    let key = list_io(object.object) as Ptr; // raw-address: the field is the program's own number
+    let mut info = FileCompletionInformation { port: port.arg(), key };
     let mut iosb = IoStatusBlock::default();
     let (iosb, size) = (GuestPtr::of(&mut iosb).arg(), size_of::<FileCompletionInformation>() as u32);
     let class = nt_types::file::info_class::FILE_COMPLETION_INFORMATION;

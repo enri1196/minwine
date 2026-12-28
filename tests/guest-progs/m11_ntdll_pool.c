@@ -309,6 +309,7 @@ static void group_closed(void) {
 NT(LONG, TpAllocPool, void *, void *);
 NT(LONG, TpAllocCleanupGroup, void *);
 NT(LONG, TpAllocWork, void *, void *, void *, void *);
+NT(LONG, TpAllocIoCompletion, void *, HANDLE, void *, void *, void *);
 NT(LONG, RtlCreateTimerQueue, void *);
 NT(LONG, RtlCreateTimer, HANDLE, void *, void *, void *, ULONG, ULONG, ULONG);
 NT(LONG, RtlRegisterWait, void *, HANDLE, void *, void *, ULONG, ULONG);
@@ -325,6 +326,98 @@ static void leaves(void) {
     LEAVES_NOTHING("timer-queue", RtlCreateTimerQueue(bad));
     LEAVES_NOTHING("timer", RtlCreateTimer(q, bad, ticks, NULL, 100000, 0, 0));
     LEAVES_NOTHING("registered-wait", RtlRegisterWait(bad, never_set, ticks, NULL, INFINITE, 0));
+}
+/// An environment with a pool that is none.
+static void leaves_bad_pool(void) {
+    GET(TpAllocWork);
+    TP_CALLBACK_ENVIRON e;
+    InitializeThreadpoolEnvironment(&e);
+    e.Pool = no_page();
+    void *work;
+    LEAVES_NOTHING("bad-pool", TpAllocWork(&work, counted, NULL, &e));
+}
+static void CALLBACK read_done(PTP_CALLBACK_INSTANCE i, void *p, void *o, ULONG result, ULONG_PTR n, PTP_IO io) {
+    (void)i, (void)p, (void)o, (void)io;
+    if (!result && n == 5) InterlockedIncrement(&count);
+}
+/// A file whose I/O object could not be given out has none: another one can be made.
+static void io_place(void) {
+    GET(TpAllocIoCompletion);
+    char path[MAX_PATH], text[8] = "";
+    DWORD n;
+    GetTempPathA(sizeof path - 32, path), strcat(path, "m11_ntdll_pool_io.txt");
+    HANDLE f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    OVERLAPPED o = {.hEvent = (HANDLE)((ULONG_PTR)event(TRUE) | 1)};
+    if (!WriteFile(f, "hello", 5, NULL, &o)) GetOverlappedResult(f, &o, &n, TRUE);
+    void *bad = no_page();
+    LEAVES_NOTHING("io", TpAllocIoCompletion(bad, f, read_done, NULL, NULL));
+    PTP_IO io = CreateThreadpoolIo(f, read_done, NULL, NULL);
+    SAY(io != NULL, "error %lu", GetLastError());
+    check(io != NULL, "io.made-after");
+    if (!io) return;
+    OVERLAPPED r = {0};
+    StartThreadpoolIo(io);
+    ReadFile(f, text, 5, NULL, &r);
+    for (int i = 0; i < 1000 && !count; i++) Sleep(10);
+    WaitForThreadpoolIoCallbacks(io, FALSE);
+    check(count == 1 && !strcmp(text, "hello"), "io.read-after");
+    CloseHandle(f), CloseThreadpoolIo(io);
+}
+/// A pipe whose server end is read with thread-pool I/O.
+typedef struct { HANDLE server, client; PTP_IO io; OVERLAPPED o; char text[8]; } PIPE;
+static void piped(PIPE *p) {
+    static int n;
+    char name[80];
+    sprintf(name, "\\\\.\\pipe\\m11_ntdll_pool_%lu_%d", GetCurrentProcessId(), n++);
+    *p = (PIPE){.server = CreateNamedPipeA(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 256, 256, 0, NULL)};
+    p->client = CreateFileA(name, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    p->io = CreateThreadpoolIo(p->server, read_done, NULL, NULL);
+    p->o.hEvent = event(TRUE);
+}
+/// Its read, which waits, then ends.
+static BOOL reads(PIPE *p) { return !ReadFile(p->server, p->text, 5, NULL, &p->o) && GetLastError() == ERROR_IO_PENDING; }
+static BOOL written(PIPE *p) {
+    DWORD n;
+    return WriteFile(p->client, "hello", 5, &n, NULL) && ends(p->o.hEvent, 10000);
+}
+static BOOL called(LONG times) {
+    for (int i = 0; i < 1000 && count < times; i++) Sleep(10);
+    return count == times;
+}
+/// The callback of a started operation comes though its object is closed.
+static void io_released(void) {
+    PIPE p;
+    int waiting = 0, came = 0;
+    for (int round = 0; round < 32; round++) {
+        piped(&p), count = 0;
+        StartThreadpoolIo(p.io), waiting += reads(&p);
+        CloseThreadpoolIo(p.io);
+        came += written(&p) && called(1);
+        CloseHandle(p.server), CloseHandle(p.client), CloseHandle(p.o.hEvent);
+    }
+    SAY(came == 32, "%d wait, %d callbacks", waiting, came);
+    check(waiting == 32 && came == 32, "io.called-after-close");
+}
+/// A packet that nobody started, whose object is closed, is nobody's: what has the
+/// object's memory now stays as it is, and the I/O of others goes on.
+static void io_late(void) {
+    enum { MANY = 64, SIZE = 184 };
+    PIPE late, other;
+    BYTE *blocks[MANY];
+    int changed = 0;
+    piped(&late), piped(&other), count = 0;
+    check(reads(&late), "io.late-waits");
+    CloseThreadpoolIo(late.io);
+    for (int i = 0; i < MANY; i++) blocks[i] = memset(HeapAlloc(GetProcessHeap(), 0, SIZE), 1, SIZE);
+    check(written(&late), "io.late-written");
+    Sleep(100);
+    check(!count, "io.late-calls-nobody");
+    StartThreadpoolIo(other.io);
+    BOOL ok = reads(&other) && written(&other) && called(1);
+    for (int i = 0; i < MANY; i++)
+        for (int k = 0; k < SIZE; k++) changed += blocks[i][k] != 1;
+    SAY(ok && !changed, "%ld callbacks, %d bytes of others changed", count, changed);
+    check(ok, "io.others-go-on"), check(!changed, "io.nothing-written");
 }
 /// Windows leaves the stack (native run A31).
 static void leaves_stack(void) {
@@ -439,6 +532,8 @@ int main(int argc, char **argv) {
         {"wait-armed-for-same", wait_armed_for_same, FALSE},
         {"group-closed", group_closed, FALSE},
         {"leaves", leaves, FALSE},
+        {"leaves-bad-pool", leaves_bad_pool, FALSE},
+        {"io-place", io_place, FALSE}, {"io-released", io_released, FALSE}, {"io-late", io_late, TRUE},
         {"leaves-stack", leaves_stack, TRUE},
         {"queue-and-its-timers", queue_and_its_timers, TRUE},
         {"queue-threads-end", queue_threads_end, FALSE},

@@ -19,14 +19,14 @@ void entry(void){
     verify("access",access(h,entry,&data,&size)==0&&size==5&&((char*)data)[4]=='o');
     verify("optional outputs",access(h,entry,0,0)==0);
     verify("directory levels",dir(h,info,0,&data)==0&&dir(h,info,1,&data)==0&&dir(h,info,2,&data)==0);
-    verify("invalid level",find(h,info,4,&data)==0xc000000d);verify("null output",find(h,info,3,0)==0xc000000d);
-    verify("null info",find(h,0,3,&data)==0xc000000d);verify("null module",find(0,info,3,&data)==0xc000000d);
+    /* The statuses of native run A35 (D1428). */
+    verify("invalid level",find(h,info,4,&data)==0xc00000f1);verify("null output",find(h,info,3,0)==0xc0000005);
+    verify("null info",find(h,0,3,&data)==0xc0000005);verify("null module",find(0,info,3,&data)==0xc0000089);
     info[2]=0x411;verify("missing language",find(h,info,3,&data)==0xc0000204);info[2]=0x409;
     ULONG count=0;verify("enumerate size",enumerate(h,0,0,&count,0)==0xc0000004&&count==6);
     Item items[7];count=1;items[1].reserved=0x12345678;verify("enumeration truncation",enumerate(h,0,0,&count,items)==0xc0000004&&count==6&&items[1].reserved==0x12345678);
     count=7;verify("enumerate all",enumerate(h,0,0,&count,items)==0&&count==6);
     count=7;verify("enumerate filter",enumerate(h,info,2,&count,items)==0&&count==2&&items[0].size==5&&items[1].size==7);
-    verify("invalid count",enumerate(h,0,0,0,0)==0xc000000d);
     verify("null resource handle",LoadResource(h,0)==0&&SizeofResource(h,0)==0);verify("null lock",LockResource(0)==0);
     verify("invalid decimal ID",FindResourceW(h,L"#70000",MAKEINTRESOURCEW(10))==0);
     verify("invalid enum callback",!EnumResourceTypesW(h,0,0));

@@ -1,0 +1,54 @@
+check list.free-before yes
+check list.under-the-lock yes
+check list.free-after yes
+check list.free-after-an-exception yes
+check told.size yes
+check told.bad-place-raises yes
+check told.free-after-a-bad-place yes
+check told.bad-size-raises yes
+check told.free-after-a-bad-size yes
+check copies yes
+check name.ends yes
+check name.by-name yes
+check name.handle-ex yes
+check copies yes
+check reference.handle-ex no
+  exception 0xc0000005 in ntdll.dll
+part references: exit code 0x1
+check copies yes
+check notice.bad-place-raises yes
+check notice.registered yes
+  2 notices
+check notice.not-registered no
+part notified: exit code 0x1
+check copies yes
+check address.found yes
+check verify.no-view-left yes
+  status 0xc0000022
+check verify.section no
+check verify.no-section-left yes
+part verified-section: exit code 0x1
+  0 access violations, 384000 not resolved
+check delay.resolved no
+check delay.read-only-again yes
+check delay.slots no
+part delay-loaded: exit code 0x1
+check context.made yes
+check context.active yes
+check context.basic yes
+check context.basic-size yes
+check context.detailed yes
+check context.assembly yes
+check context.assembly-index yes
+check context.string yes
+check context.data yes
+check context.setting-name yes
+check context.setting yes
+check context.system-default yes
+check leaves.context yes
+check context.bad-cookie-raises yes
+check context.not-active yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.context-stack no
+part contexts-made: exit code 0x1
+done failures=5

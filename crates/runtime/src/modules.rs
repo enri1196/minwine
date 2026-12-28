@@ -1663,6 +1663,11 @@ impl Modules {
         }
     }
 
+    /// Has [`Modules::release`] given up the module at `base`, which is still mapped?
+    pub fn leaving(&self, base: u64) -> bool {
+        self.by_base(base).is_some_and(|m| m.unloading)
+    }
+
     /// `LdrAddRefDll`: count a reference, or with `LDR_ADDREF_DLL_PIN` (1)
     /// pin the module.
     pub fn add_ref(&mut self, flags: u32, base: u64) -> Result<(), NtStatus> {
