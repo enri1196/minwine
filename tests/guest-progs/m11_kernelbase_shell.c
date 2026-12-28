@@ -1,5 +1,6 @@
 // level: crt
 // link: shlwapi
+// cflags: -fms-extensions
 //
 // M11, D1450: kernelbase's functions for paths, addresses and patterns. Both widths (the
 // 32-bit program, m11_wow64_kernelbase_shell.c, includes this file).
