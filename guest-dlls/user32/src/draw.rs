@@ -3,10 +3,10 @@
 //! classic look, through GDI's bridge operations and the text output of
 //! D385.
 
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{GuestPtr, GuestSlice};
-use crate::rect::Rc;
-use crate::{call_e, ptr};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::ptr::{GuestPtr, GuestSlice};
+use crate::old::rect::Rc;
+use crate::old::{call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{DrawTextParams, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
@@ -28,7 +28,7 @@ const DSTINVERT: u64 = 0x0055_0009;
 /// 0 with ERROR_INVALID_PARAMETER (help-syscolor-bad).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSysColor(index: i32) -> u32 {
-    match crate::settings::color(index) {
+    match crate::old::settings::color(index) {
         Some(color) => color,
         None => {
             ptr::set_last_error(87);
@@ -201,7 +201,7 @@ pub extern "system" fn DrawFocusRect(hdc: SPtr, rc: Ptr) -> u32 {
     // A metafile's DC has no edge near, and each dot is a record: more of them
     // than this it does not get (D1313).
     const MOST: usize = 1 << 15;
-    if crate::meta::is_meta(hdc) && [&across, &down].iter().any(|d| d.size_hint().0 > MOST) {
+    if crate::old::meta::is_meta(hdc) && [&across, &down].iter().any(|d| d.size_hint().0 > MOST) {
         return 0;
     }
     for x in across {
@@ -251,7 +251,7 @@ pub extern "system" fn InvertRect(hdc: SPtr, rc: Ptr) -> u32 {
     let r = Rc::read(rc);
     let s = |v: i32| i64::from(v) as u64;
     let (w, h) = (r.r.wrapping_sub(r.l), r.b.wrapping_sub(r.t));
-    crate::call(op::GDI_PATBLT, &[hdc, s(r.l), s(r.t), s(w), s(h), DSTINVERT]) as u32
+    crate::old::call(op::GDI_PATBLT, &[hdc, s(r.l), s(r.t), s(w), s(h), DSTINVERT]) as u32
 }
 
 /// The classic 7 by 7 check mark, as the x of each lit pixel per row.
@@ -636,7 +636,7 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
     let tab = if flags & DT_EXPANDTABS != 0 { tab_chars.max(1) * m.ave.max(1) } else { 0 };
     // The text with the prefixes taken out.
     let text = GuestPtr::<u16>::new(src);
-    let Some(b) = crate::proc::buf(2 * n as u64 + 16) else { return 0 };
+    let Some(b) = crate::old::proc::buf(2 * n as u64 + 16) else { return 0 };
     let mut u = Units { b, n: 0 };
     let mut underline = None;
     let mut i = 0;
@@ -659,14 +659,14 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
         u.n += 1;
         i += 1;
     }
-    let Some(pos_block) = crate::proc::buf(4 * u.n as u64 + 16) else { return 0 };
+    let Some(pos_block) = crate::old::proc::buf(4 * u.n as u64 + 16) else { return 0 };
     let pos = GuestPtr::<i32>::new(pos_block.addr());
     let rect = Rc::read(rc);
     let width = rect.r - rect.l - lm - rm;
     let lh = m.height + if flags & DT_EXTERNALLEADING != 0 { m.external } else { 0 };
     let single = flags & DT_SINGLELINE != 0;
     // Lines: [start, end) of the units, and the next line's start.
-    let Some(lines_block) = crate::proc::buf(8 * (u.n as u64 + 2)) else { return 0 };
+    let Some(lines_block) = crate::old::proc::buf(8 * (u.n as u64 + 2)) else { return 0 };
     let lines = GuestPtr::<[u32; 2]>::new(lines_block.addr());
     let mut nl = 0usize;
     let mut maxw = 0;
@@ -865,7 +865,7 @@ fn draw_text_a(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64
     let units = k::MultiByteToWideChar(0, 0, src, n, 0, 0).max(0);
     // Learn: DT_MODIFYSTRING adds up to four characters.
     let size = 2 * (units as u64 + 5);
-    let (Some(text), Some(kept)) = (crate::proc::buf(size), crate::proc::buf(size)) else {
+    let (Some(text), Some(kept)) = (crate::old::proc::buf(size), crate::old::proc::buf(size)) else {
         ptr::set_last_error(8);
         return 0;
     };

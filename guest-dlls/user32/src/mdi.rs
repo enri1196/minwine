@@ -8,11 +8,11 @@
 //! those bytes, so its windows are clients too. DefMDIChildProc for a child of
 //! any other window is DefWindowProc (native run 51756426351, D1241).
 
-use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::rect::Rc;
-use crate::state::{GetDlgItem, GetParent, IsWindowEnabled};
-use crate::{SendMessageW, default_proc, geometry, menu};
+use crate::old::imports::HeapBlock;
+use crate::old::ptr::{self, GuestPtr, GuestSlice};
+use crate::old::rect::Rc;
+use crate::old::state::{GetDlgItem, GetParent, IsWindowEnabled};
+use crate::old::{SendMessageW, default_proc, geometry, menu};
 use controls::mdi::{self as places, Command, Place};
 use guest_common::field;
 use nt_types::abi::{CreateStructW, MinMaxInfo, Msg, Point, Rect};
@@ -165,7 +165,7 @@ fn send(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
 }
 
 fn style(hwnd: u64) -> u32 {
-    crate::style_of(hwnd, GWL_STYLE)
+    crate::old::style_of(hwnd, GWL_STYLE)
 }
 
 fn zoomed(hwnd: u64) -> bool {
@@ -182,7 +182,7 @@ fn visible(hwnd: u64) -> bool {
 }
 
 fn client_size(hwnd: u64) -> (i32, i32) {
-    let r = crate::controls::rect_of(hwnd);
+    let r = crate::old::controls::rect_of(hwnd);
     (r.r, r.b)
 }
 
@@ -207,8 +207,8 @@ fn client(h: u64) -> Option<GuestPtr<Client>> {
         return None;
     }
     let error = ptr::last_error();
-    let marked = crate::GetWindowLongW(narrow(h), MARK_AT) == MARK;
-    let block = if marked { crate::long(h, 0, false, 0, crate::ptr_width(0), false) } else { 0 };
+    let marked = crate::old::GetWindowLongW(narrow(h), MARK_AT) == MARK;
+    let block = if marked { crate::old::long(h, 0, false, 0, crate::old::ptr_width(0), false) } else { 0 };
     ptr::set_last_error(error);
     (block != 0).then(|| GuestPtr::new(block))
 }
@@ -248,14 +248,14 @@ pub(crate) fn is_active(h: u64) -> bool {
 
 /// The client's children, from the top of the z-order.
 fn children(h: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
-    crate::listed(h, rel::CHILDREN)
+    crate::old::listed(h, rel::CHILDREN)
 }
 
 /// Was `w` made an MDI child? Another window in the client is none: it has no
 /// identifier of the client's, no place in the window menu, and is never the
 /// active child (inferred from Learn, WS_EX_MDICHILD).
 fn is_mdi(w: u64) -> bool {
-    crate::style_of(w, GWL_EXSTYLE) & WS_EX_MDICHILD != 0
+    crate::old::style_of(w, GWL_EXSTYLE) & WS_EX_MDICHILD != 0
 }
 
 fn count(h: u64) -> u32 {
@@ -276,7 +276,7 @@ const MDICLIENT: &[u16] = &[77, 68, 73, 67, 76, 73, 69, 78, 84, 0];
 /// Register MDICLIENT, whose background is the application workspace's.
 pub(crate) fn register(instance: u64) {
     let p = client_window as extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64;
-    crate::controls::class(MDICLIENT, 0, p as usize as u64, instance, crate::controls::ARROW, EXTRA);
+    crate::old::controls::class(MDICLIENT, 0, p as usize as u64, instance, crate::old::controls::ARROW, EXTRA);
 }
 
 pub(crate) extern "system" fn client_window(h: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
@@ -295,18 +295,18 @@ fn client_create(h: u64, cs: u64) -> bool {
     };
     let c = Client { menu: wide_s(asked.window_menu), first: asked.first_child, flags: bars, ..Client::default() };
     GuestPtr::<Client>::new(block.addr()).write(c);
-    crate::long(h, 0, true, block.into_raw(), crate::ptr_width(0), false);
-    crate::SetWindowLongW(narrow(h), MARK_AT, MARK);
+    crate::old::long(h, 0, true, block.into_raw(), crate::old::ptr_width(0), false);
+    crate::old::SetWindowLongW(narrow(h), MARK_AT, MARK);
     // The bars show when a child is outside the client (Learn, WM_MDICREATE's
     // scroll styles are the client's to use).
     if bars != 0 {
-        crate::scroll::ShowScrollBar(narrow(h), 3, 0);
+        crate::old::scroll::ShowScrollBar(narrow(h), 3, 0);
     }
     true
 }
 
 fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
-    crate::query::told(h, message, crate::query::Control::MdiClient);
+    crate::old::query::told(h, message, crate::old::query::Control::MdiClient);
     if client(h).is_none() {
         if message == WM_NCCREATE && !client_create(h, lparam) {
             return 0;
@@ -318,7 +318,7 @@ fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
             let r = client_default(h, message, wparam, lparam);
             drop(take_title(h));
             let block = client(h);
-            crate::SetWindowLongW(narrow(h), MARK_AT, 0);
+            crate::old::SetWindowLongW(narrow(h), MARK_AT, 0);
             drop(block.and_then(|c| HeapBlock::from_raw(c.addr())));
             r
         }
@@ -330,7 +330,7 @@ fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
         WM_SETFOCUS => {
             let a = state(h).active;
             if a != 0 && !iconic(a) {
-                crate::focus::SetFocus(narrow(a));
+                crate::old::focus::SetFocus(narrow(a));
             }
             0
         }
@@ -362,7 +362,7 @@ fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
         WM_MDIDESTROY => {
             if is_child(h, wparam) {
                 geometry::show_window(wparam, SW_HIDE, 0);
-                crate::DestroyWindow(narrow(wparam));
+                crate::old::DestroyWindow(narrow(wparam));
             }
             0
         }
@@ -413,7 +413,7 @@ fn client_proc(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
 /// name when user32 starts.
 fn client_default(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
     if message == 0x14 {
-        crate::draw::fill_color(wparam, crate::controls::rect_of(h), 12);
+        crate::old::draw::fill_color(wparam, crate::old::controls::rect_of(h), 12);
         return 1;
     }
     let r = default_proc(h, message, wparam, lparam, false);
@@ -422,7 +422,7 @@ fn client_default(h: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
     if message == WM_PAINT
         && let Some((_b, l)) = children(h)
     {
-        l.iter().filter(|w| iconic(*w)).for_each(|w| crate::caption::repaint(w, None));
+        l.iter().filter(|w| iconic(*w)).for_each(|w| crate::old::caption::repaint(w, None));
     }
     r
 }
@@ -444,8 +444,8 @@ fn sized(h: u64) {
 fn maximized(h: u64, child: u64) -> Rc {
     let mut r = Rect::default();
     let at = GuestPtr::of(&mut r);
-    crate::GetClientRect(narrow(h), at.arg());
-    geometry::AdjustWindowRectEx(at.arg(), style(child), 0, crate::style_of(child, GWL_EXSTYLE));
+    crate::old::GetClientRect(narrow(h), at.arg());
+    geometry::AdjustWindowRectEx(at.arg(), style(child), 0, crate::old::style_of(child, GWL_EXSTYLE));
     Rc::from(at.read())
 }
 
@@ -478,7 +478,7 @@ fn scroll_bars(h: u64) {
         let bar = bar as i32;
         match range {
             Some((low, high)) => {
-                crate::scroll::set_bar_range(
+                crate::old::scroll::set_bar_range(
                     h,
                     bar as u32,
                     (low, high.saturating_sub(1)),
@@ -486,10 +486,10 @@ fn scroll_bars(h: u64) {
                     0,
                     false,
                 );
-                crate::scroll::ShowScrollBar(narrow(h), bar, 1);
+                crate::old::scroll::ShowScrollBar(narrow(h), bar, 1);
             }
             None => {
-                crate::scroll::ShowScrollBar(narrow(h), bar, 0);
+                crate::old::scroll::ShowScrollBar(narrow(h), bar, 0);
             }
         }
     }
@@ -591,7 +591,7 @@ fn spawn(h: u64, m: GuestPtr<MdiCreateStruct>, ex: u32) -> u64 {
     let default = places::cascade(before.made as usize, Place { x: 0, y: 0, cx, cy }, step(h));
     let pick = |v: i32, d: i32| if v == CW_USEDEFAULT { d } else { v };
     let id = before.first.wrapping_add(count(h));
-    let mut cs = crate::create_struct(
+    let mut cs = crate::old::create_struct(
         ex | WS_EX_MDICHILD,
         wide(v.class),
         wide(v.title),
@@ -605,7 +605,7 @@ fn spawn(h: u64, m: GuestPtr<MdiCreateStruct>, ex: u32) -> u64 {
         wide(v.owner),
         m.addr(),
     );
-    let child = crate::create(ptr::addr_of(&mut cs));
+    let child = crate::old::create(ptr::addr_of(&mut cs));
     if child == 0 || !is_client(h) || !is_child(h, child) {
         return child;
     }
@@ -645,12 +645,12 @@ fn leaving(h: u64, child: u64) {
         activate(h, to, true);
     }
     let first = state(h).first;
-    let gone = crate::focus::GetDlgCtrlID(narrow(child)) as u32;
+    let gone = crate::old::focus::GetDlgCtrlID(narrow(child)) as u32;
     let n = count(h);
     for i in gone.wrapping_sub(first).saturating_add(1)..n {
         let w = nth(h, first, i);
         if w != 0 && w != child {
-            crate::SetWindowLongW(narrow(w), GWLP_ID, first.wrapping_add(i - 1));
+            crate::old::SetWindowLongW(narrow(w), GWLP_ID, first.wrapping_add(i - 1));
         }
     }
     list(h, child);
@@ -705,8 +705,8 @@ fn activate(h: u64, child: u64, force: bool) -> bool {
     if !fits() {
         return false;
     }
-    let frame = crate::focus::GetAncestor(narrow(h), 2);
-    let frame_active = crate::focus::GetActiveWindow() == frame;
+    let frame = crate::old::focus::GetAncestor(narrow(h), 2);
+    let frame_active = crate::old::focus::GetActiveWindow() == frame;
     if old != 0 && frame_active {
         let kept = send(old, WM_NCACTIVATE, 0, 0) == 0 && !force;
         if kept || state(h).active != old || !fits() {
@@ -745,13 +745,13 @@ fn activate(h: u64, child: u64, force: bool) -> bool {
 /// The focus goes to active child `child` when the frame is the active window
 /// (a minimized child leaves it with the client).
 fn focus(h: u64, child: u64) {
-    if crate::focus::GetActiveWindow() != crate::focus::GetAncestor(narrow(h), 2) {
+    if crate::old::focus::GetActiveWindow() != crate::old::focus::GetAncestor(narrow(h), 2) {
         return;
     }
     let to = if iconic(child) { h } else { child };
-    let now = crate::focus::GetFocus();
-    if now != to && crate::focus::IsChild(narrow(child), narrow(now)) == 0 {
-        crate::focus::SetFocus(narrow(to));
+    let now = crate::old::focus::GetFocus();
+    if now != to && crate::old::focus::IsChild(narrow(child), narrow(now)) == 0 {
+        crate::old::focus::SetFocus(narrow(to));
     }
 }
 
@@ -807,7 +807,7 @@ fn list(h: u64, without: u64) {
         // As much of the title as a menu can show.
         let mut text = [0u16; 128];
         let mut title = [0u16; 120];
-        crate::state::default_gettext(w, title.len() as u64, ptr::addr_of(&mut title), false);
+        crate::old::state::default_gettext(w, title.len() as u64, ptr::addr_of(&mut title), false);
         places::item_text(n, &title, &mut text[..127]);
         let check = if w == s.active { MF_CHECKED } else { 0 };
         let id = s.first.wrapping_add(i - u32::from(without != 0 && i as usize != n));
@@ -857,7 +857,7 @@ fn clear_bar(h: u64) {
     }
     let frame = GetParent(narrow(h));
     if let Some(title) = title {
-        crate::state::default_settext(frame, title.addr(), false);
+        crate::old::state::default_settext(frame, title.addr(), false);
     }
     if s.bar != 0 {
         menu::DrawMenuBar(narrow(frame));
@@ -908,21 +908,21 @@ fn frame_title(frame: u64, h: u64) {
         return;
     }
     if s.title == 0 {
-        let Some((own, _)) = crate::controls::text_of(frame) else { return };
+        let Some((own, _)) = crate::old::controls::text_of(frame) else { return };
         update(h, |s| s.title = own.into_raw());
     }
     let own = state(h).title;
-    let Some((title, n)) = crate::controls::text_of(s.active) else { return };
+    let Some((title, n)) = crate::old::controls::text_of(s.active) else { return };
     if own == 0 {
         return;
     }
     if n == 0 {
-        crate::state::default_settext(frame, own, false);
+        crate::old::state::default_settext(frame, own, false);
         return;
     }
     let len = ptr::wcslen(own);
     let n = n as usize;
-    let Some(text) = crate::proc::buf(2 * (len + n + 6) as u64) else { return };
+    let Some(text) = crate::old::proc::buf(2 * (len + n + 6) as u64) else { return };
     let out = GuestPtr::<u16>::new(text.addr());
     ptr::copy(out.addr(), own, 2 * len as u64);
     for (i, u) in [32u16, 45, 32, 91].into_iter().enumerate() {
@@ -930,7 +930,7 @@ fn frame_title(frame: u64, h: u64) {
     }
     ptr::copy(out.add(len + 4).addr(), title.addr(), 2 * n as u64);
     out.add(len + 4 + n).write(93);
-    crate::state::default_settext(frame, text.addr(), false);
+    crate::old::state::default_settext(frame, text.addr(), false);
 }
 
 // ------------------------------------------------------------ the list of all children
@@ -940,8 +940,8 @@ const LIST_ID: u16 = 100;
 /// The Select Window dialog (Learn, "Multiple Document Menus"): the chosen
 /// child, 0 for none.
 fn choose(h: u64) -> u64 {
-    let Some(b) = crate::proc::buf(1024) else { return 0 };
-    let mut w = crate::msgbox::Writer::new(b, 512);
+    let Some(b) = crate::old::proc::buf(1024) else { return 0 };
+    let mut w = crate::old::msgbox::Writer::new(b, 512);
     // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_SETFONT | DS_MODALFRAME | DS_CENTER.
     w.dw(0x80C8_08C0);
     w.dw(0);
@@ -973,8 +973,8 @@ fn choose(h: u64) -> u64 {
         w.w(0);
     }
     let p = choose_proc as extern "system" fn(SPtr, u32, Ptr, SPtr) -> u64;
-    let frame = crate::focus::GetAncestor(narrow(h), 2);
-    crate::dialog::modal(0, w.addr(), frame, p as usize as u64, h, false).max(0) as u64
+    let frame = crate::old::focus::GetAncestor(narrow(h), 2);
+    crate::old::dialog::modal(0, w.addr(), frame, p as usize as u64, h, false).max(0) as u64
 }
 
 pub(crate) extern "system" fn choose_proc(d: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
@@ -990,7 +990,7 @@ pub(crate) extern "system" fn choose_proc(d: SPtr, message: u32, wparam: Ptr, lp
             let h = wide_s(lparam);
             for i in 0..count(h) {
                 let w = nth(h, state(h).first, i);
-                let Some((title, _)) = crate::controls::text_of(w) else { continue };
+                let Some((title, _)) = crate::old::controls::text_of(w) else { continue };
                 let at = send(list, LB_ADDSTRING, 0, title.addr());
                 send(list, LB_SETITEMDATA, at, w);
                 if w == state(h).active {
@@ -1005,9 +1005,9 @@ pub(crate) extern "system" fn choose_proc(d: SPtr, message: u32, wparam: Ptr, lp
             if id == 1 || id == u64::from(LIST_ID) && code == LBN_DBLCLK {
                 let at = send(list, LB_GETCURSEL, 0, 0);
                 let w = if at as i32 >= 0 { send(list, LB_GETITEMDATA, at, 0) } else { 0 };
-                crate::dialog::EndDialog(d, narrow(w));
+                crate::old::dialog::EndDialog(d, narrow(w));
             } else if id == 2 {
-                crate::dialog::EndDialog(d, 0);
+                crate::old::dialog::EndDialog(d, 0);
             } else {
                 return 0;
             }
@@ -1064,7 +1064,7 @@ fn frame_proc(frame: u64, h: u64, message: u32, wparam: u64, lparam: u64, ansi: 
             r
         }
         WM_SETFOCUS => {
-            crate::focus::SetFocus(narrow(h));
+            crate::old::focus::SetFocus(narrow(h));
             0
         }
         WM_SIZE => {
@@ -1086,7 +1086,7 @@ fn frame_proc(frame: u64, h: u64, message: u32, wparam: u64, lparam: u64, ansi: 
                 // The child's window menu is the bar's first item.
                 return MNC_EXECUTE;
             }
-            crate::PostMessageW(narrow(s.active), WM_SYSCOMMAND, SC_KEYMENU as Ptr, narrow(u64::from(b'-')));
+            crate::old::PostMessageW(narrow(s.active), WM_SYSCOMMAND, SC_KEYMENU as Ptr, narrow(u64::from(b'-')));
             MNC_CLOSE
         }
         _ => default_proc(frame, message, wparam, lparam, ansi),
@@ -1168,7 +1168,7 @@ fn child_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -> 
             SC_KEYMENU => {
                 let mut p = Point::default();
                 geometry::ClientToScreen(narrow(hwnd), narrow(ptr::addr_of(&mut p)));
-                crate::caption::system_menu(hwnd, p.x, p.y);
+                crate::old::caption::system_menu(hwnd, p.x, p.y);
                 0
             }
             _ => default(),
@@ -1204,7 +1204,7 @@ pub extern "system" fn CreateMDIWindowW(
     instance: Ptr,
     param: SPtr,
 ) -> u64 {
-    if crate::state::IsWindow(parent) == 0 {
+    if crate::old::state::IsWindow(parent) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW);
         return 0;
     }
@@ -1235,8 +1235,8 @@ pub extern "system" fn CreateMDIWindowA(
 fn name_of(s: u64, to_wide: bool) -> Option<HeapBlock> {
     match (s > 0xFFFF, to_wide) {
         (false, _) => None,
-        (_, true) => crate::proc::a_to_w(s),
-        (_, false) => crate::proc::w_to_a(s),
+        (_, true) => crate::old::proc::a_to_w(s),
+        (_, false) => crate::old::proc::w_to_a(s),
     }
 }
 
@@ -1273,7 +1273,7 @@ pub extern "system" fn TranslateMDISysAccel(hwnd: SPtr, msg: Ptr) -> u32 {
     }
     let message = field!(msg, Msg.message).read();
     let key = wide(field!(msg, Msg.w_param).read());
-    let down = |vk: i32| crate::keyboard::GetKeyState(vk) < 0;
+    let down = |vk: i32| crate::old::keyboard::GetKeyState(vk) < 0;
     let (shift, control, alt) = (down(0x10), down(0x11), down(0x12));
     let (command, lparam) = match (message, key) {
         (WM_KEYDOWN, VK_F4) if control && !alt => {
@@ -1300,7 +1300,7 @@ pub extern "system" fn TranslateMDISysAccel(hwnd: SPtr, msg: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ArrangeIconicWindows(hwnd: SPtr) -> u32 {
     let h = wide_s(hwnd);
-    if h != geometry::GetDesktopWindow() && crate::state::IsWindow(hwnd) == 0 {
+    if h != geometry::GetDesktopWindow() && crate::old::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW);
         return 0;
     }
@@ -1350,13 +1350,13 @@ fn arrange_children(h: u64, tile: bool, how: u32) -> u32 {
 fn arranged(w: u64, parent: u64, how: u32) -> bool {
     let same = GetParentWindow(w) == parent;
     let skipped = how & places::SKIP_DISABLED != 0 && IsWindowEnabled(narrow(w)) == 0;
-    let top = style(w) & WS_CHILD == 0 && crate::style_of(w, GWL_EXSTYLE) & NOT_ARRANGED != 0;
+    let top = style(w) & WS_CHILD == 0 && crate::old::style_of(w, GWL_EXSTYLE) & NOT_ARRANGED != 0;
     same && visible(w) && !iconic(w) && !skipped && !top
 }
 
 #[allow(non_snake_case)]
 fn GetParentWindow(w: u64) -> u64 {
-    crate::focus::GetAncestor(narrow(w), 1)
+    crate::old::focus::GetAncestor(narrow(w), 1)
 }
 
 /// The most windows one call arranges; its answer is a WORD.
@@ -1366,7 +1366,7 @@ const MOST: u32 = 0xFFFF;
 /// A window without a sizing border keeps its size (inferred).
 fn arrange(parent: u64, tile: bool, how: u32, area: Rc, kids: u64, n: u32) -> u32 {
     let desktop = parent == geometry::GetDesktopWindow();
-    let all = if desktop { crate::focus::top_level() } else { children(parent) };
+    let all = if desktop { crate::old::focus::top_level() } else { children(parent) };
     let given = (kids != 0).then(|| GuestSlice::<SPtr>::new(GuestPtr::new(kids), n.min(MOST) as usize));
     let among = |w: u64| given.as_ref().is_none_or(|g| g.iter().any(|k| wide_s(k) == w));
     let ordered = given.is_none() || how & places::Z_ORDER != 0;
@@ -1375,7 +1375,7 @@ fn arrange(parent: u64, tile: bool, how: u32, area: Rc, kids: u64, n: u32) -> u3
     } else {
         given.as_ref().map_or(0, |g| g.iter().count())
     };
-    let Some(list) = crate::proc::buf(8 * total.max(1) as u64) else {
+    let Some(list) = crate::old::proc::buf(8 * total.max(1) as u64) else {
         ptr::set_last_error(8);
         return 0;
     };
@@ -1419,7 +1419,7 @@ fn arrange(parent: u64, tile: bool, how: u32, area: Rc, kids: u64, n: u32) -> u3
 fn arrange_windows(parent: SPtr, how: u32, rect: Ptr, n: u32, kids: Ptr, tile: bool) -> u16 {
     let desktop = geometry::GetDesktopWindow();
     let h = if parent == 0 { desktop } else { wide_s(parent) };
-    if h != desktop && crate::state::IsWindow(parent) == 0 {
+    if h != desktop && crate::old::state::IsWindow(parent) == 0 {
         ptr::set_last_error(ERROR_INVALID_WINDOW);
         return 0;
     }
@@ -1431,7 +1431,7 @@ fn arrange_windows(parent: SPtr, how: u32, rect: Ptr, n: u32, kids: Ptr, tile: b
         geometry::SystemParametersInfoW(0x30, 0, narrow(ptr::addr_of(&mut work)), 0);
         Rc::from(work)
     } else {
-        crate::controls::rect_of(h)
+        crate::old::controls::rect_of(h)
     };
     arrange(h, tile, how, area, wide(kids), n) as u16
 }
@@ -1466,7 +1466,7 @@ pub extern "system" fn TileChildWindows(parent: SPtr, flags: u32) -> Ptr {
 /// WM_HSCROLL or WM_VSCROLL moves the children, as an MDI client's do.
 #[unsafe(no_mangle)]
 pub extern "system" fn ScrollChildren(parent: SPtr, message: u32, wparam: u32) {
-    if matches!(message, WM_HSCROLL | WM_VSCROLL) && crate::state::IsWindow(parent) != 0 {
+    if matches!(message, WM_HSCROLL | WM_VSCROLL) && crate::old::state::IsWindow(parent) != 0 {
         scroll(wide_s(parent), message == WM_VSCROLL, u64::from(wparam));
     }
 }

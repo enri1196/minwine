@@ -6,9 +6,9 @@
 //! out at WM_INITDIALOG in the message font; WM_CLOSE and Escape answer
 //! the Cancel button's id where there is one.
 
-use crate::imports::HeapBlock;
-use crate::ptr::GuestPtr;
-use crate::{call_e, ptr};
+use crate::old::imports::HeapBlock;
+use crate::old::ptr::GuestPtr;
+use crate::old::{call_e, ptr};
 use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{HelpInfo, MsgBoxParamsW, NonClientMetricsW, TextMetricW};
@@ -160,7 +160,7 @@ fn message_font() -> (u16, [u16; 33]) {
     let mut ncm = NonClientMetricsW { cb_size: size_of::<NonClientMetricsW>() as u32, ..NonClientMetricsW::default() };
     let np = GuestPtr::of(&mut ncm);
     let mut face = [0u16; 33];
-    if crate::geometry::SystemParametersInfoW(
+    if crate::old::geometry::SystemParametersInfoW(
         0x29,
         size_of::<NonClientMetricsW>() as u32,
         nt_types::narrow(np.addr()),
@@ -170,7 +170,7 @@ fn message_font() -> (u16, [u16; 33]) {
         let font = field!(np, NonClientMetricsW.message_font).read();
         let height = font.height;
         face[..32].copy_from_slice(&font.face_name);
-        let dpi = crate::geometry::GetDpiForSystem().max(1) as i32;
+        let dpi = crate::old::geometry::GetDpiForSystem().max(1) as i32;
         if face[0] != 0 && height != 0 {
             let points = controls::dialog::mul_div(height.abs(), 72, dpi);
             return (points.clamp(1, 72) as u16, face);
@@ -190,14 +190,14 @@ fn icon_of(kind: u32, inst: u64, user: u64) -> u64 {
         0x40 => 32516,
         MB_USERICON => {
             return if user != 0 {
-                crate::cursor::LoadIconW(nt_types::narrow(inst), nt_types::narrow(user))
+                crate::old::cursor::LoadIconW(nt_types::narrow(inst), nt_types::narrow(user))
             } else {
                 0
             };
         }
         _ => return 0,
     };
-    crate::cursor::LoadIconW(0, id)
+    crate::old::cursor::LoadIconW(0, id)
 }
 
 /// The message box: its template, then DialogBoxIndirectParam; the button's
@@ -220,7 +220,7 @@ fn message_box(
     let text_len = if text != 0 { ptr::wcslen(text) } else { 0 };
     let cap_len = if caption != 0 { ptr::wcslen(caption) } else { 5 };
     let cap = 256 + text_len + cap_len;
-    let Some(b) = crate::proc::buf(2 * cap as u64) else {
+    let Some(b) = crate::old::proc::buf(2 * cap as u64) else {
         ptr::set_last_error(8);
         return 0;
     };
@@ -278,7 +278,7 @@ fn message_box(
     wr.w(0);
     let mut info = MsgBoxInit { kind, timeout, owner, icon, help_id: help, callback };
     let p = box_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
-    let r = crate::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
+    let r = crate::old::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
     ptr::set_last_error(0);
     r as i32
 }
@@ -287,21 +287,21 @@ fn message_box(
 /// three fifths of the work area), the icon left of it, the buttons
 /// centred below; the box centred on its owner or the work area.
 fn layout(h: u64, b: &MsgBoxInit) {
-    let font = crate::SendMessageW(nt_types::narrow(h), WM_GETFONT, 0, 0);
-    let text = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(TEXT_ID));
+    let font = crate::old::SendMessageW(nt_types::narrow(h), WM_GETFONT, 0, 0);
+    let text = crate::old::state::GetDlgItem(nt_types::narrow(h), i32::from(TEXT_ID));
     let mut work = [0i32; 4];
-    crate::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
+    crate::old::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
     let max_w = ((work[2] - work[0]) * 3 / 5).max(200);
-    let hdc = crate::GetDC(nt_types::narrow(h));
-    let old = if font != 0 && hdc != 0 { crate::controls::select(hdc, font) } else { 0 };
+    let hdc = crate::old::GetDC(nt_types::narrow(h));
+    let old = if font != 0 && hdc != 0 { crate::old::controls::select(hdc, font) } else { 0 };
     let mut r = [0i32, 0, max_w, 0];
-    let len = crate::state::default_gettextlength(text, false);
-    let tb = crate::proc::buf(2 * len + 2);
+    let len = crate::old::state::default_gettextlength(text, false);
+    let tb = crate::old::proc::buf(2 * len + 2);
     if let Some(tb) = &tb {
-        crate::state::default_gettext(text, len + 1, tb.addr(), false);
+        crate::old::state::default_gettext(text, len + 1, tb.addr(), false);
         // DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX |
         // DT_EDITCONTROL.
-        crate::draw::DrawTextW(
+        crate::old::draw::DrawTextW(
             nt_types::narrow(hdc),
             nt_types::narrow(tb.addr()),
             -1,
@@ -324,10 +324,10 @@ fn layout(h: u64, b: &MsgBoxInit) {
         bw = bw.max(size[0] + 24);
     }
     if old != 0 {
-        crate::controls::select(hdc, old);
+        crate::old::controls::select(hdc, old);
     }
     if hdc != 0 {
-        crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
+        crate::old::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     }
     let margin = 12;
     let icon = if b.icon != 0 { 32 } else { 0 };
@@ -344,12 +344,12 @@ fn layout(h: u64, b: &MsgBoxInit) {
     let client_h = row_y + bh + margin;
     let place = |c: u64, x: i32, y: i32, w: i32, hh: i32| {
         if c != 0 {
-            crate::geometry::set_window_pos(c, 0, x, y, w, hh, 0x14, 0);
+            crate::old::geometry::set_window_pos(c, 0, x, y, w, hh, 0x14, 0);
         }
     };
     if b.icon != 0 {
-        let ic = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(ICON_ID));
-        crate::SendMessageW(nt_types::narrow(ic), STM_SETICON, nt_types::narrow(b.icon), 0);
+        let ic = crate::old::state::GetDlgItem(nt_types::narrow(h), i32::from(ICON_ID));
+        crate::old::SendMessageW(nt_types::narrow(ic), STM_SETICON, nt_types::narrow(b.icon), 0);
         place(ic, margin, margin + (content_h - icon) / 2, icon, icon);
     }
     place(text, text_x, text_y, tw, th);
@@ -362,22 +362,22 @@ fn layout(h: u64, b: &MsgBoxInit) {
         ids[list.len()] = 9;
     }
     for id in &ids[..n] {
-        place(crate::state::GetDlgItem(nt_types::narrow(h), i32::from(*id)), x, row_y, bw, bh);
+        place(crate::old::state::GetDlgItem(nt_types::narrow(h), i32::from(*id)), x, row_y, bw, bh);
         x += bw + gap;
     }
     // The window around that client, centred.
-    let style = crate::GetWindowLongW(nt_types::narrow(h), -16);
-    let ex = crate::GetWindowLongW(nt_types::narrow(h), -20);
+    let style = crate::old::GetWindowLongW(nt_types::narrow(h), -16);
+    let ex = crate::old::GetWindowLongW(nt_types::narrow(h), -20);
     let mut wr = [0i32, 0, client_w, client_h];
-    crate::geometry::AdjustWindowRectEx(nt_types::narrow(ptr::addr_of(&mut wr)), style, 0, ex);
+    crate::old::geometry::AdjustWindowRectEx(nt_types::narrow(ptr::addr_of(&mut wr)), style, 0, ex);
     let (ww, wh) = (wr[2] - wr[0], wr[3] - wr[1]);
     let mut area = work;
-    if b.owner != 0 && crate::state::IsWindowVisible(nt_types::narrow(b.owner)) != 0 {
-        crate::geometry::GetWindowRect(nt_types::narrow(b.owner), nt_types::narrow(ptr::addr_of(&mut area)));
+    if b.owner != 0 && crate::old::state::IsWindowVisible(nt_types::narrow(b.owner)) != 0 {
+        crate::old::geometry::GetWindowRect(nt_types::narrow(b.owner), nt_types::narrow(ptr::addr_of(&mut area)));
     }
     let x = (area[0] + (area[2] - area[0] - ww) / 2).max(work[0]);
     let y = (area[1] + (area[3] - area[1] - wh) / 2).max(work[1]);
-    crate::geometry::set_window_pos(h, 0, x, y, ww, wh, 0x14, 0);
+    crate::old::geometry::set_window_pos(h, 0, x, y, ww, wh, 0x14, 0);
 }
 
 /// The box's dialog procedure.
@@ -387,7 +387,7 @@ pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
     let lp = nt_types::wide_s(lp);
     match m {
         WM_INITDIALOG => {
-            crate::SetWindowLongPtrW(h, DWLP_USER, lp);
+            crate::old::SetWindowLongPtrW(h, DWLP_USER, lp);
             let b = read(lp);
             layout(h, &b);
             // The default button focused; the box's sound.
@@ -395,28 +395,28 @@ pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             let n = list.len() + usize::from(b.kind & MB_HELP != 0);
             let d = (((b.kind & MB_DEFMASK) >> 8) as usize).min(n - 1);
             let id = if d < list.len() { list[d].1 } else { 9 };
-            let btn = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(id));
+            let btn = crate::old::state::GetDlgItem(nt_types::narrow(h), i32::from(id));
             if btn != 0 {
-                crate::SendMessageW(nt_types::narrow(h), DM_SETDEFID, nt_types::narrow(u64::from(id)), 0);
-                crate::SendMessageW(nt_types::narrow(h), WM_NEXTDLGCTL, nt_types::narrow(btn), 1);
+                crate::old::SendMessageW(nt_types::narrow(h), DM_SETDEFID, nt_types::narrow(u64::from(id)), 0);
+                crate::old::SendMessageW(nt_types::narrow(h), WM_NEXTDLGCTL, nt_types::narrow(btn), 1);
             }
             if b.timeout != NEVER {
-                crate::SetTimer(nt_types::narrow(h), TIMEOUT_TIMER, b.timeout, 0);
+                crate::old::SetTimer(nt_types::narrow(h), TIMEOUT_TIMER, b.timeout, 0);
             }
             if b.kind & MB_ICONMASK != 0 {
-                crate::cursor::MessageBeep(b.kind & MB_ICONMASK);
+                crate::old::cursor::MessageBeep(b.kind & MB_ICONMASK);
             }
             0
         }
         WM_TIMER if wp == nt_types::wide(TIMEOUT_TIMER) => {
             // A box with an OK button alone answers something else (native run
             // r2, D1419): IDOK, as for every other end of it (inferred).
-            let b = read(crate::GetWindowLongPtrW(h, DWLP_USER));
-            crate::dialog::EndDialog(nt_types::narrow(h), if b.kind & MB_TYPEMASK == 0 { 1 } else { MB_TIMEDOUT });
+            let b = read(crate::old::GetWindowLongPtrW(h, DWLP_USER));
+            crate::old::dialog::EndDialog(nt_types::narrow(h), if b.kind & MB_TYPEMASK == 0 { 1 } else { MB_TIMEDOUT });
             1
         }
         WM_COMMAND => {
-            let b = read(crate::GetWindowLongPtrW(h, DWLP_USER));
+            let b = read(crate::old::GetWindowLongPtrW(h, DWLP_USER));
             let id = (wp & 0xFFFF) as u16;
             if id == 9 && b.kind & MB_HELP != 0 {
                 help(h, &b);
@@ -430,7 +430,7 @@ pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
             let list = buttons(b.kind & MB_TYPEMASK);
             if list.iter().any(|(_, i)| *i == id) {
                 let result = if b.kind & MB_TYPEMASK == 0 && id == IDCANCEL { 1 } else { i64::from(id) };
-                crate::dialog::EndDialog(nt_types::narrow(h), nt_types::narrow(result as u64));
+                crate::old::dialog::EndDialog(nt_types::narrow(h), nt_types::narrow(result as u64));
             }
             1
         }
@@ -461,7 +461,7 @@ fn help(h: u64, b: &MsgBoxInit) {
     if b.callback != 0 {
         ptr::call1(b.callback, hp.addr());
     } else if b.owner != 0 {
-        crate::SendMessageW(nt_types::narrow(b.owner), WM_HELP, 0, nt_types::narrow(hp.addr()));
+        crate::old::SendMessageW(nt_types::narrow(b.owner), WM_HELP, 0, nt_types::narrow(hp.addr()));
     }
 }
 
@@ -484,7 +484,7 @@ pub extern "system" fn MessageBoxExW(owner: SPtr, text: Ptr, caption: Ptr, kind:
 }
 
 fn wide(p: u64) -> Option<HeapBlock> {
-    if p == 0 { None } else { crate::proc::a_to_w(p) }
+    if p == 0 { None } else { crate::old::proc::a_to_w(p) }
 }
 
 #[unsafe(no_mangle)]

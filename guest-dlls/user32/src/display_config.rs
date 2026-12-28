@@ -12,8 +12,8 @@
 //! modes, the errors of a wrong adapter, id or size, and what Windows
 //! reports without an EDID.
 
-use crate::geometry::{EnumDisplayDevicesW, EnumDisplaySettingsW};
-use crate::ptr::{self, GuestPtr};
+use crate::old::geometry::{EnumDisplayDevicesW, EnumDisplaySettingsW};
+use crate::old::ptr::{self, GuestPtr};
 use nt_types::Ptr;
 use nt_types::abi::{DevModeW, DisplayConfigDeviceInfoHeader, DisplayDeviceW};
 use nt_types::window::{ADAPTER_LUID, monitor_device as md};
@@ -68,7 +68,7 @@ struct Display {
 fn monitor_device(n: u32) -> Option<[u8; md::SIZE]> {
     let mut b = [0u8; md::SIZE];
     for i in 0..MAX_DISPLAYS as u64 {
-        if crate::call(nt_types::window::MONITOR_DEVICE, &[i, ptr::addr_of(&mut b)]) == 0 {
+        if crate::old::call(nt_types::window::MONITOR_DEVICE, &[i, ptr::addr_of(&mut b)]) == 0 {
             return None;
         }
         if field32(&b, md::NUMBER) == n {

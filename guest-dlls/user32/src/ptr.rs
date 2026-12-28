@@ -1,8 +1,9 @@
-//! user32's guest-pointer boundary: guest_common's helpers and the guarded
-//! callers of window and timer procedures (D329, D330): the only `unsafe`
-//! of user32 besides its imports.
+//! user32's guest-pointer boundary: guest_common's helpers, the types of its
+//! structures, and the guarded callers of window, hook and timer procedures
+//! (D329, D330): the only `unsafe` of user32 besides its imports.
 
 pub use guest_common::ptr::*;
+use nt_types::Ptr;
 
 // SAFETY: `#[repr(C)]`: two `u64`s and eight `u32`/`i32`s, 48 bytes with
 // no implicit padding (combo.rs asserts it); every bit pattern of each
@@ -51,9 +52,15 @@ unsafe impl Pod for crate::geometry::SetPosArgs {}
 // field is a value.
 unsafe impl Pod for crate::geometry::DeferEntry {}
 
-// SAFETY: `#[repr(C)]`: six `u64`/`i64`s, 48 bytes with no padding
-// (hooks.rs asserts it); every bit pattern of each field is a value.
-unsafe impl Pod for crate::hooks::HookForward {}
+// SAFETY: `#[repr(C)]`: two `u32`s; every bit pattern of each field is a value.
+unsafe impl Pod for crate::longs::StyleStruct {}
+
+// SAFETY: `#[repr(C)]`: two `u32`s; every bit pattern of each field is a value.
+unsafe impl Pod for crate::longs::Restyle {}
+
+// SAFETY: `#[repr(transparent)]` over a pointer-sized word, of which every bit pattern
+// is a value.
+unsafe impl Pod for crate::handle::HMenu {}
 
 // SAFETY: `#[repr(C)]`: a handle, a `u32` and named padding (mdi.rs asserts
 // it); every bit pattern of each field is a value.
@@ -109,7 +116,7 @@ impl HeapUnits {
     /// A zeroed block of `size` bytes (`proc::buf`'s, at least 2), with
     /// no units in use; `None` without memory.
     pub(crate) fn zeroed(size: u64) -> Option<HeapUnits> {
-        let block = crate::proc::buf(size)?;
+        let block = crate::old::proc::buf(size)?;
         Some(HeapUnits { block, cap: (size.max(2) / 2) as usize, len: 0 })
     }
 
@@ -302,21 +309,22 @@ unsafe extern "system" {
     fn minwine_user32_caught();
 }
 
-/// Call guest code `f(a, b, c, d)` under the fatal (an exception ends the
-/// process) or the swallowing frame: `None` if an exception left it and
-/// was swallowed (its frames unwound).
-pub fn guarded_call4(fatal: bool, f: u64, a: u64, b: u64, c: u64, d: u64) -> Option<u64> {
+/// Call guest code `f` with four arguments under the fatal frame (an exception ends the
+/// process) or the swallowing one: `None` if an exception left it and was swallowed (its
+/// frames unwound).
+pub fn guarded_call4(fatal: bool, f: u64, args: [Ptr; 4]) -> Option<Ptr> {
     #[cfg(all(windows, target_arch = "x86"))]
     {
         let handler = if fatal { fatal_handler } else { swallow_handler };
-        guarded_call32(handler, f, [a, b, c, d].map(nt_types::narrow)).ok()
+        guarded_call32(handler, f, args).ok().map(nt_types::narrow)
     }
     #[cfg(all(windows, not(target_arch = "x86")))]
     {
+        let [a, b, c, d] = args;
         let mut args = [f, a, b, c, d, 0];
         // SAFETY: the stubs call `f` with the Win64 convention and four
         // register arguments, restore RBX and RSP, and return normally or
-        // through their landing point; `f` is a window or timer procedure
+        // through their landing point; `f` is a window, hook or timer procedure
         // the program registered, called under the guest-pointer contract.
         let r = unsafe {
             if fatal { minwine_user32_call_fatal(&mut args) } else { minwine_user32_call_swallow(&mut args) }
@@ -325,7 +333,22 @@ pub fn guarded_call4(fatal: bool, f: u64, a: u64, b: u64, c: u64, d: u64) -> Opt
     }
     #[cfg(not(windows))]
     {
-        let _ = (fatal, f, a, b, c, d);
+        let _ = (fatal, f, args);
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}
+
+/// Call the hook procedure `f` with its three arguments under the fatal frame. 32-bit
+/// code takes them off the stack itself, so it gets no fourth.
+#[cfg(target_arch = "x86")]
+pub fn guarded_call3(f: u64, args: [Ptr; 3]) -> Ptr {
+    #[cfg(windows)]
+    {
+        guarded_call32(fatal_handler, f, args).map_or(0, nt_types::narrow)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (f, args);
         guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
     }
 }

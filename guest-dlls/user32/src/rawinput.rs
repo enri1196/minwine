@@ -2,7 +2,7 @@
 //! 107's raw selectors. The host validates, answers and copies the records
 //! into the caller's buffers; an error is the UINT functions' -1 with the
 //! thread's last error (native runs r1 to r3 of `m9_mouse_probe`).
-use crate::{call_e, ptr};
+use crate::old::{call_e, ptr};
 use nt_types::window::{self as op, mouse as sel};
 use nt_types::{Ptr, SPtr};
 

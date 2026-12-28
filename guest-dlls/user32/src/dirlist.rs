@@ -1,8 +1,8 @@
 //! Directory lists (D1314): LB_DIR, CB_DIR and LB_ADDFILE, and the dialog
 //! functions over them. The rules are [`controls::dirlist`]'s.
 
-use crate::imports::{self as k, HeapBlock};
-use crate::{SendMessageW, call, proc, ptr};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::{SendMessageW, call, proc, ptr};
 use controls::boxtext::{CB_DIR, CB_GETLBTEXT, CB_GETLBTEXTLEN, ERR, ERRSPACE, LB_DIR, LB_GETTEXT, LB_GETTEXTLEN};
 use controls::dirlist as dir;
 use guest_common::sync::SpinLock;
@@ -141,9 +141,10 @@ fn list(dlg: SPtr, path: u64, id: i32, id_path: i32, flags: u32, combo: bool, an
         return 0;
     }
     // Both controls are looked for before anything changes (inferred).
-    let control = |id: i32| if id == 0 { Some(0) } else { Some(crate::state::GetDlgItem(dlg, id)).filter(|&c| c != 0) };
+    let control =
+        |id: i32| if id == 0 { Some(0) } else { Some(crate::old::state::GetDlgItem(dlg, id)).filter(|&c| c != 0) };
     let (Some(list), Some(label)) = (control(id), control(id_path)) else { return 0 };
-    if list != 0 && crate::state::foreign(list) {
+    if list != 0 && crate::old::state::foreign(list) {
         ptr::set_last_error(SYNC_ONLY);
         return 0;
     }
@@ -187,7 +188,7 @@ fn list(dlg: SPtr, path: u64, id: i32, id_path: i32, flags: u32, combo: bool, an
                 ptr::set_last_error(8);
                 return 0;
             };
-            if crate::PostMessageW(narrow(list), reset, 0, 0) == 0
+            if crate::old::PostMessageW(narrow(list), reset, 0, 0) == 0
                 || call(op::POST, &[list, u64::from(fill), u64::from(what), copy, 1]) == 0
             {
                 drop(posted(copy));
@@ -202,7 +203,7 @@ fn list(dlg: SPtr, path: u64, id: i32, id_path: i32, flags: u32, combo: bool, an
             return 0;
         };
         k::GetCurrentDirectoryW(n, now.addr());
-        crate::state::SetWindowTextW(narrow(label), narrow(now.addr()));
+        crate::old::state::SetWindowTextW(narrow(label), narrow(now.addr()));
     }
     1
 }
@@ -232,13 +233,13 @@ pub extern "system" fn DlgDirListComboBoxA(dlg: SPtr, path: Ptr, id: i32, id_pat
 }
 
 fn select(dlg: SPtr, out: u64, count: i32, id: i32, combo: bool, ansi: bool) -> u32 {
-    let c = crate::state::GetDlgItem(dlg, id);
+    let c = crate::old::state::GetDlgItem(dlg, id);
     if c == 0 {
         return 0;
     }
     // Learn, of a list box of several selections: the buffer stays as it is
     // and the value is not zero.
-    if !combo && crate::style_of(c, -16) & MULTIPLE != 0 {
+    if !combo && crate::old::style_of(c, -16) & MULTIPLE != 0 {
         return 1;
     }
     let (current, text, length) =

@@ -1,9 +1,9 @@
 //! Key state (M9 Task 27, D406): the calling thread's input state's keys
 //! and the process's asynchronous view, through bridge operation 104.
 
-use crate::imports::HeapBlock;
-use crate::ptr::{GuestPtr, GuestSlice};
-use crate::{SendMessageW, call};
+use crate::old::imports::HeapBlock;
+use crate::old::ptr::{GuestPtr, GuestSlice};
+use crate::old::{SendMessageW, call};
 use core::mem::size_of;
 use nt_types::abi::{CompositionForm, LogFontW, Point};
 use nt_types::window::{self as op, keyboard as k};
@@ -130,9 +130,9 @@ pub extern "system" fn LoadKeyboardLayoutA(klid: Ptr, flags: u32) -> u64 {
         if b == 0 {
             break;
         }
-        *slot = crate::proc::byte_to_w(b);
+        *slot = crate::old::proc::byte_to_w(b);
     }
-    LoadKeyboardLayoutW(nt_types::narrow(crate::ptr::addr_of(&mut w)), flags)
+    LoadKeyboardLayoutW(nt_types::narrow(crate::old::ptr::addr_of(&mut w)), flags)
 }
 
 /// `HKL LoadKeyboardLayoutEx(HKL hkl, PCWSTR pwszKLID, UINT Flags)`:
@@ -160,7 +160,7 @@ pub fn activate(hkl: u64, flags: u32, requested: u64) -> u64 {
         return 0;
     }
     // Success clears the last error (r2 `dp-ilcreq 0x0 0`).
-    crate::ptr::set_last_error(0);
+    crate::old::ptr::set_last_error(0);
     let now = GetKeyboardLayout(0);
     if now == previous {
         return previous;
@@ -168,8 +168,8 @@ pub fn activate(hkl: u64, flags: u32, requested: u64) -> u64 {
     let to = if requested != 0 {
         requested
     } else {
-        match crate::focus::GetFocus() {
-            0 => crate::focus::GetActiveWindow(),
+        match crate::old::focus::GetFocus() {
+            0 => crate::old::focus::GetActiveWindow(),
             f => f,
         }
     };
@@ -196,7 +196,7 @@ pub extern "system" fn UnloadKeyboardLayout(hkl: SPtr) -> u32 {
     let hkl = nt_types::wide_s(hkl);
     let ok = call(op::KEYBOARD, &[k::UNLOAD, hkl]) as u32;
     if ok != 0 {
-        crate::ptr::set_last_error(0);
+        crate::old::ptr::set_last_error(0);
     }
     ok
 }
@@ -240,11 +240,11 @@ pub extern "system" fn ToAscii(vk: u32, scan: u32, keys: Ptr, out: Ptr, flags: u
 #[unsafe(no_mangle)]
 pub extern "system" fn ToAsciiEx(vk: u32, scan: u32, keys: Ptr, out: Ptr, flags: u32, hkl: SPtr) -> i32 {
     let mut w = [0u16; 2];
-    let rc = ToUnicodeEx(vk, scan, keys, nt_types::narrow(crate::ptr::addr_of(&mut w)), 2, flags, hkl);
+    let rc = ToUnicodeEx(vk, scan, keys, nt_types::narrow(crate::old::ptr::addr_of(&mut w)), 2, flags, hkl);
     let n = if rc == -1 { 1 } else { rc.clamp(0, 2) as usize };
     let out = GuestPtr::<u8>::new(nt_types::wide(out));
     for (i, u) in w.iter().take(n).enumerate() {
-        out.add(i).write(crate::proc::w_to_byte(*u));
+        out.add(i).write(crate::old::proc::w_to_byte(*u));
     }
     rc
 }
@@ -274,7 +274,7 @@ pub extern "system" fn MapVirtualKeyA(code: u32, mode: u32) -> u32 {
 pub extern "system" fn MapVirtualKeyExA(code: u32, mode: u32, hkl: SPtr) -> u32 {
     let hkl = nt_types::wide_s(hkl);
     let v = MapVirtualKeyExW(code, mode, nt_types::narrow(hkl));
-    if mode == 2 && v & 0xFFFF != 0 { (v & 0x8000_0000) | u32::from(crate::proc::w_to_byte(v as u16)) } else { v }
+    if mode == 2 && v & 0xFFFF != 0 { (v & 0x8000_0000) | u32::from(crate::old::proc::w_to_byte(v as u16)) } else { v }
 }
 
 #[unsafe(no_mangle)]
@@ -292,14 +292,14 @@ pub extern "system" fn VkKeyScanW(ch: u16) -> i16 {
 /// `vkscan-a-it-e8`).
 #[unsafe(no_mangle)]
 pub extern "system" fn VkKeyScanA(ch: i8) -> i16 {
-    VkKeyScanW(crate::proc::byte_to_w(ch as u8))
+    VkKeyScanW(crate::old::proc::byte_to_w(ch as u8))
 }
 
 /// `SHORT VkKeyScanExA(CHAR ch, HKL dwhkl)`: VkKeyScanA in the layout
 /// `dwhkl` (D1314).
 #[unsafe(no_mangle)]
 pub extern "system" fn VkKeyScanExA(ch: i8, hkl: SPtr) -> i16 {
-    VkKeyScanExW(crate::proc::byte_to_w(ch as u8), hkl)
+    VkKeyScanExW(crate::old::proc::byte_to_w(ch as u8), hkl)
 }
 
 /// `DWORD OemKeyScan(WORD wOemChar)`: the scan code of the key that types an
@@ -313,8 +313,8 @@ pub extern "system" fn OemKeyScan(ch: u16) -> u32 {
         return NONE;
     }
     let (mut byte, mut w) = (ch as u8, 0u16);
-    let to = crate::ptr::addr_of(&mut w);
-    if crate::imports::MultiByteToWideChar(1, 0, crate::ptr::addr_of(&mut byte), 1, to, 1) != 1 {
+    let to = crate::old::ptr::addr_of(&mut w);
+    if crate::old::imports::MultiByteToWideChar(1, 0, crate::old::ptr::addr_of(&mut byte), 1, to, 1) != 1 {
         return NONE;
     }
     let key = VkKeyScanW(GuestPtr::of(&mut w).read()) as u16;
@@ -337,13 +337,13 @@ pub extern "system" fn GetKeyNameTextW(lparam: i32, buffer: Ptr, size: i32) -> i
 pub extern "system" fn GetKeyNameTextA(lparam: i32, buffer: Ptr, size: i32) -> i32 {
     let buffer = nt_types::wide(buffer);
     let mut w = [0u16; 64];
-    let n = GetKeyNameTextW(lparam, nt_types::narrow(crate::ptr::addr_of(&mut w)), size.clamp(0, 64));
+    let n = GetKeyNameTextW(lparam, nt_types::narrow(crate::old::ptr::addr_of(&mut w)), size.clamp(0, 64));
     if n <= 0 {
         return 0;
     }
     let buffer = GuestPtr::<u8>::new(buffer);
     for (i, u) in w.iter().take(n as usize).enumerate() {
-        buffer.add(i).write(crate::proc::w_to_byte(*u));
+        buffer.add(i).write(crate::old::proc::w_to_byte(*u));
     }
     buffer.add(n as usize).write(0);
     n
@@ -376,7 +376,7 @@ const CONTEXT: u64 = 1 << 29;
 static LAST_DOWN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 fn root(hwnd: u64) -> u64 {
-    match crate::focus::GetAncestor(nt_types::narrow(hwnd), 2) {
+    match crate::old::focus::GetAncestor(nt_types::narrow(hwnd), 2) {
         0 => hwnd,
         r => r,
     }
@@ -386,7 +386,7 @@ fn root(hwnd: u64) -> u64 {
 /// it does not handle here.
 pub fn default_key(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<u64> {
     use core::sync::atomic::Ordering::Relaxed;
-    let tid = u64::from(crate::imports::GetCurrentThreadId());
+    let tid = u64::from(crate::old::imports::GetCurrentThreadId());
     let vk = wparam & 0xFF;
     match message {
         WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -432,7 +432,7 @@ pub fn default_key(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<
 pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
     match wparam & 0xFFF0 {
         SC_KEYMENU => {
-            crate::menu::bar_loop(hwnd, lparam & 0xFFFF);
+            crate::old::menu::bar_loop(hwnd, lparam & 0xFFFF);
             Some(0)
         }
         SC_CLOSE => {
@@ -445,21 +445,21 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
                 SC_MAXIMIZE => 3,
                 _ => 9,
             };
-            crate::geometry::show_window(hwnd, show, 0);
+            crate::old::geometry::show_window(hwnd, show, 0);
             Some(0)
         }
         // SC_MOUSEMENU: the bar's loop from a press at screen point
         // `lparam` (M9 Task 28, D446).
         SC_MOUSEMENU => {
-            crate::menu::bar_mouse_loop(hwnd, lparam);
+            crate::old::menu::bar_mouse_loop(hwnd, lparam);
             Some(0)
         }
         // SC_SIZE and SC_MOVE of a child, whose frame is user32's (D1314).
-        0xF000 | 0xF010 if crate::caption::move_size(hwnd, wparam, lparam) => Some(0),
+        0xF000 | 0xF010 if crate::old::caption::move_size(hwnd, wparam, lparam) => Some(0),
         // SC_VSCROLL and SC_HSCROLL with the hit code: the bar's tracking
         // (M9 Task 28, D430; Windows sends 0xF080 with HTVSCROLL, r1).
         0xF070 | 0xF080 if matches!(wparam & 0xF, 6 | 7) => {
-            crate::scroll::nc_button_down(hwnd, wparam & 0xF, lparam);
+            crate::old::scroll::nc_button_down(hwnd, wparam & 0xF, lparam);
             Some(0)
         }
         _ => None,
@@ -483,9 +483,9 @@ const GCS_RESULTSTR: u64 = 0x800;
 pub fn default_ime(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -> u64 {
     let post = |m: u32| {
         if ansi {
-            crate::PostMessageA(nt_types::narrow(hwnd), m, nt_types::narrow(wparam), nt_types::narrow(lparam));
+            crate::old::PostMessageA(nt_types::narrow(hwnd), m, nt_types::narrow(wparam), nt_types::narrow(lparam));
         } else {
-            crate::PostMessageW(nt_types::narrow(hwnd), m, nt_types::narrow(wparam), nt_types::narrow(lparam));
+            crate::old::PostMessageW(nt_types::narrow(hwnd), m, nt_types::narrow(wparam), nt_types::narrow(lparam));
         }
     };
     match message {
@@ -494,9 +494,9 @@ pub fn default_ime(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool
         WM_IME_KEYUP => post(WM_KEYUP),
         WM_IME_COMPOSITION if lparam & GCS_RESULTSTR != 0 => {
             send_result(hwnd);
-            crate::ptr::set_last_error(0);
+            crate::old::ptr::set_last_error(0);
         }
-        _ => crate::ptr::set_last_error(0),
+        _ => crate::old::ptr::set_last_error(0),
     }
     0
 }
@@ -505,16 +505,16 @@ pub fn default_ime(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool
 /// string (D410), surrogates one by one.
 fn send_result(hwnd: u64) {
     use nt_types::window::imm as i;
-    let (ctx, e) = crate::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
+    let (ctx, e) = crate::old::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
     if e != 0 || ctx == 0 {
         return;
     }
-    let (size, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, 0, 0]);
+    let (size, e) = crate::old::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, 0, 0]);
     if e != 0 || size as i64 <= 0 {
         return;
     }
     let Some(result) = HeapBlock::new(size) else { return };
-    let (n, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, result.addr(), size]);
+    let (n, e) = crate::old::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, result.addr(), size]);
     if e == 0 {
         // Each unit read from the scratch block after the last send: no
         // view of it across the program's WM_IME_CHAR handlers.
@@ -532,7 +532,7 @@ pub fn send_compositions() {
     use nt_types::window::imm as i;
     for _ in 0..4096 {
         let mut r = op::ImeEvent::default();
-        let (got, e) = crate::call_e(op::IMM, &[i::TAKE, crate::ptr::addr_of(&mut r)]);
+        let (got, e) = crate::old::call_e(op::IMM, &[i::TAKE, crate::old::ptr::addr_of(&mut r)]);
         if e != 0 || got == 0 {
             return;
         }
@@ -555,14 +555,14 @@ const SYSTEM_FONT: u64 = 13;
 /// The context of `hwnd`, if any.
 fn context(hwnd: u64) -> Option<u64> {
     use nt_types::window::imm as i;
-    let (ctx, e) = crate::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
+    let (ctx, e) = crate::old::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
     (e == 0 && ctx != 0).then_some(ctx)
 }
 
 /// WM_IME_NOTIFY(`n`) to the context's window, as imm32's setters send it.
 fn notify_context(ctx: u64, n: u64) {
     use nt_types::window::imm as i;
-    let (window, e) = crate::call_e(op::IMM, &[i::WINDOW, ctx]);
+    let (window, e) = crate::old::call_e(op::IMM, &[i::WINDOW, ctx]);
     if e == 0 && window != 0 {
         SendMessageW(nt_types::narrow(window), WM_IME_NOTIFY, nt_types::narrow(n), 0);
     }
@@ -573,14 +573,14 @@ fn notify_context(ctx: u64, n: u64) {
 pub fn ime_font(hwnd: u64, font: u64) {
     use nt_types::window::imm as i;
     let Some(ctx) = context(hwnd) else { return };
-    let font = if font != 0 { font } else { crate::call_e(op::GDI_STOCK, &[SYSTEM_FONT]).0 };
+    let font = if font != 0 { font } else { crate::old::call_e(op::GDI_STOCK, &[SYSTEM_FONT]).0 };
     let mut lf = LogFontW::default();
     let lp = GuestPtr::of(&mut lf);
-    let (n, e) = crate::call_e(op::GDI_OBJECT, &[font, size_of::<LogFontW>() as u64, lp.addr(), 0]);
+    let (n, e) = crate::old::call_e(op::GDI_OBJECT, &[font, size_of::<LogFontW>() as u64, lp.addr(), 0]);
     if e != 0 || n == 0 {
         return;
     }
-    let (r, e) = crate::call_e(op::IMM, &[i::SET_FONT, ctx, lp.addr()]);
+    let (r, e) = crate::old::call_e(op::IMM, &[i::SET_FONT, ctx, lp.addr()]);
     if e == 0 && r & (1 << IMN_SETCOMPOSITIONFONT) != 0 {
         notify_context(ctx, IMN_SETCOMPOSITIONFONT);
     }
@@ -592,7 +592,7 @@ pub fn ime_caret(hwnd: u64, x: i32, y: i32) {
     use nt_types::window::imm as i;
     let Some(ctx) = context(hwnd) else { return };
     let mut form = CompositionForm { style: CFS_POINT, current_pos: Point { x, y }, ..CompositionForm::default() };
-    let (r, e) = crate::call_e(op::IMM, &[i::SET_COMP_FORM, ctx, GuestPtr::of(&mut form).addr()]);
+    let (r, e) = crate::old::call_e(op::IMM, &[i::SET_COMP_FORM, ctx, GuestPtr::of(&mut form).addr()]);
     if e == 0 && r & (1 << IMN_SETCOMPOSITIONWINDOW) != 0 {
         notify_context(ctx, IMN_SETCOMPOSITIONWINDOW);
     }
@@ -603,5 +603,5 @@ pub fn ime_caret(hwnd: u64, x: i32, y: i32) {
 /// code pages there are (D314).
 #[unsafe(no_mangle)]
 pub extern "system" fn CheckDBCSEnabledExt() -> u32 {
-    u32::from(crate::geometry::GetSystemMetrics(42) != 0)
+    u32::from(crate::old::geometry::GetSystemMetrics(42) != 0)
 }

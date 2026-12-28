@@ -10,8 +10,8 @@
 //! new constant alpha. AC_SRC_ALPHA with a source that has no alpha channel is
 //! taken, as Windows does (the same run), and shows the source as it is.
 
-use crate::ptr::{self, GuestPtr};
-use crate::{call_e, geometry, mask, query::fail};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::{call_e, geometry, mask, query::fail};
 use guest_common::field;
 use guest_common::ptr::Pod;
 use nt_types::abi::{Bitmap, Point, Rect, Size, UpdateLayeredWindowInfo};
@@ -94,7 +94,7 @@ impl Drop for Picture {
 /// Has the bitmap in `dc` an alpha channel?
 fn has_alpha(dc: u64) -> bool {
     let bitmap = call_e(op::GDI_DC, &[gdi_dc::CURRENT_OBJECT, dc, OBJ_BITMAP]).0;
-    crate::drawstate::object::<Bitmap>(bitmap).is_some_and(|b| b.bits_pixel == 32)
+    crate::old::drawstate::object::<Bitmap>(bitmap).is_some_and(|b| b.bits_pixel == 32)
 }
 
 /// `BLENDFUNCTION` (`wingdi.h`).

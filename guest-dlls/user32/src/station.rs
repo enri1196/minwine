@@ -13,10 +13,10 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use nt_types::Ptr;
 use nt_types::SPtr;
 
-use crate::dde::Units;
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr};
-use crate::state::{GetWindowThreadProcessId, IsWindow};
+use crate::old::dde::Units;
+use crate::old::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::state::{GetWindowThreadProcessId, IsWindow};
 use guest_common::sync::SpinLock;
 use nt_types::abi::Plain;
 
@@ -41,14 +41,14 @@ fn fail(e: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserObjectInformationW(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
     let (h, info, needed) = (nt_types::wide_s(h), nt_types::wide(info), nt_types::wide(needed));
-    crate::desktop::information(h, index as u32, info, length, needed, false)
+    crate::old::desktop::information(h, index as u32, info, length, needed, false)
 }
 
 /// GetUserObjectInformationA (D1314): the names in bytes.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserObjectInformationA(h: SPtr, index: i32, info: Ptr, length: u32, needed: Ptr) -> u32 {
     let (h, info, needed) = (nt_types::wide_s(h), nt_types::wide(info), nt_types::wide(needed));
-    crate::desktop::information(h, index as u32, info, length, needed, true)
+    crate::old::desktop::information(h, index as u32, info, length, needed, true)
 }
 
 /// The index of USEROBJECTFLAGS.
@@ -61,8 +61,8 @@ const UOI_TIMERPROC: u32 = 7;
 static SUPPRESS: AtomicBool = AtomicBool::new(true);
 
 /// What guards the call of a TIMERPROC.
-pub(crate) fn timer_guard() -> crate::proc::Guard {
-    if SUPPRESS.load(Ordering::Relaxed) { crate::proc::Guard::Swallow } else { crate::proc::Guard::None }
+pub(crate) fn timer_guard() -> crate::old::proc::Guard {
+    if SUPPRESS.load(Ordering::Relaxed) { crate::old::proc::Guard::Swallow } else { crate::old::proc::Guard::None }
 }
 
 /// `BOOL SetUserObjectInformationW(HANDLE, int index, PVOID info, DWORD
@@ -76,11 +76,11 @@ pub extern "system" fn SetUserObjectInformationW(h: SPtr, index: i32, info: Ptr,
     let (h, info) = (nt_types::wide_s(h), nt_types::wide(info));
     let index = index as u32;
     let size = match index {
-        UOI_FLAGS => crate::desktop::UserObjectFlags::SIZE,
+        UOI_FLAGS => crate::old::desktop::UserObjectFlags::SIZE,
         UOI_TIMERPROC => 4,
         _ => return fail(ERROR_INVALID_PARAMETER),
     };
-    let known = if index == UOI_TIMERPROC { h == u64::MAX } else { crate::desktop::identity(h).is_some() };
+    let known = if index == UOI_TIMERPROC { h == u64::MAX } else { crate::old::desktop::identity(h).is_some() };
     if !known {
         return fail(ERROR_INVALID_HANDLE);
     }
@@ -125,7 +125,7 @@ const DESKTOP_RIGHTS: [u32; 4] = [0x2_0041, 0x2_00BE, 0x2_0100, 0xF_01FF];
 /// the token's owner, group and default DACL. `f` touches no memory of the
 /// program's: a fault there would leave the descriptors locked.
 fn with_security(h: u64, f: impl FnOnce(&mut u64, u64, u64) -> u32) -> u32 {
-    let Some((name, desktop)) = crate::desktop::identity(h) else { return fail(ERROR_INVALID_HANDLE) };
+    let Some((name, desktop)) = crate::old::desktop::identity(h) else { return fail(ERROR_INVALID_HANDLE) };
     let mut rights = if desktop { DESKTOP_RIGHTS } else { STATION_RIGHTS };
     let rights = ptr::addr_of(&mut rights);
     const TOKEN_QUERY: u32 = 8;
@@ -243,7 +243,7 @@ pub extern "system" fn RegisterTouchWindow(hwnd: SPtr, flags: u32) -> u32 {
         return fail(ERROR_INVALID_PARAMETER);
     }
     // For IsTouchWindow (D1317).
-    crate::pointer::touch_registered(hwnd, flags).map_or_else(fail, |()| 1)
+    crate::old::pointer::touch_registered(hwnd, flags).map_or_else(fail, |()| 1)
 }
 
 /// `BOOL GetTouchInputInfo(HTOUCHINPUT hTouchInput, UINT cInputs,
@@ -294,7 +294,7 @@ pub extern "system" fn SetWindowDisplayAffinity(hwnd: SPtr, affinity: u32) -> u3
         return fail(e);
     }
     if !matches!(affinity, WDA_NONE | WDA_MONITOR | WDA_EXCLUDEFROMCAPTURE)
-        || crate::GetWindowLongW(nt_types::narrow(hwnd), -16) & WS_CHILD != 0
+        || crate::old::GetWindowLongW(nt_types::narrow(hwnd), -16) & WS_CHILD != 0
     {
         return fail(ERROR_INVALID_PARAMETER);
     }

@@ -5,38 +5,43 @@
 //! declarations, and what neither says is marked as inferred. An export
 //! without A or W is the A one (inferred), an alias in `exports.def`.
 
-use crate::ptr::{self, GuestPtr};
-use crate::state::{IsWindow, foreign, valid};
-use crate::{call, call_e, caption, focus, geometry, imports as k, proc};
 use controls::caption as bar;
 use guest_common::field;
-use nt_types::abi::{CreateStructW, GuiThreadInfo, Plain, Rect, TitleBarInfo};
-use nt_types::window::{self as op, ThreadInput, focus as f, note, relation as rel};
-use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
+use nt_types::abi::{GuiThreadInfo, Point, Rect, TitleBarInfo};
+use nt_types::narrow;
+use nt_types::window::{self as op, ThreadInput, focus as f, note as about, relation as rel};
 
-const ERROR_ACCESS_DENIED: u32 = 5;
-const ERROR_INVALID_PARAMETER: u32 = 87;
-pub(crate) const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
-const ERROR_INVALID_INDEX: u32 = 1413;
+use crate::bridge::{Answer, Slot, Win32, ask, fail};
+use crate::handle::{HModule, HRgn, Handle, Hwnd, PointArg};
+use crate::imports as k;
+use crate::longs::{ptr_width, window_long};
+use crate::message::{Charset, LParam, LResult, Message, WParam, wm};
+use crate::ptr::{GuestPtr, GuestSlice};
+use crate::send::{How, send};
+use crate::strings::{Text, Unit, Wide};
+use crate::window::{Relatives, Window, ws};
+use crate::{caption, class, focus, geometry};
 
-const GWL_STYLE: i32 = -16;
-const GWLP_HINSTANCE: i32 = -6;
-const WS_VISIBLE: u32 = 0x1000_0000;
-
-pub(crate) fn fail(error: u32) -> u32 {
-    ptr::set_last_error(error);
-    0
+/// `op::MESSAGE_INFO`'s questions of this file.
+mod info {
+    /// `[convert]`: IsGUIThread.
+    pub(super) const IS_GUI: u32 = 4;
+    /// `[thread]`: does it hang?
+    pub(super) const HUNG: u32 = 5;
+    /// The device and the origin of the message the thread works on.
+    pub(super) const SOURCE: u32 = 6;
+    /// `[thread]`: the window whose answer it waits for.
+    pub(super) const RECEIVER: u32 = 7;
 }
 
-fn message_info(which: u64, a: u64) -> u64 {
-    call_e(op::MESSAGE_INFO, &[which, a]).0
+fn message_info<T: Answer>(which: u32, of: impl Slot) -> T {
+    ask(op::MESSAGE_INFO, (which, of)).quiet()
 }
 
-/// A number kept for window `h`: its bits in `mask` become `value`'s; the one
+/// A number kept for window `hwnd`: its bits in `mask` become `value`'s; the one
 /// before, or the error.
-pub(crate) fn note(h: u64, which: u64, mask: u32, value: u32) -> (u32, u32) {
-    let (old, e) = call_e(op::RELATION, &[h, rel::NOTE, which, u64::from(mask), u64::from(value)]);
-    (old as u32, e)
+pub(crate) fn note(hwnd: Hwnd, which: u64, mask: u32, value: u32) -> Result<u32, Win32> {
+    ask(op::RELATION, (hwnd, rel::NOTE, which, mask, value)).ok()
 }
 
 // ------------------------------------------------------------ window classes
@@ -59,33 +64,32 @@ pub(crate) enum Control {
 const NAMES: [&str; 9] =
     ["Button", "Static", "Edit", "ScrollBar", "ListBox", "ComboBox", "ComboLBox", "#32770", "MDIClient"];
 
-/// Window `h` gets message `m` by the procedure of `control`.
-pub(crate) fn told(h: u64, m: u32, control: Control) {
-    const WM_NCCREATE: u32 = 0x81;
+/// The number of the system control that the window is, 0 for none.
+fn control_of(hwnd: Hwnd) -> u32 {
+    note(hwnd, about::CONTROL, 0, 0).unwrap_or(0)
+}
+
+/// Window `hwnd` gets message `m` by the procedure of `control`.
+pub(crate) fn told(hwnd: Hwnd, m: u32, control: Control) {
     // ComboLBox's procedure goes on in ListBox's: the first one counts.
-    if m == WM_NCCREATE && note(h, note::CONTROL, 0, 0).0 == 0 {
-        note(h, note::CONTROL, u32::MAX, control as u32);
+    if m == wm::NCCREATE && control_of(hwnd) == 0 {
+        let _ = note(hwnd, about::CONTROL, u32::MAX, control as u32);
     }
 }
 
 /// RealGetWindowClass: "the window type" (Learn), which is the system control
-/// a window of a class made from one still is; any other window's is its class.
-fn real_class(hwnd: u64, buf: u64, count: u32, ansi: bool) -> u32 {
-    let (n, _) = note(hwnd, note::CONTROL, 0, 0);
-    let Some(name) = (n as usize).checked_sub(1).and_then(|i| NAMES.get(i)) else {
-        return crate::state::class_name(hwnd, buf, count.min(i32::MAX as u32) as i32, ansi) as u32;
+/// a window of a class made from one still is; any other window's is its class,
+/// which `class` gives.
+fn real_class<U: Unit>(hwnd: Hwnd, to: GuestSlice<U>, class: impl FnOnce(i32) -> i32) -> u32 {
+    let Some(name) = (control_of(hwnd) as usize).checked_sub(1).and_then(|i| NAMES.get(i)) else {
+        return class(to.len().min(i32::MAX as usize) as i32) as u32;
     };
-    if count == 0 {
+    if to.is_empty() {
         return 0;
     }
-    let n = name.len().min(count as usize - 1);
-    let units = name.bytes().take(n).chain([0]);
-    for (i, c) in units.enumerate() {
-        if ansi {
-            GuestPtr::<u8>::new(buf).add(i).write(c);
-        } else {
-            GuestPtr::<u16>::new(buf).add(i).write(u16::from(c));
-        }
+    let n = name.len().min(to.len() - 1);
+    for (i, c) in name.bytes().take(n).chain([0]).enumerate() {
+        to.set(i, U::from(c));
     }
     n as u32
 }
@@ -93,13 +97,13 @@ fn real_class(hwnd: u64, buf: u64, count: u32, ansi: bool) -> u32 {
 /// `UINT RealGetWindowClassW(HWND hwnd, LPWSTR ptszClassName, UINT
 /// cchClassNameMax)`: the characters copied; 0 for a bad window.
 #[unsafe(no_mangle)]
-pub extern "system" fn RealGetWindowClassW(hwnd: SPtr, buf: Ptr, count: u32) -> u32 {
-    real_class(wide_s(hwnd), wide(buf), count, false)
+pub extern "system" fn RealGetWindowClassW(hwnd: Hwnd, buf: GuestPtr<u16>, count: u32) -> u32 {
+    real_class(hwnd, GuestSlice::new(buf, count as usize), |n| class::class_name_w(hwnd, buf, n))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RealGetWindowClassA(hwnd: SPtr, buf: Ptr, count: u32) -> u32 {
-    real_class(wide_s(hwnd), wide(buf), count, true)
+pub extern "system" fn RealGetWindowClassA(hwnd: Hwnd, buf: GuestPtr<u8>, count: u32) -> u32 {
+    real_class(hwnd, GuestSlice::new(buf, count as usize), |n| class::class_name_a(hwnd, buf, n))
 }
 
 /// `HWND RealChildWindowFromPoint(HWND hwndParent, POINT
@@ -107,130 +111,59 @@ pub extern "system" fn RealGetWindowClassA(hwnd: SPtr, buf: Ptr, count: u32) -> 
 /// ChildWindowFromPoint finds it, but the one behind where a group box lets
 /// the point through (Learn). Hidden children are left out (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RealChildWindowFromPoint(parent: SPtr, pt: u64) -> u64 {
+pub extern "system" fn RealChildWindowFromPoint(parent: Hwnd, pt: PointArg) -> Hwnd {
     const BS_TYPEMASK: u32 = 0xF;
     const BS_GROUPBOX: u32 = 7;
-    let parent = wide_s(parent);
     // The parent, NULL outside it, or an error.
-    let first = focus::ChildWindowFromPointEx(narrow(parent), pt, 0);
-    if first == 0 || first == parent {
+    let first = Hwnd::from_wide(focus::ChildWindowFromPointEx(parent.raw(), pt.raw(), 0));
+    if first.is_null() || first == parent {
         return first;
     }
-    let mut at = nt_types::abi::Point { x: pt as u32 as i32, y: (pt >> 32) as u32 as i32 };
-    geometry::ClientToScreen(narrow(parent), narrow(ptr::addr_of(&mut at)));
-    let mut h = focus::GetTopWindow(narrow(parent));
-    while h != 0 {
-        let style = crate::style_of(h, GWL_STYLE);
-        let r = caption::screen_rect(h);
+    let mut at: Point = pt.point();
+    geometry::ClientToScreen(parent.raw(), GuestPtr::of(&mut at).arg());
+    let behind = |h: Hwnd| {
+        let (style, r) = (h.style(), caption::screen_rect(h.wide()));
         let inside = at.x >= r.l && at.x < r.r && at.y >= r.t && at.y < r.b;
-        if inside && style & WS_VISIBLE != 0 {
-            let group = style & BS_TYPEMASK == BS_GROUPBOX && note(h, note::CONTROL, 0, 0).0 == Control::Button as u32;
-            if !group {
-                return h;
-            }
-        }
-        h = focus::GetWindow(narrow(h), 2);
-    }
-    parent
+        let group = style & BS_TYPEMASK == BS_GROUPBOX && control_of(h) == Control::Button as u32;
+        inside && style & ws::VISIBLE != 0 && !group
+    };
+    parent.relatives(Relatives::Children).into_iter().flatten().find(|h| behind(*h)).unwrap_or(parent)
 }
 
-// ------------------------------------------------------------ words
-
-fn window_word(hwnd: u64, index: i32, set: bool, value: u16) -> u16 {
-    // No word of the identifier behind -12 (native run r2, D1419), nor of the
-    // instance and the parent, 16-bit Windows' other ones (inferred).
-    if index < 0 {
-        fail(if valid(hwnd) { ERROR_INVALID_INDEX } else { ERROR_INVALID_WINDOW_HANDLE });
-        return 0;
-    }
-    crate::long(hwnd, index, set, u64::from(value), 2, false) as u16
-}
-
-/// `WORD GetWindowWord(HWND hWnd, int nIndex)`: 16 bits of the extra window
-/// memory at a byte offset.
-#[unsafe(no_mangle)]
-pub extern "system" fn GetWindowWord(hwnd: SPtr, index: i32) -> u16 {
-    window_word(wide_s(hwnd), index, false, 0)
-}
-
-/// `WORD SetWindowWord(HWND hWnd, int nIndex, WORD wNewWord)`: the value
-/// before.
-#[unsafe(no_mangle)]
-pub extern "system" fn SetWindowWord(hwnd: SPtr, index: i32, value: u16) -> u16 {
-    window_word(wide_s(hwnd), index, true, value)
-}
-
-/// `WORD GetClassWord(HWND hWnd, int nIndex)`: 16 bits of the class's extra
-/// memory, or its atom for GCW_ATOM (-32), the only other index (Learn).
-#[unsafe(no_mangle)]
-pub extern "system" fn GetClassWord(hwnd: SPtr, index: i32) -> u16 {
-    const GCW_ATOM: i32 = -32;
-    let hwnd = wide_s(hwnd);
-    if index < 0 && index != GCW_ATOM {
-        return fail(if valid(hwnd) { ERROR_INVALID_INDEX } else { ERROR_INVALID_WINDOW_HANDLE }) as u16;
-    }
-    let width = if index < 0 { crate::ptr_width(index) } else { 2 };
-    crate::class_long(hwnd, index, width, false) as u16
-}
-
-/// `WORD SetClassWord(HWND hWnd, int nIndex, WORD wNewWord)`: the value
-/// before; the extra memory only (Learn: use GetClassWord for the atom).
-#[unsafe(no_mangle)]
-pub extern "system" fn SetClassWord(hwnd: SPtr, index: i32, value: u16) -> u16 {
-    let hwnd = wide_s(hwnd);
-    if index < 0 {
-        return fail(if valid(hwnd) { ERROR_INVALID_INDEX } else { ERROR_INVALID_WINDOW_HANDLE }) as u16;
-    }
-    crate::state::set_class_long(hwnd, index, u64::from(value), 2, false) as u16
-}
-
-// ------------------------------------------------------------ text and names
-
-/// `int InternalGetWindowText(HWND hWnd, LPWSTR pString, int cchMaxCount)`:
-/// the text minwine keeps for the window, of any process, with no message;
-/// cut to the buffer. 0 without one.
-#[unsafe(no_mangle)]
-pub extern "system" fn InternalGetWindowText(hwnd: SPtr, buf: Ptr, count: i32) -> i32 {
-    let (hwnd, buf) = (wide_s(hwnd), wide(buf));
-    if count <= 0 || buf == 0 {
-        return fail(ERROR_INVALID_PARAMETER) as i32;
-    }
-    ptr::write_u16(buf, 0);
-    if !valid(hwnd) || hwnd == geometry::GetDesktopWindow() {
-        return 0;
-    }
-    call(op::TEXT, &[hwnd, op::text::GET, buf, count as u64]) as i32
-}
+// ------------------------------------------------------------ names
 
 /// `UINT GetWindowModuleFileNameW(HWND hwnd, LPWSTR pszFileName, UINT
 /// cchFileNameMax)`: the path of the module the window's instance is, the
 /// characters copied. Another process's window has none here: 0 with
-/// ERROR_ACCESS_DENIED (inferred; the instance is an address there).
+/// ERROR_ACCESS_DENIED (inferred; the instance is an address there). The desktop window's
+/// is none of this process's (native run D36).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowModuleFileNameW(hwnd: SPtr, buf: Ptr, count: u32) -> u32 {
-    let h = wide_s(hwnd);
-    if !valid(h) {
+pub extern "system" fn GetWindowModuleFileNameW(hwnd: Hwnd, buf: GuestPtr<u16>, count: u32) -> u32 {
+    const MOD_NOT_FOUND: Win32 = Win32(126);
+    const GWLP_HINSTANCE: i32 = -6;
+    if hwnd.is_desktop() {
+        return fail(MOD_NOT_FOUND);
+    }
+    if !hwnd.is_valid() {
         return 0;
     }
-    if foreign(h) {
-        return fail(ERROR_ACCESS_DENIED);
+    if hwnd.is_foreign() {
+        return fail(Win32::ACCESS_DENIED);
     }
-    let instance = crate::long(h, GWLP_HINSTANCE, false, 0, crate::ptr_width(GWLP_HINSTANCE), false);
-    k::GetModuleFileNameW(instance, wide(buf), count)
+    let instance = window_long(hwnd, GWLP_HINSTANCE, ptr_width(GWLP_HINSTANCE), Charset::Unicode);
+    k::GetModuleFileNameW(HModule::from_wide(instance.wide()), buf, count)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowModuleFileNameA(hwnd: SPtr, buf: Ptr, count: u32) -> u32 {
+pub extern "system" fn GetWindowModuleFileNameA(hwnd: Hwnd, buf: GuestPtr<u8>, count: u32) -> u32 {
     const LONGEST: u32 = 32768;
-    let Some(w) = proc::buf(2 * u64::from(LONGEST)) else { return 0 };
-    if GetWindowModuleFileNameW(hwnd, narrow(w.addr()), LONGEST) == 0 || count == 0 {
+    let Some(mut path) = Wide::room(LONGEST as usize - 1) else { return fail(Win32::NOT_ENOUGH_MEMORY) };
+    if GetWindowModuleFileNameW(hwnd, path.ptr(), LONGEST) == 0 || count == 0 {
         return 0;
     }
-    let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
-    let n = (ptr::strlen(a.addr()) as u64).min(u64::from(count) - 1);
-    ptr::copy(wide(buf), a.addr(), n);
-    GuestPtr::<u8>::new(wide(buf)).add(n as usize).write(0);
-    n as u32
+    path.cut();
+    let Some(path) = Text::<u8>::converted(path.all()) else { return fail(Win32::NOT_ENOUGH_MEMORY) };
+    path.give(GuestSlice::new(buf, count as usize)) as u32
 }
 
 // ------------------------------------------------------------ input state
@@ -241,17 +174,17 @@ pub extern "system" fn GetWindowModuleFileNameA(hwnd: SPtr, buf: Ptr, count: u32
 /// thread without a message queue and another process's thread, whose state
 /// minwine does not see, are ERROR_INVALID_PARAMETER.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetGUIThreadInfo(thread: u32, info: Ptr) -> u32 {
-    let info = GuestPtr::<GuiThreadInfo>::new(wide(info));
-    if info.is_null() || field!(info, GuiThreadInfo.cb_size).read() != size_of::<GuiThreadInfo>() as u32 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn GetGUIThreadInfo(thread: u32, info: GuestPtr<GuiThreadInfo>) -> u32 {
+    const SIZE: u32 = size_of::<GuiThreadInfo>() as u32;
+    if info.is_null() || field!(info, GuiThreadInfo.cb_size).read() != SIZE {
+        return fail(Win32::INVALID_PARAMETER);
     }
     let mut t = ThreadInput::default();
-    if call(op::FOCUS, &[f::THREAD_INPUT, u64::from(thread), ptr::addr_of(&mut t)]) == 0 {
+    if !ask(op::FOCUS, (f::THREAD_INPUT, thread, GuestPtr::of(&mut t))).told::<bool>() {
         return 0;
     }
-    let answer = GuiThreadInfo {
-        cb_size: size_of::<GuiThreadInfo>() as u32,
+    info.write(GuiThreadInfo {
+        cb_size: SIZE,
         flags: t.flags as u32,
         active: narrow(t.active),
         focus: narrow(t.focus),
@@ -260,10 +193,7 @@ pub extern "system" fn GetGUIThreadInfo(thread: u32, info: Ptr) -> u32 {
         move_size: narrow(t.move_size),
         caret: narrow(t.caret),
         caret_rect: t.caret_rect,
-    };
-    let mut b = [0u8; GuiThreadInfo::SIZE];
-    answer.write_to(&mut b);
-    ptr::write_bytes(GuestPtr::new(info.addr()), &b);
+    });
     1
 }
 
@@ -271,7 +201,7 @@ pub extern "system" fn GetGUIThreadInfo(thread: u32, info: Ptr) -> u32 {
 /// with `bConvert` it gets one.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsGUIThread(convert: u32) -> u32 {
-    message_info(4, u64::from(convert != 0)) as u32
+    message_info(info::IS_GUI, convert != 0)
 }
 
 /// `BOOL IsHungAppWindow(HWND hwnd)`: the window's thread neither waits for
@@ -279,26 +209,26 @@ pub extern "system" fn IsGUIThread(convert: u32) -> u32 {
 /// window of another process, whose threads minwine does not see, never
 /// hangs.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsHungAppWindow(hwnd: SPtr) -> u32 {
-    let h = wide_s(hwnd);
-    if IsWindow(hwnd) == 0 || foreign(h) {
+pub extern "system" fn IsHungAppWindow(hwnd: Hwnd) -> u32 {
+    if !hwnd.is_valid() || hwnd.is_foreign() {
         return 0;
     }
-    let thread = call_e(op::QUERY, &[h, op::query::THREAD]).0;
-    message_info(5, thread) as u32
+    message_info(info::HUNG, hwnd.thread())
 }
+
+/// `INPUT_MESSAGE_SOURCE`: the device type and the origin.
+type InputSource = [u32; 2];
 
 /// `BOOL GetCurrentInputMessageSource(INPUT_MESSAGE_SOURCE *)`: the device
 /// type and the origin of the message the thread works on; both 0 while it
 /// answers a SendMessage (Learn) and for a message that is no input.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentInputMessageSource(source: Ptr) -> u32 {
-    let source = wide(source);
-    if source == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn GetCurrentInputMessageSource(source: GuestPtr<InputSource>) -> u32 {
+    if source.is_null() {
+        return fail(Win32::INVALID_PARAMETER);
     }
-    let v = message_info(6, 0);
-    GuestPtr::<[u32; 2]>::new(source).write([v as u32, (v >> 32) as u32]);
+    let both: u64 = message_info(info::SOURCE, 0u32);
+    source.write([both as u32, (both >> 32) as u32]);
     1
 }
 
@@ -306,14 +236,14 @@ pub extern "system" fn GetCurrentInputMessageSource(source: Ptr) -> u32 {
 /// prediction, which minwine has none of.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUnpredictedMessagePos() -> u32 {
-    crate::GetMessagePos()
+    crate::queue::GetMessagePos()
 }
 
 /// `HWND GetSendMessageReceiver(HANDLE ThreadId)` (phnt): the window whose
 /// answer the thread waits for in SendMessage, or NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSendMessageReceiver(thread: SPtr) -> u64 {
-    message_info(7, wide_s(thread))
+pub extern "system" fn GetSendMessageReceiver(thread: Handle) -> Hwnd {
+    message_info(info::RECEIVER, thread)
 }
 
 /// `LOGICAL IsThreadMessageQueueAttached(ULONG ThreadId)` (phnt): does the
@@ -321,7 +251,7 @@ pub extern "system" fn GetSendMessageReceiver(thread: SPtr) -> u64 {
 /// anyone.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsThreadMessageQueueAttached(thread: u32) -> u32 {
-    call_e(op::FOCUS, &[f::ATTACHED, u64::from(thread)]).0 as u32
+    ask(op::FOCUS, (f::ATTACHED, thread)).quiet()
 }
 
 // ------------------------------------------------------------ one window
@@ -333,27 +263,26 @@ pub extern "system" fn IsThreadMessageQueueAttached(thread: u32) -> u32 {
 /// invisible, one that is grayed unavailable (inferred). A window's buttons
 /// are never said to be pressed.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTitleBarInfo(hwnd: SPtr, info: Ptr) -> u32 {
+pub extern "system" fn GetTitleBarInfo(hwnd: Hwnd, info: GuestPtr<TitleBarInfo>) -> u32 {
+    const SIZE: u32 = size_of::<TitleBarInfo>() as u32;
     const UNAVAILABLE: u32 = 0x1;
     const INVISIBLE: u32 = 0x8000;
     const FOCUSABLE: u32 = 0x10_0000;
     const WS_EX_CONTEXTHELP: u32 = 0x400;
-    let h = wide_s(hwnd);
-    if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_WINDOW_HANDLE);
+    if !hwnd.is_valid() {
+        return 0;
     }
-    let info = GuestPtr::<TitleBarInfo>::new(wide(info));
-    if info.is_null() || field!(info, TitleBarInfo.cb_size).read() != size_of::<TitleBarInfo>() as u32 {
-        return fail(ERROR_INVALID_PARAMETER);
+    if info.is_null() || field!(info, TitleBarInfo.cb_size).read() != SIZE {
+        return fail(Win32::INVALID_PARAMETER);
     }
-    let (st, ex) = caption::style(h);
-    let mut r = Rect::default();
+    let (st, ex) = (hwnd.style(), hwnd.ex_style());
+    let mut title_bar = Rect::default();
     let mut states = [FOCUSABLE, 0, INVISIBLE, INVISIBLE, INVISIBLE, INVISIBLE];
     if bar::has_caption(st) {
-        let b = caption::bar_of(h, st, ex);
+        let b = caption::bar_of(hwnd.wide(), st, ex);
         let left = bar::icon(b, st, ex).map_or(b[0], |i| i[2]);
-        let w = caption::screen_rect(h);
-        r = Rect { left: w.l + left, top: w.t + b[1], right: w.l + b[2], bottom: w.t + b[3] };
+        let w = caption::screen_rect(hwnd.wide());
+        title_bar = Rect { left: w.l + left, top: w.t + b[1], right: w.l + b[2], bottom: w.t + b[3] };
         for (code, _) in bar::buttons(b, st, ex) {
             let i = match code {
                 bar::ht::MINBUTTON => 2,
@@ -369,9 +298,7 @@ pub extern "system" fn GetTitleBarInfo(hwnd: SPtr, info: Ptr) -> u32 {
     } else {
         states[0] |= INVISIBLE;
     }
-    let mut b = [0u8; TitleBarInfo::SIZE];
-    TitleBarInfo { cb_size: size_of::<TitleBarInfo>() as u32, title_bar: r, states }.write_to(&mut b);
-    ptr::write_bytes(GuestPtr::new(info.addr()), &b);
+    info.write(TitleBarInfo { cb_size: SIZE, title_bar, states });
     1
 }
 
@@ -379,80 +306,78 @@ pub extern "system" fn GetTitleBarInfo(hwnd: SPtr, info: Ptr) -> u32 {
 /// screen, of any program (Learn)?
 #[unsafe(no_mangle)]
 pub extern "system" fn AnyPopup() -> u32 {
+    const GW_OWNER: u32 = 4;
     let Some((_block, list)) = focus::top_level() else { return 0 };
-    let popup =
-        |h: u64| crate::state::IsWindowVisible(narrow(h)) != 0 && call_e(op::RELATION, &[h, rel::GET_WINDOW, 4]).0 != 0;
-    u32::from(list.iter().any(popup))
+    let popup = |h: Hwnd| {
+        let owner: Hwnd = ask(op::RELATION, (h, rel::GET_WINDOW, GW_OWNER)).quiet();
+        h.is_visible() && !owner.is_null()
+    };
+    u32::from(list.iter().any(|h| popup(Hwnd::from_wide(h))))
 }
 
 /// `BOOL IsWindowArranged(HWND hwnd)`: a window the user snapped. The
 /// compositor does not tell programs that it did, so none is.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindowArranged(hwnd: SPtr) -> u32 {
-    if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_WINDOW_HANDLE);
-    }
+pub extern "system" fn IsWindowArranged(hwnd: Hwnd) -> u32 {
+    let _ = hwnd.is_valid();
     0
 }
 
 /// `HWND GetTopLevelWindow(HWND)` (phnt): the top-level window that `hwnd`
 /// is in or is, or NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTopLevelWindow(hwnd: SPtr) -> u64 {
+pub extern "system" fn GetTopLevelWindow(hwnd: Hwnd) -> Hwnd {
     const GA_ROOT: u32 = 2;
-    focus::GetAncestor(hwnd, GA_ROOT)
+    Hwnd::from_wide(focus::GetAncestor(hwnd.raw(), GA_ROOT))
 }
 
 /// `LOGICAL IsTopLevelWindow(HWND)` (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsTopLevelWindow(hwnd: SPtr) -> u32 {
+pub extern "system" fn IsTopLevelWindow(hwnd: Hwnd) -> u32 {
     let root = GetTopLevelWindow(hwnd);
-    u32::from(root != 0 && root == wide_s(hwnd) && root != geometry::GetDesktopWindow())
+    u32::from(!root.is_null() && root == hwnd && !root.is_desktop())
 }
 
 /// `BOOL IsWindowInDestroy(HWND)` (phnt): 0x80 once DestroyWindow works on
 /// the window, not TRUE.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWindowInDestroy(hwnd: SPtr) -> u32 {
+pub extern "system" fn IsWindowInDestroy(hwnd: Hwnd) -> u32 {
     const DESTROYING: u32 = 0x80;
-    if call(op::RELATION, &[wide_s(hwnd), rel::DESTROYING]) != 0 { DESTROYING } else { 0 }
+    if ask(op::RELATION, (hwnd, rel::DESTROYING)).told() { DESTROYING } else { 0 }
 }
 
 /// `BOOL IsServerSideWindow(HWND)` (phnt): a window whose procedure runs in
 /// the system. All of minwine's run in their program, so 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsServerSideWindow(hwnd: SPtr) -> u32 {
-    if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_WINDOW_HANDLE);
-    }
+pub extern "system" fn IsServerSideWindow(hwnd: Hwnd) -> u32 {
+    let _ = hwnd.is_valid();
     0
 }
 
 /// `int GetWindowRgnEx(HWND, HRGN, LONG Flags)` (phnt): GetWindowRgn; what
 /// the flags ask for is not known.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowRgnEx(hwnd: SPtr, hrgn: SPtr, _flags: i32) -> i32 {
-    crate::shape::GetWindowRgn(hwnd, hrgn)
+pub extern "system" fn GetWindowRgnEx(hwnd: Hwnd, region: HRgn, _flags: i32) -> i32 {
+    crate::shape::GetWindowRgn(hwnd.raw(), region.raw())
 }
 
 /// `int SetWindowRgnEx(HWND, HRGN, CHAR Redraw)` (phnt): SetWindowRgn, the
 /// region the system's afterwards.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowRgnEx(hwnd: SPtr, hrgn: SPtr, redraw: u8) -> i32 {
-    crate::shape::SetWindowRgn(hwnd, hrgn, u32::from(redraw != 0))
+pub extern "system" fn SetWindowRgnEx(hwnd: Hwnd, region: HRgn, redraw: u8) -> i32 {
+    crate::shape::SetWindowRgn(hwnd.raw(), region.raw(), u32::from(redraw != 0))
 }
 
 /// `BOOL OpenIcon(HWND hWnd)`: a minimized window gets its size and place
 /// back and is activated, after its WM_QUERYOPEN (Learn); any other is left
 /// as it is (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenIcon(hwnd: SPtr) -> u32 {
-    const SW_SHOWNORMAL: i32 = 1;
-    if IsWindow(hwnd) == 0 {
-        return fail(ERROR_INVALID_WINDOW_HANDLE);
+pub extern "system" fn OpenIcon(hwnd: Hwnd) -> u32 {
+    if !hwnd.is_valid() {
+        return 0;
     }
-    if geometry::IsIconic(hwnd) != 0 {
-        crate::ShowWindow(hwnd, SW_SHOWNORMAL);
+    if geometry::IsIconic(hwnd.raw()) != 0 {
+        crate::default::ShowWindow(hwnd, crate::default::sw::SHOWNORMAL);
     }
     1
 }
@@ -461,88 +386,84 @@ pub extern "system" fn OpenIcon(hwnd: SPtr) -> u32 {
 /// the foreground; TRUE says that ALT+TAB asks for it, which opens a
 /// minimized one too (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn SwitchToThisWindow(hwnd: SPtr, alt_tab: u32) {
-    if alt_tab != 0 && geometry::IsIconic(hwnd) != 0 {
+pub extern "system" fn SwitchToThisWindow(hwnd: Hwnd, alt_tab: u32) {
+    if alt_tab != 0 && geometry::IsIconic(hwnd.raw()) != 0 {
         OpenIcon(hwnd);
     }
-    focus::SetForegroundWindow(hwnd);
+    focus::SetForegroundWindow(hwnd.raw());
 }
 
-/// `ULONG_PTR CreateWindowIndirect(PVOID CreateStruct)` (phnt): the window of
-/// a CREATESTRUCTW (inferred: phnt calls it an internal structure).
-#[unsafe(no_mangle)]
-pub extern "system" fn CreateWindowIndirect(cs: Ptr) -> u64 {
-    let cs = GuestPtr::<CreateStructW>::new(wide(cs));
-    if cs.is_null() {
-        return u64::from(fail(ERROR_INVALID_PARAMETER));
+/// A process this DLL opened.
+struct Process(Handle);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        k::CloseHandle(self.0);
     }
-    crate::CreateWindowExW(
-        field!(cs, CreateStructW.ex_style).read(),
-        field!(cs, CreateStructW.class).read(),
-        field!(cs, CreateStructW.name).read(),
-        field!(cs, CreateStructW.style).read() as u32,
-        field!(cs, CreateStructW.x).read(),
-        field!(cs, CreateStructW.y).read(),
-        field!(cs, CreateStructW.cx).read(),
-        field!(cs, CreateStructW.cy).read(),
-        field!(cs, CreateStructW.hwnd_parent).read(),
-        wide(field!(cs, CreateStructW.menu).read()) as SPtr,
-        field!(cs, CreateStructW.instance).read(),
-        field!(cs, CreateStructW.create_params).read(),
-    )
 }
 
 /// `BOOL EndTask(HWND hWnd, BOOL fShutDown, BOOL fForce)`: WM_CLOSE; TRUE
 /// when the window is gone. With `fForce` a window that stays is destroyed
 /// (Learn): the caller's own by DestroyWindow, another process's with its
-/// process (inferred). `fShutDown` is ignored: Learn has it be FALSE.
+/// process (inferred). `fShutDown` is ignored: Learn has it be FALSE. No window is
+/// ERROR_INVALID_HANDLE (native run D36).
 #[unsafe(no_mangle)]
-pub extern "system" fn EndTask(hwnd: SPtr, _shutdown: u32, force: u32) -> u32 {
-    const WM_CLOSE: u32 = 0x10;
-    const SMTO_ABORTIFHUNG: u32 = 2;
-    /// How long the window may take over WM_CLOSE (inferred).
-    const PATIENCE: u32 = 5000;
+pub extern "system" fn EndTask(hwnd: Hwnd, _shutdown: u32, force: u32) -> u32 {
+    /// SMTO_ABORTIFHUNG, and how long the window may take over WM_CLOSE (inferred).
+    const PATIENTLY: How = How::Timeout { flags: 2, ms: 5000 };
     const PROCESS_TERMINATE: u32 = 1;
-    let h = wide_s(hwnd);
-    if IsWindow(hwnd) == 0 || h == geometry::GetDesktopWindow() {
-        return fail(ERROR_INVALID_WINDOW_HANDLE);
+    if hwnd.is_desktop() || !hwnd.exists() {
+        return fail(Win32::INVALID_HANDLE);
     }
-    let mut result = 0u64;
-    let at = narrow(ptr::addr_of(&mut result));
-    crate::SendMessageTimeoutW(hwnd, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG, PATIENCE, at);
-    if IsWindow(hwnd) == 0 {
+    // Before it can be another's.
+    let owner = hwnd.process();
+    let _: Option<LResult> =
+        send(Message::new(hwnd, wm::CLOSE, WParam::ZERO, LParam::ZERO), PATIENTLY, Charset::Unicode);
+    if !hwnd.exists() {
         return 1;
     }
     if force == 0 {
         return 0;
     }
-    if !foreign(h) {
-        return crate::DestroyWindow(hwnd);
+    if owner == k::GetCurrentProcessId() {
+        return crate::create::DestroyWindow(hwnd);
     }
-    let pid = call_e(op::QUERY, &[h, op::query::PROCESS]).0 as u32;
-    let process = k::OpenProcess(PROCESS_TERMINATE, 0, pid);
-    if process == 0 {
+    let process = Process(k::OpenProcess(PROCESS_TERMINATE, 0, owner));
+    if process.0.is_null() {
         return 0;
     }
-    let done = k::TerminateProcess(process, 1);
-    k::CloseHandle(process);
-    done
+    k::TerminateProcess(process.0, 1)
 }
+
+/// `ALTTABINFO`, which nobody fills in.
+type AltTabInfo = u8;
 
 /// GetAltTabInfo: about an ALT+TAB window, of which there is none: the
 /// compositor's switcher is not a window of Windows programs.
-fn alt_tab(hwnd: SPtr) -> u32 {
-    fail(if hwnd != 0 && IsWindow(hwnd) == 0 { ERROR_INVALID_WINDOW_HANDLE } else { ERROR_INVALID_PARAMETER })
+fn alt_tab(hwnd: Hwnd) -> u32 {
+    if hwnd.is_null() || hwnd.is_valid() { fail(Win32::INVALID_PARAMETER) } else { 0 }
 }
 
 /// `BOOL GetAltTabInfoW(HWND, int iItem, PALTTABINFO, LPWSTR, UINT)`: fails,
 /// as Learn has it for a window that is not the ALT+TAB one.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAltTabInfoW(hwnd: SPtr, _item: i32, _info: Ptr, _text: Ptr, _count: u32) -> u32 {
+pub extern "system" fn GetAltTabInfoW(
+    hwnd: Hwnd,
+    _item: i32,
+    _info: GuestPtr<AltTabInfo>,
+    _text: GuestPtr<u16>,
+    _count: u32,
+) -> u32 {
     alt_tab(hwnd)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAltTabInfoA(hwnd: SPtr, _item: i32, _info: Ptr, _text: Ptr, _count: u32) -> u32 {
+pub extern "system" fn GetAltTabInfoA(
+    hwnd: Hwnd,
+    _item: i32,
+    _info: GuestPtr<AltTabInfo>,
+    _text: GuestPtr<u8>,
+    _count: u32,
+) -> u32 {
     alt_tab(hwnd)
 }

@@ -2,10 +2,10 @@
 //! (GetIconInfoEx), a program's own system cursors, copies, and the icons of a
 //! file in both sizes.
 
-use crate::cursor::{GetIconInfo, LoadCursorW, cur};
-use crate::ptr::{self, GuestPtr};
-use crate::query::fail;
-use crate::{call_e, geometry, iconfile, imports as k, proc};
+use crate::old::cursor::{GetIconInfo, LoadCursorW, cur};
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::query::fail;
+use crate::old::{call_e, geometry, iconfile, imports as k, proc};
 use guest_common::field;
 use nt_types::abi::{IconInfo, IconInfoExW};
 use nt_types::window::{self as op, cursor as c};
@@ -96,7 +96,7 @@ pub extern "system" fn GetIconInfoExA(h: SPtr, out: Ptr) -> u32 {
 /// this program: the desktop's own cursors are the compositor's.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetSystemCursor(h: SPtr, id: u32) -> u32 {
-    if !crate::cursor::is_image(wide_s(h)) {
+    if !crate::old::cursor::is_image(wide_s(h)) {
         return fail(ERROR_INVALID_CURSOR_HANDLE);
     }
     cur(c::REPLACE, &[u64::from(id), wide_s(h)]) as u32
@@ -112,7 +112,7 @@ pub extern "system" fn GetCursorFrameInfo(h: SPtr, name: Ptr, _step: u32, rate: 
     if wide_s(h) == 0 {
         return LoadCursorW(0, name);
     }
-    if !crate::cursor::is_image(wide_s(h)) {
+    if !crate::old::cursor::is_image(wide_s(h)) {
         return u64::from(fail(ERROR_INVALID_CURSOR_HANDLE));
     }
     for (to, v) in [(wide(rate), 0), (wide(steps), 1)] {

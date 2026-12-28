@@ -24,9 +24,9 @@ use nt_types::abi::CopyDataStruct;
 use nt_types::window::{self as op, atom as sel, dde as carried, private, relation as rel, send as sf};
 use nt_types::{Ptr, SPtr};
 
-use crate::imports::{self as k, GlobalBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, Monitor};
-use crate::{call, call_e};
+use crate::old::imports::{self as k, GlobalBlock, ProcessHeap};
+use crate::old::ptr::{self, GuestPtr, Monitor};
+use crate::old::{call, call_e};
 
 pub(crate) type Bytes = Vec<u8, ProcessHeap>;
 pub(crate) type Units = Vec<u16, ProcessHeap>;
@@ -261,7 +261,7 @@ fn ledger<R>(f: impl FnOnce(&mut Ledger<ProcessHeap>) -> R) -> Option<R> {
 /// `hwnd` is a window of another process.
 pub(crate) fn elsewhere(hwnd: u64) -> bool {
     let (pid, e) = call_e(op::QUERY, &[hwnd, nt_types::window::query::PROCESS]);
-    e == 0 && pid != 0 && pid as u32 != k::GetCurrentProcessId() && hwnd != crate::geometry::GetDesktopWindow()
+    e == 0 && pid != 0 && pid as u32 != k::GetCurrentProcessId() && hwnd != crate::old::geometry::GetDesktopWindow()
 }
 
 /// A clipboard format whose data is a handle of the process's.
@@ -277,7 +277,8 @@ fn put_format(r: &mut Wire, f: u16) -> Option<()> {
         return Some(());
     }
     let mut name = [0u16; 256];
-    let n = crate::clipboard::GetClipboardFormatNameW(u32::from(f), nt_types::narrow(name.as_mut_ptr() as u64), 256);
+    let n =
+        crate::old::clipboard::GetClipboardFormatNameW(u32::from(f), nt_types::narrow(name.as_mut_ptr() as u64), 256);
     let mut v = Vec::new_in(HEAP);
     v.try_reserve_exact(n.max(0) as usize).ok()?;
     v.extend_from_slice(&name[..n.max(0) as usize]);
@@ -290,7 +291,7 @@ fn format_of(r: &Wire) -> u16 {
     let mut name = [0u16; 256];
     let k = n.len().min(255);
     name[..k].copy_from_slice(&n[..k]);
-    crate::clipboard::RegisterClipboardFormatW(nt_types::narrow(name.as_ptr() as u64)) as u16
+    crate::old::clipboard::RegisterClipboardFormatW(nt_types::narrow(name.as_ptr() as u64)) as u16
 }
 
 fn atom_out(atom: u16) -> Option<High<ProcessHeap>> {
@@ -319,7 +320,7 @@ fn carry(to: u64, from: u64, r: &Wire, what: u64, kind: u64, smto: u32, ms: u32)
         ..CopyDataStruct::default()
     };
     let done = if kind == sf::CALLBACK { ptr::fn_addr(posted as *const ()) } else { 0 };
-    let v = crate::send(to, private::DDE, from, ptr::addr_of(&mut cds), kind, smto, ms, done, 0, false);
+    let v = crate::old::send(to, private::DDE, from, ptr::addr_of(&mut cds), kind, smto, ms, done, 0, false);
     if v.is_none() && ptr::last_error() == ERROR_INVALID_PARAMETER {
         log(b"a message with more data than fits in one to another process was refused");
     }
@@ -397,7 +398,7 @@ pub(crate) fn broadcast(from: u64, lp: u64, context: Option<&[u8]>, mut stop: im
         if elsewhere(h) {
             send_elsewhere(h, msg::INITIATE, from, lp, context, sf::TIMEOUT, SMTO_ABORTIFHUNG, INITIATE_MS);
         } else {
-            crate::send(h, msg::INITIATE, from, lp, sf::TIMEOUT, SMTO_ABORTIFHUNG, INITIATE_MS, 0, 0, false);
+            crate::old::send(h, msg::INITIATE, from, lp, sf::TIMEOUT, SMTO_ABORTIFHUNG, INITIATE_MS, 0, 0, false);
         }
         stop()
     };
@@ -411,7 +412,7 @@ pub(crate) fn broadcast(from: u64, lp: u64, context: Option<&[u8]>, mut stop: im
             return;
         }
     }
-    let Some((_block, list)) = crate::focus::snapshot(0, rel::TOP_LEVEL, 0) else { return };
+    let Some((_block, list)) = crate::old::focus::snapshot(0, rel::TOP_LEVEL, 0) else { return };
     for h in list.iter() {
         if one(h) {
             return;
@@ -422,7 +423,7 @@ pub(crate) fn broadcast(from: u64, lp: u64, context: Option<&[u8]>, mut stop: im
 /// The window of a DDEML instance after `after` (0 for the first), of any
 /// process; 0 for none.
 pub(crate) fn next_instance(after: u64) -> u64 {
-    call_e(op::CLASS, &[op::class::FIND, HWND_MESSAGE, after, crate::ddeml::INSTANCE_CLASS.as_ptr() as u64, 0]).0
+    call_e(op::CLASS, &[op::class::FIND, HWND_MESSAGE, after, crate::old::ddeml::INSTANCE_CLASS.as_ptr() as u64, 0]).0
 }
 
 /// Tell the DDEML instance `to` of another process that a service name was
@@ -440,7 +441,7 @@ pub(crate) fn tell(to: u64, from: u64, base: u16, own: u16, what: u64) {
 /// process, a failure leaves everything the caller's.
 pub(crate) fn posted_elsewhere(to: u64, m: u32, from: u64, lp: u64) -> Option<bool> {
     if to == 0 || to == HWND_BROADCAST || !elsewhere(to) {
-        if m == msg::TERMINATE && crate::state::IsWindow(nt_types::narrow(to)) == 0 {
+        if m == msg::TERMINATE && crate::old::state::IsWindow(nt_types::narrow(to)) == 0 {
             settle(from, to);
         }
         return None;
@@ -557,18 +558,24 @@ pub(crate) fn arrived(hwnd: u64, from: u64, cds: u64) -> u64 {
         carried::SENT => {
             let (lo, hi) = (atom_in(&r.low), atom_in(&r.high));
             let lp = words(u64::from(lo), u64::from(hi));
-            let send =
-                || crate::SendMessageW(nt_types::narrow(hwnd), r.message, nt_types::narrow(from), nt_types::narrow(lp));
+            let send = || {
+                crate::old::SendMessageW(
+                    nt_types::narrow(hwnd),
+                    r.message,
+                    nt_types::narrow(from),
+                    nt_types::narrow(lp),
+                )
+            };
             if r.message != msg::INITIATE {
                 return send();
             }
-            let v = crate::ddeml::with_context(from, r.data.as_deref(), send);
+            let v = crate::old::ddeml::with_context(from, r.data.as_deref(), send);
             atom_delete(lo);
             atom_delete(hi);
             v
         }
         carried::REGISTERED | carried::UNREGISTERED => {
-            crate::ddeml::name_notice(hwnd, atom_in(&r.low), atom_in(&r.high), what == carried::REGISTERED);
+            crate::old::ddeml::name_notice(hwnd, atom_in(&r.low), atom_in(&r.high), what == carried::REGISTERED);
             0
         }
         _ => 0,
@@ -662,7 +669,7 @@ pub(crate) const DEFAULT_QUALITY: [u32; 3] = [12, 2, 0x0100];
 #[unsafe(no_mangle)]
 pub extern "system" fn DdeSetQualityOfService(hwnd: SPtr, new: Ptr, previous: Ptr) -> u32 {
     let (new, previous) = (nt_types::wide(new), nt_types::wide(previous));
-    if crate::state::IsWindow(hwnd) == 0 {
+    if crate::old::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
@@ -674,7 +681,7 @@ pub extern "system" fn DdeSetQualityOfService(hwnd: SPtr, new: Ptr, previous: Pt
     let q = GuestPtr::<[u32; 3]>::new(new).read();
     let old = QUALITY.with(|l| {
         let l = l.get_or_insert_with(|| Vec::new_in(HEAP));
-        l.retain(|e| crate::state::IsWindow(nt_types::narrow(e.0)) != 0);
+        l.retain(|e| crate::old::state::IsWindow(nt_types::narrow(e.0)) != 0);
         match l.iter_mut().find(|e| e.0 == hwnd) {
             Some(e) => Some(core::mem::replace(&mut e.1, q)),
             None => dde::push(l, (hwnd, q)).then_some(DEFAULT_QUALITY),

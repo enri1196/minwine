@@ -12,9 +12,9 @@
 //! -1 and ERROR_TIMEOUT unless BSF_FORCEIFHUNG is given; without a flag that
 //! speaks of time the broadcast waits as SendMessage does.
 
-use crate::ptr::{self, GuestPtr};
-use crate::state::foreign;
-use crate::{
+use crate::old::ptr::{self, GuestPtr};
+use crate::old::state::foreign;
+use crate::old::{
     PostMessageA, PostMessageW, SendMessageTimeoutA, SendMessageTimeoutW, SendNotifyMessageA, SendNotifyMessageW,
 };
 use nt_types::abi::BsmInfo;
@@ -119,7 +119,7 @@ fn broadcast(flags: u32, recipients: u64, m: &Message, info: u64) -> i32 {
     let asked = if recipients == 0 { 0 } else { GuestPtr::<u32>::new(recipients).read() };
     // BSM_ALLCOMPONENTS is 0.
     let to_applications = asked & !BSM_ALLDESKTOPS == 0 || asked & BSM_APPLICATIONS != 0;
-    let Some((_block, list)) = crate::focus::top_level() else { return -1 };
+    let Some((_block, list)) = crate::old::focus::top_level() else { return -1 };
     let mut reached = 0;
     let mut result = 1;
     for w in list.iter().filter(|_| to_applications) {

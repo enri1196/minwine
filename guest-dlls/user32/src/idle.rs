@@ -4,8 +4,8 @@
 //! and the process each make the event or open the other's, so it does not
 //! matter who comes first.
 
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr};
+use crate::old::imports::{self as k, HeapBlock};
+use crate::old::ptr::{self, GuestPtr};
 use core::sync::atomic::{AtomicBool, Ordering};
 use nt_types::{SPtr, narrow, wide_s};
 

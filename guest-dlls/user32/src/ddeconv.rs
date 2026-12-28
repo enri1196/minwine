@@ -1,6 +1,6 @@
 //! The conversations of the Dynamic Data Exchange Management Library (M11,
 //! P13, D1316): connecting, a client's transactions, a server's callbacks,
-//! advise loops and the end. The rest of the library is [`crate::ddeml`].
+//! advise loops and the end. The rest of the library is [`crate::old::ddeml`].
 //!
 //! Each side has a window that the partner's messages come to. Answers to a
 //! client's transactions are taken at once; everything the program's callback
@@ -17,14 +17,14 @@ use nt_types::abi::Msg;
 use nt_types::window::send as sf;
 use nt_types::{Ptr, SPtr};
 
-use crate::dde as wire;
-use crate::dde::{Bytes, atom_delete, atom_keep, free_block};
-use crate::ddeml::{
+use crate::old::dde as wire;
+use crate::old::dde::{Bytes, atom_delete, atom_keep, free_block};
+use crate::old::ddeml::{
     BLOCK, CONV_CLASSES, GO_ON, HEAP, View, callback, drop_data, fail, fail_here, new_data, new_window, pass_data,
     state, view,
 };
-use crate::imports::{self as k, ProcessHeap};
-use crate::ptr::{self, GuestPtr};
+use crate::old::imports::{self as k, ProcessHeap};
+use crate::old::ptr::{self, GuestPtr};
 
 const TIMEOUT_ASYNC: u32 = u32::MAX;
 const QID_SYNC: u32 = u32::MAX;
@@ -142,7 +142,7 @@ fn post_to(window: u64, partner: u64, m: u32, lo: u64, hi: u64) -> bool {
         return false;
     }
     let n = nt_types::narrow;
-    if crate::PostMessageW(n(partner), m, n(window), n(lp)) != 0 {
+    if crate::old::PostMessageW(n(partner), m, n(window), n(lp)) != 0 {
         return true;
     }
     if packed {
@@ -179,14 +179,14 @@ fn post_data(s: &Side, option: u16, format: u16, bytes: &[u8], item: u16) -> u64
 /// `Some(Unicode)`.
 fn library_window(hwnd: u64) -> Option<bool> {
     let mut name = [0u16; 32];
-    let n = crate::state::GetClassNameW(nt_types::narrow(hwnd), nt_types::narrow(name.as_mut_ptr() as u64), 32);
+    let n = crate::old::state::GetClassNameW(nt_types::narrow(hwnd), nt_types::narrow(name.as_mut_ptr() as u64), 32);
     let name = &name[..n.max(0) as usize];
     CONV_CLASSES.iter().position(|c| c.split(|&u| u == 0).next() == Some(name)).map(|i| i % 2 == 1)
 }
 
 /// The partner's text is UTF-16.
 fn partner_unicode(hwnd: u64) -> bool {
-    library_window(hwnd).unwrap_or_else(|| crate::IsWindowUnicode(nt_types::narrow(hwnd)) != 0)
+    library_window(hwnd).unwrap_or_else(|| crate::old::IsWindowUnicode(nt_types::narrow(hwnd)) != 0)
 }
 
 /// Commands for WM_DDE_EXECUTE between a Unicode and an ANSI side. Learn has
@@ -260,7 +260,7 @@ fn connect(v: &View, service: u16, topic: u16, context: [u32; 9], list: u64) -> 
         state(|s| s.connects.iter().position(|c| c.window == window).map_or(0, |at| s.connects.swap_remove(at).first));
     close_window(window);
     if first != 0 {
-        crate::ddeml::watch(v.id);
+        crate::old::ddeml::watch(v.id);
     }
     first
 }
@@ -270,15 +270,15 @@ fn close_window(window: u64) {
     let used = state(|s| s.convs.iter().any(|c| c.window == window) || s.connects.iter().any(|c| c.window == window));
     if !used {
         // Answers that came after the end.
-        crate::ddeml::drain(window, msg::INITIATE, msg::EXECUTE, |m| {
+        crate::old::ddeml::drain(window, msg::INITIATE, msg::EXECUTE, |m| {
             late(m.message, wire::unsigned(m.l_param));
         });
-        crate::DestroyWindow(nt_types::narrow(window));
+        crate::old::DestroyWindow(nt_types::narrow(window));
     }
 }
 
 fn thread_of(hwnd: u64) -> u32 {
-    crate::state::GetWindowThreadProcessId(nt_types::narrow(hwnd), 0)
+    crate::old::state::GetWindowThreadProcessId(nt_types::narrow(hwnd), 0)
 }
 
 fn new_conv(id: u64, instance: u32, window: u64, partner: u64, service: u16, topic: u16) -> Conv {
@@ -413,17 +413,17 @@ fn open(v: &View, client: u64, service: u16, topic: u16, context: [u32; 9], mine
         if push(&mut s.convs, c) { id } else { 0 }
     });
     if id == 0 {
-        crate::DestroyWindow(nt_types::narrow(window));
+        crate::old::DestroyWindow(nt_types::narrow(window));
         return undo();
     }
     let lp = words(service.into(), topic.into());
-    let taken = crate::send(client, msg::ACK, window, lp, sf::SYNC, 0, 0, 0, 0, false).unwrap_or(0);
+    let taken = crate::old::send(client, msg::ACK, window, lp, sf::SYNC, 0, 0, 0, 0, false).unwrap_or(0);
     // A client of the library's that has a server already says so.
     if taken == 0 && library_window(client).is_some() {
         remove(id);
         return;
     }
-    crate::ddeml::watch(v.id);
+    crate::old::ddeml::watch(v.id);
     callback(v, xtyp::CONNECT_CONFIRM, 0, id, topic, service, 0, 0, u64::from(mine));
 }
 
@@ -527,7 +527,7 @@ pub extern "system" fn DdeDisconnectList(list: Ptr) -> u32 {
 pub extern "system" fn DdeReconnect(old: Ptr) -> u64 {
     let old = nt_types::wide(old);
     let Some(s) = named(old) else { return fail_here(err::NO_CONV_ESTABLISHED) };
-    let dead = conv(old, |c| c.ended).unwrap_or(false) || crate::state::IsWindow(nt_types::narrow(s.partner)) == 0;
+    let dead = conv(old, |c| c.ended).unwrap_or(false) || crate::old::state::IsWindow(nt_types::narrow(s.partner)) == 0;
     if !s.client || !dead {
         return fail(s.view.id, err::INVALIDPARAMETER);
     }
@@ -679,14 +679,14 @@ pub(crate) fn end_all(instance: u32) {
     last = 0;
     while let Some((id, window, _)) = next(last) {
         last = id;
-        crate::ddeml::drain(window, msg::INITIATE, msg::EXECUTE, |m| {
+        crate::old::ddeml::drain(window, msg::INITIATE, msg::EXECUTE, |m| {
             conversation_proc(m.hwnd, m.message, m.w_param, m.l_param);
         });
     }
     while let Some((id, _, partner)) = next(0) {
         // A partner in this process has still to read what was sent, from
         // the very block: to be freed there, or by nobody.
-        if crate::state::IsWindow(nt_types::narrow(partner)) != 0 && !wire::elsewhere(partner) {
+        if crate::old::state::IsWindow(nt_types::narrow(partner)) != 0 && !wire::elsewhere(partner) {
             while let Some(x) = conv(id, |c| c.xacts.ended()).flatten() {
                 atom_delete(x.item);
             }
@@ -705,7 +705,7 @@ pub(crate) fn look_for_dead(instance: u32) -> bool {
     while let Some((id, partner)) =
         state(|s| s.convs.iter().filter(|c| c.instance == instance).nth(at).map(|c| (c.id, c.partner)))
     {
-        if crate::state::IsWindow(nt_types::narrow(partner)) == 0 {
+        if crate::old::state::IsWindow(nt_types::narrow(partner)) == 0 {
             partner_left(id, false);
         }
         // One that left makes room: some are looked at a second later.
@@ -718,7 +718,7 @@ pub(crate) fn look_for_dead(instance: u32) -> bool {
 
 pub(crate) extern "system" fn conversation_proc(hwnd: SPtr, message: u32, wparam: Ptr, lparam: SPtr) -> u64 {
     if !dde::is_dde(message) {
-        return crate::DefWindowProcW(hwnd, message, wparam, lparam);
+        return crate::old::DefWindowProcW(hwnd, message, wparam, lparam);
     }
     let (window, partner, lp) = (nt_types::wide_s(hwnd), nt_types::wide(wparam), wire::unsigned(lparam));
     let id = state(|s| s.convs.iter().find(|c| (c.window, c.partner) == (window, partner)).map(|c| c.id));
@@ -726,7 +726,7 @@ pub(crate) extern "system" fn conversation_proc(hwnd: SPtr, message: u32, wparam
         return match message {
             msg::ACK if state(|s| s.connects.iter().any(|c| c.window == window)) => answered(window, partner, lp),
             // The answer of a server its client gave up waiting for.
-            msg::ACK if crate::InSendMessage() != 0 => {
+            msg::ACK if crate::old::InSendMessage() != 0 => {
                 atom_delete(lp as u16);
                 atom_delete((lp >> 16) as u16);
                 if library_window(partner).is_none() {
@@ -1332,13 +1332,13 @@ fn wait(s: &Side, x: &Xact, timeout: u32) -> Result<(Done, u64), u32> {
         }
         let mut m = Msg::default();
         let at = nt_types::narrow(ptr::addr_of(&mut m));
-        if crate::PeekMessageW(at, 0, 0, 0, 1) != 0 {
+        if crate::old::PeekMessageW(at, 0, 0, 0, 1) != 0 {
             if m.message == WM_QUIT {
                 // For the program's own loop, after this one.
                 quit = Some(m.w_param);
-            } else if !crate::hooks::msg_filter(ptr::addr_of(&mut m), MSGF_DDEMGR) {
-                crate::TranslateMessage(at);
-                crate::DispatchMessageW(at);
+            } else if !crate::old::hooks::msg_filter(ptr::addr_of(&mut m), MSGF_DDEMGR) {
+                crate::old::TranslateMessage(at);
+                crate::old::DispatchMessageW(at);
             }
             continue;
         }
@@ -1348,18 +1348,18 @@ fn wait(s: &Side, x: &Xact, timeout: u32) -> Result<(Done, u64), u32> {
             conv(s.id, |c| c.xacts.abandon(x.id));
             break Err(timeout_error(x.kind));
         }
-        if crate::state::IsWindow(nt_types::narrow(s.partner)) == 0 {
+        if crate::old::state::IsWindow(nt_types::narrow(s.partner)) == 0 {
             partner_left(s.id, false);
             continue;
         }
         let step = STEP.min(timeout - spent);
-        if crate::MsgWaitForMultipleObjectsEx(0, 0, step, ANY, AVAILABLE) == u32::MAX {
+        if crate::old::MsgWaitForMultipleObjectsEx(0, 0, step, ANY, AVAILABLE) == u32::MAX {
             conv(s.id, |c| c.xacts.abandon(x.id));
             break Err(err::SYS_ERROR);
         }
     };
     if let Some(code) = quit {
-        crate::PostQuitMessage(nt_types::wide(code) as i32);
+        crate::old::PostQuitMessage(nt_types::wide(code) as i32);
     }
     r
 }
@@ -1421,7 +1421,7 @@ pub extern "system" fn DdeEnableCallback(instance: u32, id: Ptr, command: u32) -
         at += 1;
         if g != Gate::Shut {
             // The callbacks come with the messages, not in this call.
-            crate::PostMessageW(nt_types::narrow(v.window), GO_ON, nt_types::narrow(c), 0);
+            crate::old::PostMessageW(nt_types::narrow(v.window), GO_ON, nt_types::narrow(c), 0);
         }
     }
     1

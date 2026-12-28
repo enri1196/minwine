@@ -3,8 +3,8 @@
 //! WM_MOUSEACTIVATE chain and the click's activation, WM_SETCURSOR), and
 //! DefWindowProc's mouse messages. Orders are native runs r1 to r3 of
 //! `m9_mouse_probe`.
-use crate::ptr::GuestPtr;
-use crate::{SendMessageW, call, ptr};
+use crate::old::ptr::GuestPtr;
+use crate::old::{SendMessageW, call, ptr};
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::TrackMouseEvent;
@@ -51,11 +51,11 @@ fn pack(x: i32, y: i32) -> u64 {
 }
 
 fn style(h: u64) -> u32 {
-    crate::GetWindowLongW(nt_types::narrow(h), -16)
+    crate::old::GetWindowLongW(nt_types::narrow(h), -16)
 }
 
 fn ex_style(h: u64) -> u32 {
-    crate::GetWindowLongW(nt_types::narrow(h), -20)
+    crate::old::GetWindowLongW(nt_types::narrow(h), -20)
 }
 
 fn is_child(h: u64) -> bool {
@@ -64,13 +64,13 @@ fn is_child(h: u64) -> bool {
 
 fn window_rect(h: u64) -> [i32; 4] {
     let mut r = [0i32; 4];
-    crate::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut r)));
+    crate::old::geometry::GetWindowRect(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut r)));
     r
 }
 
 fn client_origin(h: u64) -> (i32, i32) {
     let mut p = [0i32; 2];
-    crate::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut p)));
+    crate::old::geometry::ClientToScreen(nt_types::narrow(h), nt_types::narrow(ptr::addr_of(&mut p)));
     (p[0], p[1])
 }
 
@@ -84,7 +84,7 @@ fn deepest(mut w: u64, x: i32, y: i32) -> u64 {
         let (ox, oy) = client_origin(w);
         let pt = u64::from((x - ox) as u32) | (u64::from((y - oy) as u32) << 32);
         // The hit test: window regions and layered transparency count (D443).
-        let c = crate::focus::child_hit(w, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+        let c = crate::old::focus::child_hit(w, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
         if c == 0 || c == w {
             return w;
         }
@@ -95,19 +95,19 @@ fn deepest(mut w: u64, x: i32, y: i32) -> u64 {
 
 /// The visible, enabled sibling beneath `w` at (x, y), if any.
 fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
-    let mut s = crate::focus::GetWindow(nt_types::narrow(w), GW_HWNDNEXT);
+    let mut s = crate::old::focus::GetWindow(nt_types::narrow(w), GW_HWNDNEXT);
     for _ in 0..1024 {
         if s == 0 {
             return None;
         }
-        if crate::state::IsWindowVisible(nt_types::narrow(s)) != 0
-            && crate::state::IsWindowEnabled(nt_types::narrow(s)) != 0
+        if crate::old::state::IsWindowVisible(nt_types::narrow(s)) != 0
+            && crate::old::state::IsWindowEnabled(nt_types::narrow(s)) != 0
             && inside(window_rect(s), x, y)
-            && crate::shape::takes_point(s, x, y)
+            && crate::old::shape::takes_point(s, x, y)
         {
             return Some(s);
         }
-        s = crate::focus::GetWindow(nt_types::narrow(s), GW_HWNDNEXT);
+        s = crate::old::focus::GetWindow(nt_types::narrow(s), GW_HWNDNEXT);
     }
     None
 }
@@ -119,12 +119,12 @@ fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
 /// part, passes the same way without a WM_NCHITTEST (D443); off the
 /// top-level window it is nowhere.
 fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
-    if !crate::shape::takes_point(root, x, y) {
+    if !crate::old::shape::takes_point(root, x, y) {
         return (root, HTNOWHERE);
     }
     let mut w = deepest(root, x, y);
     for _ in 0..64 {
-        let hit = if w == root || crate::shape::takes_point(w, x, y) {
+        let hit = if w == root || crate::old::shape::takes_point(w, x, y) {
             SendMessageW(nt_types::narrow(w), WM_NCHITTEST, 0, nt_types::narrow(pack(x, y))) as i32 as i64
         } else {
             HTTRANSPARENT
@@ -135,7 +135,7 @@ fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
         if let Some(b) = beneath(w, x, y) {
             w = deepest(b, x, y);
         } else if is_child(w) {
-            w = crate::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
+            w = crate::old::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
         } else {
             return (w, HTNOWHERE);
         }
@@ -161,7 +161,7 @@ fn parent_notify(target: u64, base: u32, wparam: u64, x: i32, y: i32) {
         if !is_child(w) || ex_style(w) & WS_EX_NOPARENTNOTIFY != 0 {
             return;
         }
-        let p = crate::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
+        let p = crate::old::focus::GetAncestor(nt_types::narrow(w), GA_PARENT);
         if p == 0 {
             return;
         }
@@ -188,7 +188,7 @@ pub(crate) fn complete(r: &MessageRecord) {
     let (x, y) = point(lparam);
     // A disabled top-level window: WM_SETCURSOR with HTERROR only (r3
     // `t-click-disabled-b`).
-    if crate::state::IsWindowEnabled(nt_types::narrow(root)) == 0 {
+    if crate::old::state::IsWindowEnabled(nt_types::narrow(root)) == 0 {
         SendMessageW(
             nt_types::narrow(root),
             WM_SETCURSOR,
@@ -206,19 +206,19 @@ pub(crate) fn complete(r: &MessageRecord) {
     let mut eat = false;
     if is_press(base) {
         parent_notify(target, base, wparam, x, y);
-        let top = crate::focus::GetAncestor(nt_types::narrow(target), GA_ROOT);
+        let top = crate::old::focus::GetAncestor(nt_types::narrow(target), GA_ROOT);
         let top = if top == 0 { target } else { top };
         // WM_MOUSEACTIVATE for a child, or a top-level window that is not
         // the active one (r1 `t-dbl-child`; none on the active A).
-        if target != top || crate::focus::GetForegroundWindow() != top {
+        if target != top || crate::old::focus::GetForegroundWindow() != top {
             let ma = SendMessageW(
                 nt_types::narrow(target),
                 WM_MOUSEACTIVATE,
                 nt_types::narrow(top),
                 nt_types::narrow(makelong(hit, base)),
             );
-            if (ma == MA_ACTIVATE || ma == MA_ACTIVATEANDEAT) && crate::focus::GetForegroundWindow() != top {
-                crate::focus::click_activate(top);
+            if (ma == MA_ACTIVATE || ma == MA_ACTIVATEANDEAT) && crate::old::focus::GetForegroundWindow() != top {
+                crate::old::focus::click_activate(top);
             }
             eat = ma == MA_ACTIVATEANDEAT || ma == MA_NOACTIVATEANDEAT;
         }
@@ -242,7 +242,7 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
     }
     let (ox, oy) = client_origin(hwnd);
     let mut cr = [0i32; 4];
-    crate::GetClientRect(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut cr)));
+    crate::old::GetClientRect(nt_types::narrow(hwnd), nt_types::narrow(ptr::addr_of(&mut cr)));
     if inside([ox, oy, ox + cr[2], oy + cr[3]], x, y) {
         return HTCLIENT as u64;
     }
@@ -252,7 +252,7 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
         return if y < oy { HTMENU as u64 } else { HTCLIENT as u64 };
     }
     // A title bar or a sizing border (D1314).
-    if let Some(hit) = crate::caption::hit_test(hwnd, x, y) {
+    if let Some(hit) = crate::old::caption::hit_test(hwnd, x, y) {
         return hit as u64;
     }
     if style(hwnd) & WS_BORDER != 0 {
@@ -263,7 +263,7 @@ pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
 
 /// DefWindowProc's mouse messages (D430); `None` for others.
 pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<u64> {
-    let parent = || if is_child(hwnd) { crate::focus::GetAncestor(nt_types::narrow(hwnd), GA_PARENT) } else { 0 };
+    let parent = || if is_child(hwnd) { crate::old::focus::GetAncestor(nt_types::narrow(hwnd), GA_PARENT) } else { 0 };
     match message {
         // A child asks its parent first (r1 `A.mact` after `C.mact`).
         WM_MOUSEACTIVATE => {
@@ -362,7 +362,7 @@ pub extern "system" fn TrackMouseEvent(tme: Ptr) -> u32 {
         field!(tme, TrackMouseEvent.hover_time).write(v.hover as u32);
         return 1;
     }
-    if hwnd == 0 || crate::state::IsWindow(hwnd) == 0 {
+    if hwnd == 0 || crate::old::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(1400);
         return 0;
     }
