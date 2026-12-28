@@ -91,12 +91,29 @@ static void mix(const void *p, size_t n) {
         h ^= c[i];
         h *= 1099511628211ull;
     }
-    for (size_t i = 0; showing && i < n && i < 48; i++)
+    if (!showing)
+        return;
+    // What a buffer holds behind its last change of byte is said once.
+    size_t end = n;
+    while (end > 8 && c[end - 1] == c[end - 2])
+        end--;
+    for (size_t i = 0; i < end && i < 160; i++)
         hex(c[i], 2);
-    if (showing)
-        out(" ");
+    out(end < n ? ".. " : " ");
 }
-static void mixv(u64 v) { mix(&v, 8); }
+static void mixv(u64 v) {
+    int show = showing;
+    showing = 0;
+    mix(&v, 8);
+    showing = show;
+    if (show)
+        hex(v, v >> 32 ? 16 : 8), out(" ");
+}
+/// Say what a call is given.
+static void given(const char *what, const void *p, size_t n) {
+    if (showing)
+        out(what), out("="), mix(p, n), h = 14695981039346656037ull;
+}
 static HANDLE mod;
 static int old;
 static int *(__cdecl *errno_)(void);
@@ -562,6 +579,13 @@ static void one(Fn f, const char *spec, int round) {
             break;
         }
     (void)last;
+    if (showing) {
+        for (int i = 0; i < n; i++)
+            hex((u64)(a[i] >= (word)B && a[i] < (word)B + (word)sizeof B ? (word)0xB0F : a[i]), 16), out(" ");
+        for (int i = 0; i < used; i++)
+            given("in", B[i], sizeof B[i]);
+        out("-> ");
+    }
     *errno_() = 0;
     u64 v = 0;
     double d = 0;
@@ -777,6 +801,12 @@ static void prints(int isw) {
     static WCHAR o[700];
     memset(o, 0x44, sizeof o);
     size_t size = upto(3) ? 600 : upto(20);
+    if (showing) {
+        out(f), out(" size "), hex(size, 4), out(" ");
+        given("slots", slots, (size_t)sn);
+        for (int i = 0; i < used; i++)
+            given("text", B[i], sizeof B[i]);
+    }
     *errno_() = 0;
     int r;
     if (old) {
@@ -864,6 +894,8 @@ static void scans(int isw) {
         wi[i] = (unsigned char)in[i];
     for (int i = 0; i <= m; i++)
         wf[i] = (unsigned char)f[i];
+    if (showing)
+        given("in", in, (size_t)n + 1), out(f), out(" ");
     *errno_() = 0;
     int r;
     if (old) {
@@ -892,6 +924,7 @@ static void times(int isw) {
         t[7] = upto(365);
     }
     *errno_() = 0;
+    given("tm", t, 36);
     long long(__cdecl * mk)(int *) = get(upto(2) ? "_mktime64" : "_mkgmtime64");
     int u[9];
     memcpy(u, t, 36);
@@ -905,6 +938,7 @@ static void times(int isw) {
     if (p)
         mix(p, 36);
     mixv(*errno_());
+    given("time", &v, 8);
     int valid = 1;
     if (t[0] < 0 || t[0] > 59 || t[1] < 0 || t[1] > 59 || t[2] < 0 || t[2] > 23 || t[3] < 1 || t[3] > 31 || t[4] < 0 ||
         t[4] > 11 || t[6] < 0 || t[6] > 6 || t[7] < 0 || t[7] > 365)
@@ -925,6 +959,8 @@ static void times(int isw) {
         f[n] = 0;
         for (int i = 0; i <= n; i++)
             wf[i] = f[i];
+        if (showing)
+            out(f);
         size_t(__cdecl * s)(void *, size_t, void *, int *) = get(isw ? "wcsftime" : "strftime");
         mixv(s(o, upto(3) ? 190 : upto(30), isw ? (void *)wf : f, t));
         mixv(*errno_());
@@ -948,6 +984,7 @@ static void sorts(int k) {
     for (int i = 0; i < n; i++)
         v[i] = upto(500);
     calls = 0;
+    given("v", v, (size_t)n * 4);
     int c = k ? -1 : 1;
     int width = upto(3) ? 4 : 8;
     if (width == 8)
@@ -982,6 +1019,8 @@ static void splits(int isw) {
                    upto(4) ? 256 : upto(8) + 1};
     int(__cdecl * f)(void *, void *, size_t, void *, size_t, void *, size_t, void *, size_t) =
         get(isw ? "_wsplitpath_s" : "_splitpath_s");
+    given("path", p, 2 * ROOM);
+    given("sizes", z, sizeof z);
     mixv((unsigned)f(p, o[0], z[0], o[1], z[1], o[2], z[2], o[3], z[3]));
     mixv(*errno_());
     mix(o, sizeof o);
@@ -1069,16 +1108,19 @@ static void each(const char *dll, const char *name, Fn f, const char *spec) {
     out("\n"), flush();
 }
 
-/// Calls to be told in full: a function, the round and the call.
+/// Calls to be told in full: the runtime, a function, the round and the call.
 static const struct {
+    int dll;
     const char *name;
     int round, call;
 } told[] = {
-    {"_wcsncoll", 0, 0},  {"_wcsncoll", 0, 1},   {"wcsncmp", 0, 0},     {"wcsncmp", 0, 1},   {"memcmp", 0, 0},
-    {"memcmp", 0, 1},     {"strtok_s", 0, 7},    {"strtok_s", 0, 25},   {"strxfrm", 0, 0},   {"strxfrm", 0, 1},
-    {"wcsxfrm", 0, 0},    {"wcsxfrm", 0, 1},     {"strerror", 0, 35},   {"strerror", 0, 48}, {"_wcserror", 0, 22},
-    {"_wcserror", 0, 51}, {"strerror_s", 0, 44}, {"strerror_s", 0, 48},
+#ifdef TOLD
+    TOLD
+#else
+    {0, "", 0, 0},
+#endif
 };
+#define TOLD_CALLS ((int)(sizeof told / sizeof *told))
 
 static int same(const char *a, const char *b) {
     while (*a && *a == *b)
@@ -1087,17 +1129,37 @@ static int same(const char *a, const char *b) {
 }
 
 static void tell(const char *name, Fn f, const char *spec) {
-    for (unsigned i = 0; i < sizeof told / sizeof *told; i++) {
-        if (told[i].round != round_of || !same(told[i].name, name))
+    for (int i = 0; i < TOLD_CALLS; i++) {
+        if (told[i].dll != old || told[i].round != round_of || !same(told[i].name, name))
             continue;
-        out("told "), out(name), out(" "), hex((u64)round_of, 1), out(" "), hex((u64)told[i].call, 2), out(": ");
-        function = f, spec_of = spec, first = told[i].call, done = BLOCK - 1, showing = 1;
+        out(old ? "msvcrt " : "ucrtbase "), out(name), out(" "), hex((u64)round_of, 1), out(" ");
+        hex((u64)told[i].call, 2), out(": ");
+        function = f, spec_of = spec, first = told[i].call - (BLOCK - 1), done = BLOCK - 1, showing = 1;
         HANDLE t = CreateThread(0, 0, (void *)block, 0, 0, 0);
         WaitForSingleObject(t, 5000);
         CloseHandle(t);
         showing = 0;
         out("\n"), flush();
     }
+}
+
+/// Whether function or part `k` of a runtime has anything to say.
+static int wanted(int d, int k) {
+#ifdef TOLD
+    const char *text = k < FUNCTIONS ? T[k] : parts[k - FUNCTIONS];
+    char name[40];
+    int n = 0;
+    for (; text[n] && text[n] != ' '; n++)
+        name[n] = text[n];
+    name[n] = 0;
+    for (int i = 0; i < TOLD_CALLS; i++)
+        if (told[i].dll == d && same(told[i].name, name))
+            return 1;
+    return 0;
+#else
+    (void)d, (void)k;
+    return 1;
+#endif
 }
 
 /// The three rounds of function or part `k` of a runtime.
@@ -1129,7 +1191,9 @@ static void rounds(int d, int k) {
         Fn f = k < FUNCTIONS ? get(name) : 0;
         if (k < FUNCTIONS && !f)
             return;
+#ifndef TOLD
         each(dlls[d], name, f, text + n + 1);
+#endif
         tell(name, f, text + n + 1);
     }
 }
@@ -1147,6 +1211,8 @@ void entry(void) {
     for (int i = 0; i < 2 * (FUNCTIONS + PARTS); i++) {
         char self[512], child[600];
         int c = 0, k = i % (FUNCTIONS + PARTS);
+        if (!wanted(i / (FUNCTIONS + PARTS), k))
+            continue;
         GetModuleFileNameA(0, self, sizeof self);
         child[c++] = '"';
         for (int s = 0; self[s]; s++)
