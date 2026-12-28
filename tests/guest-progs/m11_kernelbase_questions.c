@@ -3,10 +3,11 @@
 // cflags: -fms-extensions
 //
 // M11, D1445, observes only: what was open about kernelbase's functions for memory,
-// waits, threads and processes after run B27. Both widths (the 32-bit program,
+// waits, threads and processes after run B27, and after the review of the three areas. Both widths (the 32-bit program,
 // m11_wow64_kernelbase_questions.c, includes this file).
 #include "edges.h"
 
+#include <processsnapshot.h>
 #include <psapi.h>
 
 #define me GetCurrentProcess()
@@ -233,8 +234,123 @@ static void q_waits(void) {
     SAY("WaitOnAddress(same)", WaitOnAddress(&word, &word, 4, 1));
 }
 
+// ------------------------------------------------------------ after the lead's review
+
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static DWORD WINAPI deletes_no_fiber(void *p) {
+    (void)p;
+    DWORD code = 0;
+    FAULT_CODE(code, DeleteFiber(NULL));
+    return code ? code : 77;
+}
+static void no_place(const char *what, DWORD n, DWORD code) {
+    printf("Q-places: %s: %s%lu, exception 0x%lX\n", what, n > 1000 ? "about " : "", n > 1000 ? 1000 : n, code);
+}
+// NULL for a buffer that is said to have `size` characters.
+static void places(DWORD size) {
+    DWORD code = 0, n = 0;
+    WCHAR me_w[MAX_PATH];
+    GetModuleFileNameW(NULL, me_w, MAX_PATH);
+    SetDllDirectoryW(L"C:\\Windows");
+    SetEnvironmentVariableW(L"m11-q", L"a value");
+    printf("Q-places: said to have %lu characters\n", size);
+#define PLACE(f, call) do { n = 0; code = 0; FAULT_CODE(code, n = (call)); no_place(f, n, code); } while (0)
+    PLACE("GetTempPathW", !!GetTempPathW(size, NULL));
+    PLACE("GetTempPathA", !!GetTempPathA(size, NULL));
+    PLACE("GetSystemDirectoryW", GetSystemDirectoryW(NULL, size));
+    PLACE("GetSystemDirectoryA", GetSystemDirectoryA(NULL, size));
+    PLACE("GetWindowsDirectoryW", GetWindowsDirectoryW(NULL, size));
+    PLACE("GetCurrentDirectoryW", !!GetCurrentDirectoryW(size, NULL));
+    PLACE("GetCurrentDirectoryA", !!GetCurrentDirectoryA(size, NULL));
+    PLACE("GetFullPathNameW", GetFullPathNameW(L"C:\\Windows\\x", size, NULL, NULL));
+    PLACE("GetFullPathNameA", GetFullPathNameA("C:\\Windows\\x", size, NULL, NULL));
+    PLACE("GetLongPathNameW", GetLongPathNameW(L"C:\\Windows\\System32", NULL, size));
+    PLACE("GetShortPathNameW", !!GetShortPathNameW(L"C:\\Windows\\System32", NULL, size));
+    PLACE("SearchPathW", SearchPathW(NULL, L"kernel32.dll", NULL, size, NULL, NULL));
+    PLACE("SearchPathA", SearchPathA(NULL, "kernel32.dll", NULL, size, NULL, NULL));
+    PLACE("GetModuleFileNameW", !!GetModuleFileNameW(NULL, NULL, size));
+    PLACE("GetModuleFileNameA", !!GetModuleFileNameA(NULL, NULL, size));
+    PLACE("GetEnvironmentVariableW", GetEnvironmentVariableW(L"m11-q", NULL, size));
+    PLACE("GetEnvironmentVariableA", GetEnvironmentVariableA("m11-q", NULL, size));
+    PLACE("ExpandEnvironmentStringsW", ExpandEnvironmentStringsW(L"%m11-q%", NULL, size));
+    PLACE("ExpandEnvironmentStringsA", ExpandEnvironmentStringsA("%m11-q%", NULL, size) != 0);
+    PLACE("GetDllDirectoryA", GetDllDirectoryA(size, NULL));
+    PLACE("GetProcessImageFileNameW", !!GetProcessImageFileNameW(me, NULL, size));
+    PLACE("GetMappedFileNameW", !!GetMappedFileNameW(me, GetModuleHandleW(NULL), NULL, size));
+    HANDLE f = CreateFileW(me_w, GENERIC_READ, 7, NULL, OPEN_EXISTING, 0, NULL);
+    PLACE("GetFinalPathNameByHandleW", !!GetFinalPathNameByHandleW(f, NULL, size, 0));
+    CloseHandle(f);
+    PLACE("GetVolumePathNameW", GetVolumePathNameW(L"C:\\Windows", NULL, size));
+    PLACE("GetVolumeNameForVolumeMountPointW", GetVolumeNameForVolumeMountPointW(L"C:\\", NULL, size));
+    PLACE("QueryDosDeviceW", !!QueryDosDeviceW(L"C:", NULL, size));
+    PLACE("GetComputerNameExW", (n = size, GetComputerNameExW(ComputerNameNetBIOS, NULL, &n)));
+    SetDllDirectoryW(NULL);
+}
+static int temp_files(void) {
+    WIN32_FIND_DATAW d;
+    int n = 0;
+    HANDLE h = FindFirstFileW(L"zzq*.tmp", &d);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+        n++, DeleteFileW(d.cFileName);
+    while (FindNextFileW(h, &d));
+    FindClose(h);
+    return n;
+}
+static void q_places(void) {
+    places(2);
+    places(300);
+    DWORD code = 0;
+    UINT unique = 0;
+    FAULT_CODE(code, unique = GetTempFileNameW(L".", L"zzq", 0, NULL));
+    printf("Q-places: GetTempFileNameW: %s, exception 0x%lX, %d files are left\n", unique ? "a number" : "0", code, temp_files());
+    SAY("FindFirstStreamW(no place)", FindFirstStreamW(L"C:\\Windows\\win.ini", FindStreamInfoStandard, NULL, 0) != INVALID_HANDLE_VALUE);
+    HPSS s = NULL;
+    SAY_NUMBER("PssCaptureSnapshot(no place)", PssCaptureSnapshot(me, PSS_CAPTURE_NONE, 0, NULL));
+    SAY_NUMBER("PssCaptureSnapshot(no process, no place)", PssCaptureSnapshot(NULL, PSS_CAPTURE_NONE, 0, NULL));
+    SAY_NUMBER("PssCaptureSnapshot(no process)", PssCaptureSnapshot(NULL, PSS_CAPTURE_NONE, 0, &s));
+    SAY("WaitForDebugEvent(no place)", WaitForDebugEvent(NULL, 0));
+}
+static void q_review(void) {
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, 16), f = GlobalAlloc(GMEM_FIXED, 16);
+    void *at = GlobalLock(h);
+    printf("Q-review: GlobalLock: %u locks\n", GlobalFlags(h) & GMEM_LOCKCOUNT);
+    void *wired = GlobalWire(h);
+    printf("Q-review: GlobalWire: %s address, %u locks\n", wired == at ? "the same" : wired ? "another" : "no", GlobalFlags(h) & GMEM_LOCKCOUNT);
+    SAY("Q-review: GlobalUnWire", GlobalUnWire(h));
+    printf("Q-review: then %u locks\n", GlobalFlags(h) & GMEM_LOCKCOUNT);
+    SAY("Q-review: GlobalUnWire again", GlobalUnWire(h));
+    SAY("Q-review: GlobalUnWire once more", GlobalUnWire(h));
+    GlobalFix(h);
+    printf("Q-review: GlobalFix: %u locks\n", GlobalFlags(h) & GMEM_LOCKCOUNT);
+    GlobalUnfix(h);
+    printf("Q-review: GlobalUnfix: %u locks\n", GlobalFlags(h) & GMEM_LOCKCOUNT);
+    LocalCompact(0);
+    printf("Q-review: GlobalWire of fixed memory: %s\n", GlobalWire(f) == (void *)f ? "its address" : "another");
+    SAY("Q-review: GlobalUnWire of fixed memory", GlobalUnWire(f));
+    SAY("Q-review: GlobalWire of NULL", GlobalWire(NULL));
+    GlobalFree(h);
+    SAY("Q-review: GlobalWire of freed memory", GlobalWire(h));
+    DWORD end = 1;
+    HANDLE t = run(deletes_no_fiber, NULL);
+    WaitForSingleObject(t, 5000);
+    GetExitCodeThread(t, &end);
+    printf("Q-review: DeleteFiber(NULL) in a thread that is no fiber: the thread ends with 0x%lX\n", end);
+    static const WCHAR *const dots[] = {L".", L"..", L". .", L" .", L"no-such.", L"version", L"version.", L"version ", L"version. "};
+    for (int i = 0; i < 9; i++) {
+        SetLastError(0);
+        HMODULE m = LoadLibraryW(dots[i]);
+        printf("Q-review: LoadLibraryW(\"%ls\"): %s, error %lu\n", dots[i], m ? "loaded" : "not loaded", GetLastError());
+        SetLastError(0);
+        m = LoadLibraryExW(dots[i], NULL, LOAD_LIBRARY_AS_DATAFILE);
+        printf("Q-review: the same as data: %s, error %lu\n", m ? "loaded" : "not loaded", GetLastError());
+    }
+    printf("Q-review: GetCurrentFiber of such a thread is %s\n", !GetCurrentFiber() ? "NULL" : (ULONG_PTR)GetCurrentFiber() < 0x10000 ? "a small number" : "an address");
+}
+
 static const struct part parts[] = {
     {"Q-names", q_names, ASKED}, {"Q-class", q_class, ASKED},     {"Q-start", q_start, ASKED}, {"Q-child", child, INNER},
-    {"Q-modules", q_modules, ASKED}, {"Q-pool", q_pool, ASKED}, {"Q-waits", q_waits, ASKED},
+    {"Q-modules", q_modules, ASKED}, {"Q-pool", q_pool, ASKED}, {"Q-waits", q_waits, ASKED}, {"Q-places", q_places, ASKED}, {"Q-review", q_review, ASKED},
 };
 EDGES("m11_kernelbase_questions", parts)

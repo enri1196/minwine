@@ -13,6 +13,7 @@
 //   check K-grow      a value that grows while RegGetValueA reads it
 //   check K-self      a tree that is copied below itself
 //   check K-answers   what the functions say of odd arguments
+//   check K-more      sizes and copies that the first run left open
 // minwine's own:
 //   check K-override  a predefined key that is replaced while it is used
 //   check K-count     a list of values that is said to be longer than memory
@@ -520,9 +521,109 @@ static void l_registry(void) {
     gone();
 }
 
+// What run B29 left open.
+static void k_more(void) {
+    HKEY a, b, k;
+    char bytes_[40], what[100];
+    WCHAR w[40];
+    DWORD n, t;
+    fresh_with(0);
+    RegSetValueExW(key, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+    RegSetValueExW(key, L"open", 0, REG_SZ, (BYTE *)L"textX", 8);
+    RegSetValueExW(key, L"multi", 0, REG_MULTI_SZ, (BYTE *)L"a\0b\0", 10);
+    RegSetValueExW(key, L"multi1", 0, REG_MULTI_SZ, (BYTE *)L"a\0b\0", 8);
+    RegSetValueExW(key, L"multi0", 0, REG_MULTI_SZ, (BYTE *)L"a\0bX", 6);
+    RegSetValueExW(key, L"e", 0, REG_EXPAND_SZ, (BYTE *)L"%no-such%x", 22);
+    RegSetValueExW(key, L"empty", 0, REG_SZ, (BYTE *)L"", 0);
+    RegSetValueExW(key, L"one", 0, REG_SZ, (BYTE *)L"x", 1);
+    static const char *const names[] = {"v", "open", "multi", "multi1", "multi0", "e", "empty", "one"};
+    for (int i = 0; i < 8; i++) {
+        WCHAR name[10];
+        mbstowcs(name, names[i], 10);
+        n = 99, t = 9;
+        LSTATUS r = RegQueryValueExW(key, name, NULL, &t, NULL, &n);
+        printf("K-more: %s: %ld, type %lu, size %lu\n", names[i], r, t, n);
+        for (int room = -1; room < 14; room++) {
+            memset(bytes_, '-', sizeof bytes_), n = room, t = 9;
+            r = RegGetValueA(key, NULL, names[i], RRF_RT_ANY, &t, room < 0 ? NULL : bytes_, &n);
+            sprintf(what, "K-more: RegGetValueA(%s, %d), type %lu", names[i], room, t);
+            bytes(what, r, n, bytes_);
+            memset(w, '-', sizeof w), n = room, t = 9;
+            r = RegGetValueW(key, NULL, name, RRF_RT_ANY, &t, room < 0 ? NULL : w, &n);
+            sprintf(what, "K-more: RegGetValueW(%s, %d), type %lu", names[i], room, t);
+            bytes(what, r, n, (char *)w);
+            memset(bytes_, '-', sizeof bytes_), n = room, t = 9;
+            r = RegQueryValueExA(key, names[i], NULL, &t, room < 0 ? NULL : (BYTE *)bytes_, &n);
+            sprintf(what, "K-more: RegQueryValueExA(%s, %d), type %lu", names[i], room, t);
+            bytes(what, r, n, bytes_);
+        }
+    }
+    // A text said to be shorter than it is, or whose next character is none.
+    BYTE *page = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
+    VirtualAlloc(page, 4096, MEM_COMMIT, PAGE_READWRITE);
+    memcpy(page + 4096 - 8, L"text", 8);
+#define SIZE_OF(what, call) do { SAY_KEY(what, call); n = 0; RegQueryValueExW(key, L"s", NULL, NULL, NULL, &n); printf("K-more: its size is %lu\n", n); } while (0)
+    SIZE_OF("K-more: RegSetValueExW(\"text\", 8)", RegSetValueExW(key, L"s", 0, REG_SZ, (BYTE *)L"text", 8));
+    SIZE_OF("K-more: RegSetValueExW(\"text\", 7)", RegSetValueExW(key, L"s", 0, REG_SZ, (BYTE *)L"text", 7));
+    SIZE_OF("K-more: RegSetValueExW(\"textX\", 8)", RegSetValueExW(key, L"s", 0, REG_SZ, (BYTE *)L"textX", 8));
+    SIZE_OF("K-more: RegSetValueExW(at the end of a page, 8)", RegSetValueExW(key, L"s", 0, REG_SZ, page + 4096 - 8, 8));
+    SIZE_OF("K-more: RegSetValueExW(expand, 8)", RegSetValueExW(key, L"s", 0, REG_EXPAND_SZ, (BYTE *)L"text", 8));
+    SIZE_OF("K-more: RegSetValueExW(multi, 8)", RegSetValueExW(key, L"s", 0, REG_MULTI_SZ, (BYTE *)L"text\0", 8));
+    SIZE_OF("K-more: RegSetValueExW(link, 8)", RegSetValueExW(key, L"s", 0, REG_LINK, (BYTE *)L"text", 8));
+    SIZE_OF("K-more: RegSetValueExW(\"text\", 0)", RegSetValueExW(key, L"s", 0, REG_SZ, (BYTE *)L"", 0));
+    SIZE_OF("K-more: RegSetValueExW(NULL, 0)", RegSetValueExW(key, L"s", 0, REG_SZ, NULL, 0));
+    SIZE_OF("K-more: RegSetKeyValueW(\"text\", 8)", RegSetKeyValueW(key, NULL, L"s", REG_SZ, L"text", 8));
+    SIZE_OF("K-more: RegSetValueExA(\"text\", 4)", RegSetValueExA(key, "s", 0, REG_SZ, (BYTE *)"text", 4));
+    SIZE_OF("K-more: RegSetValueExA(\"textX\", 4)", RegSetValueExA(key, "s", 0, REG_SZ, (BYTE *)"textX", 4));
+    SIZE_OF("K-more: RegSetValueExA(\"text\", 3)", RegSetValueExA(key, "s", 0, REG_SZ, (BYTE *)"text", 3));
+    SIZE_OF("K-more: RegSetValueExA(multi, 4)", RegSetValueExA(key, "s", 0, REG_MULTI_SZ, (BYTE *)"text\0", 4));
+    SIZE_OF("K-more: RegSetValueExA(\"\", 0)", RegSetValueExA(key, "s", 0, REG_SZ, (BYTE *)"", 0));
+    SIZE_OF("K-more: RegSetKeyValueA(\"text\", 4)", RegSetKeyValueA(key, NULL, "s", REG_SZ, "text", 4));
+    SIZE_OF("K-more: RegSetKeyValueA(\"textX\", 4)", RegSetKeyValueA(key, NULL, "s", REG_SZ, "textX", 4));
+    // Copies of a tree into itself and near it.
+    RegDeleteTreeW(key, NULL);
+    RegCreateKeyExW(key, L"a", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &a, NULL);
+    RegCreateKeyExW(key, L"a\\c", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL);
+    RegCreateKeyExW(key, L"ab", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &b, NULL);
+    RegSetValueExW(a, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+    SAY_KEY("K-more: RegCopyTreeW(onto itself)", RegCopyTreeW(a, NULL, a));
+    SAY_KEY("K-more: RegCopyTreeW(below itself)", RegCopyTreeW(a, NULL, k));
+    printf("K-more: the value is %s\n", RegQueryValueExW(k, L"v", NULL, NULL, NULL, NULL) ? "not copied" : "copied");
+    SAY_KEY("K-more: RegCopyTreeW(above itself)", RegCopyTreeW(k, NULL, a));
+    SAY_KEY("K-more: RegCopyTreeW(beside itself)", RegCopyTreeW(a, NULL, b));
+    SAY_KEY("K-more: RegCopyTreeW(a subkey, to its parent)", RegCopyTreeW(key, L"a", key));
+    SAY_KEY("K-more: RegCopyTreeW(a subkey, onto itself)", RegCopyTreeW(key, L"a", a));
+    RegCloseKey(a), RegCloseKey(b), RegCloseKey(k);
+    // Places that are none.
+    SAY_KEY("K-more: RegOpenKeyExA(nowhere)", RegOpenKeyExA(HKEY_CURRENT_USER, "Software", 0, KEY_READ, (HKEY *)nowhere));
+    SAY_KEY("K-more: RegOpenKeyExA(no place)", RegOpenKeyExA(HKEY_CURRENT_USER, "Software", 0, KEY_READ, NULL));
+    SAY_KEY("K-more: RegCreateKeyExA(no place)", RegCreateKeyExA(key, "x", 0, NULL, 0, KEY_READ, NULL, NULL, NULL));
+    k = (HKEY)5;
+    SAY_KEY("K-more: RegCreateKeyExW(\"\\x\")", RegCreateKeyExW(key, L"\\x", 0, NULL, 0, KEY_READ, NULL, &k, NULL));
+    printf("K-more: the key is then %s\n", !k ? "NULL" : k == (HKEY)5 ? "as it was" : "another");
+    VALENTA list[2] = {{.ve_valuename = (char *)"v"}, {.ve_valuename = (char *)"d"}};
+    DWORD d = 5;
+    RegSetValueExW(key, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+    RegSetValueExW(key, L"d", 0, REG_DWORD, (BYTE *)&d, 4);
+    for (int room = 0; room < 14; room++) {
+        memset(bytes_, '-', sizeof bytes_), n = room;
+        list[0].ve_valuelen = list[1].ve_valuelen = 99;
+        LSTATUS r = RegQueryMultipleValuesA(key, list, 2, bytes_, &n);
+        sprintf(what, "K-more: RegQueryMultipleValuesA(%d), %lu and %lu", room, list[0].ve_valuelen, list[1].ve_valuelen);
+        bytes(what, r, n, bytes_);
+    }
+    n = 40;
+    SAY_KEY("K-more: RegQueryMultipleValuesA(no buffer)", RegQueryMultipleValuesA(key, list, 2, NULL, &n));
+    SAY_KEY("K-more: RegQueryMultipleValuesA(no size)", RegQueryMultipleValuesA(key, list, 2, bytes_, NULL));
+    SAY_KEY("K-more: RegQueryMultipleValuesA(count 0x7FFFFFFF)", RegQueryMultipleValuesA(key, list, 0x7FFFFFFF, bytes_, &n));
+    n = 40, list[1].ve_valuename = (char *)"none";
+    SAY_KEY("K-more: RegQueryMultipleValuesA(one missing)", RegQueryMultipleValuesA(key, list, 2, bytes_, &n));
+    gone();
+}
+
 static const struct part parts[] = {
     {"K-names", k_names, ASKED},       {"K-utf8", k_utf8, ASKED},       {"K-utf8-child", k_utf8_child, INNER},
-    {"K-grow", k_grow, ASKED},         {"K-self", k_self, ASKED},       {"K-answers", k_answers, ASKED},
+    {"K-grow", k_grow, ASKED},         {"K-self", k_self, ASKED},       {"K-answers", k_answers, ASKED},   {"K-more", k_more, ASKED},
     {"K-override", k_override, OWN},   {"K-count", k_count, OWN},       {"L-registry", l_registry, OWN},
 };
 EDGES("m11_kernelbase_registry", parts)
