@@ -12,33 +12,27 @@
 //! `LoadLibraryEx` data-file flags are Task 46's, D445). Its satellites are
 //! therefore not searched: an LN file's MUI strings are not found.
 
+use nt_types::NtStatus;
+use nt_types::abi::FileMuiInfo;
+use nt_types::section::sec;
 use rtl::mui::{self, Config, InfoFile, Write};
 use shell::indirect::{self, Indirect};
 
-use crate::base::{self, err};
-use crate::file_version::{read_whole, resource_file};
-use crate::imports;
-use crate::imports::HeapBlock;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u16, write_u32};
-use nt_types::abi::FileMuiInfo;
-use nt_types::{Ptr, SPtr};
+use pe_core::resource_file;
 
-const NO_MORE_FILES: u32 = 18;
-const INVALID_DATA: u32 = 13;
-const NOT_FOUND: u32 = 1168;
-
-/// A NUL-terminated guest string's units, copied into `buf` (`None` when
-/// longer).
-fn units(s: u64, buf: &mut [u16]) -> Option<usize> {
-    for (i, slot) in buf.iter_mut().enumerate() {
-        let u = GuestPtr::<u16>::new(s).add(i).read();
-        if u == 0 {
-            return Some(i);
-        }
-        *slot = u;
-    }
-    None
-}
+use crate::answer::*;
+use crate::datafile::View;
+use crate::env;
+use crate::file;
+use crate::file_version::read_whole;
+use crate::handle::HKey;
+use crate::nt::imports as ntdll;
+use crate::ptr::GuestPtr;
+use crate::registry;
+use crate::resource::string_of;
+use crate::search;
+use crate::text::*;
+use crate::touch;
 
 /// The `RT_MUI` configuration of the file whose bytes are `file`.
 fn config_of(file: &[u8]) -> Option<Config<'_>> {
@@ -55,27 +49,20 @@ fn config_of(file: &[u8]) -> Option<Config<'_>> {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileMUIPath(
     flags: u32,
-    path: Ptr,
-    lang: Ptr,
-    lcch: Ptr,
-    out: Ptr,
-    pcch: Ptr,
-    en: Ptr,
+    path: GuestPtr<u16>,
+    language: GuestPtr<u16>,
+    language_size: GuestPtr<u32>,
+    out: GuestPtr<u16>,
+    size: GuestPtr<u32>,
+    enumerator: GuestPtr<u64>,
 ) -> u32 {
-    let path = nt_types::wide(path);
-    let lang = nt_types::wide(lang);
-    let lcch = nt_types::wide(lcch);
-    let out = nt_types::wide(out);
-    let pcch = nt_types::wide(pcch);
-    let en = nt_types::wide(en);
-    match imports::RtlGetFileMUIPath(flags, path, lang, lcch, out, pcch, en) {
-        0 => {
-            base::set_error(err::SUCCESS);
-            1
-        }
-        0x8000_0006 => base::fail(NO_MORE_FILES),
-        s => base::fail(imports::RtlNtStatusToDosError(s)),
-    }
+    let status = ntdll::RtlGetFileMUIPath(flags, path, language, language_size, out, size, enumerator);
+    set_last(match status {
+        NtStatus::SUCCESS => Win32::SUCCESS,
+        NtStatus::NO_MORE_FILES => NO_MORE_FILES,
+        status => of_status(status),
+    });
+    (status == NtStatus::SUCCESS).into()
 }
 
 /// `BOOL GetFileMUIInfo(DWORD dwFlags, PCWSTR pcwszFilePath, PFILEMUIINFO
@@ -84,161 +71,105 @@ pub extern "system" fn GetFileMUIPath(
 /// that cannot be read gives its error (2 for a missing one) and a size of
 /// 0; one that is not PE counts as a file without resources.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileMUIInfo(flags: u32, path: Ptr, info: Ptr, pcb: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let info = nt_types::wide(info);
-    let pcb = nt_types::wide(pcb);
-    if pcb == 0 || path == 0 {
-        return base::fail(err::INVALID_PARAMETER);
-    }
-    let Some(file) = read_whole(path, 0) else {
-        let e = ptr::last_error();
-        write_u32(pcb, 0);
-        return base::fail(e);
-    };
-    let bytes = &file[..];
-    let what = match config_of(bytes) {
-        Some(c) => InfoFile::Mui(c),
-        None => InfoFile::Plain { resources: resource_file::has_resources(bytes).unwrap_or(false) },
-    };
-    let cap = if info == 0 { 0 } else { read_u32(pcb) };
-    let r = mui::file_info(what, flags, info != 0, cap);
-    // Each write at its `FILEMUIINFO` field's offset, or in the buffer
-    // from `abBuffer` on (rtl computes both from `FileMuiInfo`).
-    let out = GuestPtr::<FileMuiInfo>::new(info).cast::<u8>();
-    for w in r.writes() {
-        match w {
-            Write::U32(at, v) => out.add(at as usize).cast::<u32>().write(v),
-            Write::Bytes(at, d) => ptr::write_bytes(out.add(at as usize), d),
+pub extern "system" fn GetFileMUIInfo(
+    flags: u32,
+    path: GuestPtr<u16>,
+    info: GuestPtr<FileMuiInfo>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    let answer = || {
+        let (size, path) = (given(size)?, given(path)?);
+        touch_out(size);
+        let room = room_at(info.cast::<u8>(), size.read());
+        touch_room(room);
+        let file = read_whole(Text::new(path)?).inspect_err(|_| size.write(0))?;
+        let what = match config_of(&file) {
+            Some(config) => InfoFile::Mui(config),
+            None => InfoFile::Plain { resources: resource_file::has_resources(&file).unwrap_or(false) },
+        };
+        let answer = mui::file_info(what, flags, !info.is_null(), room.len() as u32);
+        // Each write at its `FILEMUIINFO` field's offset, or in the buffer
+        // from `abBuffer` on (rtl computes both from `FileMuiInfo`).
+        for write in answer.writes() {
+            match write {
+                Write::U32(at, value) => put(room.ptr().add(at as usize), &value.to_le_bytes()),
+                Write::Bytes(at, bytes) => put(room.ptr().add(at as usize), bytes),
+            }
         }
-    }
-    write_u32(pcb, r.size);
-    match r.result {
-        Ok(()) => {
-            base::set_error(err::SUCCESS);
-            1
-        }
-        Err(e) => base::fail(e),
-    }
+        size.write(answer.size);
+        answer.result.map_err(Win32)
+    };
+    let answer = answer();
+    set_last(answer.err().unwrap_or(Win32::SUCCESS));
+    answer.is_ok().into()
 }
 
 // ------------------------------------------------------------ indirect strings
 
-const SEC_IMAGE: u32 = 0x0100_0000;
-const PAGE_READONLY: u32 = 0x2;
-const SECTION_MAP_READ: u32 = 0x4;
-const SECTION_QUERY: u32 = 0x1;
-
-/// An image mapped for its resources, unmapped on drop.
-struct ImageView(u64);
-
-impl ImageView {
-    /// Map the file at the NUL-terminated `path` as an image section,
-    /// read-only; the Win32 error on failure.
-    fn map(path: u64) -> Result<ImageView, u32> {
-        let file = match base::open_dos(path, nt_types::file::access::FILE_GENERIC_READ, 0) {
-            Ok(h) => h,
-            Err(s) => return Err(rtl::error::dos_error(s)),
-        };
-        let mut section = 0u64;
-        let s = imports::NtCreateSection(
-            addr_of(&mut section),
-            SECTION_QUERY | SECTION_MAP_READ,
-            0,
-            0,
-            PAGE_READONLY,
-            SEC_IMAGE,
-            file,
-        );
-        base::close(file);
-        if s != 0 {
-            return Err(rtl::error::dos_error(s));
-        }
-        let (mut view, mut size) = (0u64, 0u64);
-        let s = imports::NtMapViewOfSection(
-            section,
-            base::CURRENT_PROCESS,
-            addr_of(&mut view),
-            0,
-            0,
-            0,
-            addr_of(&mut size),
-            2,
-            0,
-            PAGE_READONLY,
-        );
-        base::close(section);
-        // An image mapped away from its base is still read by RVA.
-        if s != 0 && s != 0x4000_0003 {
-            return Err(rtl::error::dos_error(s));
-        }
-        Ok(ImageView(view))
+/// The string `id`, in the neutral order, of the file that an indirect reference names:
+/// `file`, its environment variables expanded; under `directory` when that is given and
+/// `file` is relative, or found as a module is when `searched`.
+fn indirect_string(file: &[u16], id: u32, directory: Option<&Text>, searched: bool) -> R<Units> {
+    let (backslash, colon) = (u16::from(b'\\'), u16::from(b':'));
+    if file.is_empty() {
+        return Err(Win32::FILE_NOT_FOUND);
     }
+    let mut name = with_room(0)?;
+    if let Some(directory) = directory
+        && file[0] != backslash
+        && file.get(1) != Some(&colon)
+    {
+        name = units_with(directory.units(), 1 + file.len())?;
+        if name.last().is_some_and(|&last| last != backslash) {
+            name.push(backslash);
+        }
+    }
+    name.try_reserve(file.len()).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+    name.extend_from_slice(file);
+    let mut path = env::expanded(&name)?;
+    if searched && !path.units().iter().any(|&c| c == backslash || c == colon) {
+        match search::standard(path.units()) {
+            Ok(found) => path = found,
+            Err(Win32::FILE_NOT_FOUND) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    // An image away from its base is still read by RVA; no code of it runs.
+    let view = View::new(&file::open_to_read(path.ptr())?, sec::IMAGE)?;
+    copy_in(string_of(view.module(), id)?, 1)
 }
 
-impl Drop for ImageView {
-    fn drop(&mut self) {
-        imports::NtUnmapViewOfSection(base::CURRENT_PROCESS, self.0);
-    }
+/// `string` and a NUL to `out`, which has room for them.
+fn put_ended(string: &[u16], out: GuestPtr<u16>) {
+    put(out, string);
+    out.add(string.len()).write(0);
 }
 
-/// The string of an indirect reference: the file (`units[file]`, its
-/// environment variables expanded; with `dir` prepended when relative, or
-/// with `search` looked up as a module), string `id` in the neutral
-/// order. `f` gets its units and count; the error is a Win32 one.
-fn load_indirect<R>(
-    text: &[u16],
-    file: (usize, usize),
-    id: u32,
-    dir: u64,
-    search: bool,
-    f: impl FnOnce(u64, u32) -> R,
-) -> Result<R, u32> {
-    if file.0 >= file.1 {
-        return Err(err::FILE_NOT_FOUND);
-    }
-    let mut raw = [0u16; 1024];
-    let mut n = 0;
-    if dir != 0 && !(file.1 - file.0 >= 2 && text[file.0 + 1] == u16::from(b':') || text[file.0] == u16::from(b'\\')) {
-        n = units(dir, &mut raw[..900]).ok_or(err::FILENAME_EXCED_RANGE)?;
-        if n > 0 && raw[n - 1] != u16::from(b'\\') {
-            raw[n] = u16::from(b'\\');
-            n += 1;
+const E_FAIL: HResult = HResult(0x8000_4005);
+
+fn load_indirect(source: &Text, out: GuestPtr<u16>, size: usize) -> Result<(), HResult> {
+    let text = source.units();
+    let string = match indirect::parse(text) {
+        Indirect::Literal => {
+            put_ended(&text[..text.len().min(size - 1)], out);
+            return Ok(());
         }
-    }
-    let part = &text[file.0..file.1];
-    if n + part.len() >= raw.len() {
-        return Err(err::FILENAME_EXCED_RANGE);
-    }
-    raw[n..n + part.len()].copy_from_slice(part);
-    raw[n + part.len()] = 0;
-    let mut path = [0u16; 1024];
-    let k = crate::env::ExpandEnvironmentStringsW(
-        nt_types::narrow(addr_of(&mut raw[0])),
-        nt_types::narrow(addr_of(&mut path[0])),
-        path.len() as u32,
-    );
-    if k == 0 || k as usize > path.len() {
-        return Err(err::FILENAME_EXCED_RANGE);
-    }
-    let mut found = [0u16; 1024];
-    let relative = !path.iter().take_while(|&&u| u != 0).any(|&u| u == u16::from(b'\\') || u == u16::from(b':'));
-    let at = if search && relative {
-        let m = crate::fileops::SearchPathW(
-            0,
-            nt_types::narrow(addr_of(&mut path[0])),
-            0,
-            found.len() as u32,
-            nt_types::narrow(addr_of(&mut found[0])),
-            0,
-        );
-        if m == 0 || m as usize >= found.len() { addr_of(&mut path[0]) } else { addr_of(&mut found[0]) }
-    } else {
-        addr_of(&mut path[0])
+        Indirect::Package => return Err(Win32::NOT_FOUND.into()),
+        Indirect::Resource { file, id, .. } if id < 0 => {
+            indirect_string(&text[file.0..file.1], id.unsigned_abs(), None, true)
+        }
+        Indirect::Resource { .. } | Indirect::Malformed => Err(Win32::INVALID_DATA),
     };
-    let view = ImageView::map(at)?;
-    let Some((s, len)) = crate::resource::string_of(view.0, id, 0) else { return Err(ptr::last_error()) };
-    Ok(f(s, len))
+    match string {
+        Ok(string) if !string.is_empty() && string.len() < size => {
+            put_ended(&string, out);
+            Ok(())
+        }
+        _ => {
+            out.write(0);
+            Err(E_FAIL)
+        }
+    }
 }
 
 /// `HRESULT SHLoadIndirectString(PCWSTR pszSource, PWSTR pszOutBuf, UINT
@@ -251,54 +182,74 @@ fn load_indirect<R>(
 /// Every `E_FAIL` empties the buffer, except for a buffer of 0 units, which
 /// is not written (`cch0`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHLoadIndirectString(src: Ptr, out: Ptr, cch: u32, _reserved: Ptr) -> u32 {
-    let src = nt_types::wide(src);
-    let out = nt_types::wide(out);
-    const S_OK: u32 = 0;
-    const E_FAIL: u32 = 0x8000_4005;
-    const E_NOT_FOUND: u32 = 0x8007_0490;
-    if out == 0 || cch == 0 || src == 0 {
+pub extern "system" fn SHLoadIndirectString(
+    source: GuestPtr<u16>,
+    out: GuestPtr<u16>,
+    size: u32,
+    _reserved: GuestPtr<u8>,
+) -> HResult {
+    if source.is_null() {
+        return Win32::INVALID_PARAMETER.into();
+    }
+    if out.is_null() || size == 0 {
         return E_FAIL;
     }
-    let Some(mut text) = base::zeros::<u16>(4096) else { return 0x8007_000E };
-    let Some(n) = units(src, &mut text) else {
-        write_u16(out, 0);
-        return E_FAIL;
-    };
-    let t = &text[..n];
-    let fail = || {
-        write_u16(out, 0);
-        E_FAIL
-    };
-    match indirect::parse(t) {
-        Indirect::Literal => {
-            let k = n.min(cch as usize - 1);
-            for (i, &u) in t[..k].iter().enumerate() {
-                GuestPtr::<u16>::new(out).add(i).write(u);
-            }
-            GuestPtr::<u16>::new(out).add(k).write(0);
-            S_OK
-        }
-        Indirect::Package => E_NOT_FOUND,
-        Indirect::Malformed => fail(),
-        Indirect::Resource { id, .. } if id >= 0 => fail(),
-        Indirect::Resource { file, id, .. } => {
-            let r = load_indirect(t, file, id.unsigned_abs(), 0, true, |s, len| {
-                if len == 0 || len >= cch {
-                    return false;
-                }
-                ptr::copy(out, s, 2 * u64::from(len));
-                GuestPtr::<u16>::new(out).add(len as usize).write(0);
-                true
-            });
-            if r == Ok(true) { S_OK } else { fail() }
-        }
-    }
+    touch!(source);
+    touch_out(out);
+    let loaded = Text::new(source).map_err(HResult::from).and_then(|text| load_indirect(&text, out, size as usize));
+    loaded.err().unwrap_or(HResult::OK)
 }
 
 const REG_SZ: u32 = 1;
 const REG_EXPAND_SZ: u32 = 2;
 const REG_MUI_STRING_TRUNCATE: u32 = 1;
+
+/// The text of `key`'s value `name`, up to its first NUL, its variables expanded.
+fn value_of(key: HKey, name: &Option<Text>) -> R<Text> {
+    let value = registry::value_of(key, name.as_ref().map_or(&[], Text::units))?;
+    if value.kind != REG_SZ && value.kind != REG_EXPAND_SZ {
+        return Err(Win32::INVALID_DATA);
+    }
+    env::expanded(value.text())
+}
+
+/// What `RegLoadMUIString` is asked for beside the value.
+struct Room {
+    out: GuestPtr<u16>,
+    bytes: u32,
+    needed: GuestPtr<u32>,
+    truncate: bool,
+}
+
+fn load_registry(key: HKey, name: GuestPtr<u16>, directory: GuestPtr<u16>, room: &Room) -> R<()> {
+    touch!(name, directory);
+    touch_room(room_at(room.out, room.bytes));
+    touch_out(room.needed);
+    let (name, directory) = (Text::optional(name)?, Text::optional(directory)?);
+    let text = value_of(key, &name)?;
+    let text = text.units();
+    let (file, id) = match indirect::parse(text) {
+        Indirect::Resource { file, id, .. } if id < 0 => (&text[file.0..file.1], id.unsigned_abs()),
+        Indirect::Package => return Err(Win32::NOT_FOUND),
+        // "@,-1": a reference whose file is empty, not found.
+        Indirect::Malformed if text.len() > 2 && text[1] == u16::from(b',') => return Err(Win32::FILE_NOT_FOUND),
+        _ => return Err(Win32::INVALID_DATA),
+    };
+    let string = indirect_string(file, id, directory.as_ref(), false)?;
+    if string.is_empty() {
+        return Err(Win32::NOT_FOUND);
+    }
+    let size = 2 * (string.len() as u32 + 1);
+    let fits = room.bytes >= size;
+    if fits || room.truncate && room.bytes >= 2 {
+        let most = room.bytes as usize / 2 - 1;
+        put_ended(&string[..string.len().min(most)], room.out);
+    }
+    if !room.needed.is_null() {
+        room.needed.write(size);
+    }
+    if fits || room.truncate && room.bytes >= 2 { Ok(()) } else { Err(Win32::MORE_DATA) }
+}
 
 /// `LSTATUS RegLoadMUIStringW(HKEY hKey, LPCWSTR pszValue, LPWSTR
 /// pszOutBuf, DWORD cbOutBuf, LPDWORD pcbData, DWORD Flags, LPCWSTR
@@ -315,113 +266,37 @@ const REG_MUI_STRING_TRUNCATE: u32 = 1;
 /// string to it.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegLoadMUIStringW(
-    key: SPtr,
-    value: Ptr,
-    out: Ptr,
-    cb: u32,
-    pcb: Ptr,
+    key: HKey,
+    value: GuestPtr<u16>,
+    out: GuestPtr<u16>,
+    bytes: u32,
+    needed: GuestPtr<u32>,
     flags: u32,
-    dir: Ptr,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let value = nt_types::wide(value);
-    let out = nt_types::wide(out);
-    let pcb = nt_types::wide(pcb);
-    let dir = nt_types::wide(dir);
+    directory: GuestPtr<u16>,
+) -> Win32 {
+    let truncate = flags & REG_MUI_STRING_TRUNCATE != 0;
     if flags & !REG_MUI_STRING_TRUNCATE != 0
-        || flags & REG_MUI_STRING_TRUNCATE != 0 && pcb != 0
-        || !cb.is_multiple_of(2)
-        || out == 0 && cb != 0
+        || truncate && !needed.is_null()
+        || !bytes.is_multiple_of(2)
+        || out.is_null() && bytes != 0
     {
-        return err::INVALID_PARAMETER;
+        return Win32::INVALID_PARAMETER;
     }
-    let (mut kind, mut size) = (0u32, 0u32);
-    let e = crate::registry::RegQueryValueExW(
-        nt_types::narrow(key),
-        nt_types::narrow(value),
-        0,
-        nt_types::narrow(addr_of(&mut kind)),
-        0,
-        nt_types::narrow(addr_of(&mut size)),
-    );
-    if e != 0 {
-        return e;
-    }
-    if kind != REG_SZ && kind != REG_EXPAND_SZ {
-        return INVALID_DATA;
-    }
-    let Some(data) = HeapBlock::new(u64::from(size) + 4) else { return err::NOT_ENOUGH_MEMORY };
-    let e = crate::registry::RegQueryValueExW(
-        nt_types::narrow(key),
-        nt_types::narrow(value),
-        0,
-        nt_types::narrow(addr_of(&mut kind)),
-        nt_types::narrow(data.addr()),
-        nt_types::narrow(addr_of(&mut size)),
-    );
-    if e != 0 {
-        return e;
-    }
-    // Terminate what the value holds.
-    let end = GuestPtr::<u8>::new(data.addr()).add(size as usize);
-    end.write(0);
-    end.add(1).write(0);
-    let Some(mut text) = base::zeros::<u16>(4096) else { return err::NOT_ENOUGH_MEMORY };
-    let k = crate::env::ExpandEnvironmentStringsW(
-        nt_types::narrow(data.addr()),
-        nt_types::narrow(text.as_mut_ptr() as u64),
-        4096,
-    );
-    if k == 0 || k > 4096 {
-        return INVALID_DATA;
-    }
-    let t = &text[..k as usize - 1];
-    let (file, id) = match indirect::parse(t) {
-        Indirect::Resource { file, id, .. } if id < 0 => (file, id.unsigned_abs()),
-        Indirect::Package => return NOT_FOUND,
-        // "@,-1": a reference whose file is empty, not found.
-        Indirect::Malformed if t.len() > 2 && t[1] == u16::from(b',') => return err::FILE_NOT_FOUND,
-        _ => return INVALID_DATA,
-    };
-    let r = load_indirect(t, file, id, dir, false, |s, len| {
-        if len == 0 {
-            return NOT_FOUND;
-        }
-        let need = 2 * (len + 1);
-        let fits = out != 0 && cb >= need;
-        if !fits && !(flags & REG_MUI_STRING_TRUNCATE != 0 && out != 0 && cb >= 2) {
-            if pcb != 0 {
-                write_u32(pcb, need);
-            }
-            return err::MORE_DATA;
-        }
-        let k = if fits { len } else { cb / 2 - 1 };
-        ptr::copy(out, s, 2 * u64::from(k));
-        GuestPtr::<u16>::new(out).add(k as usize).write(0);
-        if pcb != 0 {
-            write_u32(pcb, need);
-        }
-        0
-    });
-    r.unwrap_or_else(|e| e)
+    let room = Room { out, bytes, needed, truncate };
+    load_registry(key, value, directory, &room).err().unwrap_or(Win32::SUCCESS)
 }
 
 /// `LSTATUS RegLoadMUIStringA(...)`: `ERROR_CALL_NOT_IMPLEMENTED`, nothing
 /// written (r2 `indirect-rega-*`: 120, the buffer untouched).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegLoadMUIStringA(
-    _key: SPtr,
-    _value: Ptr,
-    _out: Ptr,
-    _cb: u32,
-    _pcb: Ptr,
+    _key: HKey,
+    _value: GuestPtr<u8>,
+    _out: GuestPtr<u8>,
+    _bytes: u32,
+    _needed: GuestPtr<u32>,
     _flags: u32,
-    _dir: Ptr,
-) -> u32 {
-    let _key = nt_types::wide_s(_key);
-    let _value = nt_types::wide(_value);
-    let _out = nt_types::wide(_out);
-    let _pcb = nt_types::wide(_pcb);
-    let _dir = nt_types::wide(_dir);
-    err::CALL_NOT_IMPLEMENTED
+    _directory: GuestPtr<u8>,
+) -> Win32 {
+    Win32::CALL_NOT_IMPLEMENTED
 }

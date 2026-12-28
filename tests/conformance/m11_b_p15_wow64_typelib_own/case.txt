@@ -1,5 +1,8 @@
 # M11: m11_b_p15_typelib_own built for x86.
 # Native evidence: run 52106714478 (docs/m11-evidence/base-api-waves/r2/cases).
+# Native run D28 (52320629150, docs/m11-evidence/typed/D28) refuses what the decision marks inferred: that a needed type
+# cannot be deleted, that an empty library of the other width is not loaded, when libraries that import each other go, and
+# how a retval parameter shows on a dual interface's IDispatch side.
 # Self-checking: it must exit 0 (D49). Rules that the decision marks inferred are
 # checked as minwine's own answers.
 exe = m11_b_p15_wow64_typelib_own.exe

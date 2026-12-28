@@ -1,0 +1,43 @@
+create: ok
+create-both: ok
+create-below: ok
+create-one: ok
+inferred write-makes: ok
+inferred write-soft: ok
+write-kept: ok
+close: ok
+delete-full: ok
+delete-empty: ok
+inferred no-root: ok
+observe bad-handle: 87
+observe enum-both: 120
+close-root: ok
+inferred not-empty: ok
+expanded: ok
+not-expanded: ok
+inferred get-expanded: ok
+boot-mode: ok
+inferred safe-mode: ok
+both-machine: ok
+both-user: ok
+both-small: ok
+both-no-type: ok
+inferred truth: ok
+observe truth of 0, default 0: 0
+inferred bool-other: ok
+set-path: ok
+stored: ok
+get-path: ok
+set-path-none: ok
+observe int of -12: 5
+observe int of none: 5
+us-open: ok
+us-delete: ok
+us-falls-back: ok
+us-delete-default: ok
+us-close: ok
+inferred set-makes: ok
+ordinal 280: ok
+observe int of a DWORD: 77
+cleanup: ok
+failures: 0

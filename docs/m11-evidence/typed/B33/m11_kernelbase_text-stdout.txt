@@ -1,0 +1,983 @@
+lstrlenW(((WCHAR *)nowhere)): 0, error 777
+lstrlenA(((char *)nowhere)): 0, error 777
+lstrcmpW(((WCHAR *)nowhere), L"a"): exception 0xC0000005
+lstrcmpW(L"a", ((WCHAR *)nowhere)): exception 0xC0000005
+lstrcmpiW(((WCHAR *)nowhere), L"a"): exception 0xC0000005
+lstrcmpA(((char *)nowhere), "a"): exception 0xC0000005
+lstrcmpiA("a", ((char *)nowhere)): exception 0xC0000005
+lstrcmpW(((void*)0), ((void*)0)): 0, error 87
+lstrcmpW(((void*)0), L""): -1, error 87
+lstrcmpiA("", ((void*)0)): 1, error 87
+lstrcpyW(w_out, ((WCHAR *)nowhere)) != 0: 0, error 777 [----]
+lstrcpyW(w_out, ((void*)0)) != 0: 0, error 777 [----]
+lstrcpyW(((WCHAR *)nowhere), L"ab") != 0: 0, error 777
+lstrcpyW(((void*)0), L"ab") != 0: 0, error 777
+lstrcpyA(a_out, ((char *)nowhere)) != 0: 0, error 777 [----]
+lstrcpyA(a_out, ((void*)0)) != 0: 0, error 777 [----]
+lstrcpyA(((char *)nowhere), "ab") != 0: 0, error 777
+lstrcpynW(w_out, ((WCHAR *)nowhere), 4) != 0: 0, error 777 [----]
+lstrcpynW(w_out, ((void*)0), 4) != 0: 0, error 777 [----]
+lstrcpynW(w_out, L"abcdef", 3) != 0: 1, error 777 [ab<0>-]
+lstrcpynW(w_out, L"abcdef", 1) != 0: 1, error 777 [<0>---]
+lstrcpynW(w_out, L"abcdef", 0) != 0: 1, error 777 [----]
+lstrcpynW(w_out, L"abcdef", -1) != 0: 1, error 777 [abcd]
+lstrcpynA(a_out, ((char *)nowhere), 4) != 0: 0, error 777 [----]
+lstrcpynA(a_out, "abcdef", 3) != 0: 1, error 777 [ab<0>-]
+lstrcpynA(a_out, "abcdef", 0) != 0: 1, error 777 [----]
+lstrcatW(((WCHAR *)nowhere), L"a") != 0: 0, error 777
+lstrcatA(((char *)nowhere), "a") != 0: 0, error 777
+lstrcatW(((void*)0), L"a") != 0: 0, error 777
+pair 0: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 1: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 2: lstrcmpW -1 1, lstrcmpiW 0 0
+pair 3: lstrcmpW 1 -1, lstrcmpiW 0 0
+pair 4: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 5: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 6: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 7: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 8: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 9: lstrcmpW 0 0, lstrcmpiW 0 0
+pair 10: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 11: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 12: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 13: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 14: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 15: lstrcmpW -1 1, lstrcmpiW -1 1
+pair 16: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 17: lstrcmpW 1 -1, lstrcmpiW 0 0
+pair 18: lstrcmpW 1 -1, lstrcmpiW 0 0
+pair 19: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 20: lstrcmpW 1 -1, lstrcmpiW 1 -1
+pair 21: lstrcmpW -1 1, lstrcmpiW 0 0
+pair 22: lstrcmpW 0 0, lstrcmpiW 0 0
+pair 23: lstrcmpW 0 0, lstrcmpiW 0 0
+pair 0: lstrcmpA -1 1, lstrcmpiA -1 1
+pair 1: lstrcmpA 1 -1, lstrcmpiA 1 -1
+pair 2: lstrcmpA -1 1, lstrcmpiA -1 1
+pair 3: lstrcmpA 0 0, lstrcmpiA 0 0
+pair 4: lstrcmpA 1 -1, lstrcmpiA 1 -1
+pair 5: lstrcmpA 1 -1, lstrcmpiA 0 0
+page 0: valid 0, A 1 error 0 max 1 default 3F00 lead 0000 unicode 003F page 1252 name "1252  (ANSI - Latin I)", W 1 error 777 name "1252  (ANSI - Latin I)", its end EEEE
+page 0, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 0, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 0, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 0, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 0, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 0, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 0, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 0, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 0, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 0, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 0, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 1: valid 0, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 437 name "437   (OEM - United States)", W 1 error 777 name "437   (OEM - United States)", its end EEEE
+page 1, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 1, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 1, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 1, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 1, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 1, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 1, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 1, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 1, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 1, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 1, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 2: valid 0, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 10000 name "10000 (MAC - Roman)", W 1 error 777 name "10000 (MAC - Roman)", its end EEEE
+page 2, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 2, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 2, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 2, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 2, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 2, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 2, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 2, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 2, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 2, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 2, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 3: valid 0, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 1252 name "1252  (ANSI - Latin I)", W 1 error 777 name "1252  (ANSI - Latin I)", its end EEEE
+page 3, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 3, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 3, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 3, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 3, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 3, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 3, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 3, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 3, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 3, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 3, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 42: valid 0, A 0 error 87, W 0 error 87
+page 42, flags 1: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 2: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 4: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 8: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 200: 0 error 1004, 0 error 1004, 0 error 1004
+page 42, flags 400: 0 error 1004, 0 error 1004, 0 error 1004
+page 437: valid 1, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 437 name "437   (OEM - United States)", W 1 error 777 name "437   (OEM - United States)", its end EEEE
+page 437, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 437, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 437, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 437, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 437, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 437, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 437, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 437, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 437, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 437, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 437, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 1252: valid 1, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 1252 name "1252  (ANSI - Latin I)", W 1 error 777 name "1252  (ANSI - Latin I)", its end EEEE
+page 1252, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 1252, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 1252, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 1252, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 1252, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 1252, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 1252, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 1252, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 1252, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 1252, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 1252, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 20127: valid 1, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 20127 name "20127 (US-ASCII)", W 1 error 777 name "20127 (US-ASCII)", its end EEEE
+page 20127, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 20127, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 20127, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 20127, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 20127, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 20127, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 20127, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 20127, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 20127, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 20127, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 20127, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 28591: valid 1, A 1 error 777 max 1 default 3F00 lead 0000 unicode 003F page 28591 name "28591 (ISO 8859-1 Latin I)", W 1 error 777 name "28591 (ISO 8859-1 Latin I)", its end EEEE
+page 28591, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 28591, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 28591, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 28591, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 28591, flags 10: 0 error 1004, 0 error 1004, 0 error 1004
+page 28591, flags 20: 0 error 1004, 0 error 1004, 0 error 1004
+page 28591, flags 40: 0 error 1004, 0 error 1004, 0 error 1004
+page 28591, flags 80: 0 error 1004, 0 error 1004, 0 error 1004
+page 28591, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 28591, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 28591, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 65000: valid 1, A 1 error 777 max 5 default 3F00 lead 0000 unicode FFFD page 65000 name "65000 (UTF-7)", W 1 error 777 name "65000 (UTF-7)", its end EEEE
+page 65000, flags 1: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 2: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 4: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 8: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 10: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 20: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 40: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 80: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 100: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 200: 0 error 1004, 0 error 1004, 0 error 87
+page 65000, flags 400: 0 error 1004, 0 error 1004, 0 error 87
+page 65001: valid 1, A 1 error 777 max 4 default 3F00 lead 0000 unicode FFFD page 65001 name "65001 (UTF-8)", W 1 error 777 name "65001 (UTF-8)", its end EEEE
+page 65001, flags 1: 2 error 777, 0 error 1004, 0 error 1004
+page 65001, flags 2: 2 error 777, 0 error 1004, 0 error 1004
+page 65001, flags 4: 2 error 777, 0 error 1004, 0 error 1004
+page 65001, flags 8: 2 error 777, 0 error 1004, 0 error 1004
+page 65001, flags 10: 0 error 1004, 2 error 777, 2 error 777
+page 65001, flags 20: 0 error 1004, 2 error 777, 2 error 777
+page 65001, flags 40: 0 error 1004, 2 error 777, 2 error 777
+page 65001, flags 80: 0 error 1004, 2 error 777, 2 error 777
+page 65001, flags 100: 0 error 1004, 0 error 1004, 0 error 1004
+page 65001, flags 200: 0 error 1004, 2 error 777, 2 error 777
+page 65001, flags 400: 0 error 1004, 2 error 777, 2 error 777
+page 1200: valid 0, A 0 error 87, W 0 error 87
+page 1200, flags 1: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 2: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 4: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 8: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 10: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 20: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 40: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 80: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 100: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 200: 0 error 87, 0 error 87, 0 error 87
+page 1200, flags 400: 0 error 87, 0 error 87, 0 error 87
+page 12345: valid 0, A 0 error 87, W 0 error 87
+page 12345, flags 1: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 2: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 4: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 8: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 10: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 20: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 40: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 80: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 100: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 200: 0 error 87, 0 error 87, 0 error 87
+page 12345, flags 400: 0 error 87, 0 error 87, 0 error 87
+GetCPInfoExW(1252, 1, (CPINFOEXW *)w_out): 0, error 1004
+GetCPInfo(1252, (CPINFO *)nowhere): exception 0xC0000005
+GetCPInfo(1252, ((void*)0)): 0, error 87
+GetCPInfoExW(1252, 0, ((void*)0)): 0, error 87
+GetCPInfoExA(1252, 0, (CPINFOEXA *)nowhere): exception 0xC0000005
+MultiByteToWideChar(1252, 0, "abcd", 4, w_out, 2): 0, error 122 [ab----]
+MultiByteToWideChar(1252, 0, "abcd", -1, w_out, 4): 0, error 122 [abcd--]
+MultiByteToWideChar(437, 0, "abcd", 4, w_out, 2): 0, error 122 [ab----]
+MultiByteToWideChar(20127, 0, "a\x80\xE9", 3, w_out, 4): 3, error 777 [a<0>i---]
+MultiByteToWideChar(20127, 0x00000008, "a\x80\xE9", 3, w_out, 4): 3, error 777 [a<0>i---]
+MultiByteToWideChar(1252, 0x00000008, "a\x81\x9D", 3, w_out, 4): 3, error 777 [a<81><9D>---]
+MultiByteToWideChar(1252, 0, "a\x81\x9D", 3, w_out, 4): 3, error 777 [a<81><9D>---]
+MultiByteToWideChar(65001, 0, "abcd", 4, w_out, 2): 0, error 122 [ab----]
+MultiByteToWideChar(65001, 0, "ab\xE2\x82\xAC""d", 6, w_out, 2): 0, error 122 [ab----]
+MultiByteToWideChar(65001, 0, "a\xF0\x9F\x98\x80", 5, w_out, 2): 0, error 122 [a<D83D>----]
+MultiByteToWideChar(65001, 0x00000008, "ab\xFF""d", 4, w_out, 5): 0, error 1113 [ab<FFFD>d--]
+MultiByteToWideChar(65001, 0x00000008, "abc\xFF""d", 5, w_out, 2): 0, error 122 [ab----]
+MultiByteToWideChar(65001, 0, "abcd", -2, w_out, 6): 5, error 777 [abcd<0>-]
+MultiByteToWideChar(65001, 0, "abcd", 0, w_out, 6): 0, error 87 [------]
+MultiByteToWideChar(65001, 0, "abcd", 4, w_out, -1): 0, error 87 [------]
+MultiByteToWideChar(12345, 0, "abcd", 0, w_out, -1): 0, error 87 [------]
+MultiByteToWideChar(65001, 0x100, "abcd", 0, w_out, -1): 0, error 87 [------]
+MultiByteToWideChar(65001, 0, "abcd", 4, ((void*)0), 6): 0, error 87
+MultiByteToWideChar(65001, 0, "abcd", 4, ((WCHAR *)nowhere), 6): exception 0xC0000005
+MultiByteToWideChar(1252, 0, "abcd", 4, ((WCHAR *)nowhere), 6): exception 0xC0000005
+MultiByteToWideChar(1252, 0, ((char *)nowhere), 4, w_out, 6): exception 0xC0000005
+MultiByteToWideChar(1252, 0, ((char *)nowhere), 4, ((void*)0), 0): 4, error 777
+MultiByteToWideChar(1252, 0, ((char *)nowhere), -1, ((void*)0), 0): exception 0xC0000005
+MultiByteToWideChar(65001, 0, ((char *)nowhere), 4, w_out, 6): exception 0xC0000005
+MultiByteToWideChar(1252, 0, (char *)w_out, 4, w_out, 6): 0, error 87
+WideCharToMultiByte(1252, 0, L"abcd", 4, a_out, 2, ((void*)0), ((void*)0)): 0, error 122 [ab----]
+WideCharToMultiByte(1252, 0, L"a\x3042" L"cd", 4, a_out, 2, ((void*)0), &used): 0, error 122 [a?----]
+used 1
+WideCharToMultiByte(1252, 0, L"a\x3042" L"cd", 4, ((void*)0), 0, ((void*)0), &used): 4, error 777 [------]
+used 1
+WideCharToMultiByte(1252, 0, L"a\x3042" L"cd", 4, a_out, 6, "\0", &used): 4, error 777 [a<0>cd--]
+used 1
+WideCharToMultiByte(1252, 0, L"abcd", 4, a_out, 6, ((char *)nowhere), &used): exception 0xC0000005 [------]
+WideCharToMultiByte(1252, 0, L"abcd", 4, a_out, 6, ((void*)0), (BOOL *)nowhere): exception 0xC0000005 [------]
+WideCharToMultiByte(1252, 0, L"\xD83D\xDE00z", 3, a_out, 6, ((void*)0), ((void*)0)): 3, error 777 [??z---]
+WideCharToMultiByte(20127, 0, L"a\xE9z", 3, a_out, 6, ((void*)0), ((void*)0)): 3, error 777 [aez---]
+WideCharToMultiByte(20127, 0x00000400, L"a\xE9z", 3, a_out, 6, ((void*)0), ((void*)0)): 3, error 777 [a?z---]
+WideCharToMultiByte(65001, 0, L"abcd", 4, a_out, 2, ((void*)0), ((void*)0)): 0, error 122 [ab----]
+WideCharToMultiByte(65001, 0, L"a\x20AC" L"b", 3, a_out, 3, ((void*)0), ((void*)0)): 0, error 122 [a-----]
+WideCharToMultiByte(65001, 0, L"a\xD83Dz", 3, a_out, 6, ((void*)0), ((void*)0)): 5, error 777 [a<EF><BF><BD>z-]
+WideCharToMultiByte(65001, 0x00000080, L"a\xD83Dz", 3, a_out, 6, ((void*)0), ((void*)0)): 0, error 1113 [a<EF><BF><BD>z-]
+WideCharToMultiByte(65001, 0x00000080, L"ab\xD83Dz", 4, a_out, 1, ((void*)0), ((void*)0)): 0, error 122 [a-----]
+WideCharToMultiByte(65001, 0, L"abcd", 4, a_out, 6, "x", ((void*)0)): 4, error 777 [abcd--]
+WideCharToMultiByte(65001, 0, L"abcd", 4, a_out, 6, ((void*)0), &used): 4, error 777 [abcd--]
+WideCharToMultiByte(65001, 0x40, L"abcd", 4, a_out, 6, "x", ((void*)0)): 4, error 777 [abcd--]
+WideCharToMultiByte(1252, 0, L"abcd", -2, a_out, 6, ((void*)0), ((void*)0)): 5, error 777 [abcd<0>-]
+WideCharToMultiByte(1252, 0, L"abcd", 4, ((char *)nowhere), 6, ((void*)0), ((void*)0)): exception 0xC0000005
+WideCharToMultiByte(1252, 0, ((WCHAR *)nowhere), 4, a_out, 6, ((void*)0), ((void*)0)): exception 0xC0000005
+WideCharToMultiByte(1252, 0, ((WCHAR *)nowhere), 4, ((void*)0), 0, ((void*)0), ((void*)0)): 4, error 777
+GetStringTypeW(0x00000001, L"a1 ", 3, w_out): 1, error 777 [<382><284><248>-]
+GetStringTypeW(0x00000001, L"a1 ", -1, w_out): 1, error 777 [<382><284><248><220>--]
+GetStringTypeW(0x00000001, L"a1 ", -2, w_out): 1, error 777 [<382><284><248><220>--]
+GetStringTypeW(0x00000001, L"a1 ", 0, w_out): 0, error 87 [----]
+GetStringTypeW(0x00000002, L"a1 ", 0, w_out): 0, error 87 [----]
+GetStringTypeW(0x00000004, L"a1 ", 0, w_out): 0, error 87 [----]
+GetStringTypeW(3, L"a1 ", 3, w_out): 0, error 1004 [----]
+GetStringTypeW(0, L"a1 ", 3, w_out): 0, error 1004 [----]
+GetStringTypeW(3, L"a1 ", 0, w_out): 0, error 87 [----]
+GetStringTypeW(0x00000001, ((void*)0), 3, w_out): 0, error 87
+GetStringTypeW(0x00000001, L"a1 ", 3, ((void*)0)): 0, error 87
+GetStringTypeW(0x00000001, w_out, 3, w_out): 0, error 87
+GetStringTypeW(0x00000001, ((WCHAR *)nowhere), 3, w_out): exception 0xC0000005
+GetStringTypeW(0x00000001, L"a1 ", 3, ((WCHAR *)nowhere)): exception 0xC0000005
+GetStringTypeA(0x409, 0x00000001, "a1 ", 3, w_out): 1, error 777 [<382><284><248>-]
+GetStringTypeA(0x409, 0x00000001, "a1 ", 0, w_out): 0, error 87 [----]
+GetStringTypeA(0x12345, 0x00000001, "a1 ", 3, w_out): 0, error 87 [----]
+GetStringTypeA(0x409, 0x00000001, ((char *)nowhere), 3, w_out): exception 0xC0000005
+GetStringTypeA(0x409, 0x00000001, "a1 ", 3, ((WCHAR *)nowhere)): exception 0xC0000005
+GetStringTypeExW(0x12345, 0x00000001, L"a1 ", 3, w_out): 0, error 87 [----]
+GetStringTypeExA(0x409, 0x00000001, "a1 ", 3, w_out): 1, error 777 [<382><284><248>-]
+LCMapStringW(0x409, 0x00000200, L"abcd", 4, w_out, 2): 0, error 122 [------]
+LCMapStringW(0x409, 0x00000200, L"abcd", 4, ((void*)0), 0): 4, error 777 [------]
+LCMapStringW(0x409, 0x00000200, L"abcd", -1, w_out, 6): 5, error 777 [ABCD<0>-]
+LCMapStringW(0x409, 0x00000200, L"abcd", -2, w_out, 6): 5, error 777 [ABCD<0>-]
+LCMapStringW(0x409, 0x00000200, L"abcd", 0, w_out, 6): 0, error 87 [------]
+LCMapStringW(0x409, 0x00000200, L"abcd", 4, w_out, -1): 0, error 87 [------]
+LCMapStringW(0x409, 0x00000200, L"abcd", 4, ((void*)0), 6): 0, error 87 [------]
+LCMapStringW(0x409, 0, L"abcd", 4, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x409, 0x01000000, L"abcd", 4, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x409, 0x00000300, L"ab cd", 5, w_out, 6): 5, error 777 [Ab Cd-]
+LCMapStringW(0x409, 0x00800000, L"ab", 2, w_out, 6): 2, error 777 [<FF41><FF42>----]
+LCMapStringW(0x409, 0x00800000 | 0x00000200, L"ab", 2, w_out, 6): 2, error 777 [<FF21><FF22>----]
+LCMapStringW(0x409, 0x00400000, L"\xFF21\xFF22", 2, w_out, 6): 2, error 777 [AB----]
+LCMapStringW(0x409, 0x00400000 | 0x00800000, L"ab", 2, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x409, 0x00100000, L"\x30A2", 1, w_out, 6): 1, error 777 [<3042>-----]
+LCMapStringW(0x409, 0x00200000, L"\x3042", 1, w_out, 6): 1, error 777 [<30A2>-----]
+LCMapStringW(0x409, 0x00000001, L"aB", 2, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x409, 0x00000002, L"a\x301" L"b\xE9", 4, w_out, 6): 3, error 777 [abe---]
+LCMapStringW(0x409, 0x00000004, L"a-b_c", 5, w_out, 6): 3, error 777 [abc---]
+LCMapStringW(0x409, 0x00000004 | 0x00000200, L"a-b_c", 5, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x409, 0x00000200 | 0x00000800, L"ab", 2, w_out, 6): 2, error 777 [<4100><4200>----]
+LCMapStringW(0x409, 0x00000800, L"ab", 2, w_out, 6): 2, error 777 [<6100><6200>----]
+LCMapStringW(0x409, 0x20000000, L"ab", 2, w_out, 6): 0, error 87 [------]
+LCMapStringW(0x409, 0x00040000, L"ab", 2, w_out, 6): 0, error 87 [------]
+LCMapStringW(0x409, 0x00000400 | 0x00000200, L"ab", 2, w_out, 6): 0, error 1004 [------]
+LCMapStringW(0x12345, 0x00000200, L"ab", 2, w_out, 6): 0, error 87 [------]
+LCMapStringW(0x407, 0x00000200, L"ab", 2, w_out, 6): 2, error 777 [AB----]
+LCMapStringW((((DWORD)((((DWORD)((WORD)(0x0))) << 16) | ((DWORD)((WORD)(((((WORD)(0x00)) << 10) | (WORD)(0x7f)))))))), 0x00000200, L"\xE9\xDF", 2, w_out, 6): 2, error 777 [<C9><DF>----]
+LCMapStringEx(L"en-US", 0x00000200, L"\xD801\xDC28\xD801\xDC4F", 4, w_out, 6, ((void*)0), ((void*)0), 0): 4, error 777 [<D801><DC00><D801><DC27>--]
+LCMapStringEx(L"en-US", 0x00000100, L"\xD801\xDC00\xD801\xDC27", 4, w_out, 6, ((void*)0), ((void*)0), 0): 4, error 777 [<D801><DC28><D801><DC4F>--]
+LCMapStringEx(L"", 0x00000200, L"\xD801\xDC28", 2, w_out, 6, ((void*)0), ((void*)0), 0): 2, error 777 [<D801><DC00>----]
+LCMapStringEx(L"en-US", 0x00000200 | 0x01000000, L"\xD801\xDC28i\xDF", 4, w_out, 6, ((void*)0), ((void*)0), 0): 4, error 777 [<D801><DC00>I<DF>--]
+LCMapStringEx(L"en-US", 0x00000200, L"\xD83A\xDD22\xD803\xDCC0", 4, w_out, 6, ((void*)0), ((void*)0), 0): 4, error 777 [<D83A><DD22><D803><DCC0>--]
+LCMapStringEx(L"en", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 0): 2, error 777 [AB----]
+LCMapStringEx(L"EN-us", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 0): 2, error 777 [AB----]
+LCMapStringEx(L"xx-YY", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 0): 2, error 777 [AB----]
+LCMapStringEx(L"no locale", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 0): 0, error 87 [------]
+LCMapStringEx(L"en-US", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), nowhere, 0): 2, error 777 [AB----]
+LCMapStringEx(L"en-US", 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 1): 0, error 87 [------]
+LCMapStringEx(L"en-US", 0x00000200, L"ab", 2, w_out, 6, (NLSVERSIONINFO *)nowhere, ((void*)0), 0): exception 0xC0000005 [------]
+LCMapStringW(0x409, 0x00000200, ((void*)0), 2, w_out, 6): 0, error 87
+LCMapStringW(0x409, 0x00000200, ((WCHAR *)nowhere), 2, w_out, 6): exception 0xC0000005
+LCMapStringW(0x409, 0x00000200, L"ab", 2, ((WCHAR *)nowhere), 6): exception 0xC0000005
+LCMapStringEx(((WCHAR *)nowhere), 0x00000200, L"ab", 2, w_out, 6, ((void*)0), ((void*)0), 0): exception 0xC0000005
+LCMapStringA(0x409, 0x00000200, "abcd", 4, a_out, 2): 0, error 122 [AB----]
+LCMapStringA(0x409, 0x00000200, "a\xE9\xFF", 3, a_out, 6): 3, error 777 [A<C9><9F>---]
+LCMapStringA(0x409, 0x00000200, "abcd", 0, a_out, 6): 0, error 87 [------]
+LCMapStringA(0x12345, 0x00000200, "abcd", 4, a_out, 6): 0, error 87 [------]
+LCMapStringA(0x409, 0, "abcd", 4, a_out, 6): 0, error 1004 [------]
+in place: 6, error 777 [ABCDEF]
+one further: 6, error 777 [aAAAAAA-]
+in place, wide: 0, error 87 [abcdef]
+key, 0, word 0: 0E 02 01 01 01 01 00
+key, 0, word 1: 0E 02 01 01 12 01 01 00
+key, 0, word 2: 0E 09 01 01 01 01 00
+key, 0, word 3: 0E 02 01 0E 01 01 01 00
+key, 0, word 4: 0E 02 01 0E 01 01 01 00
+key, 0, word 5: 0E 02 01 0E 01 12 01 01 00
+key, 0, word 6: 07 44 01 01 01 01 00
+key, 0, word 7: 07 1C 01 01 01 01 00
+key, 0, word 8: 07 21 01 01 01 01 00
+key, 0, word 9: 01 01 01 01 FF FF 82 12 00
+key, 0, word 10: 01 01 01 01 FF FF 80 12 00
+key, 0, word 11: 07 02 01 01 01 01 00
+key, 0, word 12: 01 01 01 01 00
+key, 0, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, 0, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, 0, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, 0, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, 0, word 17: 0E 91 0E 91 01 01 01 01 00
+key, 0, word 18: 0E 91 0E 91 01 01 01 01 00
+key, 0, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, 0, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, 0, word 21: 0E 02 0E 21 01 01 01 01 00
+key, 0, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, 0, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, 0, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, 0, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, 0, word 26: 0E 02 01 01 13 01 01 00
+key, 0, word 27: 0E 02 01 01 03 01 01 00
+key, 0, word 28: 0D 1A 01 01 01 01 00
+key, 0, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, 0, word 30: 0D 1C 01 01 01 01 00
+key, 0, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, 0, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, 0, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, 0, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, 0, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, 0, word 36: 0D 03 01 04 01 01 01 00
+key, 0, word 37: 0D 0D 01 01 01 01 00
+key, 0, word 38: 0E 32 01 01 12 01 01 00
+key, 0, word 39: 0E 32 01 01 01 01 00
+key, 0, word 40: 0E 32 01 10 01 12 01 01 00
+key, 0, word 41: 0E 32 01 04 01 01 01 00
+key, 0, word 42: 0F 02 01 01 01 01 00
+key, 0, word 43: 0F 02 01 01 12 01 01 00
+key, 0, word 44: 0F 02 01 0E 01 01 01 00
+key, 0, word 45: 10 1B 01 01 01 01 00
+key, 0, word 46: 10 1B 01 01 12 01 01 00
+key, 0, word 47: FD FF 3C 97 01 01 01 01 00
+key, 0, word 48: C0 03 01 01 01 01 00
+key, 0, word 49: 01 01 01 01 00
+key, 0, word 50: 01 01 01 01 00
+key, 0, word 51: 01 01 01 01 00
+key, 0, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, 0, word 53: 0E 02 01 01 01 01 00
+key, 0, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, 0, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, 0, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, 0, word 57: 0E 02 0E 09 01 01 01 01 00
+key, 0, word 58: 01 0C 01 01 01 00
+key, 0, word 59: 0D 1A 01 01 06 01 01 00
+key, 0, word 60: 07 A9 01 01 01 01 00
+key, 0, word 61: 0D 11 01 01 01 01 00
+order, 0: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, 0, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, NORM_IGNORECASE, word 0: 0E 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 1: 0E 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 2: 0E 09 01 01 01 01 00
+key, NORM_IGNORECASE, word 3: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNORECASE, word 4: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNORECASE, word 5: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNORECASE, word 6: 07 44 01 01 01 01 00
+key, NORM_IGNORECASE, word 7: 07 1C 01 01 01 01 00
+key, NORM_IGNORECASE, word 8: 07 21 01 01 01 01 00
+key, NORM_IGNORECASE, word 9: 01 01 01 01 FF FF 82 12 00
+key, NORM_IGNORECASE, word 10: 01 01 01 01 FF FF 80 12 00
+key, NORM_IGNORECASE, word 11: 07 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 12: 01 01 01 01 00
+key, NORM_IGNORECASE, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, NORM_IGNORECASE, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORECASE, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORECASE, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, NORM_IGNORECASE, word 17: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORECASE, word 18: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORECASE, word 19: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORECASE, word 20: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNORECASE, word 21: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNORECASE, word 22: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNORECASE, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, NORM_IGNORECASE, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, NORM_IGNORECASE, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNORECASE, word 26: 0E 02 01 01 03 01 01 00
+key, NORM_IGNORECASE, word 27: 0E 02 01 01 03 01 01 00
+key, NORM_IGNORECASE, word 28: 0D 1A 01 01 01 01 00
+key, NORM_IGNORECASE, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, NORM_IGNORECASE, word 30: 0D 1C 01 01 01 01 00
+key, NORM_IGNORECASE, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORECASE, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, NORM_IGNORECASE, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORECASE, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, NORM_IGNORECASE, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORECASE, word 36: 0D 03 01 04 01 01 01 00
+key, NORM_IGNORECASE, word 37: 0D 0D 01 01 01 01 00
+key, NORM_IGNORECASE, word 38: 0E 32 01 01 01 01 00
+key, NORM_IGNORECASE, word 39: 0E 32 01 01 01 01 00
+key, NORM_IGNORECASE, word 40: 0E 32 01 10 01 01 01 00
+key, NORM_IGNORECASE, word 41: 0E 32 01 04 01 01 01 00
+key, NORM_IGNORECASE, word 42: 0F 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 43: 0F 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 44: 0F 02 01 0E 01 01 01 00
+key, NORM_IGNORECASE, word 45: 10 1B 01 01 01 01 00
+key, NORM_IGNORECASE, word 46: 10 1B 01 01 01 01 00
+key, NORM_IGNORECASE, word 47: FD FF 3C 97 01 01 01 01 00
+key, NORM_IGNORECASE, word 48: C0 03 01 01 01 01 00
+key, NORM_IGNORECASE, word 49: 01 01 01 01 00
+key, NORM_IGNORECASE, word 50: 01 01 01 01 00
+key, NORM_IGNORECASE, word 51: 01 01 01 01 00
+key, NORM_IGNORECASE, word 52: B0 3F B6 FC 01 3F 3F 01 27 27 01 01 00
+key, NORM_IGNORECASE, word 53: 0E 02 01 01 01 01 00
+key, NORM_IGNORECASE, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, NORM_IGNORECASE, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNORECASE, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, NORM_IGNORECASE, word 57: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNORECASE, word 58: 01 0C 01 01 01 00
+key, NORM_IGNORECASE, word 59: 0D 1A 01 01 06 01 01 00
+key, NORM_IGNORECASE, word 60: 07 A9 01 01 01 01 00
+key, NORM_IGNORECASE, word 61: 0D 11 01 01 01 01 00
+order, NORM_IGNORECASE: ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, NORM_IGNORECASE, invariant: ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, NORM_IGNORENONSPACE, word 0: 0E 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 1: 0E 02 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 2: 0E 09 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 3: 0E 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 4: 0E 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 5: 0E 02 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 6: 07 44 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 7: 07 1C 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 8: 07 21 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 9: 01 01 01 01 FF FF 82 12 00
+key, NORM_IGNORENONSPACE, word 10: 01 01 01 01 FF FF 80 12 00
+key, NORM_IGNORENONSPACE, word 11: 07 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 12: 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, NORM_IGNORENONSPACE, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, NORM_IGNORENONSPACE, word 17: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 18: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, NORM_IGNORENONSPACE, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNORENONSPACE, word 21: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNORENONSPACE, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, NORM_IGNORENONSPACE, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, NORM_IGNORENONSPACE, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNORENONSPACE, word 26: 0E 02 01 01 13 01 01 00
+key, NORM_IGNORENONSPACE, word 27: 0E 02 01 01 03 01 01 00
+key, NORM_IGNORENONSPACE, word 28: 0D 1A 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 30: 0D 1C 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 36: 0D 03 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 37: 0D 0D 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 38: 0E 32 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 39: 0E 32 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 40: 0E 32 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 41: 0E 32 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 42: 0F 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 43: 0F 02 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 44: 0F 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 45: 10 1B 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 46: 10 1B 01 01 12 01 01 00
+key, NORM_IGNORENONSPACE, word 47: FD FF 3C 97 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 48: C0 03 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 49: 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 50: 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 51: 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 52: B0 3F B6 FC 01 01 3F 3F 01 01 00
+key, NORM_IGNORENONSPACE, word 53: 0E 02 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, NORM_IGNORENONSPACE, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 57: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 58: 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 59: 0D 1A 01 01 06 01 01 00
+key, NORM_IGNORENONSPACE, word 60: 07 A9 01 01 01 01 00
+key, NORM_IGNORENONSPACE, word 61: 0D 11 01 01 01 01 00
+order, NORM_IGNORENONSPACE: =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<>>=>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<>>=>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<>><>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=><<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, NORM_IGNORENONSPACE, invariant: =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<>>=>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<>>=>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<>><>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=><<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, NORM_IGNORESYMBOLS, word 0: 0E 02 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 1: 0E 02 01 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 2: 0E 09 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 3: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 4: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 5: 0E 02 01 0E 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 6: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 7: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 8: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 9: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 10: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 11: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 12: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 15: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 17: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 18: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 21: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, NORM_IGNORESYMBOLS, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, NORM_IGNORESYMBOLS, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNORESYMBOLS, word 26: 0E 02 01 01 13 01 01 00
+key, NORM_IGNORESYMBOLS, word 27: 0E 02 01 01 03 01 01 00
+key, NORM_IGNORESYMBOLS, word 28: 0D 1A 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 30: 0D 1C 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 34: 0E 23 0E 32 0E 48 0E 21 0D 2A 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 35: 0E 23 0E 32 0E 48 0E 21 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 36: 0D 03 01 04 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 37: 0D 0D 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 38: 0E 32 01 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 39: 0E 32 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 40: 0E 32 01 10 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 41: 0E 32 01 04 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 42: 0F 02 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 43: 0F 02 01 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 44: 0F 02 01 0E 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 45: 10 1B 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 46: 10 1B 01 01 12 01 01 00
+key, NORM_IGNORESYMBOLS, word 47: FD FF 3C 97 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 48: C0 03 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 49: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 50: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 51: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, NORM_IGNORESYMBOLS, word 53: 0E 02 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 54: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 56: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 57: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 58: 01 0C 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 59: 0D 1A 01 01 06 01 01 00
+key, NORM_IGNORESYMBOLS, word 60: 01 01 01 01 00
+key, NORM_IGNORESYMBOLS, word 61: 0D 11 01 01 01 01 00
+order, NORM_IGNORESYMBOLS: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>==>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>==>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<==>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<==>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, NORM_IGNORESYMBOLS, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>===<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>==>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>==>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<==>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<==>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<=======<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, NORM_IGNOREKANATYPE, word 0: 0E 02 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 1: 0E 02 01 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 2: 0E 09 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 3: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 4: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 5: 0E 02 01 0E 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 6: 07 44 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 7: 07 1C 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 8: 07 21 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 9: 01 01 01 01 FF FF 82 12 00
+key, NORM_IGNOREKANATYPE, word 10: 01 01 01 01 FF FF 80 12 00
+key, NORM_IGNOREKANATYPE, word 11: 07 02 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 12: 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, NORM_IGNOREKANATYPE, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, NORM_IGNOREKANATYPE, word 17: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 18: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 21: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 23: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, NORM_IGNOREKANATYPE, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, NORM_IGNOREKANATYPE, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNOREKANATYPE, word 26: 0E 02 01 01 13 01 01 00
+key, NORM_IGNOREKANATYPE, word 27: 0E 02 01 01 03 01 01 00
+key, NORM_IGNOREKANATYPE, word 28: 0D 1A 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 30: 0D 1C 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 36: 0D 03 01 04 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 37: 0D 0D 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 38: 0E 32 01 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 39: 0E 32 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 40: 0E 32 01 10 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 41: 0E 32 01 04 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 42: 0F 02 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 43: 0F 02 01 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 44: 0F 02 01 0E 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 45: 10 1B 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 46: 10 1B 01 01 12 01 01 00
+key, NORM_IGNOREKANATYPE, word 47: FD FF 3C 97 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 48: C0 03 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 49: 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 50: 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 51: 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 52: B0 3F B6 FC 01 3F 3F 01 1F 1F 01 01 00
+key, NORM_IGNOREKANATYPE, word 53: 0E 02 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, NORM_IGNOREKANATYPE, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 57: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 58: 01 0C 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 59: 0D 1A 01 01 06 01 01 00
+key, NORM_IGNOREKANATYPE, word 60: 07 A9 01 01 01 01 00
+key, NORM_IGNOREKANATYPE, word 61: 0D 11 01 01 01 01 00
+order, NORM_IGNOREKANATYPE: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>==>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>==>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, NORM_IGNOREKANATYPE, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>==>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>==>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, NORM_IGNOREWIDTH, word 0: 0E 02 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 1: 0E 02 01 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 2: 0E 09 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 3: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNOREWIDTH, word 4: 0E 02 01 0E 01 01 01 00
+key, NORM_IGNOREWIDTH, word 5: 0E 02 01 0E 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 6: 07 44 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 7: 07 1C 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 8: 07 21 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 9: 01 01 01 01 FF FF 82 12 00
+key, NORM_IGNOREWIDTH, word 10: 01 01 01 01 FF FF 80 12 00
+key, NORM_IGNOREWIDTH, word 11: 07 02 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 12: 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, NORM_IGNOREWIDTH, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, NORM_IGNOREWIDTH, word 17: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 18: 0E 91 0E 91 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, NORM_IGNOREWIDTH, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNOREWIDTH, word 21: 0E 02 0E 21 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, NORM_IGNOREWIDTH, word 23: 22 02 01 01 01 FF 02 FF C4 FF 01 00
+key, NORM_IGNOREWIDTH, word 24: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNOREWIDTH, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, NORM_IGNOREWIDTH, word 26: 0E 02 01 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 27: 0E 02 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 28: 0D 1A 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 30: 0D 1C 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 36: 0D 03 01 04 01 01 01 00
+key, NORM_IGNOREWIDTH, word 37: 0D 0D 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 38: 0E 32 01 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 39: 0E 32 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 40: 0E 32 01 10 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 41: 0E 32 01 04 01 01 01 00
+key, NORM_IGNOREWIDTH, word 42: 0F 02 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 43: 0F 02 01 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 44: 0F 02 01 0E 01 01 01 00
+key, NORM_IGNOREWIDTH, word 45: 10 1B 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 46: 10 1B 01 01 12 01 01 00
+key, NORM_IGNOREWIDTH, word 47: FD FF 3C 97 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 48: C0 03 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 49: 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 50: 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 51: 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 52: B0 3F B6 FC 01 3F 3F 01 3E 3E 01 01 00
+key, NORM_IGNOREWIDTH, word 53: 0E 02 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, NORM_IGNOREWIDTH, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 57: 0E 02 0E 09 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 58: 01 0C 01 01 01 00
+key, NORM_IGNOREWIDTH, word 59: 0D 1A 01 01 06 01 01 00
+key, NORM_IGNOREWIDTH, word 60: 07 A9 01 01 01 01 00
+key, NORM_IGNOREWIDTH, word 61: 0D 11 01 01 01 01 00
+order, NORM_IGNOREWIDTH: =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><==>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><==>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >=<<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, NORM_IGNOREWIDTH, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><==>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><==>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >=<<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, SORT_STRINGSORT, word 0: 0E 02 01 01 01 01 00
+key, SORT_STRINGSORT, word 1: 0E 02 01 01 12 01 01 00
+key, SORT_STRINGSORT, word 2: 0E 09 01 01 01 01 00
+key, SORT_STRINGSORT, word 3: 0E 02 01 0E 01 01 01 00
+key, SORT_STRINGSORT, word 4: 0E 02 01 0E 01 01 01 00
+key, SORT_STRINGSORT, word 5: 0E 02 01 0E 01 12 01 01 00
+key, SORT_STRINGSORT, word 6: 07 44 01 01 01 01 00
+key, SORT_STRINGSORT, word 7: 07 1C 01 01 01 01 00
+key, SORT_STRINGSORT, word 8: 07 21 01 01 01 01 00
+key, SORT_STRINGSORT, word 9: 06 82 01 01 01 01 00
+key, SORT_STRINGSORT, word 10: 06 80 01 01 01 01 00
+key, SORT_STRINGSORT, word 11: 07 02 01 01 01 01 00
+key, SORT_STRINGSORT, word 12: 01 01 01 01 00
+key, SORT_STRINGSORT, word 13: 0E 0A 0E 7C 06 82 0E 7C 0E 7E 01 01 01 01 00
+key, SORT_STRINGSORT, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, SORT_STRINGSORT, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, SORT_STRINGSORT, word 16: 0E 0A 0E 7C 06 82 0E 7C 0E 7E 01 01 12 12 02 12 12 01 01 00
+key, SORT_STRINGSORT, word 17: 0E 91 0E 91 01 01 01 01 00
+key, SORT_STRINGSORT, word 18: 0E 91 0E 91 01 01 01 01 00
+key, SORT_STRINGSORT, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, SORT_STRINGSORT, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, SORT_STRINGSORT, word 21: 0E 02 0E 21 01 01 01 01 00
+key, SORT_STRINGSORT, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, SORT_STRINGSORT, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, SORT_STRINGSORT, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, SORT_STRINGSORT, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, SORT_STRINGSORT, word 26: 0E 02 01 01 13 01 01 00
+key, SORT_STRINGSORT, word 27: 0E 02 01 01 03 01 01 00
+key, SORT_STRINGSORT, word 28: 0D 1A 01 01 01 01 00
+key, SORT_STRINGSORT, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, SORT_STRINGSORT, word 30: 0D 1C 01 01 01 01 00
+key, SORT_STRINGSORT, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, SORT_STRINGSORT, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, SORT_STRINGSORT, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, SORT_STRINGSORT, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, SORT_STRINGSORT, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, SORT_STRINGSORT, word 36: 0D 03 01 04 01 01 01 00
+key, SORT_STRINGSORT, word 37: 0D 0D 01 01 01 01 00
+key, SORT_STRINGSORT, word 38: 0E 32 01 01 12 01 01 00
+key, SORT_STRINGSORT, word 39: 0E 32 01 01 01 01 00
+key, SORT_STRINGSORT, word 40: 0E 32 01 10 01 12 01 01 00
+key, SORT_STRINGSORT, word 41: 0E 32 01 04 01 01 01 00
+key, SORT_STRINGSORT, word 42: 0F 02 01 01 01 01 00
+key, SORT_STRINGSORT, word 43: 0F 02 01 01 12 01 01 00
+key, SORT_STRINGSORT, word 44: 0F 02 01 0E 01 01 01 00
+key, SORT_STRINGSORT, word 45: 10 1B 01 01 01 01 00
+key, SORT_STRINGSORT, word 46: 10 1B 01 01 12 01 01 00
+key, SORT_STRINGSORT, word 47: FD FF 3C 97 01 01 01 01 00
+key, SORT_STRINGSORT, word 48: C0 03 01 01 01 01 00
+key, SORT_STRINGSORT, word 49: 01 01 01 01 00
+key, SORT_STRINGSORT, word 50: 01 01 01 01 00
+key, SORT_STRINGSORT, word 51: 01 01 01 01 00
+key, SORT_STRINGSORT, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, SORT_STRINGSORT, word 53: 0E 02 01 01 01 01 00
+key, SORT_STRINGSORT, word 54: 0E 32 0E 99 06 80 0E 91 01 01 01 01 00
+key, SORT_STRINGSORT, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, SORT_STRINGSORT, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, SORT_STRINGSORT, word 57: 0E 02 0E 09 01 01 01 01 00
+key, SORT_STRINGSORT, word 58: 01 0C 01 01 01 00
+key, SORT_STRINGSORT, word 59: 0D 1A 01 01 06 01 01 00
+key, SORT_STRINGSORT, word 60: 07 A9 01 01 01 01 00
+key, SORT_STRINGSORT, word 61: 0D 11 01 01 01 01 00
+order, SORT_STRINGSORT: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>=>><<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>><=><<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>><<=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, SORT_STRINGSORT, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>=>><<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>><=><<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>><<=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, SORT_DIGITSASNUMBERS, word 0: 0E 02 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 1: 0E 02 01 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 2: 0E 09 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 3: 0E 02 01 0E 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 4: 0E 02 01 0E 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 5: 0E 02 01 0E 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 6: 07 44 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 7: 07 1C 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 8: 07 21 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 9: 01 01 01 01 FF FF 82 12 00
+key, SORT_DIGITSASNUMBERS, word 10: 01 01 01 01 FF FF 80 12 00
+key, SORT_DIGITSASNUMBERS, word 11: 07 02 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 12: 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, SORT_DIGITSASNUMBERS, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, SORT_DIGITSASNUMBERS, word 17: 0E 91 0E 91 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 18: 0E 91 0E 91 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 21: 0E 02 0E 21 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, SORT_DIGITSASNUMBERS, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, SORT_DIGITSASNUMBERS, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, SORT_DIGITSASNUMBERS, word 26: 0E 02 01 01 13 01 01 00
+key, SORT_DIGITSASNUMBERS, word 27: 0E 02 01 01 03 01 01 00
+key, SORT_DIGITSASNUMBERS, word 28: 0D 02 03 23 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 29: 0D 02 03 23 FD 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 30: 0D 02 03 24 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 31: 0D 02 04 32 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 32: 0E 02 0D 02 03 24 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 33: 0E 02 0D 02 04 32 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 02 03 2B FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 02 04 32 FE 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 36: 0D 02 02 FD 01 04 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 37: 0D 0D 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 38: 0E 32 01 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 39: 0E 32 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 40: 0E 32 01 10 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 41: 0E 32 01 04 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 42: 0F 02 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 43: 0F 02 01 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 44: 0F 02 01 0E 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 45: 10 1B 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 46: 10 1B 01 01 12 01 01 00
+key, SORT_DIGITSASNUMBERS, word 47: FD FF 3C 97 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 48: C0 03 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 49: 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 50: 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 51: 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, SORT_DIGITSASNUMBERS, word 53: 0E 02 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, SORT_DIGITSASNUMBERS, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 57: 0E 02 0E 09 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 58: 01 0C 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 59: 0D 1A 01 01 06 01 01 00
+key, SORT_DIGITSASNUMBERS, word 60: 07 A9 01 01 01 01 00
+key, SORT_DIGITSASNUMBERS, word 61: 0D 11 01 01 01 01 00
+order, SORT_DIGITSASNUMBERS: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=<<<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>>>=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=<<<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, SORT_DIGITSASNUMBERS, invariant: =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<<<<>>>>>>><<<<<<<<<<<<<<>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><==<>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><>>=>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>==<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>=>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<<=<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<=>=<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >><<<<>>>>>>><<<<<<<<<<<<<=>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> ><<<<<>>>>>>><<<<<<<<<<<<<<=>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<><>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=<<<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>>>=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=<<<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>=><<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>><=<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>=<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>=<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>=<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>>=<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> =<<<<<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<>><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, LINGUISTIC_IGNORECASE, word 0: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 1: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 2: 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 3: 0E 02 01 0E 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 4: 0E 02 01 0E 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 5: 0E 02 01 0E 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 6: 07 44 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 7: 07 1C 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 8: 07 21 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 9: 01 01 01 01 FF FF 82 12 00
+key, LINGUISTIC_IGNORECASE, word 10: 01 01 01 01 FF FF 80 12 00
+key, LINGUISTIC_IGNORECASE, word 11: 07 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 12: 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, LINGUISTIC_IGNORECASE, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, LINGUISTIC_IGNORECASE, word 17: 0E 91 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 18: 0E 91 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 19: 0E 91 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 20: 0E 02 0E 21 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 21: 0E 02 0E 21 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 22: 0E 02 0E 21 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, LINGUISTIC_IGNORECASE, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, LINGUISTIC_IGNORECASE, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, LINGUISTIC_IGNORECASE, word 26: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 27: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 28: 0D 1A 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 30: 0D 1C 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 36: 0D 03 01 04 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 37: 0D 0D 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 38: 0E 32 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 39: 0E 32 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 40: 0E 32 01 10 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 41: 0E 32 01 04 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 42: 0F 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 43: 0F 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 44: 0F 02 01 0E 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 45: 10 1B 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 46: 10 1B 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 47: FD FF 3C 97 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 48: C0 03 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 49: 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 50: 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 51: 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, LINGUISTIC_IGNORECASE, word 53: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, LINGUISTIC_IGNORECASE, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 57: 0E 02 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 58: 01 0C 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 59: 0D 1A 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 60: 07 A9 01 01 01 01 00
+key, LINGUISTIC_IGNORECASE, word 61: 0D 11 01 01 01 01 00
+order, LINGUISTIC_IGNORECASE: ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+order, LINGUISTIC_IGNORECASE, invariant: ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>=>>>>>>>>>><<<<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> >><===>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<<<>>>> <<<<<<=>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<=<>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<>=>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<=><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<<=<><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<<<<< <<<<<<<<<>>=><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><=><<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>><<=<<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>=>>=<<<>>><<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>===>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>>>>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >><>>>>>>>>>><<<<<<<===<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<=>>>>>>>>>>>>>>>>>>>>><<>>><>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<=<<<<<<><<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<>>=><<<<>><<<<<<<<<<<>>><<<<<<>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<>><=<<<<>><<<<<<<<<<<>>><<<<<<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>=><<>><<<<<<<<<<<>>><><<><>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><=<<>><<<<<<<<<<<>>><><<><>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>=>>><<<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>><=>><<<<<<<<<<<>>><><<>>>>>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<=<<<<<<<<<<<<>>><<<<<<><>< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>=<<<<<<<<<<<>>><<<<<<><>< >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>==<<<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>=><<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>><=<<<<<<<>>><><<>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>==<<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>=<<<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>><<<>>>>>>>>>>>>>>>>>>>==<<>>><>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=>>>>>>>>>>>>>> >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><=>>>>>>>>>>>>> <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< <<<<<<<<<<<<=<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<===<<<<<<<<<< >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<>>>=>>>>>>>>> ==<<<<>>>>>>><<<<<<<<<<<<<==>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><>=>>>>>>> >>>>>>>>>>>>>>>>><<<>>><<<>>>>>>>>>>>>>>>><<<<<<<>>><><=>>>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>><<<<>><<<<<<<<<<<>>><><<=<>>>> >><>>>>>>>>>><<<<<<<<<<<<<>>>>>>>><<>><<<<<<<<<<<>>><><<>=>>>> <<<<<<<<<>><><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<=<<< <<<<<<>>>>>>><<<<<<<<<<<<<<<=><<<<<<>><<<<<<<<<<<>>><<<<<<>=>> <<<<<<>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>><<<<<<><=< <<<<<<>>>>>>><<<<<<<<<<<<<<<<><<<<<<>><<<<<<<<<<<>>><<<<<<><>=
+key, LINGUISTIC_IGNOREDIACRITIC, word 0: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 1: 0E 02 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 2: 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 3: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 4: 0E 02 01 04 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 5: 0E 02 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 6: 07 44 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 7: 07 1C 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 8: 07 21 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 9: 01 01 01 01 FF FF 82 12 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 10: 01 01 01 01 FF FF 80 12 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 11: 07 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 12: 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 13: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 FF FD 82 12 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 14: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 15: 0E 0A 0E 7C 07 44 0E 7C 0E 7E 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 16: 0E 0A 0E 7C 0E 7C 0E 7E 01 01 12 12 12 12 01 01 FF FD 82 12 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 17: 0E 91 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 18: 0E 91 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 19: 0E 91 0E 91 01 01 12 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 20: 0E 02 0E 21 01 01 12 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 21: 0E 02 0E 21 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 22: 0E 02 0E 21 01 01 12 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 23: 22 02 01 01 01 FF 02 FF FF 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 24: 22 02 01 01 01 FF 02 C4 FF FF 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 25: 22 02 01 01 01 FF 02 C4 FF C4 FF 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 26: 0E 02 01 01 13 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 27: 0E 02 01 01 03 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 28: 0D 1A 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 29: 0D 03 0D 1A 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 30: 0D 1C 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 31: 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 32: 0E 02 0D 1C 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 33: 0E 02 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 34: 0E 23 0E 32 0E 48 0E 21 07 02 0D 2A 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 35: 0E 23 0E 32 0E 48 0E 21 07 02 0D 1A 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 36: 0D 03 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 37: 0D 0D 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 38: 0E 32 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 39: 0E 32 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 40: 0E 32 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 41: 0E 32 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 42: 0F 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 43: 0F 02 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 44: 0F 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 45: 10 1B 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 46: 10 1B 01 01 12 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 47: FD FF 3C 97 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 48: C0 03 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 49: 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 50: 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 51: 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 52: B0 3F B6 FC 01 3F 3F 01 3F 3F 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 53: 0E 02 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 54: 0E 32 0E 99 0E 91 01 01 01 01 FF FD 80 12 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 55: 0E 32 0E 99 0E 91 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 56: 0E 02 07 02 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 57: 0E 02 0E 09 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 58: 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 59: 0D 1A 01 01 06 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 60: 07 A9 01 01 01 01 00
+key, LINGUISTIC_IGNOREDIACRITIC, word 61: 0D 11 01 01 01 01 00
+order, LINGUISTIC_IGNOREDIACRITIC: =<<==<>>>>>>><<<<<<<<<<<<<<<>>>><<<<>><<<<<<<<<<<>>><=<<<<>>>> >=<>>=>>>>>>><<<<<<<<FAI<<<<<L T-answers n<>>>>><<<<>><<<<<<<<<<<>>><>ever ends
+<m11_kernelbase_text asked failed, 5 of 6 parts
+told: L-text holds

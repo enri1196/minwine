@@ -1,380 +1,491 @@
-//! `FindFirstFile` and friends over `NtQueryDirectoryFile`, and
-//! `FindFirstStreamW` and `FindNextStreamW` over `FileStreamInformation`, and
-//! `FindFirstFileNameW` and `FindNextFileNameW` over minwine's list of a file's
-//! names (D1304).
+//! `FindFirstFile` and friends over `NtQueryDirectoryFile`, `FindFirstStreamW` and
+//! `FindNextStreamW` over `FileStreamInformation`, and `FindFirstFileNameW` and
+//! `FindNextFileNameW` over minwine's list of a file's names (D1304, D1444).
 //!
 //! The expression is translated as Windows does: `*.*` is `*`; `?` is
 //! `DOS_QM`; `*` before a `.` is `DOS_STAR`; a `.` before `?`, `*` or the
-//! end is `DOS_DOT`. A find handle is a process-heap block holding the
-//! directory handle and a buffer of entries. A stream find handle is a
-//! process-heap block holding every stream entry; `FindClose` closes them all.
+//! end is `DOS_DOT`.
+//!
+//! The three kinds of search are in one table, as `FindClose` ends any of them. A
+//! call takes its search out of the table while it works with it; another thread's
+//! call for the same search waits, so each entry is told once. What is found is a
+//! copy, which goes to the program when the search is back in the table.
 
-use core::mem::{offset_of, size_of};
-
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
 use nt_types::NtStatus;
 use nt_types::abi::{
     FileBothDirInformation, FileDirectoryInformation, FileFullDirInformation, FileStreamInformation, FileTime,
-    Win32FindDataW, Win32FindStreamData,
+    IoStatusBlock, Win32FindStreamData,
 };
-use nt_types::file::{access as acc, attribute, fsctl, info_class as ic, options as opt, share};
+use nt_types::file::{access as acc, attribute, fsctl, info_class as ic, options as opt};
 
-use crate::base::{
-    self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
-};
-use crate::imports::{self, HeapBlock};
-use nt_types::{Ptr, SPtr};
+use guest_common::field;
+use guest_slots::{Gone, Lent, Slots};
 
-/// Marks a live find handle.
-const MAGIC: u64 = 0x4846_4E49_4D57_0001;
-const BUFFER: u32 = 64 * 1024;
+use crate::answer::*;
+use crate::handle::Handle;
+use crate::imports::{HeapBlock, HeapImports};
+use crate::io::Control;
+use crate::nt::{self, IoContext, Standard, Timeout, imports as ntdll};
+use crate::owned::File;
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::text::*;
 
-nt_types::abi_struct! {
-    #[layout(size = 48, no_padding)]
-    /// The find handle: a 48-byte process-heap block a program can see in a
-    /// heap walk, whose address is the handle (D688 rules 3 and 4). `magic`
-    /// is first: `valid` reads it from any value a program passes. Reached
-    /// through `GuestPtr` field projections only; `HeapBlock` owns it.
-    #[repr(C)]
-    struct FindState {
-        /// [`MAGIC`] while the handle is live; cleared first by `close_state`.
-        magic: u64 = 0,
-        /// The directory handle.
-        dir: u64 = 8,
-        /// The entry buffer, a [`BUFFER`]-byte `HeapBlock`.
-        buffer: u64 = 16,
-        /// The next entry's offset in the buffer.
-        next: u64 = 24,
-        /// The bytes the buffer holds.
-        valid: u64 = 32,
-        /// The directory information class.
-        class: u64 = 40,
-    }
+guest_common::handle_types! {
+    /// What `FindClose` ends.
+    SearchHandle;
 }
 
-/// Translate a Win32 expression into the NT one, into `out` (units).
-fn translate(p: &[u16], out: &mut [u16]) -> usize {
-    const STAR: u16 = b'*' as u16;
-    const QM: u16 = b'?' as u16;
-    const DOT: u16 = b'.' as u16;
-    if p == [STAR, DOT, STAR] {
-        out[0] = STAR;
-        return 1;
-    }
-    for (i, &c) in p.iter().enumerate() {
-        let next = p.get(i + 1).copied();
-        out[i] = match c {
-            QM => rtl::wildcard::DOS_QM,
-            STAR if next == Some(DOT) => rtl::wildcard::DOS_STAR,
-            DOT if matches!(next, Some(QM) | Some(STAR) | None) => rtl::wildcard::DOS_DOT,
-            c => c,
-        };
-    }
-    p.len()
+impl SearchHandle {
+    /// `INVALID_HANDLE_VALUE`.
+    pub const INVALID: SearchHandle = SearchHandle::from_wide(u64::MAX);
 }
 
-/// Fill a `WIN32_FIND_DATAW` from a directory entry of `class`: field by
-/// field, as the bytes after the name's NUL are left as they are.
-fn fill(data: u64, entry: u64, class: u32) {
-    let d = GuestPtr::<Win32FindDataW>::new(data);
-    // Both classes start with `FILE_DIRECTORY_INFORMATION`'s fields; the
-    // name follows the class's fixed part.
-    let e = GuestPtr::<FileDirectoryInformation>::new(entry);
-    let name_at = if class == ic::FILE_BOTH_DIRECTORY_INFORMATION {
-        size_of::<FileBothDirInformation>()
-    } else {
-        size_of::<FileFullDirInformation>()
-    };
-    field!(d, Win32FindDataW.file_attributes).write(field!(e, FileDirectoryInformation.file_attributes).read());
-    let time = |t: GuestPtr<i64>| FileTime::from_ticks(t.read() as u64);
-    field!(d, Win32FindDataW.creation_time).write(time(field!(e, FileDirectoryInformation.creation_time)));
-    field!(d, Win32FindDataW.last_access_time).write(time(field!(e, FileDirectoryInformation.last_access_time)));
-    field!(d, Win32FindDataW.last_write_time).write(time(field!(e, FileDirectoryInformation.last_write_time)));
-    let eof = field!(e, FileDirectoryInformation.end_of_file).read() as u64;
-    field!(d, Win32FindDataW.file_size_high).write((eof >> 32) as u32);
-    field!(d, Win32FindDataW.file_size_low).write(eof as u32);
-    // A reparse point's tag, which both classes carry in `EaSize` (run
-    // 48995863837 `find reserved0=0xa000000c`, D833).
-    let attributes = field!(e, FileDirectoryInformation.file_attributes).read();
-    let tag = if attributes & attribute::REPARSE_POINT != 0 {
-        field!(GuestPtr::<FileFullDirInformation>::new(entry), FileFullDirInformation.ea_size).read()
-    } else {
-        0
-    };
-    field!(d, Win32FindDataW.reserved0).write(tag);
-    field!(d, Win32FindDataW.reserved1).write(0);
-    let name = GuestSlice::from(field!(d, Win32FindDataW.file_name));
-    let n = (field!(e, FileDirectoryInformation.file_name_length).read() as usize / 2).min(name.len() - 1);
-    ptr::copy(name.ptr().addr(), entry + name_at as u64, 2 * n as u64);
-    name.set(n, 0);
-    // No 8.3 names (cAlternateFileName is empty).
-    GuestSlice::from(field!(d, Win32FindDataW.alternate_file_name)).fill(0);
+/// A search, by what it finds.
+enum Search {
+    Files(Files),
+    /// A DOS device, which is all that its search finds.
+    Device,
+    Streams(Streams),
+    Names(Names),
 }
 
-/// Query the next batch; Err is the NTSTATUS.
-fn refill(state: GuestPtr<FindState>, name: u64, restart: bool) -> Result<(), u32> {
-    let mut iosb = IoStatusBlock::default();
-    let s = imports::NtQueryDirectoryFile(
-        field!(state, FindState.dir).read(),
-        0,
-        0,
-        0,
-        addr_of(&mut iosb),
-        field!(state, FindState.buffer).read(),
-        BUFFER,
-        field!(state, FindState.class).read() as u32,
-        0,
-        name,
-        restart as u8,
-    );
-    if s != 0 {
-        return Err(s);
-    }
-    field!(state, FindState.next).write(0);
-    field!(state, FindState.valid).write(nt_types::wide(iosb.information));
-    Ok(())
+type Searches = Slots<Search, SearchHandle, HeapImports>;
+static SEARCHES: Searches = Slots::new(Searches::MANY);
+
+/// Keep `search` for the program, until `FindClose`.
+fn keep(search: Search) -> R<SearchHandle> {
+    SEARCHES.insert(search).map_err(|_| Win32::NOT_ENOUGH_MEMORY)
 }
 
-/// The next entry, filled into `data`.
-fn next(state: GuestPtr<FindState>, data: u64) -> Result<(), u32> {
-    let (next, valid) = (field!(state, FindState.next), field!(state, FindState.valid));
-    if next.read() >= valid.read() {
-        refill(state, 0, false)?;
-    }
-    let buf = field!(state, FindState.buffer).read();
-    let at = buf + next.read();
-    fill(data, at, field!(state, FindState.class).read() as u32);
-    let step = field!(GuestPtr::<FileDirectoryInformation>::new(at), FileDirectoryInformation.next_entry_offset).read();
-    let step = u64::from(step);
-    next.write(if step == 0 { valid.read() } else { next.read() + step });
-    Ok(())
-}
-
-/// Close the find handle `state` and free it and its buffer, which
-/// `FindFirstFileExW` handed out.
-fn close_state(state: GuestPtr<FindState>) {
-    field!(state, FindState.magic).write(0);
-    base::close(field!(state, FindState.dir).read());
-    drop(HeapBlock::from_raw(field!(state, FindState.buffer).read()));
-    drop(HeapBlock::from_raw(state.addr()));
-}
-
-/// `HANDLE FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevelId,
-/// LPVOID lpFindFileData, FINDEX_SEARCH_OPS fSearchOp, LPVOID lpSearchFilter,
-/// DWORD dwAdditionalFlags)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileExW(name: Ptr, level: u32, data: Ptr, op: u32, filter: Ptr, _flags: u32) -> u64 {
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    let filter = nt_types::wide(filter);
-    let invalid = |e: u32| {
-        base::set_error(e);
-        INVALID_HANDLE_VALUE
-    };
-    if level > 1 || op > 1 || filter != 0 || name == 0 {
-        return invalid(err::INVALID_PARAMETER);
-    }
-    let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
-    let n = ptr::wcslen(name);
-    // Split at the last separator: the directory, then the expression.
-    let split = (0..n).rev().find(|&i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F | 0x3A));
-    let (dir_len, pat_start) = match split {
-        Some(i) => (i + 1, i + 1),
-        None => (0, 0),
-    };
-    if pat_start >= n {
-        return invalid(err::FILE_NOT_FOUND);
-    }
-    let Some(dir) = HeapBlock::new(2 * (dir_len as u64 + 2)) else { return invalid(err::NOT_ENOUGH_MEMORY) };
-    if dir_len == 0 {
-        write_u16(dir.addr(), b'.' as u16);
-        GuestPtr::<u16>::new(dir.addr()).add(1).write(0);
-    } else {
-        ptr::copy(dir.addr(), name, 2 * dir_len as u64);
-        GuestPtr::<u16>::new(dir.addr()).add(dir_len).write(0);
-    }
-    let mut path = match NtPath::new(dir.addr()) {
-        Ok(p) => p,
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
+/// Take the search `h` out of the table, after another thread that has it.
+fn lend(h: SearchHandle) -> R<Lent<'static, Search, SearchHandle, HeapImports>> {
+    // Mostly the other thread only copies an entry; a directory may take longer.
+    let mut tries = 0;
+    loop {
+        match SEARCHES.lend(h) {
+            Err(Gone::Lent) => {
+                ntdll::NtDelayExecution(0, Timeout::new(u32::from(tries >= 32)).arg());
+                tries += 1;
+            }
+            lent => return lent.map_err(Win32::from),
         }
-    };
-    let handle = match base::open_nt(
-        &mut path.us,
-        acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE,
-        share::VALID,
-        opt::FILE_DIRECTORY_FILE | opt::FILE_SYNCHRONOUS_IO_NONALERT | opt::FILE_OPEN_FOR_BACKUP_INTENT,
-    ) {
-        Ok(h) => h,
-        // The directory is part of the path: a missing one is a missing
-        // path, as on Windows.
-        Err(s) if s == NtStatus::OBJECT_NAME_NOT_FOUND.to_raw() => return invalid(err::PATH_NOT_FOUND),
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
-        }
-    };
-    let plen = n - pat_start;
-    let (Some(state), Some(buffer), Some(pat)) =
-        (HeapBlock::new(size_of::<FindState>() as u64), HeapBlock::new(BUFFER as u64), HeapBlock::new(2 * plen as u64))
-    else {
-        base::close(handle);
-        return invalid(err::NOT_ENOUGH_MEMORY);
-    };
-    let src: [u16; 260] =
-        core::array::from_fn(|i| if i < plen { GuestPtr::<u16>::new(name).add(pat_start + i).read() } else { 0 });
-    let mut out = [0u16; 260];
-    let tlen = if plen <= 260 { translate(&src[..plen], &mut out) } else { 0 };
-    for (i, &c) in out[..tlen].iter().enumerate() {
-        GuestPtr::<u16>::new(pat.addr()).add(i).write(c);
-    }
-    let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
-    // The state outlives this call (it is the handle, its buffer with it):
-    // `close_state` frees them.
-    let st = GuestPtr::<FindState>::new(state.into_raw());
-    field!(st, FindState.magic).write(MAGIC);
-    field!(st, FindState.dir).write(handle);
-    field!(st, FindState.buffer).write(buffer.into_raw());
-    field!(st, FindState.class).write(class as u64);
-    let first = refill(st, addr_of(&mut expr), true).and_then(|()| next(st, data));
-    if let Err(s) = first {
-        close_state(st);
-        if s == NtStatus::NO_SUCH_FILE.to_raw() || s == NtStatus::NO_MORE_FILES.to_raw() {
-            return invalid(err::FILE_NOT_FOUND);
-        }
-        base::nt_error(s);
-        return INVALID_HANDLE_VALUE;
-    }
-    st.addr()
-}
-
-/// `HANDLE FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileW(name: Ptr, data: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    FindFirstFileExW(nt_types::narrow(name), 0, nt_types::narrow(data), 0, 0, 0)
-}
-
-fn valid(h: u64) -> bool {
-    h != 0
-        && h != INVALID_HANDLE_VALUE
-        && h.is_multiple_of(8)
-        && field!(GuestPtr::<FindState>::new(h), FindState.magic).read() == MAGIC
-}
-
-/// `BOOL FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindNextFileW(h: SPtr, data: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let data = nt_types::wide(data);
-    if !valid(h) {
-        return fail(err::INVALID_HANDLE);
-    }
-    match next(GuestPtr::new(h), data) {
-        Ok(()) => TRUE,
-        Err(s) if s == NtStatus::NO_MORE_FILES.to_raw() => fail(err::NO_MORE_FILES),
-        Err(s) => base::bool_of(s),
     }
 }
 
 /// `BOOL FindClose(HANDLE hFindFile)`: a file, a stream or a file name find
 /// handle.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindClose(h: SPtr) -> u32 {
-    let h = nt_types::wide_s(h);
-    if valid(h) {
-        close_state(GuestPtr::new(h));
-    } else if let Some(names) = names_of(h) {
-        field!(names, NameFind.magic).write(0);
-        drop(HeapBlock::from_raw(h));
-    } else if valid_stream(h) {
-        field!(GuestPtr::<StreamFind>::new(h), StreamFind.magic).write(0);
-        drop(HeapBlock::from_raw(h));
-    } else {
-        return fail(err::INVALID_HANDLE);
+pub extern "system" fn FindClose(h: SearchHandle) -> u32 {
+    boolean(SEARCHES.close(h).map(drop).map_err(Win32::from))
+}
+
+fn or_no_search(r: R<SearchHandle>) -> SearchHandle {
+    or(r, SearchHandle::INVALID)
+}
+
+// ------------------------------------------------------------ files
+
+/// The bytes of entries that one call of the directory gives.
+const BUFFER: u32 = 64 * 1024;
+
+/// The files of a directory with names of one form.
+pub(crate) struct Files {
+    directory: File,
+    /// `FILE_BOTH_DIRECTORY_INFORMATION` or `FILE_FULL_DIRECTORY_INFORMATION`.
+    class: u32,
+    /// The directory's last answer, `length` bytes of [`BUFFER`]; the next entry is
+    /// at `next`.
+    entries: HeapBlock,
+    length: usize,
+    next: usize,
+}
+
+/// A Win32 expression as the NT one.
+fn translate(p: &[u16]) -> R<Units> {
+    const STAR: u16 = b'*' as u16;
+    const QM: u16 = b'?' as u16;
+    const DOT: u16 = b'.' as u16;
+    let p = if p == [STAR, DOT, STAR] { &p[..1] } else { p };
+    let mut out = with_room(p.len())?;
+    out.extend(p.iter().enumerate().map(|(i, &c)| {
+        let next = p.get(i + 1).copied();
+        match c {
+            QM => rtl::wildcard::DOS_QM,
+            STAR if next == Some(DOT) => rtl::wildcard::DOS_STAR,
+            DOT if matches!(next, Some(QM | STAR) | None) => rtl::wildcard::DOS_DOT,
+            c => c,
+        }
+    }));
+    Ok(out)
+}
+
+/// The longest expression. A longer one is `ERROR_INVALID_PARAMETER` below `\\?\`
+/// (run B26), else its whole path is too long: `ERROR_PATH_NOT_FOUND` (run B25).
+const LONGEST: usize = 255;
+/// `\\?\`.
+const EXTENDED: [u16; 4] = [0x5C, 0x5C, 0x3F, 0x5C];
+/// `\\.\`.
+const DEVICES: [u16; 4] = [0x5C, 0x5C, 0x2E, 0x5C];
+
+impl Files {
+    /// The files of the pattern `name`, a directory and an expression, and the first.
+    pub fn new(name: &[u16], class: u32) -> R<(Files, Entry)> {
+        // A device by its name, which is no directory's file (run B31).
+        let device = name.strip_prefix(&EXTENDED).or_else(|| name.strip_prefix(&DEVICES));
+        if device.is_some_and(|device| !device.contains(&0x5C)) {
+            return Err(Win32::INVALID_NAME);
+        }
+        // The directory ends with the last separator.
+        let separator = |&unit: &u16| matches!(unit, 0x5C | 0x2F | 0x3A);
+        let (directory, expression) = name.split_at(name.iter().rposition(separator).map_or(0, |i| i + 1));
+        if expression.is_empty() {
+            return Err(Win32::FILE_NOT_FOUND);
+        }
+        if expression.len() > LONGEST {
+            let extended = name.starts_with(&EXTENDED);
+            return Err(if extended { Win32::INVALID_PARAMETER } else { Win32::PATH_NOT_FOUND });
+        }
+        let expression = translate(expression)?;
+        let here = [u16::from(b'.')];
+        let directory = if directory.is_empty() { &here } else { directory };
+        let directory = Text::counted(GuestSlice::new(ptr::start_of(directory), directory.len()))?;
+        let options = opt::FILE_DIRECTORY_FILE | opt::FILE_OPEN_FOR_BACKUP_INTENT;
+        let directory =
+            nt::open(directory.ptr(), acc::FILE_LIST_DIRECTORY, options).map_err(|status| match status {
+                // The directory is part of the path: a missing one is a missing
+                // path, as on Windows.
+                NtStatus::OBJECT_NAME_NOT_FOUND => Win32::PATH_NOT_FOUND,
+                status => of_status(status),
+            })?;
+        let entries = HeapBlock::new(BUFFER.into()).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        let mut files = Files { directory, class, entries, length: 0, next: 0 };
+        let first = files.refill(Some(&expression)).map(|()| files.take());
+        match first {
+            Ok(first) => Ok((files, first)),
+            Err(NtStatus::NO_SUCH_FILE | NtStatus::NO_MORE_FILES) => Err(Win32::FILE_NOT_FOUND),
+            Err(status) => Err(of_status(status)),
+        }
     }
-    TRUE
+
+    /// The next file.
+    pub fn next(&mut self) -> R<Entry> {
+        if self.next >= self.length {
+            self.refill(None).map_err(of_status)?;
+        }
+        Ok(self.take())
+    }
+
+    /// Ask the directory for more entries: from its beginning, those of `expression`,
+    /// or what comes next.
+    fn refill(&mut self, expression: Option<&[u16]>) -> N<()> {
+        let mut name = expression.map(nt::string).transpose()?;
+        let mut iosb = IoStatusBlock::default();
+        let status = ntdll::NtQueryDirectoryFile(
+            self.directory.handle(),
+            Handle::NULL,
+            FnPtr::null(),
+            IoContext::NONE,
+            GuestPtr::of(&mut iosb),
+            GuestPtr::new(self.entries.addr()),
+            BUFFER,
+            self.class,
+            0,
+            name.as_mut().map_or(GuestPtr::null(), GuestPtr::of),
+            expression.is_some().into(),
+        );
+        if status != NtStatus::SUCCESS {
+            return Err(status);
+        }
+        (self.next, self.length) = (0, nt_types::wide(iosb.information) as usize);
+        Ok(())
+    }
+
+    /// The entry at `next`, which there is.
+    fn take(&mut self) -> Entry {
+        let at = GuestPtr::<u8>::new(self.entries.addr()).add(self.next);
+        // Both classes start with these members; the name follows the class's own.
+        let e = at.cast::<FileDirectoryInformation>().read();
+        let fixed = if self.class == ic::FILE_BOTH_DIRECTORY_INFORMATION {
+            size_of::<FileBothDirInformation>()
+        } else {
+            size_of::<FileFullDirInformation>()
+        };
+        // A reparse point's tag, which both classes carry in `EaSize` (run
+        // 48995863837 `find reserved0=0xa000000c`, D833).
+        let tag = field!(at.cast::<FileFullDirInformation>(), FileFullDirInformation.ea_size);
+        let tag = if e.file_attributes & attribute::REPARSE_POINT != 0 { tag.read() } else { 0 };
+        let time = |ticks: i64| FileTime::from_ticks(ticks as u64);
+        let mut entry = Entry {
+            head: FindHead {
+                attributes: e.file_attributes,
+                created: time(e.creation_time),
+                accessed: time(e.last_access_time),
+                written: time(e.last_write_time),
+                size_high: (e.end_of_file >> 32) as u32,
+                size_low: e.end_of_file as u32,
+                tag,
+                reserved: 0,
+            },
+            name: [0; NAME],
+            length: (e.file_name_length as usize / 2).min(NAME - 1),
+        };
+        GuestSlice::new(at.add(fixed).cast::<u16>(), entry.length).read_into(&mut entry.name[..entry.length]);
+        self.next = match e.next_entry_offset {
+            0 => self.length,
+            step => self.next + step as usize,
+        };
+        entry
+    }
+}
+
+/// The room for a name in the program's structures.
+const NAME: usize = 260;
+const ALTERNATE: usize = 14;
+
+/// `WIN32_FIND_DATA` before the names.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct FindHead {
+    attributes: u32,
+    created: FileTime,
+    accessed: FileTime,
+    written: FileTime,
+    size_high: u32,
+    size_low: u32,
+    /// `dwReserved0`: the tag of a reparse point.
+    tag: u32,
+    reserved: u32,
+}
+
+/// `WIN32_FIND_DATAA` and `WIN32_FIND_DATAW`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FindData<T> {
+    head: FindHead,
+    name: [T; NAME],
+    alternate: [T; ALTERNATE],
+}
+
+const _: () = assert!(size_of::<FindData<u16>>() == 592 && size_of::<FindData<u8>>() == 320);
+
+/// A file that a search has found.
+pub(crate) struct Entry {
+    head: FindHead,
+    name: [u16; NAME],
+    length: usize,
+}
+
+impl Entry {
+    /// The DOS device that `path` names, if it names one: `nul`, `C:\folder\nul` or `con`
+    /// (run B31).
+    fn of_device(path: &Text) -> Option<Entry> {
+        let found = ntdll::RtlIsDosDeviceName_U(path.ptr());
+        let (at, length) = ((found >> 16) as usize / 2, (found & 0xFFFF) as usize / 2);
+        let device = path.units().get(at..at + length).filter(|name| !name.is_empty())?;
+        let head = FindHead { attributes: attribute::ARCHIVE, ..FindHead::default() };
+        let mut entry = Entry { head, name: [0; NAME], length };
+        entry.name.get_mut(..length)?.copy_from_slice(device);
+        Some(entry)
+    }
+
+    pub fn name(&self) -> &[u16] {
+        &self.name[..self.length]
+    }
+}
+
+impl<T: Char> FindData<T> {
+    /// Fault now if the structure cannot be written.
+    fn touch(at: GuestPtr<FindData<T>>) {
+        at.cast::<FindHead>().probe_write();
+        FindData::alternate(at).probe_write();
+    }
+
+    fn name(at: GuestPtr<FindData<T>>) -> GuestPtr<T> {
+        at.cast::<FindHead>().add(1).cast()
+    }
+
+    fn alternate(at: GuestPtr<FindData<T>>) -> GuestPtr<[T; ALTERNATE]> {
+        FindData::name(at).add(NAME).cast()
+    }
+
+    /// Write `entry` at `at`. The characters behind the name's NUL stay as they are.
+    fn put(at: GuestPtr<FindData<T>>, entry: &Entry) -> R<()> {
+        // Only a name in UTF-8 may have more characters than there is room for.
+        if T::count(entry.name()) >= NAME {
+            return Err(Win32::MORE_DATA);
+        }
+        at.cast().write(entry.head);
+        answer(entry.name(), GuestSlice::new(FindData::name(at), NAME))?;
+        // No 8.3 names.
+        FindData::alternate(at).write([T::default(); ALTERNATE]);
+        Ok(())
+    }
+}
+
+/// `FindFirstFileEx`. The flags are not looked at.
+fn first_file<T: Char>(
+    name: GuestPtr<T>,
+    level: u32,
+    data: GuestPtr<FindData<T>>,
+    kind: u32,
+    filter: GuestPtr<u8>,
+) -> R<SearchHandle> {
+    if level > 1 || kind > 1 || !filter.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    named(name)?;
+    FindData::touch(data);
+    let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
+    let name = Text::new(name)?;
+    let (search, first) = match Files::new(name.units(), class) {
+        Ok((files, first)) => (Search::Files(files), first),
+        Err(Win32::FILE_NOT_FOUND) => (Search::Device, Entry::of_device(&name).ok_or(Win32::FILE_NOT_FOUND)?),
+        Err(e) => return Err(e),
+    };
+    FindData::put(data, &first)?;
+    keep(search)
+}
+
+/// `HANDLE FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevelId,
+/// LPVOID lpFindFileData, FINDEX_SEARCH_OPS fSearchOp, LPVOID lpSearchFilter,
+/// DWORD dwAdditionalFlags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstFileExW(
+    name: GuestPtr<u16>,
+    level: u32,
+    data: GuestPtr<FindData<u16>>,
+    kind: u32,
+    filter: GuestPtr<u8>,
+    _flags: u32,
+) -> SearchHandle {
+    or_no_search(first_file(name, level, data, kind, filter))
+}
+
+/// `HANDLE FindFirstFileExA(...)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstFileExA(
+    name: GuestPtr<u8>,
+    level: u32,
+    data: GuestPtr<FindData<u8>>,
+    kind: u32,
+    filter: GuestPtr<u8>,
+    _flags: u32,
+) -> SearchHandle {
+    or_no_search(first_file(name, level, data, kind, filter))
+}
+
+/// `HANDLE FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstFileW(name: GuestPtr<u16>, data: GuestPtr<FindData<u16>>) -> SearchHandle {
+    or_no_search(first_file(name, 0, data, 0, GuestPtr::null()))
+}
+
+/// `HANDLE FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindFirstFileA(name: GuestPtr<u8>, data: GuestPtr<FindData<u8>>) -> SearchHandle {
+    or_no_search(first_file(name, 0, data, 0, GuestPtr::null()))
+}
+
+fn next_file<T: Char>(h: SearchHandle, data: GuestPtr<FindData<T>>) -> R<()> {
+    let next = match &mut *lend(h)? {
+        Search::Files(files) => files.next(),
+        Search::Device => Err(of_status(NtStatus::NO_MORE_FILES)),
+        _ => Err(Win32::INVALID_HANDLE),
+    };
+    FindData::put(data, &next?)
+}
+
+/// `BOOL FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindNextFileW(h: SearchHandle, data: GuestPtr<FindData<u16>>) -> u32 {
+    boolean(next_file(h, data))
+}
+
+/// `BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FindNextFileA(h: SearchHandle, data: GuestPtr<FindData<u8>>) -> u32 {
+    boolean(next_file(h, data))
 }
 
 // ------------------------------------------------------------ streams
 
-/// Marks a live stream find handle.
-const STREAM_MAGIC: u64 = 0x4846_4E49_4D57_0002;
+/// The largest answer asked for.
+const ANSWER_MAX: usize = 1 << 20;
 
-nt_types::abi_struct! {
-    #[layout(size = 24, no_padding)]
-    /// The stream find handle: a process-heap block whose address is the
-    /// handle (D688 rules 3 and 4), this 24-byte header followed by every
-    /// `FILE_STREAM_INFORMATION` entry. `magic` is first: `valid_stream`
-    /// reads it from any value a program passes. Reached through `GuestPtr`
-    /// field projections only; `HeapBlock` owns it.
-    #[repr(C)]
-    struct StreamFind {
-        /// [`STREAM_MAGIC`] while the handle is live; cleared first by
-        /// `FindClose`.
-        magic: u64 = 0,
-        /// The next entry's offset after the header.
-        next: u64 = 8,
-        /// The entries' bytes.
-        end: u64 = 16,
-    }
-}
-
-/// The largest `FileStreamInformation` answer asked for.
-const STREAM_BUFFER_MAX: u64 = 1 << 20;
-
-fn valid_stream(h: u64) -> bool {
-    h != 0
-        && h != INVALID_HANDLE_VALUE
-        && h.is_multiple_of(8)
-        && field!(GuestPtr::<StreamFind>::new(h), StreamFind.magic).read() == STREAM_MAGIC
-}
-
-/// The next stream entry, filled into a `WIN32_FIND_STREAM_DATA` field by
-/// field (the bytes after the name's NUL are left as they are); false at
-/// the end.
-fn next_stream(state: GuestPtr<StreamFind>, data: u64) -> bool {
-    let (at, end) = (field!(state, StreamFind.next).read(), field!(state, StreamFind.end).read());
-    if at >= end {
-        return false;
-    }
-    // The entries follow the header.
-    let entry = GuestPtr::<FileStreamInformation>::new(state.add(1).addr() + at);
-    let d = GuestPtr::<Win32FindStreamData>::new(data);
-    field!(d, Win32FindStreamData.stream_size).write(field!(entry, FileStreamInformation.stream_size).read());
-    let name = GuestSlice::from(field!(d, Win32FindStreamData.stream_name));
-    let n = (field!(entry, FileStreamInformation.stream_name_length).read() as usize / 2).min(name.len() - 1);
-    // The name follows the fixed part.
-    ptr::copy(name.ptr().addr(), entry.add(1).addr(), 2 * n as u64);
-    name.set(n, 0);
-    let step = u64::from(field!(entry, FileStreamInformation.next_entry_offset).read());
-    field!(state, StreamFind.next).write(if step == 0 { end } else { at + step });
-    true
-}
-
-/// `FileStreamInformation` of an open file, grown until it fits: the
-/// buffer and the bytes it holds, or the NTSTATUS.
-fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
+/// What `ask` answers in a buffer of ours, which is made larger until it fits.
+fn grown(ask: impl Fn(GuestSlice<u8>) -> (NtStatus, u32)) -> R<Bytes> {
     let mut size = 4096;
     loop {
-        let b = HeapBlock::new(size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-        let mut iosb = IoStatusBlock::default();
-        let s = imports::NtQueryInformationFile(
-            file,
-            addr_of(&mut iosb),
-            b.addr(),
-            size as u32,
-            ic::FILE_STREAM_INFORMATION,
-        );
-        match NtStatus(s) {
-            NtStatus::SUCCESS => return Ok((b, nt_types::wide(iosb.information))),
-            NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
-            _ => return Err(s),
+        let mut bytes = zeroed(size)?;
+        match ask(GuestSlice::new(ptr::start_of_mut(&mut bytes), size)) {
+            (NtStatus::SUCCESS, length) => {
+                bytes.truncate(length as usize);
+                return Ok(bytes);
+            }
+            (NtStatus::BUFFER_OVERFLOW, _) if size < ANSWER_MAX => size *= 2,
+            (status, _) => return Err(of_status(status)),
         }
     }
+}
+
+/// The streams of a file: its `FILE_STREAM_INFORMATION`, and where the next is.
+struct Streams {
+    entries: Bytes,
+    next: usize,
+}
+
+/// A stream that a search has found.
+struct Stream {
+    size: i64,
+    name: Units,
+}
+
+impl Streams {
+    /// `ERROR_HANDLE_EOF` after the last.
+    fn next(&mut self) -> R<Stream> {
+        if self.next >= self.entries.len() {
+            return Err(HANDLE_EOF);
+        }
+        let entry = ptr::start_of(&self.entries).add(self.next).cast::<FileStreamInformation>();
+        let e = entry.read();
+        // The name follows the fixed part.
+        let name = GuestSlice::new(entry.add(1).cast::<u16>(), e.stream_name_length as usize / 2);
+        let found = Stream { size: e.stream_size, name: copy_in(name, 0)? };
+        self.next = match e.next_entry_offset {
+            0 => self.entries.len(),
+            step => self.next + step as usize,
+        };
+        Ok(found)
+    }
+}
+
+impl Stream {
+    /// Write it at `data`. The units behind the name's NUL stay as they are.
+    fn put(&self, data: GuestPtr<Win32FindStreamData>) {
+        field!(data, Win32FindStreamData.stream_size).write(self.size);
+        let name = GuestSlice::from(field!(data, Win32FindStreamData.stream_name));
+        let length = self.name.len().min(name.len() - 1);
+        put(name.ptr(), &self.name[..length]);
+        name.set(length, 0);
+    }
+}
+
+fn first_stream(name: GuestPtr<u16>, data: GuestPtr<Win32FindStreamData>) -> R<SearchHandle> {
+    // Also for NULL: the search would be lost.
+    data.probe_write();
+    named(name)?;
+    let file = nt::open(name, acc::FILE_READ_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT).map_err(of_status)?;
+    let entries = grown(|to| {
+        let (mut iosb, class) = (IoStatusBlock::default(), ic::FILE_STREAM_INFORMATION);
+        let (h, at, room) = (file.handle(), GuestPtr::of(&mut iosb), to.len() as u32);
+        let status = ntdll::NtQueryInformationFile(h, at, to.ptr(), room, class);
+        (status, nt_types::wide(at.read().information) as u32)
+    })?;
+    let mut streams = Streams { entries, next: 0 };
+    let first = streams.next()?;
+    let h = keep(Search::Streams(streams))?;
+    first.put(data);
+    Ok(h)
 }
 
 /// `HANDLE FindFirstStreamW(LPCWSTR lpFileName, STREAM_INFO_LEVELS InfoLevel,
@@ -382,135 +493,121 @@ fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
 /// `::$DATA` first; a file system with no alternate data streams (ours)
 /// has only that one. A directory has none: `ERROR_HANDLE_EOF`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstStreamW(name: Ptr, level: u32, data: Ptr, flags: u32) -> u64 {
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    let invalid = |e: u32| {
-        base::set_error(e);
-        INVALID_HANDLE_VALUE
-    };
+pub extern "system" fn FindFirstStreamW(
+    name: GuestPtr<u16>,
+    level: u32,
+    data: GuestPtr<Win32FindStreamData>,
+    flags: u32,
+) -> SearchHandle {
     // FindStreamInfoStandard is the only level; the flags are reserved.
-    if level != 0 || flags != 0 {
-        return invalid(err::INVALID_PARAMETER);
-    }
-    let file = match base::open_dos(name, acc::FILE_READ_ATTRIBUTES, opt::FILE_OPEN_FOR_BACKUP_INTENT) {
-        Ok(h) => h,
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
-        }
-    };
-    let streams = query_streams(file);
-    base::close(file);
-    let (buf, n) = match streams {
-        Ok(r) => r,
-        Err(s) => {
-            base::nt_error(s);
-            return INVALID_HANDLE_VALUE;
-        }
-    };
-    if n == 0 {
-        return invalid(err::HANDLE_EOF);
-    }
-    let Some(state) = HeapBlock::new(size_of::<StreamFind>() as u64 + n) else {
-        return invalid(err::NOT_ENOUGH_MEMORY);
-    };
-    // The handle, until `FindClose`.
-    let st = GuestPtr::<StreamFind>::new(state.into_raw());
-    field!(st, StreamFind.magic).write(STREAM_MAGIC);
-    field!(st, StreamFind.next).write(0);
-    field!(st, StreamFind.end).write(n);
-    ptr::copy(st.add(1).addr(), buf.addr(), n);
-    next_stream(st, data);
-    st.addr()
+    let refused = level != 0 || flags != 0;
+    or_no_search(if refused { Err(Win32::INVALID_PARAMETER) } else { first_stream(name, data) })
 }
 
 /// `BOOL FindNextStreamW(HANDLE hFindStream, LPVOID lpFindStreamData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextStreamW(h: SPtr, data: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let data = nt_types::wide(data);
-    if !valid_stream(h) {
-        return fail(err::INVALID_HANDLE);
-    }
-    if next_stream(GuestPtr::new(h), data) { TRUE } else { fail(err::HANDLE_EOF) }
+pub extern "system" fn FindNextStreamW(h: SearchHandle, data: GuestPtr<Win32FindStreamData>) -> u32 {
+    let next = lend(h).and_then(|mut search| match &mut *search {
+        Search::Streams(streams) => streams.next(),
+        _ => Err(Win32::INVALID_HANDLE),
+    });
+    boolean(next.map(|stream| stream.put(data)))
 }
 
 // ------------------------------------------------------------ hard links
 
-/// Marks a live file name find handle.
-const NAMES_MAGIC: u64 = 0x4846_4E49_4D57_0003;
-
-nt_types::abi_struct! {
-    #[layout(size = 24, no_padding)]
-    /// A file name find handle (D1304), a process-heap block as
-    /// [`StreamFind`]: this header, then the names as units, each with a NUL.
-    #[repr(C)]
-    struct NameFind {
-        /// [`NAMES_MAGIC`] while the handle is live.
-        magic: u64 = 0,
-        /// Where the next name begins, and where they end, in units.
-        next: u64 = 8,
-        end: u64 = 16,
-    }
+/// The names of a file, each with a NUL, and where the next begins.
+struct Names {
+    units: Units,
+    next: usize,
 }
 
-fn names_of(h: u64) -> Option<GuestPtr<NameFind>> {
-    let find = GuestPtr::<NameFind>::new(h);
-    let live = h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8);
-    (live && field!(find, NameFind.magic).read() == NAMES_MAGIC).then_some(find)
+/// What a name comes to: itself, or how many units it needs when there are fewer.
+enum Told {
+    Name(Units),
+    More(usize),
 }
 
-/// Store the next name in the `*size` units at `out`; `*size` becomes the
-/// units it takes with its NUL (Learn, when they are too few; on success it is
-/// inferred).
-fn next_name(find: GuestPtr<NameFind>, size: u64, out: u64) -> Result<(), u32> {
-    let next = field!(find, NameFind.next);
-    let (at, end) = (next.read(), field!(find, NameFind.end).read());
-    if at >= end {
-        return Err(err::HANDLE_EOF);
-    }
-    let name = find.add(1).cast::<u16>().add(at as usize).addr();
-    let n = ptr::wcslen(name) + 1;
-    let room = ptr::read_u32(size) as usize;
-    ptr::write_u32(size, n as u32);
-    if n > room {
-        return Err(err::MORE_DATA);
-    }
-    ptr::copy(out, name, 2 * n as u64);
-    next.write(at + n as u64);
-    Ok(())
-}
-
-/// A new find handle over the names of the open file `file`.
-fn file_names(file: u64) -> Result<HeapBlock, u32> {
-    let head = size_of::<NameFind>() as u64;
-    let mut size = 4096;
-    let (block, n) = loop {
-        let b = HeapBlock::new(head + size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-        let mut iosb = IoStatusBlock::default();
-        let code = fsctl::MINWINE_LINK_NAMES;
-        let at = b.addr() + head;
-        match NtStatus(imports::NtFsControlFile(file, 0, 0, 0, addr_of(&mut iosb), code, 0, 0, at, size as u32)) {
-            NtStatus::SUCCESS => break (b, nt_types::wide(iosb.information) / 2),
-            NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
-            s => return Err(s.to_raw()),
+impl Names {
+    /// The names of the open file `file`.
+    fn of(file: &File) -> R<Names> {
+        let bytes =
+            grown(|output| Control { output, ..Control::new(file.handle(), fsctl::MINWINE_LINK_NAMES) }.wait())?;
+        let units = copy_in(GuestSlice::new(ptr::start_of(&bytes).cast(), bytes.len() / 2), 0)?;
+        let names = units.iter().filter(|&&unit| unit == 0).count();
+        let standard = file.query::<Standard>(ic::FILE_STANDARD_INFORMATION);
+        // A directory has links of its own kind.
+        if standard.is_ok_and(|standard| standard.flags[1] == 0 && standard.links as usize > names) {
+            guest_common::log::log(&[b"FindFirstFileName: the file has more names than were found"]);
         }
-    };
-    let find = GuestPtr::<NameFind>::new(block.addr());
-    field!(find, NameFind.magic).write(NAMES_MAGIC);
-    field!(find, NameFind.next).write(0);
-    field!(find, NameFind.end).write(n);
-    let names = GuestSlice::new(find.add(1).cast::<u16>(), n as usize).iter().filter(|&c| c == 0).count();
-    // FILE_STANDARD_INFORMATION: the number of links at byte 16, a directory
-    // at 21.
-    if let Ok(s) = crate::file::query::<3>(file, ic::FILE_STANDARD_INFORMATION)
-        && (s[2] >> 40) & 0xFF == 0
-        && (s[2] & 0xFFFF_FFFF) as usize > names
-    {
-        guest_common::log::log(&[b"FindFirstFileName: the file has more names than were found"]);
+        Ok(Names { units, next: 0 })
     }
-    Ok(block)
+
+    /// The next name with its NUL, for `room` units: `ERROR_HANDLE_EOF` after the
+    /// last. One that has no room is the next one again.
+    fn next(&mut self, room: usize) -> R<Told> {
+        let rest = &self.units[self.next..];
+        let end = rest.iter().position(|&unit| unit == 0).ok_or(HANDLE_EOF)?;
+        let name = &rest[..=end];
+        if name.len() > room {
+            return Ok(Told::More(name.len()));
+        }
+        let told = copy_in(GuestSlice::new(ptr::start_of(name), name.len()), 0)?;
+        self.next += name.len();
+        Ok(Told::Name(told))
+    }
+}
+
+/// Where a name goes: `*size` units at `out`.
+#[derive(Clone, Copy)]
+struct NameRoom {
+    size: GuestPtr<u32>,
+    out: GuestPtr<u16>,
+}
+
+impl NameRoom {
+    /// The units there are; both pointers can be written then.
+    fn units(self) -> R<usize> {
+        let units = given(self.size)?.read() as usize;
+        if units != 0 {
+            given(self.out)?;
+        }
+        touch_out(self.size);
+        touch_room(GuestSlice::new(self.out, units));
+        Ok(units)
+    }
+
+    /// Write the name; `*size` becomes the units it takes with its NUL (Learn, when
+    /// they are too few; on success it is inferred).
+    fn put(self, told: Told) -> R<()> {
+        match told {
+            Told::Name(name) => {
+                self.size.write(name.len() as u32);
+                put(self.out, &name);
+                Ok(())
+            }
+            Told::More(units) => {
+                self.size.write(units as u32);
+                Err(Win32::MORE_DATA)
+            }
+        }
+    }
+}
+
+fn first_name(name: GuestPtr<u16>, flags: u32, room: NameRoom) -> R<SearchHandle> {
+    if flags != 0 {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    named(name)?;
+    let units = room.units()?;
+    let options = opt::FILE_OPEN_FOR_BACKUP_INTENT | opt::FILE_OPEN_REPARSE_POINT;
+    let mut names = Names::of(&nt::open(name, acc::FILE_READ_ATTRIBUTES, options).map_err(of_status)?)?;
+    let first = names.next(units)?;
+    if let Told::More(_) = first {
+        return room.put(first).map(|()| SearchHandle::INVALID);
+    }
+    let h = keep(Search::Names(names))?;
+    room.put(first).map(|()| h)
 }
 
 /// `HANDLE FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags, LPDWORD
@@ -520,102 +617,27 @@ fn file_names(file: u64) -> Result<HeapBlock, u32> {
 /// directory are found. Flags are `ERROR_INVALID_PARAMETER`, as NULL pointers
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileNameW(name: Ptr, flags: u32, size: Ptr, out: Ptr) -> u64 {
-    let (name, size, out) = (nt_types::wide(name), nt_types::wide(size), nt_types::wide(out));
-    let invalid = |e: u32| {
-        base::set_error(e);
-        INVALID_HANDLE_VALUE
-    };
-    if name == 0 || flags != 0 || size == 0 || out == 0 && ptr::read_u32(size) != 0 {
-        return invalid(err::INVALID_PARAMETER);
-    }
-    let options = opt::FILE_OPEN_FOR_BACKUP_INTENT | opt::FILE_OPEN_REPARSE_POINT;
-    let names = base::open_dos(name, acc::FILE_READ_ATTRIBUTES, options).and_then(|h| {
-        let names = file_names(h);
-        base::close(h);
-        names
-    });
-    match names {
-        Ok(block) => match next_name(GuestPtr::new(block.addr()), size, out) {
-            // The handle, until `FindClose`.
-            Ok(()) => block.into_raw(),
-            Err(e) => invalid(e),
-        },
-        Err(s) => {
-            base::nt_error(s);
-            INVALID_HANDLE_VALUE
-        }
-    }
+pub extern "system" fn FindFirstFileNameW(
+    name: GuestPtr<u16>,
+    flags: u32,
+    size: GuestPtr<u32>,
+    out: GuestPtr<u16>,
+) -> SearchHandle {
+    or_no_search(first_name(name, flags, NameRoom { size, out }))
 }
 
 /// `BOOL FindNextFileNameW(HANDLE hFindStream, LPDWORD StringLength, PWSTR
 /// LinkName)`: `ERROR_HANDLE_EOF` after the last (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextFileNameW(h: SPtr, size: Ptr, out: Ptr) -> u32 {
-    let Some(find) = names_of(nt_types::wide_s(h)) else { return fail(err::INVALID_HANDLE) };
-    let (size, out) = (nt_types::wide(size), nt_types::wide(out));
-    if size == 0 {
-        return fail(err::INVALID_PARAMETER);
-    }
-    match next_name(find, size, out) {
-        Ok(()) => TRUE,
-        Err(e) => fail(e),
-    }
-}
-
-/// Convert a `WIN32_FIND_DATAW` to a `WIN32_FIND_DATAA`: the fields
-/// before the name as they are, then the two names (`cFileName` at 44 and
-/// `cAlternateFileName` at 304 in the ANSI struct).
-fn to_ansi(w: u64, a: u64) {
-    let wd = GuestPtr::<Win32FindDataW>::new(w);
-    let (name, alt) =
-        (field!(wd, Win32FindDataW.file_name).addr(), field!(wd, Win32FindDataW.alternate_file_name).addr());
-    ptr::copy(a, w, offset_of!(Win32FindDataW, file_name) as u64);
-    base::to_ansi(name, ptr::wcslen(name), a + 44, 260);
-    base::to_ansi(alt, ptr::wcslen(alt).min(13), a + 304, 14);
-}
-
-/// `HANDLE FindFirstFileExA(...)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileExA(name: Ptr, level: u32, data: Ptr, op: u32, filter: Ptr, flags: u32) -> u64 {
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    let filter = nt_types::wide(filter);
-    let (Some(w), Some(d)) = (Wide::from_ansi(name), HeapBlock::new(size_of::<Win32FindDataW>() as u64)) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return INVALID_HANDLE_VALUE;
+pub extern "system" fn FindNextFileNameW(h: SearchHandle, size: GuestPtr<u32>, out: GuestPtr<u16>) -> u32 {
+    let room = NameRoom { size, out };
+    let next = || {
+        let units = room.units()?;
+        let told = match &mut *lend(h)? {
+            Search::Names(names) => names.next(units)?,
+            _ => return Err(Win32::INVALID_HANDLE),
+        };
+        room.put(told)
     };
-    let h = FindFirstFileExW(
-        nt_types::narrow(w.ptr()),
-        level,
-        nt_types::narrow(d.addr()),
-        op,
-        nt_types::narrow(filter),
-        flags,
-    );
-    if h != INVALID_HANDLE_VALUE {
-        to_ansi(d.addr(), data);
-    }
-    h
-}
-
-/// `HANDLE FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindFirstFileA(name: Ptr, data: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    FindFirstFileExA(nt_types::narrow(name), 0, nt_types::narrow(data), 0, 0, 0)
-}
-
-/// `BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FindNextFileA(h: SPtr, data: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let data = nt_types::wide(data);
-    let Some(d) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let r = FindNextFileW(nt_types::narrow(h), nt_types::narrow(d.addr()));
-    if r != FALSE {
-        to_ansi(d.addr(), data);
-    }
-    r
+    boolean(next())
 }

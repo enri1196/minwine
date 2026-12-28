@@ -121,11 +121,13 @@ static void priority(void) {
     verify("priority-set", SetPriorityClass(me, ABOVE_NORMAL_PRIORITY_CLASS) &&
                                GetPriorityClass(me) == ABOVE_NORMAL_PRIORITY_CLASS);
     SetLastError(0);
-    verify("priority-invalid", !SetPriorityClass(me, 0x1234) && GetLastError() == ERROR_INVALID_PARAMETER);
+    // Bits that name no class are ignored beside one that does (native run 52289337856).
+    verify("priority-invalid", !SetPriorityClass(me, 1) && GetLastError() == ERROR_INVALID_PARAMETER);
     verify("priority-background", SetPriorityClass(me, PROCESS_MODE_BACKGROUND_BEGIN));
     verify("  again", !SetPriorityClass(me, PROCESS_MODE_BACKGROUND_BEGIN) &&
                           GetLastError() == ERROR_PROCESS_MODE_ALREADY_BACKGROUND);
-    verify("  class", GetPriorityClass(me) == ABOVE_NORMAL_PRIORITY_CLASS);
+    // The class is normal while in the background mode (native run 52289337856).
+    verify("  class", GetPriorityClass(me) == NORMAL_PRIORITY_CLASS);
     verify("  end", SetPriorityClass(me, PROCESS_MODE_BACKGROUND_END));
     verify("  end-again", !SetPriorityClass(me, PROCESS_MODE_BACKGROUND_END) &&
                               GetLastError() == ERROR_PROCESS_MODE_NOT_BACKGROUND);

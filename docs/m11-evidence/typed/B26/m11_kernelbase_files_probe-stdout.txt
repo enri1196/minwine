@@ -1,0 +1,347 @@
+expand of ten, room 0: 12, error 777, bytes
+expand of ten, room 1: 12, error 777, bytes 00
+expand of ten, room 3: 12, error 777, bytes 00
+expand of ten, room 5: 12, error 777, bytes 00
+expand of ten, room 6: 12, error 777, bytes 00
+expand of ten, room 7: 12, error 777, bytes 00
+expand of ten, room 8: 12, error 777, bytes 00
+expand of ten, room 9: 12, error 777, bytes 00
+expand of ten, room 10: 12, error 777, bytes 00
+expand of ten, room 11: 12, error 777, bytes 00
+expand of ten, room 12: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 13: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 14: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 40: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of nothing, room 0: 2, error 777, bytes
+expand of nothing, room 1: 2, error 777, bytes 00
+expand of nothing, room 3: 1, error 777, bytes 00
+expand of nothing, room 5: 1, error 777, bytes 00
+expand of nothing, room 6: 1, error 777, bytes 00
+expand of nothing, room 7: 1, error 777, bytes 00
+expand of nothing, room 8: 1, error 777, bytes 00
+expand of nothing, room 9: 1, error 777, bytes 00
+expand of nothing, room 10: 1, error 777, bytes 00
+expand of nothing, room 11: 1, error 777, bytes 00
+expand of nothing, room 12: 1, error 777, bytes 00
+expand of nothing, room 13: 1, error 777, bytes 00
+expand of nothing, room 14: 1, error 777, bytes 00
+expand of nothing, room 40: 1, error 777, bytes 00
+expand of a variable that is not set, room 0: 11, error 777, bytes
+expand of a variable that is not set, room 1: 11, error 777, bytes 00
+expand of a variable that is not set, room 3: 11, error 777, bytes 00
+expand of a variable that is not set, room 5: 11, error 777, bytes 00
+expand of a variable that is not set, room 6: 11, error 777, bytes 00
+expand of a variable that is not set, room 7: 11, error 777, bytes 00
+expand of a variable that is not set, room 8: 11, error 777, bytes 00
+expand of a variable that is not set, room 9: 11, error 777, bytes 00
+expand of a variable that is not set, room 10: 11, error 777, bytes 00
+expand of a variable that is not set, room 11: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 12: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 13: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 14: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 40: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of two euros, room 0: 4, error 777, bytes
+expand of two euros, room 1: 4, error 777, bytes 00
+expand of two euros, room 3: 4, error 777, bytes 00
+expand of two euros, room 5: 3, error 777, bytes 80 80 00
+expand of two euros, room 6: 3, error 777, bytes 80 80 00
+expand of two euros, room 7: 3, error 777, bytes 80 80 00
+expand of two euros, room 8: 3, error 777, bytes 80 80 00
+expand of two euros, room 9: 3, error 777, bytes 80 80 00
+expand of two euros, room 10: 3, error 777, bytes 80 80 00
+expand of two euros, room 11: 3, error 777, bytes 80 80 00
+expand of two euros, room 12: 3, error 777, bytes 80 80 00
+expand of two euros, room 13: 3, error 777, bytes 80 80 00
+expand of two euros, room 14: 3, error 777, bytes 80 80 00
+expand of two euros, room 40: 3, error 777, bytes 80 80 00
+expand W, room 0: 11, error 777, '########################################'
+expand W, room 1: 11, error 777, ''
+expand W, room 2: 11, error 777, 'a'
+expand W, room 3: 11, error 777, 'ab'
+expand W, room 4: 11, error 777, 'ab'
+expand W, room 5: 11, error 777, 'ab'
+expand W, room 6: 11, error 777, 'ab'
+expand W, room 7: 11, error 777, 'ab'
+expand W, room 8: 11, error 777, 'abvalue'
+expand W, room 9: 11, error 777, 'abvaluec################################'
+expand W, room 10: 11, error 777, 'abvaluecd###############################'
+expand W, room 11: 11, error 777, 'abvaluecde'
+expand W, room 12: 11, error 777, 'abvaluecde'
+expand W, room 13: 11, error 777, 'abvaluecde'
+expand W, a text of 32765: 32766, error 777, 32765 units written
+expand W, to 30000: 30001, error 777, 30000 units written
+expand W, a text of 32766: 32767, error 777, 32766 units written
+expand W, to 60000: 60001, error 777, 60000 units written
+expand W, a text of 32767: 32768, error 777, 32767 units written
+expand W, to 90000: 90001, error 777, 60000 units written
+expand W, a text of 32768: 32769, error 777, 32768 units written
+expand W, a text of 60000: 60001, error 777, 60000 units written
+expand of ten, room 0: 12, error 777, bytes
+expand of ten, room 1: 12, error 777, bytes 00
+expand of ten, room 3: 12, error 777, bytes 00
+expand of ten, room 5: 12, error 777, bytes 00
+expand of ten, room 6: 12, error 777, bytes 00
+expand of ten, room 7: 12, error 777, bytes 00
+expand of ten, room 8: 12, error 777, bytes 00
+expand of ten, room 9: 12, error 777, bytes 00
+expand of ten, room 10: 12, error 777, bytes 00
+expand of ten, room 11: 12, error 777, bytes 00
+expand of ten, room 12: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 13: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 14: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of ten, room 40: 11, error 777, bytes 61 62 76 61 6C 75 65 63 64 65 00
+expand of nothing, room 0: 2, error 777, bytes
+expand of nothing, room 1: 2, error 777, bytes 00
+expand of nothing, room 3: 1, error 777, bytes 00
+expand of nothing, room 5: 1, error 777, bytes 00
+expand of nothing, room 6: 1, error 777, bytes 00
+expand of nothing, room 7: 1, error 777, bytes 00
+expand of nothing, room 8: 1, error 777, bytes 00
+expand of nothing, room 9: 1, error 777, bytes 00
+expand of nothing, room 10: 1, error 777, bytes 00
+expand of nothing, room 11: 1, error 777, bytes 00
+expand of nothing, room 12: 1, error 777, bytes 00
+expand of nothing, room 13: 1, error 777, bytes 00
+expand of nothing, room 14: 1, error 777, bytes 00
+expand of nothing, room 40: 1, error 777, bytes 00
+expand of a variable that is not set, room 0: 11, error 777, bytes
+expand of a variable that is not set, room 1: 11, error 777, bytes 00
+expand of a variable that is not set, room 3: 11, error 777, bytes 00
+expand of a variable that is not set, room 5: 11, error 777, bytes 00
+expand of a variable that is not set, room 6: 11, error 777, bytes 00
+expand of a variable that is not set, room 7: 11, error 777, bytes 00
+expand of a variable that is not set, room 8: 11, error 777, bytes 00
+expand of a variable that is not set, room 9: 11, error 777, bytes 00
+expand of a variable that is not set, room 10: 11, error 777, bytes 00
+expand of a variable that is not set, room 11: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 12: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 13: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 14: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of a variable that is not set, room 40: 10, error 777, bytes 25 4E 4F 54 5F 53 45 54 25 00
+expand of two euros, room 0: 8, error 777, bytes
+expand of two euros, room 1: 8, error 777, bytes 00
+expand of two euros, room 3: 8, error 777, bytes 00
+expand of two euros, room 5: 7, error 777, bytes 00
+expand of two euros, room 6: 7, error 777, bytes 00
+expand of two euros, room 7: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 8: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 9: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 10: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 11: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 12: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 13: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 14: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand of two euros, room 40: 7, error 777, bytes E2 82 AC E2 82 AC 00
+expand W, room 0: 11, error 777, '########################################'
+expand W, room 1: 11, error 777, ''
+expand W, room 2: 11, error 777, 'a'
+expand W, room 3: 11, error 777, 'ab'
+expand W, room 4: 11, error 777, 'ab'
+expand W, room 5: 11, error 777, 'ab'
+expand W, room 6: 11, error 777, 'ab'
+expand W, room 7: 11, error 777, 'ab'
+expand W, room 8: 11, error 777, 'abvalue'
+expand W, room 9: 11, error 777, 'abvaluec################################'
+expand W, room 10: 11, error 777, 'abvaluecd###############################'
+expand W, room 11: 11, error 777, 'abvaluecde'
+expand W, room 12: 11, error 777, 'abvaluecde'
+expand W, room 13: 11, error 777, 'abvaluecde'
+expand W, a text of 32765: 32766, error 777, 32765 units written
+expand W, to 30000: 30001, error 777, 30000 units written
+expand W, a text of 32766: 32767, error 777, 32766 units written
+expand W, to 60000: 60001, error 777, 60000 units written
+expand W, a text of 32767: 32768, error 777, 32767 units written
+expand W, to 90000: 90001, error 777, 60000 units written
+expand W, a text of 32768: 32769, error 777, 32768 units written
+expand W, a text of 60000: 60001, error 777, 60000 units written
+FAIL variables ends with 0xC0000005
+patterns: a directory of 150 characters more: ok
+patterns: a directory of 150 characters more: ok
+patterns: 10 characters below \\?\: ok
+patterns: 10 characters below \\?\, a long directory: ok
+patterns: 254 characters below \\?\: ok
+patterns: 254 characters below \\?\, a long directory: ok
+patterns: 255 characters below \\?\: ok
+patterns: 255 characters below \\?\, a long directory: ok
+patterns: 256 characters below \\?\: error 87
+patterns: 256 characters below \\?\, a long directory: error 87
+patterns: 300 characters below \\?\: error 87
+patterns: 300 characters below \\?\, a long directory: error 87
+patterns: 1200 characters below \\?\: error 87
+patterns: 1200 characters below \\?\, a long directory: error 87
+temp of .: a number, error 0, exception 0x0, the buffer has a name, a file is there
+temp of . and a number: the number, error 0, exception 0x0, the buffer has a name that ends in \abc12AB.tmp, no file
+temp of . and a large number: the number, error 0, exception 0x0, the buffer has a name that ends in \abA.tmp, no file
+temp of . and 0x10000: the number, error 0, exception 0x0, the buffer has a name that ends in \ab9820.tmp, a file is there
+temp without a prefix: the number, error 0, exception 0x0, the buffer has a name that ends in \7.tmp, no file
+temp of an empty prefix: the number, error 0, exception 0x0, the buffer has a name that ends in \7.tmp, no file
+temp of an empty path: a number, error 0, exception 0x0, the buffer has a name, a file is there
+temp of an empty path and a number: the number, error 0, exception 0x0, the buffer has a name that ends in \ab7.tmp, no file
+temp of a missing directory: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a missing directory of a missing one: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a missing directory and a number: 0, error 267, exception 0x0, the buffer has a name that ends in \missing, no file
+temp of a file: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a file and a number: 0, error 267, exception 0x0, the buffer has a name that ends in \plain.txt, no file
+temp of a bad name: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a bad prefix: 0, error 123, exception 0x0, the buffer has a name, no file
+temp of a prefix with a backslash: 0, error 3, exception 0x0, the buffer has a name, no file
+temp without a path: the number, error 0, exception 0x0, the buffer has a name that ends in \ab7.tmp, no file
+temp of a bad pointer to the prefix: 0, error 777, exception 0xC0000005, the buffer has a name that ends in \##################################################################################################################################################################################################################################################################, no file
+temp of a path of 240: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 241: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 242: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 243: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 244: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 245: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 246: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 247: 0, error 267, exception 0x0, the buffer has a name, no file
+temp of a path of 248: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 249: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 250: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 251: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 252: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 253: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 254: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 255: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 256: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 257: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 258: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 259: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 260: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 261: 0, error 111, exception 0x0, the buffer untouched, no file
+temp of a path of 262: 0, error 111, exception 0x0, the buffer untouched, no file
+move: a second volume: yes
+move, nobody has it, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, nobody has it, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, nobody has it, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, read, shared with all, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, read, shared with all, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, read, shared with all, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, read, shared with readers, flags 0: error 32; the source is there, the target is not there; when it is closed the source is there
+move, read, shared with readers, flags 2: error 32; the source is there, the target is not there; when it is closed the source is there
+move, read, shared with readers, flags 3: error 32; the source is there, the target is there; when it is closed the source is there
+move, read, shared with readers and writers, flags 0: error 32; the source is there, the target is not there; when it is closed the source is there
+move, read, shared with readers and writers, flags 2: error 32; the source is there, the target is not there; when it is closed the source is there
+move, read, shared with readers and writers, flags 3: error 32; the source is there, the target is there; when it is closed the source is there
+move, written, shared with all, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, written, shared with all, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, written, shared with all, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, written, shared with readers and deleters, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, written, shared with readers and deleters, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, written, shared with readers and deleters, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, for deletion, shared with all, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, for deletion, shared with all, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, for deletion, shared with all, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, for its attributes, shared with none, flags 0: error 17; the source is there, the target is not there; when it is closed the source is there
+move, for its attributes, shared with none, flags 2: ok; the source is gone, the target is there; when it is closed the source is gone
+move, for its attributes, shared with none, flags 3: ok; the source is gone, the target is there; when it is closed the source is gone
+move, one that is only for reading: ok; the source is gone, the target is there
+move, a directory: error 5
+volumes: the volume of C:\: ok
+volumes, GetDriveTypeW 'C:\': 3
+volumes, GetDriveTypeW 'C:': 3
+volumes, GetDriveTypeW 'c:\': 3
+volumes, GetDriveTypeW 'C': 1
+volumes, GetDriveTypeW 'C:\Windows': 1
+volumes, GetDriveTypeW 'C:\Windows\': 3
+volumes, GetDriveTypeW '\\?\C:\': 3
+volumes, GetDriveTypeW '\\?\C:': 1
+volumes, GetDriveTypeW '\\.\C:\': 3
+volumes, GetDriveTypeW '\': 3
+volumes, GetDriveTypeW '/': 3
+volumes, GetDriveTypeW 'C:/': 3
+volumes, GetDriveTypeW '': 1
+volumes, GetDriveTypeW '1:\': 1
+volumes, GetDriveTypeW 'B:\': 1
+volumes, GetDriveTypeW '\\server': 1
+volumes, GetDriveTypeW 'NUL': 1
+volumes, GetDriveTypeW 'C:\missing\': 1
+volumes, GetDriveTypeW of nothing: 3, of the volume's name 3
+volumes, GetDriveTypeW of the volume's name without its last \: 1
+volumes, 'C:\': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW ok, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW ok, GetVolumePathNamesForVolumeNameW error 87
+volumes, 'C:': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW ok, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, 'C:\Windows': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, 'C:\Windows\': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW error 144, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW error 4390, GetVolumePathNamesForVolumeNameW error 87
+volumes, 'C:\missing': GetDiskFreeSpaceExW error 3, GetDiskFreeSpaceW error 2, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0xD0000034, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, '\\?\C:\': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW ok, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW ok, GetVolumePathNamesForVolumeNameW error 87
+volumes, '\\?\C:': GetDiskFreeSpaceExW error 1, GetDiskFreeSpaceW error 1, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0xD0000010, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, '\': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW ok, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW ok, GetVolumePathNamesForVolumeNameW error 87
+volumes, '.': GetDiskFreeSpaceExW ok, GetDiskFreeSpaceW ok, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0x0, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, '': GetDiskFreeSpaceExW error 3, GetDiskFreeSpaceW error 3, GetVolumeInformationW error 3, GetDiskSpaceInformationW 0x80070003, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, '1:\': GetDiskFreeSpaceExW error 3, GetDiskFreeSpaceW error 3, GetVolumeInformationW error 3, GetDiskSpaceInformationW 0xD000003A, GetVolumeNameForVolumeMountPointW error 2, GetVolumePathNamesForVolumeNameW error 87
+volumes, 'B:\': GetDiskFreeSpaceExW error 3, GetDiskFreeSpaceW error 3, GetVolumeInformationW error 3, GetDiskSpaceInformationW 0xD000003A, GetVolumeNameForVolumeMountPointW error 2, GetVolumePathNamesForVolumeNameW error 87
+volumes, 'C:\Windows\win.ini': GetDiskFreeSpaceExW error 267, GetDiskFreeSpaceW error 267, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0xD0000103, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, 'NUL': GetDiskFreeSpaceExW error 1, GetDiskFreeSpaceW error 1, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0xD0000010, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, 'a|b': GetDiskFreeSpaceExW error 123, GetDiskFreeSpaceW error 123, GetVolumeInformationW error 123, GetDiskSpaceInformationW 0xD0000033, GetVolumeNameForVolumeMountPointW error 123, GetVolumePathNamesForVolumeNameW error 123
+volumes, no name: GetDFAIL volumes ends with 0xC0000005
+devices, DefineDosDeviceW 0 'EDGES:' 'C:\x': ok; then 10, ok: '\??\C:\x'
+devices, DefineDosDeviceW 0 'EDGES:' 'D:\y': ok; then 20, ok: '\??\D:\y' '\??\C:\x'
+devices, DefineDosDeviceW 0 'EDGES:' '(none)': error 87; then 20, ok: '\??\D:\y' '\??\C:\x'
+devices, DefineDosDeviceW 6 'EDGES:' 'C:': error 2; then 20, ok: '\??\D:\y' '\??\C:\x'
+devices, DefineDosDeviceW 6 'EDGES:' 'D:\': error 2; then 20, ok: '\??\D:\y' '\??\C:\x'
+devices, DefineDosDeviceW 2 'EDGES:' 'D:\': ok; then 11, ok: '\??\C:\x'
+devices, DefineDosDeviceW 2 'EDGES:' '(none)': ok; then 0, error 2:
+devices, DefineDosDeviceW 2 'EDGES:' '(none)': ok; then 0, error 2:
+devices, DefineDosDeviceW 1 'EDGES:' '\Device\X': ok; then 11, ok: '\Device\X'
+devices, DefineDosDeviceW 1 'edges:' '\Device\Y': ok; then 22, ok: '\Device\Y' '\Device\X'
+devices, DefineDosDeviceW 7 'EDGES:' '\device\x': ok; then 12, ok: '\Device\Y'
+devices, DefineDosDeviceW 4 'EDGES:' '(none)': error 87; then 12, ok: '\Device\Y'
+devices, DefineDosDeviceW 7 'EDGES:' '\Device\Y': ok; then 0, error 2:
+devices, DefineDosDeviceW 0 'EDGES' 'C:\x': ok; then 0, error 2:
+devices, DefineDosDeviceW 2 'EDGES' '(none)': ok; then 0, error 2:
+devices, DefineDosDeviceW 0 'ED\GES' 'C:\x': error 3; then 0, error 2:
+devices, DefineDosDeviceW 2 'ED\GES' '(none)': error 3; then 0, error 2:
+devices, DefineDosDeviceW 0 '' 'C:\x': error 123; then 0, error 2:
+devices, DefineDosDeviceW 0 'EDGES:' '': error 123; then 0, error 2:
+devices, DefineDosDeviceW 2 'EDGES:' '(none)': ok; then 0, error 2:
+devices, DefineDosDeviceW 16 'EDGES:' 'C:\x': error 87; then 0, error 2:
+devices, DefineDosDeviceW 0 '(none)' 'C:\x': ok; then 0, error 2:
+devices, QueryDosDeviceW, room 0: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 1: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 5: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 6: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 7: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 8: 0, error 122, untouched; A: 0, error 122, untouched; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 14: 10, ok, written; A: 10, ok, written; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 15: 10, ok, written; A: 10, ok, written; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 16: 10, ok, written; A: 10, ok, written; all: 0, error 122, untouched
+devices, QueryDosDeviceW, room 20: 10, ok, written; A: 10, ok, written; all: 0, error 122, untouched
+devices, QueryDosDeviceW 'EDGES:\': error 6
+devices, QueryDosDeviceW 'edges:': ok
+devices, QueryDosDeviceW '': error 6
+devices, QueryDosDeviceW 'C:\': error 6
+devices, QueryDosDeviceW '\\.\C:': error 161
+devices, QueryDosDeviceW 'MISSING': error 2
+devices, QueryDosDeviceW 'ED|GES': error 2
+devices, QueryDosDeviceW without a buffer: error 122
+FAIL datafile ends with 0xC0000005
+utf8: the code page is 65001
+utf8, a file name of 85 euros: FindFirstFileA ok, next ok of 2 bytes, next ok of 255 bytes, next error 18, next error 18; found at once: ok, the name written
+utf8, room 0: GetFinalPathNameByHandleA 261 bytes for the file's part, GetFullPathNameA 262
+utf8, room 10: GetFinalPathNameByHandleA 261 bytes for the file's part, GetFullPathNameA 262
+utf8, room 2000: GetFinalPathNameByHandleA 261 bytes for the file's part, GetFullPathNameA 261
+utf8, a file name of 86 euros: FindFirstFileA ok, next ok of 2 bytes, next ok of 258 bytes, next error 18, next error 18; found at once: ok, the name written
+utf8, room 0: GetFinalPathNameByHandleA 264 bytes for the file's part, GetFullPathNameA 265
+utf8, room 10: GetFinalPathNameByHandleA 264 bytes for the file's part, GetFullPathNameA 265
+utf8, room 2000: GetFinalPathNameByHandleA 264 bytes for the file's part, GetFullPathNameA 264
+utf8, a file name of 87 euros: FindFirstFileA ok, next ok of 2 bytes, next error 234, next error 18, next error 18; found at once: error 234, the name written
+utf8, room 0: GetFinalPathNameByHandleA 267 bytes for the file's part, GetFullPathNameA 268
+utf8, room 10: GetFinalPathNameByHandleA 267 bytes for the file's part, GetFullPathNameA 268
+utf8, room 2000: GetFinalPathNameByHandleA 267 bytes for the file's part, GetFullPathNameA 267
+utf8, a file name of 88 euros: FindFirstFileA ok, next ok of 2 bytes, next error 234, next error 18, next error 18; found at once: error 234, the name written
+utf8, room 0: GetFinalPathNameByHandleA 270 bytes for the file's part, GetFullPathNameA 271
+utf8, room 10: GetFinalPathNameByHandleA 270 bytes for the file's part, GetFullPathNameA 271
+utf8, room 2000: GetFinalPathNameByHandleA 270 bytes for the file's part, GetFullPathNameA 270
+utf8, a file name of 100 euros: FindFirstFileA ok, next ok of 2 bytes, next error 234, next error 18, next error 18; found at once: error 234, the name written
+utf8, room 0: GetFinalPathNameByHandleA 306 bytes for the file's part, GetFullPathNameA 307
+utf8, room 10: GetFinalPathNameByHandleA 306 bytes for the file's part, GetFullPathNameA 307
+utf8, room 2000: GetFinalPathNameByHandleA 306 bytes for the file's part, GetFullPathNameA 306
+utf8, a file name of 200 euros: FindFirstFileA ok, next ok of 2 bytes, next error 234, next error 18, next error 18; found at once: error 234, the name written
+utf8, room 0: GetFinalPathNameByHandleA 606 bytes for the file's part, GetFullPathNameA 607
+utf8, room 10: GetFinalPathNameByHandleA 606 bytes for the file's part, GetFullPathNameA 607
+utf8, room 2000: GetFinalPathNameByHandleA 606 bytes for the file's part, GetFullPathNameA 606
+utf8, GetVolumePathNameA, room 0: error 87; GetLogicalDriveStringsA ok
+utf8, GetVolumePathNameA, room 3: ok; GetLogicalDriveStringsA ok
+utf8, GetVolumePathNameA, room 4: ok; GetLogicalDriveStringsA ok
+utf8, GetVolumePathNameA, room 260: ok; GetLogicalDriveStringsA ok
+m11_kernelbase_files_probe asked failed, 7 of 10 parts

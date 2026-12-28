@@ -645,7 +645,7 @@ pub(crate) fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) 
 fn system_time(st: u64) -> SystemTime {
     if st == 0 {
         let mut t = SystemTime::default();
-        crate::time::GetLocalTime(nt_types::narrow(ptr::addr_of(&mut t)));
+        crate::time::GetLocalTime(ptr::GuestPtr::of(&mut t));
         t
     } else {
         GuestPtr::<SystemTime>::new(st).read()

@@ -584,6 +584,45 @@ impl Drop for New {
     }
 }
 
+/// How the elements of a C array lie, for `IRecordInfo::GetFieldNoCopy` (native run
+/// D29): a descriptor without data, and a place that has its address. A program may put
+/// the address of the elements in it, which stay theirs.
+pub struct Shape {
+    array: New,
+    place: HeapBlock,
+}
+
+impl Shape {
+    /// `bounds` has the first dimension first; `info` is the description of elements that
+    /// are records.
+    pub fn new(t: u16, bounds: &[SafeArrayBound], info: Option<GuestPtr<IRecordInfo>>) -> Result<Shape, u32> {
+        /// What else an array says of its elements, this one does not.
+        const SAID: u16 = FADF_RECORD | FADF_BSTR | FADF_UNKNOWN | FADF_DISPATCH;
+        let n = bounds.len() as u32;
+        let array = New::typed(t, n, &info.map_or(Extra::None, Extra::Info), 0)?;
+        let a = array.0;
+        field!(a.0, SafeArray.features).write(a.features() & SAID);
+        for (i, b) in (1..).zip(bounds) {
+            a.stored(n - i).write(*b);
+        }
+        let place = HeapBlock::new_zeroed(POINTER.into()).ok_or(hr::E_OUTOFMEMORY)?;
+        let shape = Shape { array, place };
+        shape.place().write(a.0);
+        Ok(shape)
+    }
+
+    /// Where the descriptor's address is.
+    pub fn place(&self) -> GuestPtr<GuestPtr<SafeArray>> {
+        self.place.ptr()
+    }
+}
+
+impl Drop for Shape {
+    fn drop(&mut self) {
+        self.array.0.set_data(GuestPtr::null());
+    }
+}
+
 /// What a function that returns an array gives: NULL without one.
 fn handed(new: Result<New, u32>) -> GuestPtr<SafeArray> {
     new.map_or(GuestPtr::null(), New::into_raw)

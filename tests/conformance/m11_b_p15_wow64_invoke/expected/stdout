@@ -1,7 +1,6 @@
 ## names
 Call: 0 6
 CALL with names: 0 6 2 0
-one that is not there: 80020006 6 -1 3
 no such member: 80020006 -1
 a value's name: 0 5 0
 ## members

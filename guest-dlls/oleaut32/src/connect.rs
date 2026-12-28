@@ -1,102 +1,234 @@
-//! Connection points: who listens to a font or a picture (D1320).
+//! Connection points: who listens to a font or a picture (D1320, D1491).
+//!
+//! A program's listener is called and released while no lock is held. The list
+//! is gone through as it is at each step, as on Windows (native run D24): who
+//! leaves while the others are told is not told, and who joins is.
 
-use com::guid::of;
 use com::hr;
-use guest_common::com::{IConnectionPoint, IEnumConnectionPoints, IEnumConnections};
-use guest_common::interface;
-use guest_common::object::{self, Class, Com, Item, OK, Shared, create, write_guid};
-use guest_common::ptr::{GuestPtr, write_u32};
+use guest_common::com::{
+    Com, Guid, IConnectionPoint, IConnectionPointContainer, IDispatch, IEnumConnections, IFontEventsDisp,
+    IPropertyNotifySink, IUnknown, Identified,
+};
+use guest_common::object::{Answer, Item, OK, Shared, Weak, check, create};
+use guest_common::ptr::GuestPtr;
 use guest_common::sync::SpinLock;
-use nt_types::Ptr;
-use nt_types::abi::{ConnectData, IConnectionPointVtbl};
+use guest_common::{class, implement};
+use nt_types::abi::{ConnectData, DispParams};
 
-use crate::base::{HEAP, Vector, clear, enumerate, place, push};
+use crate::base::{HEAP, Vector, cleared, enumerate, push, there, with_room};
+use crate::bstr::Bstr;
+use crate::font::Font;
 use crate::imports::ProcessHeap;
-
-pub const IID_ICONNECTIONPOINTCONTAINER: [u8; 16] = in_ocidl(0xB196_B284);
-const IID_ICONNECTIONPOINT: [u8; 16] = in_ocidl(0xB196_B286);
-
-const fn in_ocidl(d1: u32) -> [u8; 16] {
-    of(d1, 0xBAB4, 0x101A, [0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07])
-}
+use crate::picture::Picture;
+use crate::variant::Held;
 
 const CONNECT_E_NOCONNECTION: u32 = 0x8004_0200;
 const CONNECT_E_CANNOTCONNECT: u32 = 0x8004_0202;
 
-/// One listener. It is counted by itself, so that a list of them is copied
-/// without a call to any.
-struct Listener(Com);
-impl Class for Listener {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [object::inner_vtable::<Self>()]
-    }
-    fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
-        None
-    }
+/// What a connection point's listeners are told through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Properties,
+    FontEvents,
 }
 
-struct List {
-    last: u32,
-    all: Vector<(u32, Shared<Listener>)>,
-}
-
-/// The listeners of one interface.
-pub struct Listeners {
-    iid: [u8; 16],
-    list: SpinLock<List>,
-}
-
-impl Class for Listeners {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [object::inner_vtable::<Self>()]
-    }
-    fn find(&self, _iid: &[u8; 16]) -> Option<usize> {
-        None
-    }
-}
-
-impl Listeners {
-    pub fn of(iid: [u8; 16]) -> Result<Shared<Listeners>, u32> {
-        create(Listeners { iid, list: SpinLock::new(List { last: 0, all: Vector::new_in(HEAP) }) })
+impl Kind {
+    const fn iid(self) -> Guid {
+        match self {
+            Kind::Properties => IPropertyNotifySink::IID,
+            Kind::FontEvents => IFontEventsDisp::IID,
+        }
     }
 
-    fn all(&self) -> Result<Vector<(u32, Shared<Listener>)>, u32> {
-        self.list.with(|l| {
-            let mut v = Vector::new_in(HEAP);
-            v.try_reserve_exact(l.all.len()).map_err(|_| hr::E_OUTOFMEMORY)?;
-            v.extend(l.all.iter().cloned());
-            Ok(v)
-        })
-    }
-
-    /// Call `tell` with each listener there is now.
-    pub fn each(&self, mut tell: impl FnMut(u64)) {
-        for (_, l) in self.all().into_iter().flatten() {
-            tell(l.0.addr());
+    /// The program's object as a listener.
+    fn sink(self, p: GuestPtr<IUnknown>) -> Result<Sink, u32> {
+        match self {
+            Kind::Properties => p.query().map(Sink::Properties),
+            Kind::FontEvents => p.query().map(Sink::FontEvents),
         }
     }
 }
 
-/// What a class whose objects have listeners shows: `IConnectionPointContainer`
-/// as interface `$i`.
-macro_rules! container {
-    ($name:ident for $class:ty[$i:literal]) => {
-        guest_common::interface! {
-            /// Its `IConnectionPointContainer`.
-            pub $name: IConnectionPointContainerVtbl for $class[$i] {
-                fn enum_connection_points(s, out: P) {
-                    let out = $crate::base::clear(out)?;
-                    $crate::connect::points(&s.points, &s.interface($i))?.give(out);
-                    guest_common::object::OK
+enum Sink {
+    Properties(Com<IPropertyNotifySink>),
+    FontEvents(Com<IFontEventsDisp>),
+}
+
+impl Sink {
+    /// Tell it that the property `id`, of this name, changed. What it answers is
+    /// of no interest.
+    fn changed(&self, id: i32, name: &str) {
+        match self {
+            Sink::Properties(sink) => _ = sink.ptr().on_changed(id),
+            Sink::FontEvents(sink) => _ = font_changed(sink.ptr().base(), name),
+        }
+    }
+
+    fn unknown(&self) -> Com<IUnknown> {
+        match self {
+            Sink::Properties(sink) => sink.clone().into_base(),
+            Sink::FontEvents(sink) => sink.clone().into_base().into_base(),
+        }
+    }
+}
+
+/// `IFontEventsDisp::FontChanged(PropertyName)`. It gets no place for a result, an
+/// exception or the number of a wrong argument (native run D24).
+fn font_changed(sink: GuestPtr<IDispatch>, name: &str) -> Answer {
+    const DISPID_FONT_CHANGED: i32 = 9;
+    const DISPATCH_METHOD: u16 = 1;
+    let mut name = Held::of_text(Bstr::new(&crate::class::text(name)?)?);
+    let mut params = DispParams { args: name.at().arg(), arg_count: 1, ..DispParams::default() };
+    let mut iid = Guid::default();
+    check(sink.invoke(
+        DISPID_FONT_CHANGED,
+        GuestPtr::of(&mut iid),
+        0,
+        DISPATCH_METHOD,
+        GuestPtr::of(&mut params),
+        GuestPtr::null(),
+        GuestPtr::null(),
+        GuestPtr::null(),
+    ))
+}
+
+/// One listener. It is counted by itself, so that taking one from the list calls
+/// none of the program's code.
+struct Listener(Sink);
+
+class! { Listener in ProcessHeap { IUnknown } }
+
+/// What a listener is known by, from 1 on; none comes back.
+type Cookie = u32;
+
+struct List {
+    /// Its object is there.
+    open: bool,
+    last: Cookie,
+    /// By their cookies, the lowest first.
+    all: Vector<(Cookie, Shared<Listener>)>,
+}
+
+/// The object that is listened to. A connection point does not keep it (native run
+/// D24).
+#[derive(Debug)]
+pub enum Owner {
+    Font(Weak<Font>),
+    Picture(Weak<Picture>),
+}
+
+impl Owner {
+    fn container(&self) -> Option<Com<IConnectionPointContainer>> {
+        match self {
+            Owner::Font(font) => font.get().map(Shared::into_com),
+            Owner::Picture(picture) => picture.get().map(Shared::into_com),
+        }
+    }
+
+    fn clear(&self) {
+        match self {
+            Owner::Font(font) => font.clear(),
+            Owner::Picture(picture) => picture.clear(),
+        }
+    }
+}
+
+/// The listeners of one kind that an object has.
+#[derive(Debug)]
+pub struct Listeners {
+    kind: Kind,
+    owner: Owner,
+    list: SpinLock<List>,
+}
+
+class! { Listeners in ProcessHeap { IUnknown } }
+
+impl Listeners {
+    /// Those of an object that is not there yet: `owner` points at nothing.
+    pub fn of(kind: Kind, owner: Owner) -> Result<Shared<Listeners>, u32> {
+        let list = List { open: true, last: 0, all: Vector::new_in(HEAP) };
+        create(Listeners { kind, owner, list: SpinLock::new(list) })
+    }
+
+    pub fn owner(&self) -> &Owner {
+        &self.owner
+    }
+
+    /// The object goes: its listeners are released, and there are no more.
+    pub fn close(&self) {
+        self.owner.clear();
+        let gone = self.list.with(|l| {
+            l.open = false;
+            core::mem::replace(&mut l.all, Vector::new_in(HEAP))
+        });
+        drop(gone);
+    }
+
+    /// The first listener after the one known by `last`.
+    fn after(&self, last: Cookie) -> Option<(Cookie, Shared<Listener>)> {
+        self.list.with(|l| l.all.iter().find(|(cookie, _)| *cookie > last).cloned())
+    }
+
+    /// Tell the listeners that the property `id`, of this name, changed.
+    pub fn changed(&self, id: i32, name: &str) {
+        let mut last = 0;
+        while let Some((cookie, listener)) = self.after(last) {
+            listener.0.changed(id, name);
+            last = cookie;
+        }
+    }
+
+    fn add(&self, sink: Sink) -> Result<Cookie, u32> {
+        // A listener that is not added is released after the lock.
+        let mut listener = Some(create(Listener(sink))?);
+        with_room(
+            &self.list,
+            |l| &mut l.all,
+            |l| {
+                if !l.open {
+                    return Err(CONNECT_E_CANNOTCONNECT);
                 }
-                fn find_connection_point(s, iid: P, out: P) {
-                    let out = $crate::base::clear(out)?;
-                    $crate::connect::find(&s.points, &s.interface($i), $crate::base::place(iid)?)?.give(out);
-                    guest_common::object::OK
+                l.last = l.last.checked_add(1).ok_or(hr::E_OUTOFMEMORY)?;
+                l.all.extend(listener.take().map(|listener| (l.last, listener)));
+                Ok(l.last)
+            },
+        )?
+    }
+
+    fn remove(&self, cookie: Cookie) -> Option<Shared<Listener>> {
+        self.list.with(|l| {
+            let i = l.all.iter().position(|(c, _)| *c == cookie)?;
+            Some(l.all.remove(i).1)
+        })
+    }
+
+    fn connections(&self) -> Result<Vector<Connection>, u32> {
+        let (mut v, mut last) = (Vector::new_in(HEAP), 0);
+        while let Some((cookie, listener)) = self.after(last) {
+            push(&mut v, Connection(cookie, listener))?;
+            last = cookie;
+        }
+        Ok(v)
+    }
+}
+
+/// `IConnectionPointContainer` of a class whose objects have `points`.
+macro_rules! container {
+    ($class:ident) => {
+        guest_common::implement! {
+            /// Its `IConnectionPointContainer`.
+            IConnectionPointContainer for $class {
+                fn enum_connection_points(
+                    s: Uncounted, out: GuestPtr<GuestPtr<guest_common::com::IEnumConnectionPoints>>,
+                ) {
+                    // Windows has no list of a font's (native run D25).
+                    $crate::base::cleared(out)?;
+                    Err(com::hr::E_NOTIMPL)
+                }
+                fn find_connection_point(
+                    s, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<guest_common::com::IConnectionPoint>>,
+                ) {
+                    $crate::connect::find_point(&s.points, iid, out)
                 }
             }
         }
@@ -104,104 +236,64 @@ macro_rules! container {
 }
 pub(crate) use container;
 
-/// `EnumConnectionPoints`.
-pub fn points(all: &[Shared<Listeners>], container: &Com) -> Result<Com, u32> {
-    let mut v = Vector::new_in(HEAP);
-    for l in all {
-        push(&mut v, OnePoint(point(l, container)?))?;
-    }
-    enumerate(v)
-}
-
 /// `FindConnectionPoint`.
-pub fn find(all: &[Shared<Listeners>], container: &Com, iid: u64) -> Result<Com, u32> {
-    let iid = object::read_guid(iid);
-    point(all.iter().find(|l| l.iid == iid).ok_or(CONNECT_E_NOCONNECTION)?, container)
+pub fn find_point(
+    points: &[Shared<Listeners>],
+    iid: GuestPtr<Guid>,
+    out: GuestPtr<GuestPtr<IConnectionPoint>>,
+) -> Answer {
+    cleared(out)?;
+    let iid = there(iid)?.read();
+    let listeners = points.iter().find(|l| l.kind.iid() == iid).ok_or(CONNECT_E_NOCONNECTION)?;
+    create(Point(listeners.clone()))?.into_com::<IConnectionPoint>().give(out);
+    OK
 }
 
-fn point(l: &Shared<Listeners>, container: &Com) -> Result<Com, u32> {
-    Ok(create(Point { listeners: l.clone(), container: container.clone() })?.into_interface(0))
-}
+/// A connection point as a program has it.
+struct Point(Shared<Listeners>);
 
-/// A connection point as a program has it: it keeps the object.
-struct Point {
-    listeners: Shared<Listeners>,
-    container: Com,
-}
+class! { Point in ProcessHeap { IConnectionPoint } }
 
-impl Class for Point {
-    type Heads = [Ptr; 1];
-    type Heap = ProcessHeap;
-    fn heads() -> [Ptr; 1] {
-        [PointVt::vtable()]
-    }
-    fn find(&self, iid: &[u8; 16]) -> Option<usize> {
-        (*iid == IID_ICONNECTIONPOINT).then_some(0)
-    }
-}
-
-interface! {
-    PointVt: IConnectionPointVtbl for Point[0] {
-        fn get_connection_interface(s, iid: P) {
-            write_guid(place(iid)?, &s.listeners.iid);
+implement! {
+    IConnectionPoint for Point {
+        fn get_connection_interface(s, out: GuestPtr<Guid>) {
+            there(out)?.write(s.0.kind.iid());
             OK
         }
-        fn get_connection_point_container(s, out: P) {
-            s.container.clone().give(clear(out)?);
+        fn get_connection_point_container(s, out: GuestPtr<GuestPtr<IConnectionPointContainer>>) {
+            cleared(out)?;
+            // The object is gone (inferred: no run has asked).
+            s.0.owner.container().ok_or(hr::E_UNEXPECTED)?.give(out);
             OK
         }
-        fn advise(s, sink: P, cookie: P) {
-            let (sink, cookie) = (place(sink)?, place(cookie)?);
-            write_u32(cookie, 0);
-            let sink = object::query(sink, &s.listeners.iid).map_err(|_| CONNECT_E_CANNOTCONNECT)?;
-            let sink = create(Listener(sink))?;
-            let id = s.listeners.list.with(|l| {
-                l.last = l.last.checked_add(1).ok_or(hr::E_OUTOFMEMORY)?;
-                push(&mut l.all, (l.last, sink)).map(|()| l.last)
-            })?;
-            write_u32(cookie, id);
+        fn advise(s, sink: GuestPtr<IUnknown>, cookie: GuestPtr<u32>) {
+            let (sink, cookie) = (there(sink)?, there(cookie)?);
+            cookie.write(0);
+            let sink = s.0.kind.sink(sink).map_err(|_| CONNECT_E_CANNOTCONNECT)?;
+            cookie.write(s.0.add(sink)?);
             OK
         }
-        fn unadvise(s, cookie: u32) {
-            // It is released after the list is let go.
-            let gone = s.listeners.list.with(|l| {
-                l.all.iter().position(|(id, _)| *id == cookie).map(|i| l.all.remove(i))
-            });
-            gone.map(|_| 0).ok_or(CONNECT_E_NOCONNECTION)
-        }
-        fn enum_connections(s, out: P) {
-            let out = clear(out)?;
-            let mut v = Vector::new_in(HEAP);
-            for (cookie, l) in s.listeners.all()? {
-                push(&mut v, Connection(cookie, l.0.clone()))?;
+        fn unadvise(s, cookie: u32) { s.0.remove(cookie).map(|_| 0).ok_or(CONNECT_E_NOCONNECTION) }
+        fn enum_connections(s, out: GuestPtr<GuestPtr<IEnumConnections>>) {
+            if out.is_null() {
+                return Err(hr::E_INVALIDARG);
             }
-            enumerate(v)?.give(out);
+            cleared(out)?;
+            enumerate(s.0.connections()?)?.give(out);
             OK
         }
     }
 }
 
-struct OnePoint(Com);
-impl Item for OnePoint {
-    type Enumerates = IEnumConnectionPoints;
-    type Heap = ProcessHeap;
-    fn give(&self) -> Result<GuestPtr<IConnectionPoint>, u32> {
-        Ok(GuestPtr::new(self.0.clone().into_raw()))
-    }
-    fn undo(point: GuestPtr<IConnectionPoint>) {
-        drop(Com::from_raw(point.addr()));
-    }
-}
-
-struct Connection(u32, Com);
+struct Connection(Cookie, Shared<Listener>);
 impl Item for Connection {
     type Enumerates = IEnumConnections;
     type Heap = ProcessHeap;
     fn give(&self) -> Result<ConnectData, u32> {
-        let sink = nt_types::narrow(self.1.clone().into_raw());
-        Ok(ConnectData { sink, cookie: self.0, ..Default::default() })
+        let sink = self.1.0.unknown().into_raw();
+        Ok(ConnectData { sink: sink.arg(), cookie: self.0, ..Default::default() })
     }
     fn undo(c: ConnectData) {
-        drop(Com::from_raw(nt_types::wide(c.sink)));
+        drop(Com::<IUnknown>::from_raw(GuestPtr::new(nt_types::wide(c.sink))));
     }
 }

@@ -1,0 +1,159 @@
+Y-answers: IsValidSid(NULL): error 1337
+Y-answers: IsValidSid of a bad place: error 1337
+Y-answers: IsValidSid of revision 9: error 1337
+Y-answers: IsValidSid of 16 parts: error 1337
+Y-answers: EqualSid(NULL, a SID): exception 0xC0000005
+Y-answers: EqualSid(a SID, a bad place): exception 0xC0000005
+Y-answers: EqualSid of revision 9 with itself: ok, the last error changed
+Y-answers: EqualSid of revision 9 with 1: error 0
+Y-answers: EqualSid of 16 parts with itself: ok, the last error changed
+Y-answers: EqualSid with itself: ok, the last error changed
+Y-answers: EqualPrefixSid with itself: ok, the last error changed
+Y-answers: EqualPrefixSid(NULL, a SID): exception 0xC0000005
+Y-answers: GetLengthSid(NULL): exception 0xC0000005
+Y-answers: GetLengthSid of 16 parts: 0x48, error 0
+Y-answers: GetSidLengthRequired(255): 0x404, error 777
+Y-answers: GetSidSubAuthority(NULL, 0): 0x8, error 0
+Y-answers: GetSidSubAuthority(NULL, 0x101): 0x40C, error 0
+Y-answers: GetSidSubAuthorityCount(NULL): 0x1, error 0
+Y-answers: GetSidIdentifierAuthority(NULL): 0x2, error 0
+Y-answers: CopySid with room for 4: error 122
+Y-answers: CopySid to NULL: exception 0xC0000005
+Y-answers: CopySid from NULL: exception 0xC0000005
+Y-answers: InitializeSid of 16: error 87
+Y-answers: AllocateAndInitializeSid of 9: error 1337
+Y-answers: AllocateAndInitializeSid of 0: ok
+Y-answers: AllocateAndInitializeSid without a place: exception 0xC0000005
+Y-answers: AllocateAndInitializeSid with a bad place: exception 0xC0000005
+Y-answers: AllocateAndInitializeSid without an authority: exception 0xC0000005
+Y-answers: FreeSid(NULL): 0x0, error 777
+Y-answers: CreateWellKnownSid without a size: error 87
+Y-answers: CreateWellKnownSid with size 0: error 122
+Y-answers: the size is then 12
+Y-answers: CreateWellKnownSid of 5000: error 87
+Y-answers: the size is then 68
+Y-answers: CreateWellKnownSid with a bad domain: error 87
+Y-answers: CreateWellKnownSid with a domain that is not needed: error 87
+Y-answers: GetWindowsAccountDomainSid of BUILTIN: error 1257
+Y-answers: GetWindowsAccountDomainSid of revision 9: error 1337
+Y-answers: GetWindowsAccountDomainSid of NULL: error 1337
+Y-answers: EqualDomainSid without a place: error 87
+Y-answers: EqualDomainSid of BUILTIN: ok, the last error changed
+Y-answers: EqualDomainSid of revision 9: error 1337
+Y-answers: IsWellKnownSid(NULL): error 777
+Y-answers: IsWellKnownSid of type 5000: error 0
+Y-answers: InitializeAcl(NULL): exception 0xC0000005
+Y-answers: InitializeAcl of 7 bytes: error 122
+Y-answers: InitializeAcl of 0x10000 bytes: error 87
+Y-answers: InitializeAcl of revision 5: error 87
+Y-answers: InitializeAcl of 101 bytes: ok
+Y-answers: the size is then 100
+Y-answers: AddAccessAllowedAce without room: error 1344
+Y-answers: AddAccessAllowedAce of revision 9: error 1337
+Y-answers: AddAccessAllowedAce of NULL: error 1337
+Y-answers: AddAccessAllowedAce to NULL: exception 0xC0000005
+Y-answers: AddAccessAllowedAce of list revision 9: error 1306
+Y-answers: AddAccessAllowedAce of list revision 4: ok
+Y-answers: the list's revision is then 4
+Y-answers: AddAccessDeniedAce of NULL: error 1337
+Y-answers: AddMandatoryAce of NULL: error 1337
+Y-answers: GetAce 9: error 87
+Y-answers: GetAce without a place: exception 0xC0000005
+Y-answers: DeleteAce 9: error 87
+Y-answers: IsValidAcl(NULL): error 1336
+Y-answers: IsValidAcl of a bad place: error 1336
+Y-answers: FindFirstFreeAce without a place: exception 0xC0000005
+Y-answers: GetAclInformation of class 9: error 87
+Y-answers: GetAclInformation with 1 byte: error 122
+Y-answers: InitializeSecurityDescriptor(NULL): exception 0xC0000005
+Y-answers: InitializeSecurityDescriptor of revision 2: error 1305
+Y-answers: GetSecurityDescriptorOwner of none: ok
+Y-answers: the owner is then NULL, defaulted 0
+Y-answers: GetSecurityDescriptorOwner without a place: exception 0xC0000005
+Y-answers: GetSecurityDescriptorOwner without a flag: exception 0xC0000005
+Y-answers: GetSecurityDescriptorDacl of none: ok
+Y-answers: present 0, the list as it was, defaulted 0
+Y-answers: GetSecurityDescriptorDacl without a flag: exception 0xC0000005
+Y-answers: SetSecurityDescriptorOwner of a bad place: ok
+Y-answers: SetSecurityDescriptorOwner(NULL): ok
+Y-answers: SetSecurityDescriptorDacl(NULL descriptor): exception 0xC0000005
+Y-answers: IsValidSecurityDescriptor(NULL): error 1338
+Y-answers: IsValidSecurityDescriptor of a bad place: error 1338
+Y-answers: GetSecurityDescriptorLength(NULL): exception 0xC0000005
+Y-answers: MakeSelfRelativeSD with size 0: error 122
+Y-answers: the size is then 20
+Y-answers: MakeSelfRelativeSD without a size: exception 0xC0000005
+Y-answers: OpenProcessToken without a place: error 998
+Y-answers: OpenProcessToken with a bad place: error 998
+Y-answers: OpenProcessToken of access 0: error 5
+Y-answers: OpenThreadToken of none: error 1008
+Y-answers: GetTokenInformation of class 999: error 87
+Y-answers: GetTokenInformation without a length: error 998
+Y-answers: GetTokenInformation with a bad place: error 998
+Y-answers: GetTokenInformation of handle NULL: error 6
+Y-answers: DuplicateToken of level 9: error 1346
+Y-answers: DuplicateToken without a place: error 998
+Y-answers: DuplicateTokenEx of type 9: error 87
+Y-answers: DuplicateTokenEx with bad attributes: exception 0xC0000005
+Y-answers: ImpersonateSelf(9): error 1346
+Y-answers: RevertToSelf of none: ok
+Y-answers: SetThreadToken(bad place): exception 0xC0000005
+Y-answers: SetThreadToken of a primary token: error 1349
+Y-answers: ImpersonateLoggedOnUser(NULL): error 6
+Y-answers: ImpersonateLoggedOnUser of a weak handle: error 5
+Y-answers: IsTokenRestricted(NULL): error 6
+Y-answers: ImpersonateAnonymousToken(NULL): error 6
+Y-answers: ImpersonateNamedPipeClient(NULL): error 6
+Y-answers: CheckTokenMembership of a primary token: error 1309
+Y-answers: CheckTokenMembership of revision 9: error 1337
+Y-answers: CheckTokenMembership without a place: error 87
+Y-answers: CheckTokenMembership of NULL: error 87
+Y-answers: CheckTokenMembershipEx with flags 0x80: error 87
+Y-answers: AdjustTokenPrivileges of nothing: error 87
+Y-answers: AdjustTokenPrivileges with a bad list: error 998
+Y-answers: AdjustTokenPrivileges of an unknown one: ok, the last error changed
+Y-answers: AdjustTokenPrivileges with a short list for the old ones: error 122
+Y-answers: AdjustTokenGroups of nothing: error 87
+Y-answers: CreateRestrictedToken of flags 0x100: ok
+Y-answers: CreateRestrictedToken with a bad list: exception 0xC0000005
+Y-answers: CreateRestrictedToken without a place: error 998
+Y-answers: AccessCheck of a descriptor without an owner: error 1338
+Y-answers: AccessCheck: ok
+Y-answers: granted 0x1, status 1
+Y-answers: AccessCheck of a generic right: error 1360
+Y-answers: AccessCheck of a primary token: error 1309
+Y-answers: AccessCheck without a status: exception 0xC0000005
+Y-answers: AccessCheck without a mapping: error 998
+Y-answers: AccessCheck of a NULL descriptor: error 1338
+Y-answers: AccessCheck with room for 1 byte: error 122
+Y-answers: the size is then 20
+Y-answers: PrivilegeCheck without a result: exception 0xC0000005
+Y-answers: MapGenericMask(NULL): exception 0xC0000005
+Y-answers: GetFileSecurityW(NULL): error 123
+Y-answers: GetFileSecurityW of nothing: error 123
+Y-answers: GetFileSecurityW of a missing file: error 2
+Y-answers: GetFileSecurityW of a missing directory: error 3
+Y-answers: GetFileSecurityW without room: error 122
+Y-answers: GetFileSecurityW without a place for the size: error 998
+Y-answers: GetFileSecurityW with a bad place: error 998
+Y-answers: GetFileSecurityW of information 0: error 5
+Y-answers: SetFileSecurityW(NULL): error 123
+Y-answers: SetFileSecurityW of a NULL descriptor: error 998
+Y-answers: SetFileSecurityW of a bad descriptor: error 998
+Y-answers: GetKernelObjectSecurity of a bad place: error 998
+Y-answers: AllocateLocallyUniqueId(NULL): error 998
+m11_kernelbase_security asked ok, 1 of 1 parts
+told: Y-copy holds
+FAIL Y-ace the entry is as long as its SID (error 0)
+told: Y-ace differs
+  AllocateAndInitializeSid: 100 calls leave 100 blocks and 0 handles
+FAIL L-security (error 259)
+  CreateRestrictedToken (privileges): 100 calls leave 200 blocks and 0 handles
+FAIL L-security (error 259)
+  CreateRestrictedToken (restricting): 100 calls leave 200 blocks and 0 handles
+FAIL L-security (error 259)
+observe L-security: DuplicateTokenEx raises nothing
+observe L-security: GetFileSecurityW raises nothing
+observe L-security: SetFileSecurityW raises nothing
+observe L-security: OpenProcessToken raises nothing
+told: L-security differs

@@ -121,7 +121,8 @@ static void processors(void) {
     GetSystemInfo(&si);
     ULONG n = 0, bytes = si.dwNumberOfProcessors * 8, i;
     SetLastError(0);
-    check_error("no buffer", QueryIdleProcessorCycleTime_(&n, NULL), ERROR_INSUFFICIENT_BUFFER);
+    // Not Learn's ERROR_INSUFFICIENT_BUFFER: Windows succeeds (native run 52289337856).
+    check("no buffer", QueryIdleProcessorCycleTime_(&n, NULL));
     check("gets the bytes needed", n == bytes);
     n = sizeof a;
     check("the idle cycles", QueryIdleProcessorCycleTime_(&n, a));

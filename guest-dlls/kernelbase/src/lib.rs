@@ -13,8 +13,8 @@
 //! - [`pool`]: the thread pool (M6);
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
-//! - [`registry`], [`registry_a`]: the `Reg*` functions of the registry
-//!   API sets (M9 Task 19, D307);
+//! - [`registry`]: the `Reg*` functions of the registry API sets (M9 Task 19, D307,
+//!   D1447);
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
@@ -42,6 +42,7 @@ extern crate alloc;
 
 pub mod actctx;
 pub mod ansi;
+mod answer;
 pub mod audit;
 mod base;
 pub mod beep;
@@ -68,13 +69,17 @@ pub mod find;
 pub mod firmware;
 pub mod hooks;
 mod imports;
+mod io;
 pub mod iocp;
+mod list;
 pub mod mapping;
 pub mod memory;
 pub mod mitigation;
 pub mod module;
 pub mod mui;
 pub mod notify;
+mod nt;
+mod owned;
 pub mod pathcch;
 pub mod pipe;
 pub mod pool;
@@ -83,10 +88,11 @@ pub mod process;
 pub mod procinfo;
 pub mod psapi;
 pub mod pss;
+mod ptr;
 pub mod registry;
-pub mod registry_a;
 pub mod residency;
 pub mod resource;
+pub mod search;
 pub mod secbase;
 pub mod security;
 pub mod shl_com;
@@ -98,6 +104,7 @@ pub mod shlwapi;
 pub mod string;
 pub mod symlink;
 pub mod sync;
+mod text;
 pub mod thread;
 pub mod time;
 pub mod timezones;
@@ -108,6 +115,8 @@ pub mod version;
 pub mod volume;
 pub mod wer;
 pub mod working_set;
+
+use guest_common::handle;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -125,7 +134,7 @@ const DLL_THREAD_DETACH: u32 = 3;
 /// kernelbase's entry point: `UnhandledExceptionFilter` becomes ntdll's
 /// unhandled-exception filter (D79); `CtrlRoutine` is registered for the
 /// console's control events (D654); a thread that ends frees its TLS
-/// expansion slots; at process detach the main thread's FLS callbacks run,
+/// expansion slots and the fiber it was made into; at process detach the main thread's FLS callbacks run,
 /// as they do when any thread ends.
 extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     match reason {
@@ -134,7 +143,10 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
             // Console control events reach CtrlRoutine (D654 item 4).
             console::register_ctrl_routine();
         }
-        DLL_THREAD_DETACH => tls::free_expansion_slots(),
+        DLL_THREAD_DETACH => {
+            fiber::free_converted();
+            tls::free_expansion_slots();
+        }
         DLL_PROCESS_DETACH => tls::run_fls_callbacks(),
         _ => {}
     }

@@ -1,16 +1,25 @@
 //! `ITypeLib2` and the `ITypeComp` of a library.
+//!
+//! No method here or in [`info`](super::info) keeps a reference to its object:
+//! they reach none of the program's code. Bad addresses are found before there is a
+//! text or a reference that a crash would lose, and never while a library is
+//! locked.
 
-use automation::typelib::kind;
+use automation::typelib::{kind, ty};
 use com::hr;
-use guest_common::interface;
-use guest_common::object::{Answer, OK, Object, Shared, read_guid};
-use guest_common::ptr::{GuestPtr, GuestSlice, write_ptr, write_u32};
+use guest_common::com::{BStr, Guid, ITypeComp, ITypeInfo, ITypeLib, ITypeLib2, Member};
+use guest_common::implement;
+use guest_common::object::{Answer, OK, Object, Shared};
+use guest_common::ptr::{GuestPtr, GuestSlice};
 use nt_types::Ptr;
-use nt_types::abi::{ElemDesc, ITypeCompVtbl, ITypeLib2Vtbl, TlibAttr, TypeDesc, VarDesc};
+use nt_types::abi::{self, CustData, ElemDesc, TlibAttr, TypeDesc, VarDesc, Variant};
 
+use super::desc::Described;
 use super::info::{Bound, DESCKIND_IMPLICITAPPOBJ, DESCKIND_NONE, DESCKIND_TYPECOMP, NIL, Said, TYPEFLAG_FAPPOBJECT};
-use super::{Info, Lib, Type, as_com, bstr, custom, desc, give, info, load, same, there, wanted};
-use crate::base::{HEAP, Vector, append, copied, push, text};
+use super::{
+    Info, Lib, Type, as_com, bstr, custom, find_type, give, info, load, put, ready, same, text, there, wanted,
+};
+use crate::base::{HEAP, Vector, append, copied, push, touch};
 use crate::bstr::Bstr;
 
 /// `VARKIND`.
@@ -26,8 +35,7 @@ fn help_file(lib: &Lib) -> Result<Option<Bstr>, u32> {
     if lib.is_made() || load::has_path(&name) {
         return Bstr::new(&name).map(Some);
     }
-    let path = lib.path()?;
-    let mut full = copied(load::folder(&path)?)?;
+    let mut full = copied(load::folder(lib.path())?)?;
     if !full.is_empty() {
         push(&mut full, u16::from(b'\\'))?;
     }
@@ -35,14 +43,22 @@ fn help_file(lib: &Lib) -> Result<Option<Bstr>, u32> {
     Bstr::new(&full).map(Some)
 }
 
-/// `GetDocumentation`'s answer; the help file is the library's.
-pub fn tell(said: Said, lib: &Lib, name: u64, doc: u64, context: u64, file: u64) -> Answer {
-    let help = if file == 0 { None } else { help_file(lib)? };
+/// `GetDocumentation`'s answer to what `said` finds; the help file is the
+/// library's.
+pub fn tell(
+    name: GuestPtr<GuestPtr<BStr>>,
+    doc: GuestPtr<GuestPtr<BStr>>,
+    context: GuestPtr<u32>,
+    file: GuestPtr<GuestPtr<BStr>>,
+    said: impl FnOnce() -> Result<(Said, Shared<Lib>), u32>,
+) -> Answer {
+    [name, doc, file].into_iter().for_each(ready);
+    ready(context);
+    let (said, lib) = said()?;
+    let help = if file.is_null() { None } else { help_file(&lib)? };
     give(name, said.name);
     give(doc, said.text);
-    if context != 0 {
-        write_u32(context, said.context);
-    }
+    put(context, said.context);
     give(file, help);
     OK
 }
@@ -50,24 +66,35 @@ pub fn tell(said: Said, lib: &Lib, name: u64, doc: u64, context: u64, file: u64)
 /// `GetDocumentation2`'s: the text that the library has itself. The function
 /// of a help string DLL that would give another one is not called: its
 /// parameters have no public description.
-pub fn tell_string(said: Said, lib: &Lib, doc: u64, number: u64, dll: u64) -> Answer {
-    let name = if dll == 0 { None } else { lib.read(|l| bstr(l.help_dll.as_deref()))? };
+pub fn tell_string(
+    doc: GuestPtr<GuestPtr<BStr>>,
+    number: GuestPtr<u32>,
+    dll: GuestPtr<GuestPtr<BStr>>,
+    said: impl FnOnce() -> Result<(Said, Shared<Lib>), u32>,
+) -> Answer {
+    [doc, dll].into_iter().for_each(ready);
+    ready(number);
+    let (said, lib) = said()?;
+    let name = if dll.is_null() { None } else { lib.read(|l| bstr(l.help_dll.as_deref()))? };
     give(doc, said.text);
-    if number != 0 {
-        write_u32(number, said.string);
-    }
+    put(number, said.string);
     give(dll, name);
     OK
 }
 
 /// `ITypeComp::BindType`: the type of the library with a name.
-pub fn bind_type(lib: &Shared<Lib>, name: u64, out: u64, comp: u64) -> Answer {
-    let (name, out) = (text(there(name)?)?, wanted(out)?);
-    if comp != 0 {
-        write_ptr(comp, 0);
-    }
-    if let Some(i) = lib.read(|l| l.types.iter().position(|t| same(l.lcid, &t.name, &name))) {
-        as_com(info(lib, i)?).give(out);
+pub fn type_named(
+    lib: &Shared<Lib>,
+    name: GuestPtr<u16>,
+    out: GuestPtr<GuestPtr<ITypeInfo>>,
+    comp: GuestPtr<GuestPtr<ITypeComp>>,
+) -> Answer {
+    there(name)?;
+    wanted(out)?;
+    put(comp, GuestPtr::null());
+    let name = text(name)?;
+    if let Some(i) = find_type(lib, |l| l.types.iter().position(|t| same(l.lcid, &t.name, &name)))? {
+        as_com(i).give(out);
     }
     OK
 }
@@ -88,162 +115,179 @@ fn members(t: &Type, lcid: u32, name: &[u16], mut f: impl FnMut(i32) -> Result<(
 }
 
 impl Lib {
-    /// The name in the program's buffer as the library writes it.
-    fn spell(&self, buffer: u64, name: &[u16]) -> Result<bool, u32> {
+    /// The name in the program's buffer, which is `name`, as the library writes it.
+    fn spell(&self, buffer: GuestPtr<u16>, name: &[u16]) -> Result<bool, u32> {
         let found = self.read(|l| {
             for t in &l.types {
                 let params = t.funcs.iter().flat_map(|f| f.params.iter().map(|p| p.name.as_deref()));
                 let own = t.funcs.iter().map(|f| f.name.as_deref()).chain(t.vars.iter().map(|v| v.name.as_deref()));
                 let mut all = core::iter::once(Some(&t.name[..])).chain(own).chain(params).flatten();
                 if let Some(n) = all.find(|n| same(l.lcid, n, name)) {
-                    return crate::base::copied(n).map(Some);
+                    return copied(n).map(Some);
                 }
             }
             Ok(None)
         })?;
         let Some(found) = found else { return Ok(false) };
         // No longer than what is there.
-        if found.len() == name.len() {
-            GuestSlice::<u16>::new(GuestPtr::new(buffer), name.len()).copy_from(&found);
+        if found.len() == name.len() && found != name {
+            GuestSlice::new(buffer, name.len()).copy_from(&found);
         }
         Ok(true)
     }
 }
 
-fn said(s: &Object<Lib>, i: u32) -> Result<Said, u32> {
-    s.read(|l| {
-        if i == u32::MAX {
+/// What is said of the `i`th type, or of the library for -1.
+fn said(s: &Object<Lib>, i: i32) -> Result<(Said, Shared<Lib>), u32> {
+    let said = s.read(|l| {
+        if i == -1 {
             return Said::of(l.name.as_deref(), &l.doc);
         }
-        let t = l.types.get(i as usize).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+        let t = usize::try_from(i).ok().and_then(|i| l.types.get(i)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
         Said::of(Some(&t.name), &t.doc)
-    })
+    })?;
+    Ok((said, s.shared()))
 }
 
-interface! {
+implement! {
     /// `ITypeLib2`.
-    pub LibVt: ITypeLib2Vtbl for Lib[0] {
-        fn get_type_info_count(s) {
-            // A number, not an HRESULT.
-            Ok(s.read(|l| l.types.len() as u32))
-        }
-        fn get_type_info(s, i: u32, out: P) {
-            let out = wanted(out)?;
-            as_com(info(&s.shared(), i as usize)?).give(out);
-            OK
-        }
-        fn get_type_info_type(s, i: u32, out: P) {
-            let out = there(out)?;
-            let kind = s.read(|l| l.types.get(i as usize).map(|t| t.kind)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-            write_u32(out, kind.into());
-            OK
-        }
-        fn get_type_info_of_guid(s, guid: P, out: P) {
-            let (guid, out) = (read_guid(there(guid)?), wanted(out)?);
-            let i = s.read(|l| l.types.iter().position(|t| t.guid == guid)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
-            as_com(info(&s.shared(), i)?).give(out);
-            OK
-        }
-        fn get_lib_attr(s, out: P) {
-            let out = wanted(out)?;
-            let a = s.read(|l| TlibAttr {
-                guid: desc::guid(&l.guid),
-                lcid: l.lcid,
-                syskind: l.system.into(),
-                major: l.version[0],
-                minor: l.version[1],
-                flags: l.flags,
-                ..Default::default()
-            });
-            write_ptr(out, desc::block(a)?);
-            OK
-        }
-        fn get_type_comp(s, out: P) {
-            s.interface(1).give(wanted(out)?);
-            OK
-        }
-        fn get_documentation(s, i: u32, name: P, doc: P, context: P, file: P) {
-            tell(said(s, i)?, s, name, doc, context, file)
-        }
-        fn is_name(s, name: P, hash: u32, out: P) {
-            let (name, out) = (there(name)?, there(out)?);
-            write_u32(out, s.spell(name, &text(name)?)?.into());
-            OK
-        }
-        fn find_name(s, name: P, hash: u32, infos: P, ids: P, count: P) {
-            if name == 0 || infos == 0 || ids == 0 || count == 0 {
-                return Err(hr::E_INVALIDARG);
+    ITypeLib2 for Lib {
+        ITypeLib {
+            fn get_type_info_count(s: Uncounted) -> u32 { s.read(|l| l.types.len() as u32) }
+            fn get_type_info(s: Uncounted, i: u32, out: GuestPtr<GuestPtr<ITypeInfo>>) {
+                wanted(out)?;
+                as_com(info(&s.shared(), i as usize)?).give(out);
+                OK
             }
-            let count = GuestPtr::<u16>::new(count);
-            let most = usize::from(count.read());
-            count.write(0);
-            let buffer = name;
-            let name = text(name)?;
-            let found = s.read(|l| {
-                let mut v = Vector::new_in(HEAP);
-                for (i, t) in l.types.iter().enumerate() {
-                    if same(l.lcid, &t.name, &name) {
-                        push(&mut v, (i, NIL))?;
-                    }
-                    members(t, l.lcid, &name, |id| push(&mut v, (i, id)))?;
-                    if v.len() >= most {
-                        break;
-                    }
+            fn get_type_info_type(s: Uncounted, i: u32, out: GuestPtr<u32>) {
+                let out = there(out)?;
+                let kind = s.read(|l| l.types.get(i as usize).map(|t| t.kind)).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
+                out.write(kind.into());
+                OK
+            }
+            fn get_type_info_of_guid(s: Uncounted, guid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<ITypeInfo>>) {
+                let guid = there(guid)?.read();
+                wanted(out)?;
+                let i = find_type(&s.shared(), |l| l.types.iter().position(|t| t.guid == guid))?;
+                as_com(i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?).give(out);
+                OK
+            }
+            fn get_lib_attr(s: Uncounted, out: GuestPtr<GuestPtr<TlibAttr>>) {
+                wanted(out)?;
+                let a = s.read(|l| TlibAttr {
+                    guid: abi::Guid::from_bytes(l.guid),
+                    lcid: l.lcid,
+                    syskind: l.system.into(),
+                    major: l.version[0],
+                    minor: l.version[1],
+                    flags: l.flags,
+                    ..Default::default()
+                });
+                Described::of(a)?.give(out);
+                OK
+            }
+            fn get_type_comp(s: Uncounted, out: GuestPtr<GuestPtr<ITypeComp>>) {
+                wanted(out)?;
+                s.as_com::<ITypeComp>().give(out);
+                OK
+            }
+            fn get_documentation(
+                s: Uncounted, i: i32, name: GuestPtr<GuestPtr<BStr>>, doc: GuestPtr<GuestPtr<BStr>>,
+                context: GuestPtr<u32>, file: GuestPtr<GuestPtr<BStr>>,
+            ) {
+                tell(name, doc, context, file, || said(s, i))
+            }
+            fn is_name(s: Uncounted, name: GuestPtr<u16>, hash: u32, out: GuestPtr<u32>) {
+                there(name)?;
+                touch(there(out)?);
+                out.write(s.spell(name, &text(name)?)?.into());
+                OK
+            }
+            fn find_name(
+                s: Uncounted, buffer: GuestPtr<u16>, hash: u32, infos: GuestPtr<GuestPtr<ITypeInfo>>,
+                ids: GuestPtr<i32>, count: GuestPtr<u16>,
+            ) {
+                there(buffer)?;
+                there(infos)?;
+                there(ids)?;
+                let most = usize::from(there(count)?.read());
+                count.write(0);
+                if most != 0 {
+                    touch(infos);
+                    touch(ids);
                 }
-                Ok::<_, u32>(v)
-            })?;
-            let mut all = Vector::new_in(HEAP);
-            for &(i, id) in found.iter().take(most) {
-                push(&mut all, (info(&s.shared(), i)?, id))?;
-            }
-            if !all.is_empty() {
-                s.spell(buffer, &name)?;
-            }
-            count.write(all.len() as u16);
-            for (n, (t, id)) in all.into_iter().enumerate() {
-                as_com(t).give(GuestPtr::<Ptr>::new(infos).add(n).addr());
-                GuestPtr::<i32>::new(ids).add(n).write(id);
-            }
-            OK
-        }
-        fn release_t_lib_attr(s, p: P) {
-            desc::free(p);
-            OK
-        }
-        fn get_cust_data(s, guid: P, out: P) {
-            let guid = custom::asked(guid, out)?;
-            s.read(|l| custom::one(&l.custom, &guid))?.give_to(out);
-            OK
-        }
-        fn get_lib_statistics(s, names: P, letters: P) {
-            let names = there(names)?;
-            let (n, len) = s.read(|l| {
-                let mut all = Vector::new_in(HEAP);
-                l.name.iter().try_for_each(|n| push(&mut all, &n[..]))?;
-                for t in &l.types {
-                    push(&mut all, &t.name)?;
-                    for f in &t.funcs {
-                        let params = f.params.iter().map(|p| p.name.as_deref());
-                        params.chain([f.name.as_deref()]).flatten().try_for_each(|n| push(&mut all, n))?;
+                let name = text(buffer)?;
+                let found = s.read(|l| {
+                    let mut v = Vector::new_in(HEAP);
+                    for (i, t) in l.types.iter().enumerate() {
+                        if same(l.lcid, &t.name, &name) {
+                            push(&mut v, (l.key(i), NIL))?;
+                        }
+                        members(t, l.lcid, &name, |id| push(&mut v, (l.key(i), id)))?;
+                        if v.len() >= most {
+                            break;
+                        }
                     }
-                    t.vars.iter().filter_map(|v| v.name.as_deref()).try_for_each(|n| push(&mut all, n))?;
+                    v.truncate(most);
+                    Ok::<_, u32>(v)
+                })?;
+                for n in 0..found.len() {
+                    touch(infos.add(n));
+                    touch(ids.add(n));
                 }
-                all.sort_unstable();
-                all.dedup();
-                Ok::<_, u32>((all.len(), all.iter().map(|n| n.len()).sum::<usize>()))
-            })?;
-            write_u32(names, n as u32);
-            if letters != 0 {
-                write_u32(letters, len as u32);
+                if !found.is_empty() {
+                    s.spell(buffer, &name)?;
+                }
+                let (lib, mut all) = (s.shared(), Vector::new_in(HEAP));
+                for &(key, id) in &found {
+                    push(&mut all, (Info::new(&lib, key)?, id))?;
+                }
+                count.write(all.len() as u16);
+                for (n, (t, id)) in all.into_iter().enumerate() {
+                    as_com(t).give(infos.add(n));
+                    ids.add(n).write(id);
+                }
+                OK
             }
-            OK
+            fn release_t_lib_attr(s: Uncounted, p: GuestPtr<TlibAttr>) -> () { drop(Described::from_raw(p)) }
         }
-        fn get_documentation2(s, i: u32, lcid: u32, text: P, number: P, dll: P) {
-            tell_string(said(s, i)?, s, text, number, dll)
-        }
-        fn get_all_cust_data(s, out: P) {
-            let out = there(out)?;
-            custom::give(s.read(|l| custom::all(&l.custom))?, out)
+        ITypeLib2 {
+            fn get_cust_data(s: Uncounted, guid: GuestPtr<Guid>, out: GuestPtr<Variant>) {
+                let guid = custom::asked(guid, out)?;
+                s.read(|l| custom::one(&l.custom, &guid))?.give(out);
+                OK
+            }
+            fn get_lib_statistics(s: Uncounted, names: GuestPtr<u32>, letters: GuestPtr<u32>) {
+                let names = there(names)?;
+                let (n, len) = s.read(|l| {
+                    let mut all = Vector::new_in(HEAP);
+                    l.name.iter().try_for_each(|n| push(&mut all, &n[..]))?;
+                    for t in &l.types {
+                        push(&mut all, &t.name)?;
+                        for f in &t.funcs {
+                            let params = f.params.iter().map(|p| p.name.as_deref());
+                            params.chain([f.name.as_deref()]).flatten().try_for_each(|n| push(&mut all, n))?;
+                        }
+                        t.vars.iter().filter_map(|v| v.name.as_deref()).try_for_each(|n| push(&mut all, n))?;
+                    }
+                    all.sort_unstable();
+                    all.dedup();
+                    Ok::<_, u32>((all.len(), all.iter().map(|n| n.len()).sum::<usize>()))
+                })?;
+                names.write(n as u32);
+                put(letters, len as u32);
+                OK
+            }
+            fn get_documentation2(
+                s: Uncounted, i: i32, lcid: u32, text: GuestPtr<GuestPtr<BStr>>, number: GuestPtr<u32>,
+                dll: GuestPtr<GuestPtr<BStr>>,
+            ) {
+                tell_string(text, number, dll, || said(s, i))
+            }
+            fn get_all_cust_data(s: Uncounted, out: GuestPtr<CustData>) {
+                touch(there(out)?);
+                custom::give(s.read(|l| custom::all(&l.custom))?, out)
+            }
         }
     }
 }
@@ -257,79 +301,85 @@ enum Found {
     Object(Shared<Info>),
 }
 
-fn bind(lib: &Shared<Lib>, name: &[u16], flags: u16) -> Result<Found, u32> {
+fn meaning(lib: &Shared<Lib>, name: &[u16], flags: u16) -> Result<Found, u32> {
+    // The types to look in, whether each is a class, and whether it has the name.
+    let types = lib.read(|l| {
+        let mut v = Vector::new_in(HEAP);
+        for (i, t) in l.types.iter().enumerate() {
+            let class = match t.kind {
+                kind::ENUM | kind::MODULE => false,
+                kind::COCLASS if t.flags & TYPEFLAG_FAPPOBJECT != 0 => true,
+                _ => continue,
+            };
+            push(&mut v, (l.key(i), class, same(l.lcid, &t.name, name)))?;
+        }
+        Ok::<_, u32>(v)
+    })?;
     let mut last = Found::Bound(Bound::None);
-    let count = lib.read(|l| l.types.len());
-    for i in 0..count {
-        let what = lib.read(|l| {
-            l.types.get(i).map(|t| (t.kind, t.flags & TYPEFLAG_FAPPOBJECT != 0, same(l.lcid, &t.name, name)))
-        });
-        let Some((k, application, named)) = what else { break };
-        match k {
-            kind::ENUM | kind::MODULE => {
-                let t = info(lib, i)?;
-                if named {
-                    return Ok(Found::Type(t));
-                }
-                match t.bind(name, flags)? {
-                    Bound::None => {}
-                    b => return Ok(Found::Bound(b)),
-                }
+    for (key, class, named) in types {
+        let t = Info::new(lib, key)?;
+        if class {
+            // What it has is only looked for.
+            let has = match t.default_interface()? {
+                _ if named => true,
+                None => false,
+                Some(d) => !matches!(d.bind(name, flags)?, Bound::None),
+            };
+            if has {
+                last = Found::Object(t);
             }
-            kind::COCLASS if application => {
-                let t = info(lib, i)?;
-                let has = match t.default_interface()? {
-                    _ if named => true,
-                    None => false,
-                    Some(d) => match d.bind(name, flags)? {
-                        Bound::None => false,
-                        // It is only looked for.
-                        Bound::Func(p, _) => {
-                            desc::free_func(p);
-                            true
-                        }
-                        Bound::Var(p, _) => {
-                            desc::free_var(p);
-                            true
-                        }
-                    },
-                };
-                if has {
-                    last = Found::Object(t);
-                }
+        } else if named {
+            return Ok(Found::Type(t));
+        } else {
+            match t.bind(name, flags)? {
+                Bound::None => {}
+                b => return Ok(Found::Bound(b)),
             }
-            _ => {}
         }
     }
     Ok(last)
 }
 
-interface! {
+implement! {
     /// `ITypeComp` of a library.
-    pub CompVt: ITypeCompVtbl for Lib[1] {
-        fn bind(s, name: P, hash: u32, flags: u16, out: P, kind: P, what: P) {
-            let (name, out, kind, what) = (there(name)?, wanted(out)?, there(kind)?, wanted(what)?);
-            write_u32(kind, DESCKIND_NONE);
-            match bind(&s.shared(), &text(name)?, flags)? {
+    ITypeComp for Lib {
+        fn bind(
+            s: Uncounted, name: GuestPtr<u16>, hash: u32, flags: u16, out: GuestPtr<GuestPtr<ITypeInfo>>,
+            kind: GuestPtr<u32>, what: GuestPtr<GuestPtr<Member>>,
+        ) {
+            there(name)?;
+            there(kind)?;
+            wanted(out)?;
+            wanted(what)?;
+            kind.write(DESCKIND_NONE);
+            match meaning(&s.shared(), &text(name)?, flags)? {
                 Found::Bound(b) => b.give(out, kind, what),
                 Found::Type(t) => {
-                    write_u32(kind, DESCKIND_TYPECOMP);
-                    t.into_interface(1).give(what);
+                    kind.write(DESCKIND_TYPECOMP);
+                    t.into_com::<ITypeComp>().give(what.cast());
                 }
                 Found::Object(t) => {
                     // A variable of the class's type, which the program has
                     // without a declaration.
-                    let d = VarDesc { memid: DEFAULT_INSTANCE, kind: VAR_STATIC, elem: ElemDesc {
-                        tdesc: TypeDesc { value: t.itself() as Ptr, vt: automation::typelib::ty::USERDEFINED, ..Default::default() },
+                    let tdesc = TypeDesc { value: t.itself() as Ptr, vt: ty::USERDEFINED, ..Default::default() };
+                    let d = VarDesc {
+                        memid: DEFAULT_INSTANCE,
+                        kind: VAR_STATIC,
+                        elem: ElemDesc { tdesc, ..Default::default() },
                         ..Default::default()
-                    }, ..Default::default() };
-                    write_ptr(what, desc::block(d)?);
-                    write_u32(kind, DESCKIND_IMPLICITAPPOBJ);
+                    };
+                    Described::of(d)?.give(what.cast());
+                    kind.write(DESCKIND_IMPLICITAPPOBJ);
                     as_com(t).give(out);
                 }
             }
             OK
         }
-        fn bind_type(s, name: P, hash: u32, out: P, comp: P) { bind_type(&s.shared(), name, out, comp) }
+        fn bind_type(
+            s: Uncounted, name: GuestPtr<u16>, hash: u32, out: GuestPtr<GuestPtr<ITypeInfo>>,
+            comp: GuestPtr<GuestPtr<ITypeComp>>,
+        ) {
+            type_named(&s.shared(), name, out, comp)
+        }
     }
 }

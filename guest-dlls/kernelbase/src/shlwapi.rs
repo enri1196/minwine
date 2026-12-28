@@ -298,9 +298,9 @@ pub extern "system" fn PathCombineA(dst: Ptr, a: Ptr, b: Ptr) -> u64 {
 /// error set.
 fn attributes(p: u64, wide: bool) -> u32 {
     if wide {
-        crate::fileops::GetFileAttributesW(nt_types::narrow(p))
+        crate::fileops::GetFileAttributesW(ptr::GuestPtr::new(p))
     } else {
-        crate::fileops::GetFileAttributesA(nt_types::narrow(p))
+        crate::fileops::GetFileAttributesA(ptr::GuestPtr::new(p))
     }
 }
 

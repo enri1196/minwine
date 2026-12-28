@@ -1,0 +1,423 @@
+-- each-step
+not own, order ""
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "s"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "s0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "ss"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "sf"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "f"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "ff0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "s0s0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+not own, order "0s"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+own, order ""
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 5, -2 objects more
+own, order "s"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+own, order "0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 5, -2 objects more
+own, order "s0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+own, order "ss"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+own, order "sf"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+own, order "f"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 5, -2 objects more
+own, order "ff0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 5, -2 objects more
+own, order "s0s0"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+own, order "0s"
+  made: 00000000, get 00000000 the first, colours 3 and 5, 0 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 0 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 0 objects more
+  released: 00000000, colours 0 and 0, -3 objects more
+loaded, order ""
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+loaded, order "s"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 0, -1 objects more
+loaded, order "0"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 5, 0 objects more
+loaded, order "s0"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 0, -1 objects more
+loaded, order "ss"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 0, -1 objects more
+loaded, order "sf"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  released: 00000000, colours 0 and 0, -2 objects more
+loaded, order "f"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  released: 00000000, colours 0 and 5, -1 objects more
+loaded, order "ff0"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  put the first: 00000000, get 00000000 the first, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 0 and 5, -1 objects more
+loaded, order "s0s0"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 0, -1 objects more
+loaded, order "0s"
+  made: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put none: 00000000, get 00000000 none, colours 3 and 5, 1 objects more
+  put the second: 00000000, get 00000000 the second, colours 3 and 5, 1 objects more
+  released: 00000000, colours 3 and 0, -1 objects more
+each-step: ok
+-- sums
+not own, order "": 60 objects more, the first is there 20 times, the second 20
+not own, order "s": 60 objects more, the first is there 20 times, the second 20
+not own, order "s0": 60 objects more, the first is there 20 times, the second 20
+not own, order "0": 60 objects more, the first is there 20 times, the second 20
+not own, order "f": 60 objects more, the first is there 20 times, the second 20
+not own, order "sf": 60 objects more, the first is there 20 times, the second 20
+own, order "": 20 objects more, the first is there 0 times, the second 20
+own, order "s": 0 objects more, the first is there 0 times, the second 0
+own, order "s0": 0 objects more, the first is there 0 times, the second 0
+own, order "0": 20 objects more, the first is there 0 times, the second 20
+own, order "f": 20 objects more, the first is there 0 times, the second 20
+own, order "sf": 0 objects more, the first is there 0 times, the second 0
+loaded, order "": 40 objects more, the first is there 20 times, the second 20
+loaded, order "s": 20 objects more, the first is there 20 times, the second 0
+loaded, order "s0": 20 objects more, the first is there 20 times, the second 0
+loaded, order "0": 40 objects more, the first is there 20 times, the second 20
+loaded, order "f": 20 objects more, the first is there 0 times, the second 20
+loaded, order "sf": 0 objects more, the first is there 0 times, the second 0
+sums: ok
+-- no-palettes
+a file: get 00000000 0, put 00000000, get 00000000 something
+a bitmap: get 00000000 0, put 00000000, get 00000000 something
+a metafile: get 80004005 0, put 80004005, get 80004005 0
+an enhanced metafile: get 80004005 0, put 80004005, get 80004005 0
+an icon: get 80004005 0, put 80004005, get 80004005 0
+no description: get 80004005 0, put 80004005, get 80004005 0
+no-palettes: ok
+-- keeps
+a file
+  put TRUE: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  load: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+a bitmap
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+a metafile
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes d7 cd
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+an enhanced metafile
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 152 bytes 01 00
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+an icon
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 286 bytes 00 00
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 80004005
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+no description
+  put TRUE: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  load: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  put TRUE: 00000000
+  then, keep: 00000000 1, copy 0: 00000000 78 bytes 42 4d, copy 1: 00000000 78 bytes 42 4d
+  put FALSE: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  put FALSE again: 00000000
+  load: 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load no picture: 800a01e1
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+  load an empty one: 00000000
+  then, keep: 00000000 0, copy 0: 00000000 -1 bytes 00 00, copy 1: 00000000 -1 bytes 00 00
+  then, in a stream: 00000000, 8 bytes: 6c 74 00 00 00 00 00 00; it loads: 00000000, type 0
+  type 0, 79x53
+  put FALSE, then load: 00000000 00000000
+  then, keep: 00000000 0, copy 0: 80004005 -1 bytes 00 00, copy 1: 00000000 78 bytes 42 4d
+keeps: ok
+-- bolds
+listen 00000000
+weight 300, bold 0: 300 to 300, says 400: 00000000, heard: nothing
+weight 300, bold 1: 300 to 700, says 700: 00000000, heard: 3
+weight 300, bold 2: 300 to 700, says 700: 00000000, heard: 3
+weight 300, bold -1: 300 to 700, says 700: 00000000, heard: 3
+weight 400, bold 0: 400 to 400, says 400: 00000000, heard: nothing
+weight 400, bold 1: 400 to 700, says 700: 00000000, heard: 3
+weight 400, bold 2: 400 to 700, says 700: 00000000, heard: 3
+weight 400, bold -1: 400 to 700, says 700: 00000000, heard: 3
+weight 401, bold 0: 401 to 401, says 400: 00000000, heard: nothing
+weight 401, bold 1: 401 to 700, says 700: 00000000, heard: 3
+weight 401, bold 2: 401 to 700, says 700: 00000000, heard: 3
+weight 401, bold -1: 401 to 700, says 700: 00000000, heard: 3
+weight 550, bold 0: 550 to 550, says 400: 00000000, heard: nothing
+weight 550, bold 1: 550 to 700, says 700: 00000000, heard: 3
+weight 550, bold 2: 550 to 700, says 700: 00000000, heard: 3
+weight 550, bold -1: 550 to 700, says 700: 00000000, heard: 3
+weight 551, bold 0: 551 to 400, says 400: 00000000, heard: 3
+weight 551, bold 1: 551 to 551, says 700: 00000000, heard: nothing
+weight 551, bold 2: 551 to 551, says 700: 00000000, heard: nothing
+weight 551, bold -1: 551 to 551, says 700: 00000000, heard: nothing
+weight 700, bold 0: 551 to 400, says 400: 00000000, heard: 3
+weight 700, bold 1: 700 to 700, says 700: 00000000, heard: nothing
+weight 700, bold 2: 700 to 700, says 700: 00000000, heard: nothing
+weight 700, bold -1: 700 to 700, says 700: 00000000, heard: nothing
+weight 701, bold 0: 701 to 400, says 400: 00000000, heard: 3
+weight 701, bold 1: 701 to 701, says 700: 00000000, heard: nothing
+weight 701, bold 2: 701 to 701, says 700: 00000000, heard: nothing
+weight 701, bold -1: 701 to 701, says 700: 00000000, heard: nothing
+weight 800, bold 0: 800 to 400, says 400: 00000000, heard: 3
+weight 800, bold 1: 800 to 800, says 700: 00000000, heard: nothing
+weight 800, bold 2: 800 to 800, says 700: 00000000, heard: nothing
+weight 800, bold -1: 800 to 800, says 700: 00000000, heard: nothing
+weight 400 again: 00000000, heard: nothing
+charset again: 00000000, heard: nothing
+size again: 00000000, heard: nothing
+name in capitals: 00000000, heard: nothing
+underline FALSE: 00000000, heard: nothing
+underline 2: 00000000, heard: 5
+underline TRUE: 00000000, heard: 5
+underline -1: 00000000, heard: 5
+strikethrough 2: 00000000, heard: 6
+strikethrough 3: 00000000, heard: 6
+bolds: ok
+-- italics
+listen 00000000
+italic 0, put -1: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put 1: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put 0: says 0, in the handle 0: 00000000, heard: nothing
+italic 0, put 2: says 0, in the handle 0: 00000000, heard: 4
+italic 0, put 3: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put 256: says 0, in the handle 0: 00000000, heard: 4
+italic 0, put 257: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put 255: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put -2: says 0, in the handle 0: 00000000, heard: 4
+italic 0, put 2147483647: says 1, in the handle 1: 00000000, heard: 4
+italic 0, put -2147483647: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put -1: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put 1: says 1, in the handle 1: 00000000, heard: nothing
+italic 1, put 0: says 0, in the handle 0: 00000000, heard: 4
+italic 1, put 2: says 0, in the handle 0: 00000000, heard: 4
+italic 1, put 3: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put 256: says 0, in the handle 0: 00000000, heard: 4
+italic 1, put 257: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put 255: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put -2: says 0, in the handle 0: 00000000, heard: 4
+italic 1, put 2147483647: says 1, in the handle 1: 00000000, heard: 4
+italic 1, put -2147483647: says 1, in the handle 1: 00000000, heard: 4
+italics: ok
+-- changes
+a file: listen 00000000
+  changed: 00000000, heard: -1
+  a palette: 00000000, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+a bitmap: listen 00000000
+  changed: 00000000, heard: -1
+  a palette: 00000000, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+a metafile: listen 00000000
+  changed: 00000000, heard: -1
+  a palette: 80004005, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+an enhanced metafile: listen 00000000
+  changed: 00000000, heard: -1
+  a palette: 80004005, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+an icon: listen 00000000
+  changed: 00000000, heard: -1
+  a palette: 80004005, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+no description: listen 00000000
+  changed: 80004005, heard: nothing
+  a palette: 80004005, heard: nothing
+  not kept: 00000000, heard: nothing
+  kept: 80004005, heard: nothing
+  loaded: 00000000, heard: nothing
+  loaded, and none: 800a01e1, heard: nothing
+  dirty 00000000
+changes: ok
+-- loaded-twice
+select: 00000000, load: 00000000, 2 objects more, the same one in the context 1, it is a bitmap 1, its handle is the same 0, its context the same
+select: 00000000, load: 00000000, 1 objects more, the same one in the context 1, it is a bitmap 1, its handle is the same 0, its context the same
+select: 00000000, load: 00000000, 1 objects more, the same one in the context 1, it is a bitmap 1, its handle is the same 0, its context the same
+select: 00000000, load: 00000000, 1 objects more, the same one in the context 1, it is a bitmap 1, its handle is the same 0, its context the same
+loaded-twice: ok
+failures: 0

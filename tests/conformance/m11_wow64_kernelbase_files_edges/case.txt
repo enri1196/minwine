@@ -1,0 +1,9 @@
+# M11, D1444, self-checking, in a 32-bit process: files, names, finds, pipes, volumes, data files and the environment, with texts that threads share
+# (tests/guest-progs/m11_kernelbase_files.c).
+exe = m11_wow64_kernelbase_files.exe
+args = asked
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display

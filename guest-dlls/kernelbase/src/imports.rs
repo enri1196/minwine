@@ -263,25 +263,6 @@ guest_common::imports! {
     fn RtlGetExtendedContextLength2(flags: u32, length: Ptr, mask: u64) -> u32;
     fn RtlInitializeExtendedContext2(buffer: Ptr, flags: u32, context_ex: Ptr, mask: u64) -> u32;
     fn RtlLocateLegacyContext(context_ex: Ptr, length: Ptr) -> Ptr as wide;
-    // M9 Task 19: the registry calls (D305 to D308).
-    fn NtCreateKey(key: Ptr, access: u32, oa: Ptr, title: u32, class: Ptr, options: u32, disposition: Ptr) -> u32;
-    fn NtOpenKeyEx(key: Ptr, access: u32, oa: Ptr, options: u32) -> u32;
-    fn NtQueryKey(key: SPtr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
-    fn NtEnumerateKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
-    fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
-    fn NtEnumerateValueKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32;
-    fn NtSetValueKey(key: SPtr, name: Ptr, title: u32, ty: u32, data: Ptr, size: u32) -> u32;
-    fn NtDeleteKey(key: SPtr) -> u32;
-    fn NtDeleteValueKey(key: SPtr, name: Ptr) -> u32;
-    fn NtFlushKey(key: SPtr) -> u32;
-    fn NtSetInformationKey(key: SPtr, class: u32, info: Ptr, length: u32) -> u32;
-    fn NtQueryMultipleValueKey(key: SPtr, entries: Ptr, count: u32, buffer: Ptr, length: Ptr, required: Ptr) -> u32;
-    fn NtNotifyChangeKey(key: SPtr, event: SPtr, apc: Ptr, ctx: Ptr, iosb: Ptr, filter: u32, tree: u8, buffer: Ptr, size: u32, asynchronous: u8) -> u32;
-    fn NtLoadKey(target: Ptr, file: Ptr) -> u32;
-    fn NtUnloadKey(target: Ptr) -> u32;
-    fn NtLoadKeyEx(target: Ptr, file: Ptr, flags: u32, trust: SPtr, event: SPtr, access: u32, root: Ptr, iosb: Ptr) -> u32;
-    fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32;
-    fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32;
     // P05 (D1300).
     fn RtlCheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32;
     fn NtCreatePrivateNamespace(handle: Ptr, access: u32, oa: Ptr, boundary: Ptr) -> u32;
@@ -365,28 +346,34 @@ guest_common::virtual_memory!(NtAllocateVirtualMemory, NtFreeVirtualMemory);
 
 /// The address of ntdll's `RtlUserFiberStart`, where a new fiber's first
 /// switch lands (fiber.rs, D795).
-pub fn user_fiber_start() -> u64 {
+pub fn user_fiber_start() -> crate::ptr::GuestPtr<u8> {
     #[cfg(windows)]
     {
-        raw::RtlUserFiberStart as unsafe extern "system" fn() as usize as u64
+        crate::ptr::GuestPtr::new(raw::RtlUserFiberStart as unsafe extern "system" fn() as usize as u64)
     }
     #[cfg(not(windows))]
     {
-        0
+        crate::ptr::GuestPtr::null()
     }
 }
 
 // The register switch of fiber.rs's assembly (D795).
 #[cfg(windows)]
 unsafe extern "system" {
-    fn minwine_fiber_switch(save: nt_types::Ptr, load: nt_types::Ptr);
+    fn minwine_fiber_switch(
+        save: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+        load: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+    );
 }
 
 /// Save the caller's nonvolatile registers, MXCSR and the x87 control
 /// word in the `FiberContext` at `save`, then load those at `load` and
 /// continue where they were saved (fiber.rs, D795). Returns when another
 /// switch loads `save` again.
-pub fn fiber_switch(save: u64, load: u64) {
+pub fn fiber_switch(
+    save: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+    load: crate::ptr::GuestPtr<crate::fiber::FiberContext>,
+) {
     #[cfg(windows)]
     // SAFETY: `minwine_fiber_switch` writes only the `FiberContext` at
     // `save` and reads the one at `load`, which kernelbase allocated and
@@ -395,7 +382,7 @@ pub fn fiber_switch(save: u64, load: u64) {
     // Win64 convention keeps is as it was when this call returns, which
     // happens when a later switch loads `save`.
     unsafe {
-        minwine_fiber_switch(nt_types::narrow(save), nt_types::narrow(load))
+        minwine_fiber_switch(save, load)
     }
     #[cfg(not(windows))]
     {

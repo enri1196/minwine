@@ -1,0 +1,45 @@
+room -1: A to A 0 , W to W 0 , A to W 0 , W to A 0 
+room -2: A to A 0 , W to W 0 , A to W 0 , W to A 0 
+room -2147483648: A to A 0 , W to W 0 , A to W 0 , W to A 0 
+mode 1002, attributes 0: 0, write 0 3, read 0 3 abc, then 20
+mode 1002, attributes 1: 0, write 0 3, read 0 3 abc, then 21
+mode 1002, attributes 2: 0, write 0 3, read 0 3 abc, then 22
+mode 1002, attributes 80: 0, write 0 3, read 0 3 abc, then 20
+mode 1002, attributes 100: 0, write 0 3, read 0 3 abc, then 120
+mode 1002, attributes 2000000: 0, write 0 3, read 0 3 abc, then 20
+mode 1002, attributes 4000000: 0, write 0 3, read 0 3 abc, then ffffffff
+mode 1002, attributes 8000000: 0, write 0 3, read 0 3 abc, then 20
+mode 1002, attributes 10000000: 0, write 0 3, read 0 3 abc, then 20
+mode 1002, attributes 20000000: 0, write 0 3, read 1 0 , then 20
+mode 1002, attributes 40000000: 0, write 0 3, read 1 0 , then 20
+mode 1002, attributes 80000000: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 0: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 1: 0, write 0 3, read 0 3 abc, then 21
+mode 4001002, attributes 2: 0, write 0 3, read 0 3 abc, then 22
+mode 4001002, attributes 80: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 100: 0, write 0 3, read 0 3 abc, then 120
+mode 4001002, attributes 2000000: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 4000000: 0, write 0 3, read 0 3 abc, then ffffffff
+mode 4001002, attributes 8000000: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 10000000: 0, write 0 3, read 0 3 abc, then 20
+mode 4001002, attributes 20000000: 0, write 0 3, read 1 0 , then 20
+mode 4001002, attributes 40000000: 0, write 0 3, read 1 0 , then 20
+mode 4001002, attributes 80000000: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 0: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 1: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 2: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 80: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 100: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 2000000: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 4000000: 0, write 0 3, read 0 3 abc, then ffffffff
+mode 2, attributes 8000000: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 10000000: 0, write 0 3, read 0 3 abc, then 20
+mode 2, attributes 20000000: 0, write 0 3, read 1 0 , then 20
+mode 2, attributes 40000000: 0, write 0 3, read 1 0 , then 20
+mode 2, attributes 80000000: 0, write 0 3, read 0 3 abc, then 20
+delete 0: 0, then 2
+delete 1: 0, then 0
+delete 2: 0, then 2
+delete 3: 0, then 2
+delete 4: 161, then 0
+end

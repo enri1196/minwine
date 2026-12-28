@@ -69,7 +69,7 @@ impl Arms for Variant {
 }
 
 /// A VARIANT with the bits of a value, or a pointer, of type `t`.
-fn with_bits(t: u16, value: u64) -> Variant {
+pub fn with_bits(t: u16, value: u64) -> Variant {
     Variant { vt: t, value, ..Default::default() }
 }
 
@@ -114,7 +114,7 @@ pub fn bits(v: Val) -> u64 {
 }
 
 /// The scalar that `v` has.
-fn scalar(v: &Variant) -> Result<Val, u32> {
+pub fn scalar(v: &Variant) -> Result<Val, u32> {
     match v.vt {
         vt::DECIMAL => convert::dec(v.decimal()).map(Val::Dec),
         t => Val::read(t, &v.value.to_le_bytes()).ok_or(hr::DISP_E_BADVARTYPE),
@@ -179,7 +179,7 @@ fn free(v: &Variant) {
 
 /// Whether `v` can be cleared: `DISP_E_BADVARTYPE` for a type that it does not
 /// know, `DISP_E_ARRAYISLOCKED` for an array that is locked.
-fn can_go(v: &Variant) -> Result<(), u32> {
+pub fn can_go(v: &Variant) -> Result<(), u32> {
     if !cv::known(v.vt) {
         return Err(hr::DISP_E_BADVARTYPE);
     }
@@ -191,14 +191,9 @@ fn can_go(v: &Variant) -> Result<(), u32> {
     Ok(())
 }
 
-/// Clear the program's VARIANT. It is empty before its object is released: what
-/// the object's own code finds there is not cleared again (native run D11). The
-/// pointer stays.
+/// Clear the program's VARIANT.
 fn clear(at: GuestPtr<Variant>) -> Answer {
-    let old = at.read_once();
-    can_go(&old)?;
-    field!(at, Variant.vt).write(vt::EMPTY);
-    free(&old);
+    drop(Held::take(at)?);
     OK
 }
 
@@ -209,10 +204,17 @@ pub extern "system" fn VariantClear(v: GuestPtr<Variant>) -> u32 {
     code(clear(v))
 }
 
+/// Look whether the program's VARIANT can take a value, before there is one.
+pub fn has_room(at: GuestPtr<Variant>) -> Result<(), u32> {
+    can_go(&at.read_once())?;
+    touch(at);
+    Ok(())
+}
+
 /// Give the program's VARIANT `new`; it keeps its value when it cannot be
 /// cleared.
 #[inline]
-fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
+pub fn replace(at: GuestPtr<Variant>, new: Held) -> Answer {
     clear(at)?;
     new.give(at);
     OK
@@ -228,8 +230,7 @@ fn copy_to(at: GuestPtr<Variant>, v: Variant) -> Answer {
         at.write(v);
         return OK;
     }
-    can_go(&at.read_once())?;
-    touch(at);
+    has_room(at)?;
     replace(at, Held::deep(v)?)
 }
 
@@ -297,7 +298,7 @@ fn referred(v: &Variant) -> Result<Variant, u32> {
 /// The program's VARIANT `v`, or what it refers to, as a value to work with: a
 /// type that nobody knows is `DISP_E_BADVARTYPE`, that of a reference too.
 #[inline]
-fn followed(v: Variant) -> Result<Variant, u32> {
+pub fn followed(v: Variant) -> Result<Variant, u32> {
     let value = |v: Variant| if cv::known(v.vt) { Ok(v) } else { Err(hr::DISP_E_BADVARTYPE) };
     if v.vt & vt::BYREF == 0 {
         return value(v);
@@ -328,6 +329,21 @@ impl Held {
         Held(Variant::default())
     }
 
+    /// What `v` owns is this value's from now on.
+    pub fn owning(v: Variant) -> Held {
+        Held(v)
+    }
+
+    /// What the program's VARIANT has. That one is empty before its object is
+    /// released: what the object's own code finds there is not cleared again (native
+    /// run D11). The pointer stays.
+    pub fn take(at: GuestPtr<Variant>) -> Result<Held, u32> {
+        let old = at.read_once();
+        can_go(&old)?;
+        field!(at, Variant.vt).write(vt::EMPTY);
+        Ok(Held(old))
+    }
+
     /// Type `t` and the bits of its value.
     pub fn bits(t: u16, value: u64) -> Held {
         Held(with_bits(t, value))
@@ -336,6 +352,11 @@ impl Held {
     /// An object, or none, as type `t`: `VT_UNKNOWN` or `VT_DISPATCH`.
     pub fn object<I: Interface>(t: u16, p: Option<Com<I>>) -> Held {
         Held(with_pointer(t, p.map_or(GuestPtr::null(), Com::into_raw)))
+    }
+
+    /// An array of values of type `t`.
+    pub fn array(t: u16, p: GuestPtr<SafeArray>) -> Held {
+        Held(with_pointer(vt::ARRAY | t, p))
     }
 
     /// A record, whose block is this VARIANT's from now on, and its description.
@@ -382,7 +403,12 @@ impl Held {
 
     /// A deep copy of the program's VARIANT, or of what it refers to.
     pub fn copy(src: GuestPtr<Variant>) -> Result<Held, u32> {
-        Held::deep(followed(src.read_once())?)
+        Held::copy_value(src.read_once())
+    }
+
+    /// The same of a VARIANT that was read already.
+    pub fn copy_value(v: Variant) -> Result<Held, u32> {
+        Held::deep(followed(v)?)
     }
 
     /// A deep copy of one element of an array, which may be a reference.
@@ -393,6 +419,17 @@ impl Held {
 
     pub fn vt(&self) -> u16 {
         self.0.vt
+    }
+
+    /// What is in it.
+    pub fn value(&self) -> &Variant {
+        &self.0
+    }
+
+    /// The same bits as type `t`: of a value that a function of the program's put
+    /// there.
+    pub fn retyped(self, t: u16) -> Held {
+        Held(Variant { vt: t, ..self.forgotten() })
     }
 
     /// Where it is, for a function that reads it or fills it in.

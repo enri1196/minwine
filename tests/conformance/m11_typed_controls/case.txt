@@ -1,0 +1,10 @@
+# M11, D1491 (tests/guest-progs/m11_typed_controls.c): oleaut32's font and picture, called from the program's own code,
+# from several threads and with bad addresses; by native runs D24 to D29 (docs/m11-evidence/typed).
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_controls.exe
+args = ours
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 300
+release-profiles = no-display

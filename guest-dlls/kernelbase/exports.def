@@ -1245,6 +1245,7 @@ WerUnregisterCustomMetadata
 WerUnregisterExcludedMemoryBlock
 WerUnregisterFile
 WerUnregisterMemoryBlock
+WerUnregisterRuntimeExceptionModule
 minwine_application_recovery
 ; P07 (D1304): DOS device names and volumes.
 DefineDosDeviceW

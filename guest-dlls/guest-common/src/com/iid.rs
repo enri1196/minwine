@@ -105,6 +105,53 @@ const fn connection(data1: u32) -> Guid {
     Fields { data1, data2: 0xbab4, data3: 0x101a, data4 }.to_bytes()
 }
 
+/// `{data1-bab4-101a-b69c-00aa00341d07}` too: `ocidl.h`'s property pages.
+pub const IID_IPROPERTYPAGESITE: Guid = connection(0xb196_b28c);
+pub const IID_IPROPERTYPAGE: Guid = connection(0xb196_b28d);
+/// `{01e44665-24ac-101b-84ed-08002b2ec713}`
+pub const IID_IPROPERTYPAGE2: Guid = page(0x01e4_4665, 0x24ac);
+/// `{376bd3aa-3845-101b-84ed-08002b2ec713}`
+pub const IID_IPERPROPERTYBROWSING: Guid = page(0x376b_d3aa, 0x3845);
+
+/// `{data1-data2-101b-84ed-08002b2ec713}`.
+const fn page(data1: u32, data2: u16) -> Guid {
+    let data4 = [0x84, 0xed, 0x08, 0x00, 0x2b, 0x2e, 0xc7, 0x13];
+    Fields { data1, data2, data3: 0x101b, data4 }.to_bytes()
+}
+
+/// `{9bfbbc02-eff1-101a-84ed-00aa00341d07}`
+pub const IID_IPROPERTYNOTIFYSINK: Guid = Fields {
+    data1: 0x9bfb_bc02,
+    data2: 0xeff1,
+    data3: 0x101a,
+    data4: [0x84, 0xed, 0x00, 0xaa, 0x00, 0x34, 0x1d, 0x07],
+}
+.to_bytes();
+pub const IID_IFONT: Guid = font(0xbef6_e002);
+pub const IID_IFONTDISP: Guid = font(0xbef6_e003);
+/// `{4ef6100a-af88-11d0-9846-00c04fc29993}`
+pub const IID_IFONTEVENTSDISP: Guid = Fields {
+    data1: 0x4ef6_100a,
+    data2: 0xaf88,
+    data3: 0x11d0,
+    data4: [0x98, 0x46, 0x00, 0xc0, 0x4f, 0xc2, 0x99, 0x93],
+}
+.to_bytes();
+pub const IID_IPICTURE: Guid = picture(0x7bf8_0980);
+pub const IID_IPICTUREDISP: Guid = picture(0x7bf8_0981);
+
+/// `{data1-a874-101a-8bba-00aa00300cab}`: `ocidl.h`'s fonts.
+const fn font(data1: u32) -> Guid {
+    let data4 = [0x8b, 0xba, 0x00, 0xaa, 0x00, 0x30, 0x0c, 0xab];
+    Fields { data1, data2: 0xa874, data3: 0x101a, data4 }.to_bytes()
+}
+
+/// `{data1-bf32-101a-8bbb-00aa00300cab}`: its pictures.
+const fn picture(data1: u32) -> Guid {
+    let data4 = [0x8b, 0xbb, 0x00, 0xaa, 0x00, 0x30, 0x0c, 0xab];
+    Fields { data1, data2: 0xbf32, data3: 0x101a, data4 }.to_bytes()
+}
+
 /// `{1cf2b120-547d-101b-8e65-08002b2bd119}`
 pub const IID_IERRORINFO: Guid = automation(0x1cf2_b120);
 /// `{22f03340-547d-101b-8e65-08002b2bd119}`

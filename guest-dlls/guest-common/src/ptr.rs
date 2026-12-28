@@ -411,6 +411,17 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64);
+// What kernelbase asks and tells about threads and processors (D1445).
+pod!(nt_types::abi::GroupAffinity, nt_types::abi::KernelUserTimes, nt_types::abi::ProcessorNumber);
+// And about processes and handles.
+pod!(
+    nt_types::abi::ObjectBasicInformation,
+    nt_types::abi::ObjectHandleFlagInformation,
+    nt_types::abi::ProcessBasicInformation,
+    nt_types::abi::SystemBasicInformation,
+    nt_types::procinfo::ProcessorPerformance,
+    nt_types::procinfo::QuotaLimitsEx,
+);
 // The debugger's events (D1326).
 pod!(nt_types::debug::DebugEvent, nt_types::debug::Kept, nt_types::debug::WaitStateChange);
 pod!(
@@ -437,6 +448,10 @@ pod!(
 pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
+// An access control list's head, and an entry's before its SID (D1445).
+pod!(nt_types::abi::AccessAllowedAce, nt_types::abi::Acl);
+// An error code, in a list of the program's (D1445).
+pod!(crate::win32::Win32);
 // `LoadModule`'s parameter block (D1305).
 pod!(nt_types::NtStatus, nt_types::procinfo::IoCounters, nt_types::procinfo::LoadParms);
 // Serial ports (D1305).
@@ -731,6 +746,8 @@ pod!(
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
+    nt_types::abi::FilePipeInformation,
+    nt_types::abi::FilePipeLocalInformation,
     // The symbolic link reparse data CreateSymbolicLinkW builds (D833).
     nt_types::abi::SymlinkReparseHeader,
     // File information and CopyFile2 (the step 7 audit's §C unit 4).
@@ -1152,6 +1169,8 @@ pod!(
     nt_types::abi::ExceptionRecord,
     nt_types::abi::ExceptionRecord32,
     nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FilePipeInformation,
+    nt_types::abi::FilePipeLocalInformation,
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
     nt_types::abi::FileRenameInformation,
@@ -1470,6 +1489,12 @@ unsafe impl Pod for crate::hwnd::Hwnd {}
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
 unsafe impl Pod for crate::handle::HModule {}
 
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HDc {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HFont {}
+
 /// The address of a `T` in guest memory, with the type it points to. It is
 /// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
 /// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the
@@ -1576,6 +1601,7 @@ impl<T> GuestPtr<T> {
 
 impl<T: Pod> GuestPtr<T> {
     /// Copy the `T` out of guest memory.
+    #[must_use = "a release build drops a read nobody uses: `read_once`, or `probe_write` for a place to write (D1409)"]
     pub fn read(self) -> T {
         // SAFETY: guest-pointer contract above; any bit pattern is a `T`
         // (`Pod`), and the read is unaligned.
@@ -1729,6 +1755,7 @@ impl<T, const N: usize> From<GuestPtr<[T; N]>> for GuestSlice<T> {
 
 impl<T: Pod> GuestSlice<T> {
     /// Element `i`, copied out.
+    #[must_use = "a release build drops a read nobody uses: `read_once`, or `probe_write` for a place to write (D1409)"]
     pub fn get(self, i: usize) -> T {
         assert!(i < self.len, "GuestSlice index out of range");
         self.ptr.add(i).read()

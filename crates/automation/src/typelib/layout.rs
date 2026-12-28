@@ -173,6 +173,12 @@ impl<'a, A: Alloc> Work<'a, A> {
                 self.sized(i, size, align);
             }
             kind::INTERFACE | kind::DISPATCH => {
+                // A dispinterface stands for an interface or has functions of its
+                // own (native run D32).
+                let t = &self.l.types[i];
+                if t.kind == kind::DISPATCH && !t.dual() && t.bases.len() > 1 && !t.funcs.is_empty() {
+                    return Err(hr::TYPE_E_BADMODULEKIND);
+                }
                 // So does the interface that a dispinterface stands for
                 // (`import/stands-for`).
                 self.bases(i, 1)?;

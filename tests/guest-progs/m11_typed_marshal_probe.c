@@ -33,7 +33,7 @@ static void held(const char *what) {
 
 // ------------------------------------------------------------ the free-threaded marshaler's data
 
-static DWORD bytes_of(IStream *s, BYTE *b) {
+static DWORD marshal_bytes(IStream *s, BYTE *b) {
     ULONG n = 0;
     rewind_stream(s);
     memset(b, 0, 256);
@@ -75,7 +75,7 @@ static void free_data(void) {
         for (int k = 0; k < 2; k++) {
             IStream *s = memory();
             put(s, U(&one), kinds[i].flags);
-            n[k] = bytes_of(s, b[k]);
+            n[k] = marshal_bytes(s, b[k]);
         }
         printf("%s: size %lu and %lu, form %lu, the class is the marshaler's: %s\n", kinds[i].name, (unsigned long)n[0],
                (unsigned long)n[1], (unsigned long)word(b[0], 4), !memcmp(b[0] + 24, &CLSID_InProcFreeMarshaler, 16) ? "yes" : "no");
@@ -89,7 +89,7 @@ static void free_data(void) {
         const HRESULT hr = CoGetMarshalSizeMax(&max, &IID_IClassFactory, U(&one), contexts[i], NULL, 0);
         printf("context %lu: CoGetMarshalSizeMax %#lx, %lu\n", (unsigned long)contexts[i], (unsigned long)hr, (unsigned long)max);
         seen("CoMarshalInterface", CoMarshalInterface(s, &IID_IClassFactory, U(&one), contexts[i], NULL, 0));
-        const DWORD n = bytes_of(s, b);
+        const DWORD n = marshal_bytes(s, b);
         printf("size %lu, form %lu\n", (unsigned long)n, (unsigned long)word(b, 4));
     }
 }
@@ -108,7 +108,7 @@ static void free_direct(void) {
     seen("GetMarshalSizeMax", IMarshal_GetMarshalSizeMax(m, &IID_IClassFactory, &one, MSHCTX_INPROC, NULL, 0, &max));
     seen("size max", max);
     seen("MarshalInterface", IMarshal_MarshalInterface(m, s, &IID_IClassFactory, &one, MSHCTX_INPROC, NULL, 0));
-    const DWORD n = bytes_of(s, b);
+    const DWORD n = marshal_bytes(s, b);
     printf("size %lu, form %lu\n", (unsigned long)n, (unsigned long)word(b, 4));
     seen("CoUnmarshalInterface", take(s, &u));
     seen("it is the object", u == U(&one));

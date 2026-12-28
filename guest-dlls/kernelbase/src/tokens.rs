@@ -4,49 +4,81 @@
 //! the NTSTATUS into the last error. A bad pointer to a structure read or
 //! written here faults, as in `secbase.rs`.
 
-use guest_common::ptr;
-use nt_types::abi::ObjectAttributes;
-use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
+use nt_types::abi::{ObjectAttributes, SecurityAttributes, SecurityDescriptor};
+use nt_types::token::ObjectTypeList;
+use nt_types::{NtStatus, Ptr};
 
-use crate::base::{bool_of, inherit};
-use crate::imports::{self, HeapBlock};
+use crate::answer::*;
+use crate::handle::Handle;
+use crate::imports::HeapBlock;
+use crate::nt::{self, Sid, imports as ntdll};
+use crate::owned::Owned;
+use crate::ptr::{GuestPtr, GuestSlice, Pod};
+use crate::security::{GenericMapping, LuidAndAttributes, PrivilegeSet, assigned, verdict};
 
-const NOT_ALL_ASSIGNED: u32 = 1300;
 /// `TOKEN_IMPERSONATE`, `TOKEN_QUERY`; `TokenImpersonation`.
 const TOKEN_IMPERSONATE: u32 = 4;
-const TOKEN_QUERY: u32 = 8;
+pub(crate) const TOKEN_QUERY: u32 = 8;
 const TOKEN_IMPERSONATION: u32 = 2;
 
-/// `NtDuplicateToken` with a `SECURITY_QUALITY_OF_SERVICE` of `level`: its
-/// status. The call itself stores the handle at `out`, so that a bad pointer
-/// there is `ERROR_NOACCESS` and leaves no handle (D1327).
-fn duplicate(token: SPtr, access: u32, attributes: u32, level: u32, kind: u32, out: u64) -> u32 {
-    // Length, ImpersonationLevel, ContextTrackingMode and EffectiveOnly.
-    let mut qos: [u32; 3] = [12, level, 0];
-    let mut oa = ObjectAttributes::new(0, attributes);
-    oa.security_quality_of_service = narrow(ptr::addr_of(&mut qos));
-    imports::NtDuplicateToken(wide_s(token), access, ptr::addr_of(&mut oa), 0, kind, out)
+/// `TOKEN_GROUPS`, which only the NT layer looks into.
+pub enum TokenGroups {}
+
+/// `SECURITY_QUALITY_OF_SERVICE`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct QualityOfService {
+    length: u32,
+    /// `SECURITY_IMPERSONATION_LEVEL`.
+    level: u32,
+    /// `ContextTrackingMode`, which is static, and `EffectiveOnly`.
+    modes: [u8; 4],
+}
+
+impl QualityOfService {
+    pub fn new(level: u32) -> QualityOfService {
+        QualityOfService { length: size_of::<QualityOfService>() as u32, level, modes: [0; 4] }
+    }
+}
+
+/// `SID_AND_ATTRIBUTES`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct SidAndAttributes {
+    sid: GuestPtr<Sid>,
+    /// And what is behind them, up to a pointer's width.
+    attributes: Ptr,
+}
+
+/// `NtDuplicateToken` at `level`: its status. The call itself stores the handle at
+/// `new`, so that a bad pointer there is `ERROR_NOACCESS` and leaves no handle
+/// (D1327).
+fn duplicate(token: Handle, access: u32, attributes: u32, level: u32, kind: u32, new: GuestPtr<Handle>) -> NtStatus {
+    let mut qos = QualityOfService::new(level);
+    let mut attributes = ObjectAttributes::new(0, attributes);
+    attributes.security_quality_of_service = GuestPtr::of(&mut qos).arg();
+    ntdll::NtDuplicateToken(token, access, GuestPtr::of(&mut attributes), 0, kind, new)
 }
 
 /// An impersonation token like `token`, whose handle needs `TOKEN_DUPLICATE`,
-/// for `SetThreadToken`: the new handle, stored at `out`, has
+/// for `SetThreadToken`: the new handle, stored at `new`, has
 /// `TOKEN_IMPERSONATE` and `TOKEN_QUERY` (Learn).
-fn impersonation_copy(token: SPtr, level: u32, out: u64) -> u32 {
-    duplicate(token, TOKEN_IMPERSONATE | TOKEN_QUERY, 0, level, TOKEN_IMPERSONATION, out)
+fn impersonation_copy(token: Handle, level: u32, new: GuestPtr<Handle>) -> NtStatus {
+    duplicate(token, TOKEN_IMPERSONATE | TOKEN_QUERY, 0, level, TOKEN_IMPERSONATION, new)
 }
 
-/// [`impersonation_copy`]'s handle, or the NTSTATUS.
-pub(crate) fn to_impersonate(token: SPtr, level: u32) -> Result<u64, u32> {
-    let mut new: SPtr = 0;
-    let s = impersonation_copy(token, level, ptr::addr_of(&mut new));
-    if NtStatus(s).is_success() { Ok(wide_s(new)) } else { Err(s) }
+/// [`impersonation_copy`]'s token.
+pub(crate) fn to_impersonate(token: Handle, level: u32) -> N<Owned> {
+    let mut new = Handle::NULL;
+    success(impersonation_copy(token, level, GuestPtr::of(&mut new)))?;
+    Ok(Owned::new(new))
 }
 
 /// `BOOL DuplicateToken(HANDLE ExistingTokenHandle, SECURITY_IMPERSONATION_LEVEL
 /// ImpersonationLevel, PHANDLE DuplicateTokenHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DuplicateToken(token: SPtr, level: u32, new: Ptr) -> u32 {
-    bool_of(impersonation_copy(token, level, wide(new)))
+pub extern "system" fn DuplicateToken(token: Handle, level: u32, new: GuestPtr<Handle>) -> u32 {
+    boolean(check(impersonation_copy(token, level, new)))
 }
 
 /// `BOOL DuplicateTokenEx(HANDLE hExistingToken, DWORD dwDesiredAccess,
@@ -56,34 +88,34 @@ pub extern "system" fn DuplicateToken(token: SPtr, level: u32, new: Ptr) -> u32 
 /// `bInheritHandle` counts: a token keeps no descriptor (D1300).
 #[unsafe(no_mangle)]
 pub extern "system" fn DuplicateTokenEx(
-    token: SPtr,
+    token: Handle,
     access: u32,
-    attributes: Ptr,
+    attributes: GuestPtr<SecurityAttributes>,
     level: u32,
     kind: u32,
-    new: Ptr,
+    new: GuestPtr<Handle>,
 ) -> u32 {
-    bool_of(duplicate(token, access, inherit(wide(attributes)), level, kind, wide(new)))
+    boolean(check(duplicate(token, access, nt::inherit(attributes), level, kind, new)))
 }
 
 /// `BOOL SetTokenInformation(HANDLE TokenHandle, TOKEN_INFORMATION_CLASS
 /// TokenInformationClass, LPVOID TokenInformation, DWORD
 /// TokenInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetTokenInformation(token: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    bool_of(imports::NtSetInformationToken(wide_s(token), class, wide(info), length))
+pub extern "system" fn SetTokenInformation(token: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> u32 {
+    boolean(check(ntdll::NtSetInformationToken(token, class, info, length)))
 }
 
 /// `BOOL PrivilegeCheck(HANDLE ClientToken, PPRIVILEGE_SET RequiredPrivileges,
 /// LPBOOL pfResult)`: the result is stored only when the call succeeds.
 #[unsafe(no_mangle)]
-pub extern "system" fn PrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32 {
-    let mut yes = 0u8;
-    let s = imports::NtPrivilegeCheck(wide_s(token), wide(set), ptr::addr_of(&mut yes));
+pub extern "system" fn PrivilegeCheck(token: Handle, set: GuestPtr<PrivilegeSet>, result: GuestPtr<u32>) -> u32 {
+    let mut held = 0;
+    let status = ntdll::NtPrivilegeCheck(token, set, GuestPtr::of(&mut held));
     // Written on failure too (run 51923981536, D1401; that it is FALSE then is
     // inferred).
-    ptr::write_u32(wide(result), yes.into());
-    bool_of(s)
+    result.write(held.into());
+    boolean(check(status))
 }
 
 /// `BOOL AdjustTokenGroups(HANDLE TokenHandle, BOOL ResetToDefault,
@@ -93,45 +125,68 @@ pub extern "system" fn PrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32
 /// (inferred from `AdjustTokenPrivileges`, where Learn says so).
 #[unsafe(no_mangle)]
 pub extern "system" fn AdjustTokenGroups(
-    token: SPtr,
+    token: Handle,
     reset: u32,
-    new: Ptr,
+    new: GuestPtr<TokenGroups>,
     length: u32,
-    previous: Ptr,
-    need: Ptr,
+    previous: GuestPtr<TokenGroups>,
+    needed: GuestPtr<u32>,
 ) -> u32 {
-    let reset = u8::from(reset != 0);
-    let s = imports::NtAdjustGroupsToken(wide_s(token), reset, wide(new), length, wide(previous), wide(need));
-    if !NtStatus(s).is_success() {
-        return bool_of(s);
-    }
-    ptr::set_last_error(if NtStatus(s) == NtStatus::NOT_ALL_ASSIGNED { NOT_ALL_ASSIGNED } else { 0 });
-    1
+    assigned(ntdll::NtAdjustGroupsToken(token, (reset != 0).into(), new, length, previous, needed))
 }
 
-/// A counted list (`TOKEN_GROUPS`, `TOKEN_PRIVILEGES`): `count`, and at
-/// `header` the `count` elements of `size` bytes at `items`. None of none; a
-/// count without a list is `ERROR_INVALID_PARAMETER` (run 51923981536, D1326),
-/// one whose list has 4 GiB `ERROR_ARITHMETIC_OVERFLOW`, and one there is no
-/// memory for `ERROR_NO_SYSTEM_RESOURCES` (run 52106714478, D1417).
-fn counted(count: u32, items: Ptr, header: usize, size: usize) -> Result<Option<HeapBlock>, u32> {
-    if count == 0 {
-        return Ok(None);
+/// A list with its count before it, as `TOKEN_GROUPS` and `TOKEN_PRIVILEGES` have
+/// it.
+struct Counted(HeapBlock);
+
+impl Counted {
+    /// The `count` elements at `items`, behind a head of `head` bytes. None of none; a
+    /// count without a list is `ERROR_INVALID_PARAMETER` (run 51923981536, D1326),
+    /// one whose list has 4 GiB `ERROR_ARITHMETIC_OVERFLOW`, and one there is no
+    /// memory for `ERROR_NO_SYSTEM_RESOURCES` (run 52106714478, D1417).
+    fn of<T: Pod>(items: GuestSlice<T>, head: usize) -> N<Option<Counted>> {
+        if items.is_empty() {
+            return Ok(None);
+        }
+        if items.is_null() {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        // Nothing of 2 GiB is a list.
+        const MOST: u64 = 0x7FFF_0000;
+        let bytes = match items.len() as u64 * size_of::<T>() as u64 {
+            n if n > u32::MAX.into() => return Err(NtStatus::INTEGER_OVERFLOW),
+            n if n >= MOST => return Err(NtStatus::INSUFFICIENT_RESOURCES),
+            n => n,
+        };
+        let block = HeapBlock::new(head as u64 + bytes).ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
+        let list = Counted(block);
+        list.at::<u32>().write(items.len() as u32);
+        crate::ptr::copy(list.at::<u8>().add(head).addr(), items.ptr().addr(), bytes);
+        Ok(Some(list))
     }
-    if items == 0 {
-        return Err(NtStatus::INVALID_PARAMETER.0);
+
+    fn at<T>(&self) -> GuestPtr<T> {
+        GuestPtr::new(self.0.addr()) // raw-address: guest-common's blocks have no type
     }
-    let bytes = u64::from(count) * size as u64;
-    if bytes > u32::MAX.into() {
-        return Err(NtStatus::INTEGER_OVERFLOW.0);
-    }
-    // Nothing of 2 GiB is a list.
-    let block = if bytes < 0x7FFF_0000 { HeapBlock::new(header as u64 + bytes) } else { None };
-    let Some(b) = block else { return Err(NtStatus::INSUFFICIENT_RESOURCES.0) };
-    ptr::write_u32(b.addr(), count);
-    ptr::copy(b.addr() + header as u64, wide(items), bytes);
-    Ok(Some(b))
 }
+
+/// Where a list is, NULL for none.
+fn list_at<T>(list: &Option<Counted>) -> GuestPtr<T> {
+    list.as_ref().map_or(GuestPtr::null(), Counted::at)
+}
+
+/// Read something of each page of `items`: a list that is not there faults now, while
+/// nothing is allocated.
+fn touch_list<T: Pod>(items: GuestSlice<T>) {
+    if items.is_null() || items.is_empty() {
+        return;
+    }
+    // `read_once`: a `read` that nobody looks at is not in a release build.
+    let last = items.len() - 1;
+    (0..last).step_by(PAGE / size_of::<T>()).chain([last]).for_each(|i| _ = items.ptr().add(i).read_once());
+}
+
+const PAGE: usize = 0x1000;
 
 /// `BOOL CreateRestrictedToken(HANDLE ExistingTokenHandle, DWORD Flags, DWORD
 /// DisableSidCount, PSID_AND_ATTRIBUTES SidsToDisable, DWORD
@@ -139,36 +194,40 @@ fn counted(count: u32, items: Ptr, header: usize, size: usize) -> Result<Option<
 /// RestrictedSidCount, PSID_AND_ATTRIBUTES SidsToRestrict, PHANDLE
 /// NewTokenHandle)`: a list whose count is 0 is not read.
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateRestrictedToken(
-    token: SPtr,
+    token: Handle,
     flags: u32,
     disable_count: u32,
-    disable: Ptr,
+    disable: GuestPtr<SidAndAttributes>,
     delete_count: u32,
-    delete: Ptr,
+    delete: GuestPtr<LuidAndAttributes>,
     restrict_count: u32,
-    restrict: Ptr,
-    new: Ptr,
+    restrict: GuestPtr<SidAndAttributes>,
+    new: GuestPtr<Handle>,
 ) -> u32 {
-    // SID_AND_ATTRIBUTES is a pointer and a DWORD, padded to a pointer's
-    // alignment, as is the count before them; LUID_AND_ATTRIBUTES is 12 bytes.
-    const POINTER: usize = size_of::<Ptr>();
-    let sids = |count, items| counted(count, items, POINTER, 2 * POINTER);
+    // What is behind the count of `TOKEN_GROUPS` is aligned as a pointer.
+    const GROUPS: usize = size_of::<Ptr>();
+    const PRIVILEGES: usize = size_of::<u32>();
+    let disable = GuestSlice::new(disable, disable_count as usize);
+    let delete = GuestSlice::new(delete, delete_count as usize);
+    let restrict = GuestSlice::new(restrict, restrict_count as usize);
+    touch_list(disable);
+    touch_list(delete);
+    touch_list(restrict);
     let made = || {
-        let disable = sids(disable_count, disable)?;
-        let delete = counted(delete_count, delete, 4, 12)?;
-        let restrict = sids(restrict_count, restrict)?;
-        let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, HeapBlock::addr);
-        Ok(imports::NtFilterToken(wide_s(token), flags, at(&disable), at(&delete), at(&restrict), wide(new)))
+        let disable = Counted::of(disable, GROUPS)?;
+        let delete = Counted::of(delete, PRIVILEGES)?;
+        let restrict = Counted::of(restrict, GROUPS)?;
+        let (disable, delete, restrict) = (list_at(&disable), list_at(&delete), list_at(&restrict));
+        success(ntdll::NtFilterToken(token, flags, disable, delete, restrict, new))
     };
-    bool_of(made().unwrap_or_else(|s: u32| s))
+    boolean(made().map_err(of_status))
 }
 
 /// `BOOL ImpersonateAnonymousToken(HANDLE ThreadHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ImpersonateAnonymousToken(thread: SPtr) -> u32 {
-    bool_of(imports::NtImpersonateAnonymousToken(wide_s(thread)))
+pub extern "system" fn ImpersonateAnonymousToken(thread: Handle) -> u32 {
+    boolean(check(ntdll::NtImpersonateAnonymousToken(thread)))
 }
 
 /// `BOOL AccessCheckByType(PSECURITY_DESCRIPTOR, PSID PrincipalSelfSid, HANDLE
@@ -177,77 +236,71 @@ pub extern "system" fn ImpersonateAnonymousToken(thread: SPtr) -> u32 {
 /// PrivilegeSetLength, LPDWORD GrantedAccess, LPBOOL AccessStatus)`: a denied
 /// access is a success with `*AccessStatus` FALSE and the last error why.
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn AccessCheckByType(
-    sd: Ptr,
-    principal: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    principal: GuestPtr<Sid>,
+    token: Handle,
     desired: u32,
-    types: Ptr,
+    types: GuestPtr<ObjectTypeList>,
     count: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    privileges_length: Ptr,
-    granted: Ptr,
-    status: Ptr,
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    privileges_length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    to: GuestPtr<u32>,
 ) -> u32 {
-    let mut verdict = 0u32;
-    let s = imports::NtAccessCheckByType(
-        wide(sd),
-        wide(principal),
-        wide_s(token),
+    let mut answer = NtStatus::SUCCESS;
+    let status = ntdll::NtAccessCheckByType(
+        sd,
+        principal,
+        token,
         desired,
-        wide(types),
+        types,
         count,
-        wide(mapping),
-        wide(privileges),
-        wide(privileges_length),
-        wide(granted),
-        ptr::addr_of(&mut verdict),
+        mapping,
+        privileges,
+        privileges_length,
+        granted,
+        GuestPtr::of(&mut answer),
     );
-    if !NtStatus(s).is_success() {
-        return bool_of(s);
-    }
-    ptr::write_u32(wide(status), bool_of(verdict));
-    1
+    boolean(check(status).map(|()| verdict(answer, to)))
 }
 
 /// `AccessCheckByType` with an answer for each type: `GrantedAccessList` and
 /// `AccessStatusList` have `ObjectTypeListLength` elements. A status is 0 for
 /// success, else "the specific error" (Learn), a Win32 one (inferred).
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn AccessCheckByTypeResultList(
-    sd: Ptr,
-    principal: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    principal: GuestPtr<Sid>,
+    token: Handle,
     desired: u32,
-    types: Ptr,
+    types: GuestPtr<ObjectTypeList>,
     count: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    privileges_length: Ptr,
-    granted: Ptr,
-    status: Ptr,
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    privileges_length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    status: GuestPtr<Win32>,
 ) -> u32 {
-    let status = wide(status);
-    let s = imports::NtAccessCheckByTypeResultList(
-        wide(sd),
-        wide(principal),
-        wide_s(token),
+    // `NtAccessCheckByTypeResultList` puts its statuses where the errors go.
+    let statuses = GuestSlice::new(status.cast::<NtStatus>(), count as usize);
+    let done = ntdll::NtAccessCheckByTypeResultList(
+        sd,
+        principal,
+        token,
         desired,
-        wide(types),
+        types,
         count,
-        wide(mapping),
-        wide(privileges),
-        wide(privileges_length),
-        wide(granted),
-        status,
+        mapping,
+        privileges,
+        privileges_length,
+        granted,
+        statuses.ptr(),
     );
-    if NtStatus(s).is_success() {
-        for at in (0..u64::from(count)).map(|i| status + 4 * i) {
-            ptr::write_u32(at, imports::RtlNtStatusToDosError(ptr::read_u32(at)));
+    boolean(check(done).map(|()| {
+        for (i, one) in statuses.iter().enumerate() {
+            status.add(i).write(of_status(one));
         }
-    }
-    bool_of(s)
+    }))
 }

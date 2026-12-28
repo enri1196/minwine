@@ -1,0 +1,186 @@
+observe F-long: the wide name has 0 characters fewer than the path, error 0
+observe F-long: the narrow name: as long, error 0
+F-utf8: 7 units, 14 bytes, room for -1 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 0 more than units: 0 from size, a part, -2 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 1 more than units: 0 from size, a part, -3 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 2 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 3 more than units: 0 from size, a part, -2 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 4 more than units: 0 from size, a part, -3 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 5 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 6 more than units: 0 from size, a part, -2 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 7 more than units: 0 from size, a part, -3 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 8 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 9 more than units: 0 from size, a part, -2 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 10 more than units: 0 from size, a part, -3 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 11 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 12 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 13 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 14 more than units: 0 from size, a part, -1 from size, error 122
+F-utf8: 7 units, 14 bytes, room for 15 more than units: -1 from size, a part, -1 from size, error 0
+F-utf8: 7 units, 14 bytes, room for 16 more than units: -2 from size, a part, -2 from size, error 0
+F-names: GetModuleHandleW, 300: error 126
+F-names: GetModuleHandleA, 300: error 126
+F-names: GetModuleHandleExW, 300: error 126
+F-names: LoadLibraryW, 300: error 126
+F-names: LoadLibraryA, 300: error 126
+F-names: LoadLibraryExW as data, 300: error 2
+F-names: AddDllDirectory, 300: error 87
+F-names: SetDllDirectoryW, 300: ok
+F-names: LoadLibraryW of a relative path, 300: error 126
+F-names: LoadLibraryW of a full path, 300: error 126
+F-names: AddDllDirectory of a full path, 300: error 206
+F-names: GetModuleHandleW, 32766: error 206
+F-names: GetModuleHandleA, 32766: error 206
+F-names: GetModuleHandleExW, 32766: error 206
+F-names: LoadLibraryW, 32766: error 206
+F-names: LoadLibraryA, 32766: error 206
+F-names: LoadLibraryExW as data, 32766: error 206
+F-names: AddDllDirectory, 32766: error 87
+F-names: SetDllDirectoryW, 32766: ok
+F-names: LoadLibraryW of a relative path, 32766: error 206
+F-names: LoadLibraryW of a full path, 32766: error 206
+F-names: AddDllDirectory of a full path, 32766: error 206
+F-names: GetModuleHandleW, 32767: error 206
+F-names: GetModuleHandleA, 32767: error 87
+F-names: GetModuleHandleExW, 32767: error 206
+F-names: LoadLibraryW, 32767: error 206
+F-names: LoadLibraryA, 32767: error 87
+F-names: LoadLibraryExW as data, 32767: error 206
+F-names: AddDllDirectory, 32767: error 87
+F-names: SetDllDirectoryW, 32767: error 87
+F-names: LoadLibraryW of a relative path, 32767: error 206
+F-names: LoadLibraryW of a full path, 32767: error 206
+F-names: AddDllDirectory of a full path, 32767: error 206
+F-names: GetModuleHandleW, 32768: error 206
+F-names: GetModuleHandleA, 32768: error 87
+F-names: GetModuleHandleExW, 32768: error 206
+F-names: LoadLibraryW, 32768: error 206
+F-names: LoadLibraryA, 32768: error 87
+F-names: LoadLibraryExW as data, 32768: error 206
+F-names: AddDllDirectory, 32768: error 87
+F-names: SetDllDirectoryW, 32768: error 87
+F-names: LoadLibraryW of a relative path, 32768: error 206
+F-names: LoadLibraryW of a full path, 32768: error 206
+F-names: AddDllDirectory of a full path, 32768: error 206
+F-names: GetModuleHandleW, 40000: error 206
+F-names: GetModuleHandleA, 40000: error 87
+F-names: GetModuleHandleExW, 40000: error 206
+F-names: LoadLibraryW, 40000: error 206
+F-names: LoadLibraryA, 40000: error 87
+F-names: LoadLibraryExW as data, 40000: error 206
+F-names: AddDllDirectory, 40000: error 87
+F-names: SetDllDirectoryW, 40000: error 87
+F-names: LoadLibraryW of a relative path, 40000: error 206
+F-names: LoadLibraryW of a full path, 40000: error 206
+F-names: AddDllDirectory of a full path, 40000: error 206
+F-names: GetModuleHandleW, 66000: error 206
+F-names: GetModuleHandleA, 66000: error 206
+F-names: GetModuleHandleExW, 66000: error 206
+F-names: LoadLibraryW, 66000: error 206
+F-names: LoadLibraryA, 66000: error 206
+F-names: LoadLibraryExW as data, 66000: error 206
+F-names: AddDllDirectory, 66000: error 87
+F-names: SetDllDirectoryW, 66000: error 87
+F-names: LoadLibraryW of a relative path, 66000: error 206
+F-names: LoadLibraryW of a full path, 66000: error 206
+F-names: AddDllDirectory of a full path, 66000: error 206
+F-names: GetModuleHandleW of nothing: error 126
+F-names: GetModuleHandleA of nothing: error 126
+F-names: GetModuleHandleExW of nothing: error 126
+F-names: LoadLibraryW of nothing: error 87
+F-names: LoadLibraryW of a space: error 87
+F-names: LoadLibraryW with a space behind: ok
+F-names: LoadLibraryW with a space before: error 126
+F-names: LoadLibraryW with a dot behind: ok
+F-names: GetModuleHandleW with a space behind: error 126
+F-names: GetModuleHandleW of a space: error 126
+F-names: AddDllDirectory of a path of 300: no, error 206
+F-names: AddDllDirectory of a path of 261: no, error 206
+F-names: AddDllDirectory of a path of 260: no, error 206
+F-names: AddDllDirectory of a path of 259: no, error 123
+F-names: AddDllDirectory of a path of 258: no, error 2
+F-names: AddDllDirectory of a path of 257: no, error 2
+F-names: AddDllDirectory of a path of 256: no, error 2
+F-names: AddDllDirectory of a path of 255: no, error 2
+F-names: AddDllDirectory of a path of 254: no, error 2
+F-names: AddDllDirectory of a path of 253: no, error 2
+F-names: AddDllDirectory of a path of 252: no, error 2
+F-names: AddDllDirectory of a path of 251: no, error 2
+F-names: AddDllDirectory of a path of 250: no, error 2
+F-names: AddDllDirectory of a path of 249: no, error 2
+F-names: AddDllDirectory of a path of 248: no, error 2
+F-names: AddDllDirectory of a path of 247: no, error 2
+F-names: AddDllDirectory of a path of 246: no, error 2
+F-names: AddDllDirectory of a path of 245: no, error 2
+F-names: AddDllDirectory of a path of 244: no, error 2
+F-names: AddDllDirectory of a path of 243: no, error 2
+F-names: AddDllDirectory of a path of 242: no, error 2
+F-names: AddDllDirectory of a path of 241: no, error 2
+F-names: LoadLibraryW of NULL: error 87
+F-names: LoadLibraryA of NULL: error 87
+F-names: LoadLibraryW of a bad place: exception 0xC0000005
+F-names: GetModuleHandleW of a bad place: exception 0xC0000005
+F-names: GetModuleHandleExW without a place: error 87
+F-names: GetModuleHandleExW with a bad place: exception 0xC0000005
+F-names: GetModuleHandleExW with flags 8: error 87
+F-names: the handle is then NULL
+F-names: GetModuleHandleExW with flags 3: error 87
+F-names: the handle is then NULL
+F-names: GetModuleHandleExW of none: error 126
+F-names: the handle is then NULL
+F-names: GetModuleHandleExW of the address NULL: error 87
+F-names: GetModuleHandleExW of the address 5: error 126
+F-names: GetModuleHandleExW of an address in the heap: ok
+F-names: GetProcAddress of module 5: error 126
+F-names: GetProcAddress of NULL: error 87
+F-names: GetProcAddress of ordinal 65535: error 182
+F-names: GetProcAddress of no name: error 127
+F-names: GetProcAddress of a bad place: exception 0xC0000005
+F-names: GetProcAddress of a long name: error 127
+F-names: FreeLibrary of module 0x10000: error 126
+F-names: DisableThreadLibraryCalls of NULL: error 126
+F-names: DisableThreadLibraryCalls of the program: ok
+F-names: DisableThreadLibraryCalls of 0x10000: error 126
+F-names: GetModuleFileNameW without room: error 122
+F-names: GetModuleFileNameW without a place: error 122
+F-names: GetModuleFileNameW with a NULL place: exception 0xC0000005
+F-names: GetModuleFileNameW with a bad place: exception 0xC0000005
+F-names: GetModuleFileNameA with a bad place: exception 0xC0000005
+F-names: GetModuleFileNameW of module 5 with a bad place: error 126
+F-names: GetModuleFileNameW with room for 1: 0x1, error 122
+F-names: the first character is then 0, the second 120
+F-names: GetModuleFileNameA with room for 1: 0x1, error 122
+F-names: the first character is then 0, the second 120
+F-names: SetDefaultDllDirectories(0): error 87
+F-names: SetDefaultDllDirectories(0x100): error 87
+F-names: AddDllDirectory(NULL): exception 0xC0000005
+F-names: AddDllDirectory of nothing: error 87
+F-names: AddDllDirectory of a missing directory: error 2
+F-names: SetDllDirectoryW of a bad place: exception 0xC0000005
+F-names: GetDllDirectoryW without room: 0xB, error 0
+F-names: GetDllDirectoryW with room for 3: 0xB, error 0
+F-names: the first character is then 0, the second 120
+F-names: GetDllDirectoryA with room for 3: 0xB, error 777
+F-names: the first character is then 0, the second 58
+F-names: GetDllDirectoryA without a place: exception 0xC0000005
+F-names: GetDllDirectoryA with a bad place: exception 0xC0000005
+F-names: LoadLibraryExW with a file: error 87
+F-names: LoadLibraryExW with flags 0x40000000: error 87
+F-names: LoadLibraryExW of a directory: error 126
+F-names: LoadLibraryExW of a missing full path: error 126
+m11_kernelbase_modules asked ok, 5 of 5 parts
+F-lock: GetModuleHandleW: answers
+F-lock: GetModuleFileNameW: answers
+F-lock: GetModuleFileNameA: answers
+F-lock: GetProcAddress: answers
+F-lock: GetModuleHandleExW: answers
+F-lock: GetModuleFileNameExW: answers
+F-lock: GetModuleBaseNameA: answers
+F-lock: EnumProcessModules: answers
+told: F-lock holds
+  9285 references, 5 of another module
+FAIL F-ref the module that is named (error 0)
+told: F-ref differs
+  GetDllDirectoryA: 100 calls leave 100 blocks and 0 handles
+FAIL L-modules (error 259)
+told: L-modules differs

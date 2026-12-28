@@ -8,6 +8,10 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide; // raw-address: guest-common's process_heap! passes numbers
     fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> Ptr as wide; // raw-address: guest-common's process_heap! passes numbers
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8; // raw-address: guest-common's process_heap! passes numbers
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -15,6 +19,9 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLastError() -> u32;
     fn CompareStringW(
         lcid: u32, flags: u32, a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32,
+    ) -> i32;
+    fn CompareStringOrdinal(
+        a: (crate::ptr::GuestPtr<u16>), an: i32, b: (crate::ptr::GuestPtr<u16>), bn: i32, any_case: u32,
     ) -> i32;
     fn GetCalendarInfoW(
         lcid: u32, calendar: u32, what: u32, buf: (crate::ptr::GuestPtr<u16>), n: i32,
@@ -94,7 +101,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         n: u32, buf: (crate::ptr::GuestPtr<u16>), file: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u16>>),
     ) -> u32;
     fn SizeofResource(module: (crate::handle::HModule), resource: (crate::handle::HRsrc)) -> u32;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> crate::ptr::GuestPtr<crate::ptr::Code>;
     fn LoadLibraryExW(
         name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
     ) -> crate::handle::HModule;
@@ -128,3 +135,9 @@ guest_common::imports! { "minwine_combase", raw_combase;
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
 guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);
+guest_common::srw_locks!(
+    RtlAcquireSRWLockExclusive,
+    RtlReleaseSRWLockExclusive,
+    RtlAcquireSRWLockShared,
+    RtlReleaseSRWLockShared
+);
