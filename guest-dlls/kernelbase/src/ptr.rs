@@ -50,6 +50,8 @@ unsafe impl Pod for memory::MoveablePrefix {}
 // SAFETY: a number.
 unsafe impl Pod for nt::Param {}
 // SAFETY: a number.
+unsafe impl Pod for crate::shl_reg::HUsKey {}
+// SAFETY: a number.
 unsafe impl Pod for actctx::HActCtx {}
 // SAFETY: a number.
 unsafe impl Pod for actctx::Cookie {}

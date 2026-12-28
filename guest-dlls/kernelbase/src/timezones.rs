@@ -4,149 +4,101 @@
 //! prefix's registry has none (the local zone is UTC, `time.rs`), so these
 //! answer for the zones a program or its installer wrote.
 
-use guest_common::ptr::{GuestPtr, addr_of, write_u32};
-use nt_types::abi::{DynamicTimeZoneInformation, Plain, RegTziFormat, TimeZoneInformation};
-use nt_types::{Ptr, wide};
+use guest_common::field;
+use nt_types::abi::{DynamicTimeZoneInformation, KeyBasicInformation, Plain, RegTziFormat, TimeZoneInformation};
+use nt_types::registry::{access as ka, key_class as kc, value_type as ty};
 
-use crate::registry as reg;
+use crate::answer::*;
+use crate::ptr::GuestPtr;
+use crate::registry::key::{Key, units};
+use crate::registry::list::nth_key;
+use crate::registry::machine_key;
+use crate::text::touch_out;
 
-const SUCCESS: u32 = 0;
-const FILE_NOT_FOUND: u32 = 2;
-const INVALID_DATA: u32 = 13;
-const INVALID_PARAMETER: u32 = 87;
-const HKEY_LOCAL_MACHINE: u64 = 0x8000_0002;
-const KEY_READ: u32 = 0x2_0019;
-const REG_SZ: u32 = 1;
-const REG_BINARY: u32 = 3;
-const REG_DWORD: u32 = 4;
-const ZONES: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones";
-
-/// `s` in UTF-16 with its NUL.
-fn text<const N: usize>(s: &str) -> [u16; N] {
-    let mut out = [0; N];
-    for (d, c) in out[..N - 1].iter_mut().zip(s.encode_utf16()) {
-        *d = c;
-    }
-    out
+/// The key of the zones, one key each, named after it.
+fn zones() -> R<Key> {
+    machine_key(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones")
 }
 
-struct Key(u64);
-
-impl Drop for Key {
-    fn drop(&mut self) {
-        reg::RegCloseKey(nt_types::narrow(self.0));
-    }
+/// The name `name` of a zone, or its value `name`, in the system structure's `N` units with
+/// a NUL: `ERROR_MORE_DATA` for a longer one.
+fn fixed<const N: usize>(text: &[u16]) -> R<[u16; N]> {
+    let mut fixed = [0; N];
+    fixed[..N - 1].get_mut(..text.len()).ok_or(Win32::MORE_DATA)?.copy_from_slice(text);
+    Ok(fixed)
 }
 
-impl Key {
-    fn open(parent: u64, name: u64) -> Result<Key, u32> {
-        let mut h = 0u64;
-        let parent = nt_types::narrow(parent);
-        match reg::RegOpenKeyExW(parent, nt_types::narrow(name), 0, KEY_READ, nt_types::narrow(addr_of(&mut h))) {
-            SUCCESS => Ok(Key(h)),
-            e => Err(e),
-        }
+/// The text of `key`'s value `name`.
+fn text_of<const N: usize>(key: &Key, name: &str) -> R<[u16; N]> {
+    let value = key.value(&units(name)?)?;
+    if value.kind != ty::SZ {
+        return Err(Win32::INVALID_DATA);
     }
-
-    fn zones() -> Result<Key, u32> {
-        let mut path: [u16; 64] = text(ZONES);
-        Key::open(HKEY_LOCAL_MACHINE, addr_of(&mut path))
-    }
-
-    /// The value `name` of type `ty` into `out`; how many bytes it had.
-    fn value<T>(&self, name: &str, ty: u32, out: &mut T) -> Result<u32, u32> {
-        let mut name: [u16; 16] = text(name);
-        let (mut found, mut size) = (0u32, size_of::<T>() as u32);
-        let at = |p: u64| nt_types::narrow(p);
-        let (t, n) = (at(addr_of(&mut found)), at(addr_of(&mut size)));
-        match reg::RegQueryValueExW(at(self.0), at(addr_of(&mut name)), 0, t, at(addr_of(out)), n) {
-            SUCCESS if found == ty => Ok(size),
-            SUCCESS => Err(INVALID_DATA),
-            e => Err(e),
-        }
-    }
+    fixed(value.text())
 }
 
-/// The time zone in key `name` (NUL-terminated) of the registry's list. One
-/// without its `TZI`, `Std` and `Dlt` values is an error (inferred: its
-/// value's, or `ERROR_INVALID_DATA` for a wrong type or size).
-fn zone(list: &Key, mut name: [u16; 128]) -> Result<DynamicTimeZoneInformation, u32> {
-    let key = Key::open(list.0, addr_of(&mut name))?;
-    let mut tzi = [0u8; RegTziFormat::SIZE];
-    let size = key.value("TZI", REG_BINARY, &mut tzi)?;
-    let rules = RegTziFormat::read_from(&tzi).filter(|_| size as usize == tzi.len()).ok_or(INVALID_DATA)?;
-    let mut time_zone = TimeZoneInformation::default();
-    key.value("Std", REG_SZ, &mut time_zone.standard_name)?;
-    key.value("Dlt", REG_SZ, &mut time_zone.daylight_name)?;
-    time_zone.bias = rules.bias;
-    time_zone.standard_bias = rules.standard_bias;
-    time_zone.daylight_bias = rules.daylight_bias;
-    time_zone.standard_date = rules.standard_date;
-    time_zone.daylight_date = rules.daylight_date;
+/// The zone of `list`'s key `name`. One without its `TZI`, `Std` and `Dlt` values is an
+/// error (inferred: its value's, or `ERROR_INVALID_DATA` for a wrong type or size).
+fn zone(list: Key, name: &[u16]) -> R<DynamicTimeZoneInformation> {
+    let key = list.at(name, ka::READ)?;
+    let rules = key.value(&units("TZI")?)?;
+    let exact = rules.kind == ty::BINARY && rules.bytes().len() == RegTziFormat::SIZE;
+    let rules = RegTziFormat::read_from(rules.bytes()).filter(|_| exact).ok_or(Win32::INVALID_DATA)?;
     Ok(DynamicTimeZoneInformation {
-        time_zone,
-        time_zone_key_name: name,
+        time_zone: TimeZoneInformation {
+            bias: rules.bias,
+            standard_name: text_of(&key, "Std")?,
+            standard_date: rules.standard_date,
+            standard_bias: rules.standard_bias,
+            daylight_name: text_of(&key, "Dlt")?,
+            daylight_date: rules.daylight_date,
+            daylight_bias: rules.daylight_bias,
+        },
+        time_zone_key_name: fixed(name)?,
         dynamic_daylight_time_disabled: 0,
         _pad0: [0; 3],
     })
 }
 
-/// `ERROR_NO_MORE_ITEMS` past the last zone. A registry without the list has
-/// no zones.
+/// `DWORD EnumDynamicTimeZoneInformation(DWORD dwIndex, PDYNAMIC_TIME_ZONE_INFORMATION
+/// lpTimeZoneInformation)`: `ERROR_NO_MORE_ITEMS` past the last zone. A registry without the
+/// list has no zones.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDynamicTimeZoneInformation(index: u32, out: Ptr) -> u32 {
-    const NO_MORE_ITEMS: u32 = 259;
-    if out == 0 {
-        return INVALID_PARAMETER;
-    }
-    let list = match Key::zones() {
-        Ok(k) => k,
-        Err(FILE_NOT_FOUND) => return NO_MORE_ITEMS,
-        Err(e) => return e,
+pub extern "system" fn EnumDynamicTimeZoneInformation(index: u32, out: GuestPtr<DynamicTimeZoneInformation>) -> Win32 {
+    let tell = || {
+        let out = given(out)?;
+        touch_out(out);
+        let list = zones().map_err(|e| if e == Win32::FILE_NOT_FOUND { NO_MORE_ITEMS } else { e })?;
+        let info = nth_key(list.handle(), index, kc::BASIC)?;
+        let name = info.behind::<KeyBasicInformation>(info.head::<KeyBasicInformation>().name_length);
+        out.write(zone(list, name)?);
+        Ok(())
     };
-    let mut name = [0u16; 128];
-    let mut size = name.len() as u32;
-    let at = |p: u64| nt_types::narrow(p);
-    let (n, s) = (at(addr_of(&mut name)), at(addr_of(&mut size)));
-    let e = reg::RegEnumKeyExW(at(list.0), index, n, s, 0, 0, 0, 0);
-    if e != SUCCESS {
-        return e;
-    }
-    match zone(&list, name) {
-        Ok(z) => {
-            GuestPtr::<DynamicTimeZoneInformation>::new(wide(out)).write(z);
-            SUCCESS
-        }
-        Err(e) => e,
-    }
+    tell().into()
 }
 
-/// The years of the zone's `Dynamic DST` key; `ERROR_FILE_NOT_FOUND` for a
-/// zone without one (Learn).
+/// `DWORD GetDynamicTimeZoneInformationEffectiveYears(const PDYNAMIC_TIME_ZONE_INFORMATION
+/// lpTimeZoneInformation, LPDWORD FirstYear, LPDWORD LastYear)`: the years of the zone's
+/// `Dynamic DST` key; `ERROR_FILE_NOT_FOUND` for a zone without one (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDynamicTimeZoneInformationEffectiveYears(zone: Ptr, first: Ptr, last: Ptr) -> u32 {
-    if zone == 0 || first == 0 || last == 0 {
-        return INVALID_PARAMETER;
-    }
-    let mut name = GuestPtr::<DynamicTimeZoneInformation>::new(wide(zone)).read().time_zone_key_name;
-    if name[0] == 0 || !name.contains(&0) {
-        return INVALID_PARAMETER;
-    }
-    let years = (|| {
-        let zone = Key::open(Key::zones()?.0, addr_of(&mut name))?;
-        let mut sub: [u16; 16] = text("Dynamic DST");
-        let years = Key::open(zone.0, addr_of(&mut sub))?;
-        let (mut a, mut b) = (0u32, 0u32);
-        years.value("FirstEntry", REG_DWORD, &mut a)?;
-        years.value("LastEntry", REG_DWORD, &mut b)?;
-        Ok((a, b))
-    })();
-    match years {
-        Ok((a, b)) => {
-            write_u32(wide(first), a);
-            write_u32(wide(last), b);
-            SUCCESS
-        }
-        Err(e) => e,
-    }
+pub extern "system" fn GetDynamicTimeZoneInformationEffectiveYears(
+    zone: GuestPtr<DynamicTimeZoneInformation>,
+    first: GuestPtr<u32>,
+    last: GuestPtr<u32>,
+) -> Win32 {
+    let tell = || {
+        let (zone, first, last) = (given(zone)?, given(first)?, given(last)?);
+        touch_out(first);
+        touch_out(last);
+        let name = field!(zone, DynamicTimeZoneInformation.time_zone_key_name).read();
+        let length = name.iter().position(|&unit| unit == 0).filter(|&length| length != 0);
+        let name = &name[..length.ok_or(Win32::INVALID_PARAMETER)?];
+        let years = zones()?.at(name, ka::READ)?.at(&units("Dynamic DST")?, ka::READ)?;
+        let year = |name| years.value(&units(name)?)?.number().ok_or(Win32::INVALID_DATA);
+        let (from, to) = (year("FirstEntry")?, year("LastEntry")?);
+        first.write(from);
+        last.write(to);
+        Ok(())
+    };
+    tell().into()
 }

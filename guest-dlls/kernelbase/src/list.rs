@@ -33,6 +33,15 @@ impl<T> List<T> {
         core::iter::successors(self.0.as_deref(), |node| node.next.as_deref()).map(|node| &node.value)
     }
 
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        let mut next = self.0.as_deref_mut();
+        core::iter::from_fn(move || {
+            let node = next.take()?;
+            next = node.next.as_deref_mut();
+            Some(&mut node.value)
+        })
+    }
+
     pub fn push(&mut self, mut node: Box<Node<T>, ProcessHeap>) {
         node.next = self.0.take();
         self.0 = Some(node);
