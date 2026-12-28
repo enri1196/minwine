@@ -15,7 +15,7 @@ use guest_common::com::{
     BStr, Com, Guid, IConnectionPointContainer, IDispatch, IPersist, IPersistStream, IPicture, IPictureDisp, IStream,
     IUnknown, Identified, received, stream_seek,
 };
-use guest_common::object::{Answer, Class, FALSE, Implements, OK, Shared, Table, Weak, check, code, create};
+use guest_common::object::{Answer, Class, Implements, OK, Shared, Table, Weak, check, code, create};
 use guest_common::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
 use guest_common::sync::SpinLock;
 use guest_common::{class, implement};
@@ -23,7 +23,7 @@ use nt_types::abi::{Bitmap, BitmapInfoHeader, IconInfo, PictDesc, Point, Rect, V
 use nt_types::{Ptr, wide};
 use ole_core::picture as metafile;
 
-use crate::base::{self, HEAP, Vector, append, cleared, copied, read_part, read_text, there, touch, write_all, zeroed};
+use crate::base::{self, HEAP, Vector, append, cleared, read_part, read_text, there, touch, write_all, zeroed};
 use crate::connect::{self, Listeners, Owner, container};
 use crate::font::screen_dpi;
 use crate::handle::{
@@ -75,6 +75,7 @@ const CTL_E_FILENOTFOUND: u32 = 0x800A_0035;
 const CTL_E_INVALIDPROPERTYVALUE: u32 = 0x800A_017C;
 const CTL_E_INVALIDPICTURE: u32 = 0x800A_01E1;
 const INET_E_RESOURCE_NOT_FOUND: u32 = 0x800C_0005;
+const INET_E_UNKNOWN_PROTOCOL: u32 = 0x800C_000D;
 
 /// The first of a `StdPicture`'s bytes ([MS-OFORMS] 2.4.13).
 const PREAMBLE: u32 = 0x746C;
@@ -126,10 +127,13 @@ impl Shown {
     }
 }
 
-/// A handle that a picture shows. Whoever draws it has a reference, so that one
-/// which the picture owns is destroyed after its last use.
+/// A handle that a picture shows, and the palette that came with it. Whoever draws
+/// it has a reference, so that what the picture owns is destroyed after its last
+/// use.
 struct Kept {
     shown: Shown,
+    palette: HPalette,
+    /// Both are the picture's (native run D25).
     own: AtomicBool,
 }
 
@@ -137,6 +141,7 @@ class! { Kept in ProcessHeap { IUnknown }
     fn end(&self) {
         if self.own.load(Ordering::Acquire) {
             self.shown.destroy();
+            drop(Owned::new(self.palette));
         }
     }
 }
@@ -181,24 +186,25 @@ impl Extents {
 struct Image {
     kept: Shared<Kept>,
     extents: Extents,
+    /// The one that is used: the program can choose another.
     palette: HPalette,
 }
 
 impl Image {
-    fn new(shown: Shown, own: bool, extents: Extents) -> Result<Image, u32> {
-        let kept = create(Kept { shown, own: AtomicBool::new(own) })?;
-        Ok(Image { kept, extents, palette: HPalette::NULL })
+    fn new(shown: Shown, palette: HPalette, own: bool, extents: Extents) -> Result<Image, u32> {
+        let kept = create(Kept { shown, palette, own: AtomicBool::new(own) })?;
+        Ok(Image { kept, extents, palette })
     }
 
     fn blank(shown: Shown) -> Result<Image, u32> {
-        Image::new(shown, false, Extents::default())
+        Image::new(shown, HPalette::NULL, false, Extents::default())
     }
 
     /// What was made of a file: the picture's own.
     fn made<H: Freed>(h: Owned<H>, shown: fn(H) -> Shown, extents: Option<Extents>) -> Result<Image, u32> {
         let extents = extents.unwrap_or_else(|| Extents::of(shown(h.get())));
         // Without memory for the object `h` is still here to be destroyed.
-        let image = Image::new(shown(h.get()), false, extents)?;
+        let image = Image::new(shown(h.get()), HPalette::NULL, false, extents)?;
         image.kept.own.store(true, Ordering::Release);
         let _ = h.into_handle();
         Ok(image)
@@ -227,8 +233,6 @@ fn bitmap_size(bitmap: HBitmap) -> Extent {
 struct IconParts {
     mask: Option<Owned<HBitmap>>,
     colour: Option<Owned<HBitmap>>,
-    /// A cursor's.
-    hot: Option<[u16; 2]>,
 }
 
 impl IconParts {
@@ -236,8 +240,7 @@ impl IconParts {
         let mut i = IconInfo::default();
         user32::GetIconInfo(icon, GuestPtr::of(&mut i)).filter(|&done| done != 0)?;
         let [mask, colour] = [i.mask, i.color].map(|h| Owned::new(HBitmap::new(h as Ptr)));
-        let hot = (i.icon == 0).then_some([i.x_hotspot as u16, i.y_hotspot as u16]);
-        Some(IconParts { mask, colour, hot })
+        Some(IconParts { mask, colour })
     }
 
     /// One without colours has both masks in one bitmap.
@@ -248,6 +251,17 @@ impl IconParts {
 }
 
 // ------------------------------------------------------------ the object
+
+/// Which bytes of a picture a program wants to have saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// The file that it was loaded from.
+    Loaded,
+    /// One of what is in memory.
+    Memory,
+    /// The file while there is one.
+    Best,
+}
 
 /// The bytes of a picture's file, which nobody changes.
 struct Bytes(Vector<u8>);
@@ -495,34 +509,29 @@ impl Picture {
             return Err(CTL_E_INVALIDPROPERTYVALUE);
         }
         self.with_image(|image| {
-            let [x, y, ..] = how.to;
             let done = match image.shown() {
                 Shown::Uninitialized | Shown::None => Some(1),
                 _ if image.shown().handle() == 0 => Some(1),
                 Shown::Bitmap(bitmap) => draw_bitmap(dc, bitmap, image, &how)?,
-                Shown::Icon(icon) => {
-                    const DI_NORMAL: u32 = 3;
-                    user32::DrawIconEx(dc, x, y, icon, cx, cy, 0, HBrush::NULL, DI_NORMAL)
-                }
-                Shown::Metafile(_) | Shown::Enhanced(_) => draw_metafile(dc, image, &how),
+                Shown::Icon(_) | Shown::Metafile(_) | Shown::Enhanced(_) => draw_whole(dc, image, &how),
             };
             if done.is_none_or(|done| done == 0) { Err(hr::E_FAIL) } else { OK }
         })
     }
 
-    /// Write the picture's file to a stream: the one that was loaded, if it is
-    /// kept and `copy` does not ask for what is in memory (native run r2). How
-    /// long it was; before it goes what `head` makes of that.
+    /// Write the picture's file to a stream. How long it was; before it goes what
+    /// `head` makes of that.
     fn write<const N: usize>(
         &self,
         stream: GuestPtr<IStream>,
-        copy: bool,
+        form: Form,
         head: impl FnOnce(u32) -> [u8; N],
     ) -> Result<u32, u32> {
-        let kept = self.state.with(|s| s.file.clone()).filter(|_| !copy);
+        let kept = self.state.with(|s| s.file.clone()).filter(|_| form != Form::Memory);
         let remade;
         let file = match &kept {
             Some(file) => &file.0,
+            None if form == Form::Loaded => return Err(hr::E_FAIL),
             None => {
                 remade = self.with_image(file_of)?;
                 &remade
@@ -541,7 +550,8 @@ impl Picture {
         OK
     }
 
-    /// The program drew into the bitmap: its size is asked for again.
+    /// The program drew into the bitmap: its size is asked for again. The file that
+    /// is kept stays as it was (native run D25).
     fn changed(&self) -> Answer {
         let image = self.image();
         let new = match image.shown() {
@@ -549,16 +559,12 @@ impl Picture {
             shown @ (Shown::Bitmap(_) | Shown::Icon(_)) => Extents::of(shown),
             _ => image.extents,
         };
-        let gone = self.state.with(|s| {
-            // Not that of another picture, which was loaded meanwhile. The file is
-            // not what the bitmap shows any more.
-            if !s.image.is_same(&image) {
-                return None;
+        self.state.with(|s| {
+            // Not that of another picture, which was loaded meanwhile.
+            if s.image.is_same(&image) {
+                s.image.extents = new;
             }
-            s.image.extents = new;
-            s.file.take()
         });
-        drop(gone);
         self.points.iter().for_each(|p| p.changed(ALL, ""));
         OK
     }
@@ -600,8 +606,9 @@ impl Drop for Saved {
     }
 }
 
-/// Play a metafile into the rectangle; `None` when GDI cannot.
-fn draw_metafile(dc: HDc, image: &Image, how: &Drawing) -> Option<u32> {
+/// Draw an icon or a metafile, all of it and only the part that is asked for is
+/// seen; `None` when GDI cannot.
+fn draw_whole(dc: HDc, image: &Image, how: &Drawing) -> Option<u32> {
     let _saved = Saved::of(dc)?;
     let (mut to, is_whole) = how.whole(image.extents.size);
     if !is_whole {
@@ -609,6 +616,13 @@ fn draw_metafile(dc: HDc, image: &Image, how: &Drawing) -> Option<u32> {
         gdi32::IntersectClipRect(dc, left, top, right, bottom)?;
     }
     match image.shown() {
+        // Without a size it would have its own.
+        Shown::Icon(_) if to.left == to.right || to.top == to.bottom => Some(1),
+        Shown::Icon(h) => {
+            const DI_NORMAL: u32 = 3;
+            let (cx, cy) = (to.right.wrapping_sub(to.left), to.bottom.wrapping_sub(to.top));
+            user32::DrawIconEx(dc, to.left, to.top, h, cx, cy, 0, HBrush::NULL, DI_NORMAL)
+        }
         Shown::Metafile(h) => play(dc, h, image.extents.size, to),
         Shown::Enhanced(h) => gdi32::PlayEnhMetaFile(dc, h, GuestPtr::of(&mut to)),
         _ => None,
@@ -825,7 +839,8 @@ fn bitmap_file(bitmap: HBitmap) -> Result<Vector<u8>, u32> {
     ole_core::dib::to_file(&HEAP, &dib_of(bitmap, depth)?).map_err(|_| hr::E_FAIL)
 }
 
-/// An icon file of one image: the colours, then the mask.
+/// An icon file of one image: the colours, then the mask. A cursor's is one too
+/// (native run D25). Windows' has 16 colours; this has all that there are.
 fn icon_file(icon: HIcon) -> Result<Vector<u8>, u32> {
     let parts = IconParts::of(icon).ok_or(hr::E_FAIL)?;
     let [w, h] = parts.size();
@@ -843,7 +858,7 @@ fn icon_file(icon: HIcon) -> Result<Vector<u8>, u32> {
     };
     let image = &colours[HEAD..];
     let rest = rest.as_deref().map_or(&[][..], |m| &m[MASK..]);
-    let head = image::icon_head([w as u32, h as u32], depth, parts.hot, (image.len() + rest.len()) as u32);
+    let head = image::icon_head([w as u32, h as u32], depth, (image.len() + rest.len()) as u32);
     let mut out = Vector::new_in(HEAP);
     append(&mut out, &head)?;
     append(&mut out, image)?;
@@ -889,11 +904,7 @@ implement! {
         fn get_palette(s: Uncounted, out: GuestPtr<u32>) {
             let (shown, palette) = s.state.with(|s| (s.image.shown(), s.image.palette));
             there(out)?.write(ole_handle(palette));
-            match shown {
-                Shown::Bitmap(_) => OK,
-                Shown::None => FALSE,
-                _ => Err(hr::E_FAIL),
-            }
+            if matches!(shown, Shown::Bitmap(_)) { OK } else { Err(hr::E_FAIL) }
         }
         fn get_type(s: Uncounted, out: GuestPtr<i16>) {
             there(out)?.write(s.shown().kind());
@@ -959,7 +970,9 @@ implement! {
             }
             // The stream is the program's code: from here on the picture stays.
             let s = s.shared();
-            let n = s.write(stream, copy != 0, |_| [])?;
+            // Without the file that was loaded there is nothing to save, if the program
+            // does not want a copy of the memory (native run D25).
+            let n = s.write(stream, if copy == 0 { Form::Loaded } else { Form::Memory }, |_| [])?;
             if !size.is_null() {
                 size.write(n as i32);
             }
@@ -1045,7 +1058,7 @@ implement! {
                 s.load(from_stream(there(stream)?, usize::MAX)?, &Want::default())
             }
             fn save(s, stream: GuestPtr<IStream>, clear_dirty: u32) {
-                s.write(there(stream)?, false, |n| {
+                s.write(there(stream)?, Form::Best, |n| {
                     let [[a, b, c, d], [e, f, g, h]] = [PREAMBLE, n].map(u32::to_le_bytes);
                     [a, b, c, d, e, f, g, h]
                 })?;
@@ -1102,14 +1115,10 @@ pub extern "system" fn OleCreatePictureIndirect(
             }
             _ => Extents::of(shown),
         };
-        // Without the interface a bitmap stays the caller's, and anything else does
-        // not (native run D24).
-        let is_bitmap = matches!(shown, Shown::Bitmap(_));
-        let image = Image { palette, ..Image::new(shown, own != 0 && !is_bitmap, extents)? };
-        let kept = image.kept.clone();
-        let picture = make(image, true)?.as_ptr::<IPicture>().query_as(&iid)?;
-        kept.own.store(own != 0, Ordering::Release);
-        picture.give(out);
+        // An own handle goes with the picture, also when that has no such interface.
+        // There is no file to keep (native run D25).
+        let image = Image::new(shown, palette, own != 0, extents)?;
+        make(image, false)?.as_ptr::<IPicture>().query_as(&iid)?.give(out);
         OK
     })())
 }
@@ -1170,11 +1179,20 @@ pub extern "system" fn OleLoadPictureFileEx(
     out: GuestPtr<GuestPtr<IUnknown>>,
 ) -> u32 {
     code((|| {
+        touch(there(out)?);
+        let name = Held::copy(GuestPtr::of(&mut { name }))?;
+        // No name, or an argument that the program left out, is a picture of nothing
+        // (native run D25).
+        let path = if matches!(name.vt(), vt::EMPTY | vt::ERROR) {
+            Vector::new_in(HEAP)
+        } else {
+            // Learn has DISP_E_PARAMNOTFOUND for a name that is not valid; Windows
+            // answers this (native run D24).
+            read_text(name.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)?.ptr().cast())?
+        };
+        // Without the file `out` is as it was (native run D25).
+        let file = if path.is_empty() { Vector::new_in(HEAP) } else { read_file(&path, CTL_E_FILENOTFOUND)? };
         cleared(out)?;
-        // Learn has DISP_E_PARAMNOTFOUND for a name that is not valid; Windows
-        // answers this (native run D24).
-        let name = Held::copy(GuestPtr::of(&mut { name }))?.into_text().ok_or(hr::DISP_E_TYPEMISMATCH)?;
-        let file = read_file(&read_text(name.ptr().cast())?, CTL_E_FILENOTFOUND)?;
         load(file, &Want { size: [width, height], flags }, false, &IPictureDisp::IID)?.give(out);
         OK
     })())
@@ -1204,22 +1222,37 @@ pub extern "system" fn OleLoadPicturePath(
             return Err(hr::E_INVALIDARG);
         }
         let iid = iid.read();
-        let file = read_file(&local_path(&read_text(path)?)?, INET_E_RESOURCE_NOT_FOUND)?;
+        let file = read_path(&read_text(path)?)?;
         load(file, &Want::default(), false, &iid)?.give(out);
         OK
     })())
 }
 
-/// The path of a `file:` URL, or `text` itself.
-fn local_path(text: &[u16]) -> Result<Vector<u16>, u32> {
-    let is_file = text.len() > 5 && text.iter().zip("file:".bytes()).all(|(&c, b)| c | 0x20 == b.into());
-    if !is_file {
-        return copied(text);
+/// The file at a full path or a `file:` URL. The answers are native run D25's.
+fn read_path(text: &[u16]) -> Result<Vector<u8>, u32> {
+    const COLON: u16 = b':' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+    let is_url = text.len() > 5 && text.iter().zip("file:".bytes()).all(|(&c, b)| c | 0x20 == b.into());
+    if is_url {
+        let rest = &text[5..];
+        // file:///C:/a and file:C:/a; after two slashes alone is a server.
+        let slashes = rest.iter().take_while(|&&c| c == 0x2F || c == 0x5C).count();
+        let path = if slashes == 2 && rest.get(3) != Some(&COLON) { rest } else { &rest[slashes..] };
+        return read_file(&unescaped(path)?, INET_E_RESOURCE_NOT_FOUND);
     }
-    let rest = &text[5..];
-    // file:///C:/a and file:C:/a; after two slashes alone is a server.
-    let slashes = rest.iter().take_while(|&&c| c == 0x2F || c == 0x5C).count();
-    let mut rest = if slashes == 2 && rest.get(3) != Some(&0x3A) { rest } else { &rest[slashes..] };
+    if !text.contains(&COLON) && !text.starts_with(&[BACKSLASH; 2]) {
+        return Err(INET_E_UNKNOWN_PROTOCOL);
+    }
+    // Windows reads a path as a URL, too. A file that really has such a name is
+    // found all the same.
+    read_file(text, INET_E_RESOURCE_NOT_FOUND).or_else(|e| {
+        let more = e == INET_E_RESOURCE_NOT_FOUND && text.contains(&b'%'.into());
+        if more { read_file(&unescaped(text)?, e) } else { Err(e) }
+    })
+}
+
+/// The path that a URL has, where `%20` is a space.
+fn unescaped(mut rest: &[u16]) -> Result<Vector<u16>, u32> {
     let digit = |c: u16| char::from_u32(c.into()).and_then(|c| c.to_digit(16));
     let mut out = Vector::new_in(HEAP);
     while let Some((&c, after)) = rest.split_first() {

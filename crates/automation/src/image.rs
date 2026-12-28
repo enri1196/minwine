@@ -86,17 +86,17 @@ pub fn choose(file: &[u8], width: u32, height: u32, depth: u32) -> Option<Entry<
 
 /// What is before the rows of an icon file of one image: the directory, the
 /// image's `BITMAPINFOHEADER`, whose height counts the mask too. `bytes` is
-/// the length of the colours and rows; a cursor has a hot spot.
-pub fn icon_head(size: [u32; 2], depth: u16, hot: Option<[u16; 2]>, bytes: u32) -> [u8; 62] {
+/// the length of the colours and rows. The directory says nothing of planes and
+/// bits (native run D25).
+pub fn icon_head(size: [u32; 2], depth: u16, bytes: u32) -> [u8; 62] {
     let [w, h] = size;
     let side = |n: u32| u16::from(u8::try_from(n).unwrap_or(0));
-    let (kind, [x, y]) = hot.map_or((1, [1, depth]), |hot| (2, hot));
     let halves = |n: u32| [n as u16, (n >> 16) as u16];
     let ([l0, l1], [w0, w1], [h0, h1]) = (halves(bytes + 40), halves(w), halves(2 * h));
     #[rustfmt::skip]
     let words = [
-        0, kind, 1,
-        side(w) | side(h) << 8, 0, x, y, l0, l1, 22, 0,
+        0, 1, 1,
+        side(w) | side(h) << 8, 0, 0, 0, l0, l1, 22, 0,
         40, 0, w0, w1, h0, h1, 1, depth, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     let mut out = [0; 62];
@@ -470,16 +470,13 @@ mod tests {
 
     #[test]
     fn a_written_icon_is_read_again() {
-        for (hot, k) in [(None, Kind::Icon), (Some([3, 5]), Kind::Cursor)] {
-            let mut f = icon_head([32, 256], 24, hot, 7).to_vec();
-            f.extend([7; 7]);
-            assert_eq!(kind(&f), Some(k));
-            let e = choose(&f, 32, 32, 32).unwrap();
-            assert_eq!((e.width, e.height, e.depth, e.image.len()), (32, 256, 24, 47));
-            assert_eq!(e.hot, hot.unwrap_or([1, 24]));
-            assert_eq!(e.image[..16], [40, 0, 0, 0, 32, 0, 0, 0, 0, 2, 0, 0, 1, 0, 24, 0]);
-            assert_eq!(e.image[16..40], [0; 24]);
-        }
+        let mut f = icon_head([32, 256], 24, 7).to_vec();
+        f.extend([7; 7]);
+        assert_eq!(kind(&f), Some(Kind::Icon));
+        let e = choose(&f, 32, 32, 32).unwrap();
+        assert_eq!((e.width, e.height, e.depth, e.hot, e.image.len()), (32, 256, 24, [0; 2], 47));
+        assert_eq!(e.image[..16], [40, 0, 0, 0, 32, 0, 0, 0, 0, 2, 0, 0, 1, 0, 24, 0]);
+        assert_eq!(e.image[16..40], [0; 24]);
     }
 
     #[test]

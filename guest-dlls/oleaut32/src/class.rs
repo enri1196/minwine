@@ -3,7 +3,7 @@
 
 use com::guid::{self, CLSID_STDFONT, CLSID_STDPICTURE};
 use com::hr;
-use guest_common::com::{Com, Guid, IClassFactory, IUnknown};
+use guest_common::com::{Com, Guid, IClassFactory, IDispatch, IFont, IUnknown, Identified};
 use guest_common::object::{OK, code, create};
 use guest_common::ptr::GuestPtr;
 use guest_common::{class, implement};
@@ -44,6 +44,14 @@ implement! {
     }
 }
 
+/// Whether oleaut32 of Windows has a proxy factory at `clsid`: Automation's own ids
+/// (`PSDispatch` to `PSTypeComp`), and those of the interfaces they serve.
+fn is_proxies(clsid: &Guid) -> bool {
+    // They are IDispatch's but for the first number: 00020420 to 00020425.
+    let own = matches!(clsid, [0x20..=0x25, 4, 2, 0, rest @ ..] if *rest == IDispatch::IID[4..]);
+    own || [IDispatch::IID, IFont::IID].contains(clsid)
+}
+
 /// `HRESULT DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)`
 pub extern "system" fn DllGetClassObject(
     clsid: GuestPtr<Guid>,
@@ -58,6 +66,9 @@ pub extern "system" fn DllGetClassObject(
         let make: fn() -> _ = match clsid.read() {
             CLSID_STDFONT => font::blank,
             CLSID_STDPICTURE => picture::blank,
+            // As Windows' answer to who asks one for `IClassFactory` (native run D25).
+            // Proxies are combase's here.
+            id if is_proxies(&id) => return Err(hr::E_NOINTERFACE),
             _ => return Err(hr::CLASS_E_CLASSNOTAVAILABLE),
         };
         hand_out(&create(Factory(make))?.into_com::<IClassFactory>().into_base(), iid, out)

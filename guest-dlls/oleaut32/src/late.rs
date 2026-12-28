@@ -137,9 +137,11 @@ pub mod user32 {
         fn GetWindowLongPtrW(window: Hwnd, i: i32) -> Ptr;
         fn GetWindowLongW(window: Hwnd, i: i32) -> Ptr;
         fn GetWindowRect(window: Hwnd, out: GuestPtr<Rect>) -> u32;
+        fn IsChild(window: Hwnd, child: Hwnd) -> u32;
         fn IsDialogMessageW(window: Hwnd, m: GuestPtr<Msg>) -> u32;
         fn IsWindow(window: Hwnd) -> u32;
         fn IsWindowEnabled(window: Hwnd) -> u32;
+        fn IsWindowVisible(window: Hwnd) -> u32;
         fn MapDialogRect(window: Hwnd, rect: GuestPtr<Rect>) -> u32;
         fn PostMessageW(window: Hwnd, message: u32, w: WParam, l: LParam) -> u32;
         fn PostQuitMessage(code: i32) -> ();
@@ -181,7 +183,6 @@ pub mod gdi32 {
         fn DeleteEnhMetaFile(h: HEnhMetafile) -> u32;
         fn DeleteMetaFile(h: HMetafile) -> u32;
         fn DeleteObject(h: HGdiObj) -> u32;
-        fn DPtoLP(dc: HDc, points: GuestPtr<Point>, n: i32) -> u32;
         fn GetDIBits(
             dc: HDc, bitmap: HBitmap, first: u32, rows: u32, out: GuestPtr<u8>, info: GuestPtr<BitmapInfoHeader>,
             colours: u32,

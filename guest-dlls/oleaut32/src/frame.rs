@@ -4,7 +4,7 @@
 //! The pages are the program's classes (`IPropertyPage`). The frame is a dialog
 //! box of its own that looks and works as a property sheet, with a tab for each
 //! page, and runs until a button or the program closes it. What it calls and when
-//! is native run D24's.
+//! is that of native runs D24 and D25.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -64,10 +64,12 @@ const SWP_NOACTIVATE: u32 = 0x10;
 
 // ------------------------------------------------------------ the pages' site
 
-/// What the pages of a frame share.
+/// The site of one page.
 struct Site {
     lcid: u32,
     frame: Weak<Frame>,
+    /// Which one of the frame's pages it is.
+    page: usize,
 }
 
 class! { Site in ProcessHeap { IPropertyPageSite } }
@@ -75,10 +77,13 @@ class! { Site in ProcessHeap { IPropertyPageSite } }
 implement! {
     IPropertyPageSite for Site {
         /// Any number is taken, and `PROPPAGESTATUS_VALIDATE` applies nothing (native
-        /// run D24).
-        fn on_status_change(s, flags: u32) {
+        /// run D24). The page is not asked; what is not `PROPPAGESTATUS_CLEAN` is a
+        /// change (native run D25).
+        fn on_status_change(s: Uncounted, flags: u32) {
+            const PROPPAGESTATUS_CLEAN: u32 = 4;
+            let s = s.shared();
             if let Some(frame) = s.frame.get() {
-                frame.look();
+                frame.set_changed(s.page, flags & PROPPAGESTATUS_CLEAN == 0);
             }
             OK
         }
@@ -102,40 +107,44 @@ implement! {
 
 // ------------------------------------------------------------ a page
 
-/// How far a page's window is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
-    None,
-    /// The page's `Activate` made it.
-    Made,
+/// What a page says of itself.
+struct About {
+    title: Vector<u16>,
+    size: Size,
+    has_help: bool,
 }
 
 struct Page {
     page: Com<IPropertyPage>,
+    site: Shared<Site>,
     class: Guid,
-    title: Vector<u16>,
-    size: Size,
-    stage: SpinLock<Stage>,
+    about: About,
+    /// Its `Activate` made its window.
+    made: AtomicBool,
+    /// It has something to apply.
+    changed: AtomicBool,
     /// The frame's window that the page's own is in.
     holder: SpinLock<Hwnd>,
 }
 
 impl Page {
     /// The page of `class`, which knows its site.
-    fn open(class: Guid, site: &Shared<Site>) -> Result<Page, u32> {
+    fn open(class: Guid, site: Site) -> Result<Page, u32> {
         const CLSCTX_INPROC_SERVER: u32 = 1;
         let (mut id, mut iid) = (class, IPropertyPage::IID);
         let page: Com<IPropertyPage> = received(|out: GuestPtr<GuestPtr<IPropertyPage>>| {
             let (id, iid) = (GuestPtr::of(&mut id), GuestPtr::of(&mut iid));
             k::CoCreateInstance(id, GuestPtr::null(), CLSCTX_INPROC_SERVER, iid, out.cast())
         })?;
+        let site = create(site)?;
         check(page.ptr().set_page_site(site.as_ptr()))?;
-        let (title, size) = Page::learn(page.ptr())?;
-        Ok(Page { page, class, title, size, stage: SpinLock::new(Stage::None), holder: SpinLock::new(Hwnd::NULL) })
+        let about = Page::learn(page.ptr())?;
+        let (made, changed) = (AtomicBool::new(false), AtomicBool::new(false));
+        Ok(Page { page, site, class, about, made, changed, holder: SpinLock::new(Hwnd::NULL) })
     }
 
-    /// What it says of itself. Its texts are the caller's to free.
-    fn learn(page: GuestPtr<IPropertyPage>) -> Result<(Vector<u16>, Size), u32> {
+    /// Its texts are the caller's to free.
+    fn learn(page: GuestPtr<IPropertyPage>) -> Result<About, u32> {
         let mut i = PropPageInfo { cb: size_of::<PropPageInfo>() as u32, ..PropPageInfo::default() };
         check(page.get_page_info(GuestPtr::of(&mut i)))?;
         let _texts = [i.title, i.doc_string, i.help_file].map(|p| CoTaskBlock::from_raw(wide(p)));
@@ -143,24 +152,31 @@ impl Page {
             0 => Vector::new_in(HEAP),
             p => read_text(GuestPtr::new(wide(p)))?,
         };
-        Ok((title, Size { cx: i.size.cx.clamp(0, LARGEST), cy: i.size.cy.clamp(0, LARGEST) }))
+        let size = Size { cx: i.size.cx.clamp(0, LARGEST), cy: i.size.cy.clamp(0, LARGEST) };
+        Ok(About { title, size, has_help: i.help_file != 0 })
     }
 
     fn is_made(&self) -> bool {
-        self.stage.with(|s| *s) == Stage::Made
+        self.made.load(Ordering::Relaxed)
     }
 
     fn holder(&self) -> Hwnd {
         self.holder.with(|h| *h)
     }
 
-    fn is_dirty(&self) -> bool {
-        self.is_made() && self.page.ptr().is_page_dirty() == 0
+    /// Apply its changes; whether it could. It is not asked whether it has any
+    /// (native run D25).
+    fn apply(&self) -> bool {
+        let done = check(self.page.ptr().apply()).is_ok();
+        if done {
+            self.changed.store(false, Ordering::Relaxed);
+        }
+        done
     }
 
     /// The page's window goes, which is in the frame's.
     fn close(&self) {
-        if self.stage.with(|s| core::mem::replace(s, Stage::None)) == Stage::Made {
+        if self.made.swap(false, Ordering::Relaxed) {
             self.page.ptr().deactivate();
         }
     }
@@ -258,7 +274,8 @@ impl Frame {
 
     /// Show page `i`: whether it is seen. The one before is applied first, and is
     /// seen still when it cannot be or the other one cannot be shown (native run
-    /// D24). It keeps its window until the frame is closed.
+    /// D24). It keeps its window until the frame is closed, and is told only once
+    /// that it is seen (native run D25).
     fn turn_to(&self, i: usize) -> bool {
         let Some(_turn) = Turn::start(self) else { return false };
         let before = self.shown();
@@ -266,7 +283,9 @@ impl Frame {
         if before.is_some_and(|b| core::ptr::eq(b, p)) {
             return true;
         }
-        if before.is_some_and(|b| check(b.page.ptr().apply()).is_err()) || !self.make(p) {
+        let is_new = !p.is_made();
+        if before.is_some_and(|b| !b.apply()) || !self.make(p) {
+            self.look();
             return false;
         }
         if let Some(b) = before {
@@ -277,7 +296,9 @@ impl Frame {
         const HWND_TOP: Hwnd = Hwnd::NULL;
         user32::SetWindowPos(p.holder(), HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
         user32::ShowWindow(p.holder(), SW_SHOW as i32);
-        p.page.ptr().show(SW_SHOW);
+        if is_new {
+            p.page.ptr().show(SW_SHOW);
+        }
         self.look();
         true
     }
@@ -298,25 +319,50 @@ impl Frame {
         if check(p.page.ptr().activate(p.holder(), GuestPtr::of(&mut place), 1)).is_err() {
             return false;
         }
-        p.stage.with(|s| *s = Stage::Made);
+        p.made.store(true, Ordering::Relaxed);
         true
     }
 
     /// "Apply" can be pressed while a page has changes.
     fn look(&self) {
-        let dirty = self.pages.iter().any(Page::is_dirty);
-        user32::EnableWindow(control(self.window(), APPLY), dirty.into());
+        let any = self.pages.iter().any(|p| p.changed.load(Ordering::Relaxed));
+        user32::EnableWindow(control(self.window(), APPLY), any.into());
     }
 
-    /// Apply what was changed; `false` when a page cannot, which is shown. Windows
-    /// calls the page twice (native run D24), of which the second has nothing to do.
-    fn apply(&self) -> bool {
-        let failed = self.pages.iter().position(|p| p.is_dirty() && check(p.page.ptr().apply()).is_err());
-        if let Some(i) = failed {
-            self.turn_to(i);
+    fn set_changed(&self, page: usize, changed: bool) {
+        if let Some(p) = self.pages.get(page) {
+            p.changed.store(changed, Ordering::Relaxed);
+            self.look();
         }
+    }
+
+    /// Apply all pages; `false` when one cannot, which is shown. As a property sheet
+    /// does it the page that is seen is applied first, as if it were left, and then
+    /// each one that was ever seen, changed or not (native run D25).
+    fn apply(&self) -> bool {
+        let done = self.shown().is_none_or(Page::apply) && {
+            let failed = self.pages.iter().position(|p| p.is_made() && !p.apply());
+            if let Some(i) = failed {
+                self.turn_to(i);
+            }
+            failed.is_none()
+        };
         self.look();
-        failed.is_none()
+        done
+    }
+
+    /// The pages' windows go, the one that is seen first (native run D25).
+    fn close(&self) {
+        self.shown().into_iter().chain(&self.pages).for_each(Page::close);
+    }
+
+    /// Whether the page that is seen gets message `m`: a key that goes to one of its
+    /// windows. Alt and a letter is the frame's (native run D25).
+    fn is_for_page(&self, m: &Msg) -> bool {
+        const WM_SYSCHAR: u32 = 0x106;
+        (WM_KEYFIRST..=WM_KEYLAST).contains(&m.message)
+            && m.message != WM_SYSCHAR
+            && self.shown().is_some_and(|p| user32::IsChild(p.holder(), Hwnd::new(m.hwnd)).is_some_and(|is| is != 0))
     }
 
     fn finish(&self) {
@@ -360,21 +406,22 @@ impl Frame {
         true
     }
 
-    /// The tabs, and the place and the size of everything (native run D24): the
-    /// frame is where the client area of `owner` begins.
+    /// The tabs, and the place and the size of everything (native runs D24 and
+    /// D25): the frame is where the client area of `owner` begins, or a little inside
+    /// a window that is seen.
     fn arrange(&self, owner: Hwnd) {
         let window = self.window();
         let tabs = control(window, TABS);
         for (i, p) in self.pages.iter().enumerate() {
             const TCIF_TEXT: u32 = 1;
-            let Ok(title) = with_nul(&p.title) else { continue };
+            let Ok(title) = with_nul(&p.about.title) else { continue };
             let mut t = TcItemW { mask: TCIF_TEXT, text: narrow(start_of(&title).addr()), ..TcItemW::default() };
             send(tabs, TCM_INSERTITEMW, index(i), LParam::at(GuestPtr::of(&mut t)));
         }
         // The largest page, in whole dialog units.
         const LEAST: (i32, i32) = (212, 114);
         let (base_x, base_y) = units(window, 4, 8);
-        let largest = |f: fn(&Size) -> i32| self.pages.iter().map(|p| f(&p.size)).max().unwrap_or(0);
+        let largest = |f: fn(&Size) -> i32| self.pages.iter().map(|p| f(&p.about.size)).max().unwrap_or(0);
         let whole = |pixels: i32, units: i32, base: i32| (pixels * units + base / 2) / base.max(1);
         let (cx, cy) = units(
             window,
@@ -393,10 +440,14 @@ impl Frame {
         let (tabs_x, tabs_y) = (r.right - r.left, r.bottom - r.top);
         user32::SetWindowPos(tabs, Hwnd::NULL, gap_x, gap_y, tabs_x, tabs_y, STILL);
         let (width, y) = (tabs_x + 2 * gap_x, gap_y + tabs_y + base_y - gap_y);
-        // "Help" is past the edge.
+        // "Help" is past the edge, and not to be seen, when no page has any.
+        let has_help = self.pages.iter().any(|p| p.about.has_help);
         for (x, id) in (0..).zip([OK_BUTTON, CANCEL, APPLY, HELP]) {
-            let x = width - (3 - x) * (button_x + gap_x);
+            let x = width - (3 + i32::from(has_help) - x) * (button_x + gap_x);
             user32::SetWindowPos(control(window, id), Hwnd::NULL, x, y, button_x, button_y, STILL);
+        }
+        if has_help {
+            user32::ShowWindow(control(window, HELP), SW_SHOW as i32);
         }
         let (mut outer, mut inner) = (Rect::default(), Rect::default());
         user32::GetWindowRect(window, GuestPtr::of(&mut outer));
@@ -406,7 +457,13 @@ impl Frame {
         user32::SetWindowPos(window, Hwnd::NULL, 0, 0, size.0, size.1, STILL | SWP_NOMOVE);
         if !owner.is_null() {
             let mut at = Point::default();
-            user32::ClientToScreen(owner, GuestPtr::of(&mut at));
+            if user32::IsWindowVisible(owner).is_some_and(|seen| seen != 0) {
+                const INSIDE: i32 = 16;
+                user32::GetWindowRect(owner, GuestPtr::of(&mut outer));
+                at = Point { x: outer.left.wrapping_add(INSIDE), y: outer.top.wrapping_add(INSIDE) };
+            } else {
+                user32::ClientToScreen(owner, GuestPtr::of(&mut at));
+            }
             user32::SetWindowPos(window, Hwnd::NULL, at.x, at.y, 0, 0, STILL | SWP_NOSIZE);
         }
         send(window, DM_REPOSITION, WParam::ZERO, LParam::ZERO);
@@ -426,10 +483,8 @@ impl Frame {
                 Some(-1) | None => return,
                 Some(_) => {}
             }
-            // The page has the first look at a key.
-            if (WM_KEYFIRST..=WM_KEYLAST).contains(&m.message)
-                && self.shown().is_some_and(|p| p.page.ptr().translate_accelerator(at) == 0)
-            {
+            // The page has the first look at a key of its own.
+            if self.is_for_page(&m) && self.shown().is_some_and(|p| p.page.ptr().translate_accelerator(at) == 0) {
                 continue;
             }
             if user32::IsDialogMessageW(window, at).is_none_or(|done| done == 0) {
@@ -440,21 +495,20 @@ impl Frame {
     }
 }
 
-/// `DWLP_USER`: the frame's window has a pointer to the site there, which is as
+/// `DWLP_USER`: the frame's window has a pointer to the frame there, which is as
 /// long as the window.
-const SITE: i32 = 2 * size_of::<Ptr>() as i32;
+const FRAME: i32 = 2 * size_of::<Ptr>() as i32;
 
 /// The dialog box's procedure.
 extern "system" fn frame_proc(window: Hwnd, message: u32, w: WParam, l: LParam) -> LResult {
     if message == WM_INITDIALOG {
-        if user32::SetWindowLongPtrW(window, SITE, narrow(l.wide())).is_none() {
-            user32::SetWindowLongW(window, SITE, narrow(l.wide()));
+        if user32::SetWindowLongPtrW(window, FRAME, narrow(l.wide())).is_none() {
+            user32::SetWindowLongW(window, FRAME, narrow(l.wide()));
         }
         return LResult::TRUE;
     }
-    let long = user32::GetWindowLongPtrW(window, SITE).or_else(|| user32::GetWindowLongW(window, SITE));
-    let site = GuestPtr::<IPropertyPageSite>::new(long.map_or(0, wide));
-    let frame = Shared::<Site>::of_ptr(site).and_then(|s| s.frame.get());
+    let long = user32::GetWindowLongPtrW(window, FRAME).or_else(|| user32::GetWindowLongW(window, FRAME));
+    let frame = Shared::<Frame>::of_ptr(GuestPtr::<IUnknown>::new(long.map_or(0, wide)));
     frame.is_some_and(|f| f.message(message, w, l)).into()
 }
 
@@ -499,7 +553,7 @@ fn template(title: &[u16], owned: bool) -> Result<Vector<u16>, u32> {
         (button | WS_GROUP | BS_DEFPUSHBUTTON, OK_BUTTON, BUTTON_CLASS, "OK"),
         (button, CANCEL, BUTTON_CLASS, "Cancel"),
         (button | WS_DISABLED, APPLY, BUTTON_CLASS, "&Apply"),
-        // It is never seen (native run D24).
+        // It is seen when a page has help (native runs D24 and D25).
         (WS_CHILD | WS_TABSTOP | WS_GROUP, HELP, BUTTON_CLASS, "Help"),
         (button | WS_GROUP | WS_CLIPSIBLINGS | TCS_MULTILINE, TABS, &tabs, ""),
     ];
@@ -573,11 +627,11 @@ fn frame(p: &OcpfiParams) -> Answer {
             t
         }
     };
-    let site = create(Site { lcid: p.lcid, frame: Weak::new() })?;
     let mut pages: Vector<Page> = Vector::new_in(HEAP);
     for i in 0..p.page_count as usize {
         // One that is not there, or does not work, is left out.
-        if let Ok(page) = Page::open(classes.add(i).read(), &site) {
+        let site = Site { lcid: p.lcid, frame: Weak::new(), page: pages.len() };
+        if let Ok(page) = Page::open(classes.add(i).read(), site) {
             push(&mut pages, page)?;
         }
     }
@@ -596,9 +650,9 @@ fn frame(p: &OcpfiParams) -> Answer {
         turning: AtomicBool::new(false),
         done: AtomicBool::new(false),
     })?;
-    site.frame.set(&frame);
-    let r = dialog(p, &title, &site, &frame, objects);
-    site.frame.clear();
+    frame.pages.iter().for_each(|p| p.site.frame.set(&frame));
+    let r = dialog(p, &title, &frame, objects);
+    frame.pages.iter().for_each(|p| p.site.frame.clear());
     r
 }
 
@@ -630,7 +684,7 @@ impl Drop for Waiting {
     }
 }
 
-fn dialog(p: &OcpfiParams, title: &[u16], site: &Shared<Site>, frame: &Shared<Frame>, objects: Objects) -> Answer {
+fn dialog(p: &OcpfiParams, title: &[u16], frame: &Shared<Frame>, objects: Objects) -> Answer {
     const ICC_TAB_CLASSES: u32 = 8;
     const GA_ROOT: u32 = 2;
     let mut classes = InitCommonControlsEx { size: size_of::<InitCommonControlsEx>() as u32, icc: ICC_TAB_CLASSES };
@@ -639,8 +693,8 @@ fn dialog(p: &OcpfiParams, title: &[u16], site: &Shared<Site>, frame: &Shared<Fr
         Hwnd::NULL => Hwnd::NULL,
         h => user32::GetAncestor(h, GA_ROOT).unwrap_or(Hwnd::NULL),
     };
-    let site = LParam::at(site.as_ptr::<IPropertyPageSite>());
-    let window = new_dialog(&template(title, !owner.is_null())?, owner, frame_proc, site).ok_or(hr::E_UNEXPECTED)?;
+    let with = LParam::at(frame.as_ptr::<IUnknown>());
+    let window = new_dialog(&template(title, !owner.is_null())?, owner, frame_proc, with).ok_or(hr::E_UNEXPECTED)?;
     // The owner takes input again before the window goes, so that it is the next
     // active one.
     let _dialog = Dialog(window);
@@ -658,7 +712,7 @@ fn dialog(p: &OcpfiParams, title: &[u16], site: &Shared<Site>, frame: &Shared<Fr
         frame.run();
     }
     // The pages' windows go before the one that they are in.
-    frame.pages.iter().for_each(Page::close);
+    frame.close();
     OK
 }
 

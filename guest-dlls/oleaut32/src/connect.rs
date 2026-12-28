@@ -6,8 +6,8 @@
 
 use com::hr;
 use guest_common::com::{
-    Com, Guid, IConnectionPoint, IConnectionPointContainer, IDispatch, IEnumConnectionPoints, IEnumConnections,
-    IFontEventsDisp, IPropertyNotifySink, IUnknown, Identified,
+    Com, Guid, IConnectionPoint, IConnectionPointContainer, IDispatch, IEnumConnections, IFontEventsDisp,
+    IPropertyNotifySink, IUnknown, Identified,
 };
 use guest_common::object::{Answer, Item, OK, Shared, Weak, check, create};
 use guest_common::ptr::GuestPtr;
@@ -218,8 +218,12 @@ macro_rules! container {
         guest_common::implement! {
             /// Its `IConnectionPointContainer`.
             IConnectionPointContainer for $class {
-                fn enum_connection_points(s, out: GuestPtr<GuestPtr<guest_common::com::IEnumConnectionPoints>>) {
-                    $crate::connect::enumerate_points(&s.points, out)
+                fn enum_connection_points(
+                    s: Uncounted, out: GuestPtr<GuestPtr<guest_common::com::IEnumConnectionPoints>>,
+                ) {
+                    // Windows has no list of a font's (native run D25).
+                    $crate::base::cleared(out)?;
+                    Err(com::hr::E_NOTIMPL)
                 }
                 fn find_connection_point(
                     s, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<guest_common::com::IConnectionPoint>>,
@@ -232,15 +236,6 @@ macro_rules! container {
 }
 pub(crate) use container;
 
-/// `EnumConnectionPoints`.
-pub fn enumerate_points(points: &[Shared<Listeners>], out: GuestPtr<GuestPtr<IEnumConnectionPoints>>) -> Answer {
-    cleared(out)?;
-    let mut v = Vector::new_in(HEAP);
-    points.iter().try_for_each(|l| push(&mut v, OnePoint(point(l)?)))?;
-    enumerate(v)?.give(out);
-    OK
-}
-
 /// `FindConnectionPoint`.
 pub fn find_point(
     points: &[Shared<Listeners>],
@@ -249,12 +244,9 @@ pub fn find_point(
 ) -> Answer {
     cleared(out)?;
     let iid = there(iid)?.read();
-    point(points.iter().find(|l| l.kind.iid() == iid).ok_or(CONNECT_E_NOCONNECTION)?)?.give(out);
+    let listeners = points.iter().find(|l| l.kind.iid() == iid).ok_or(CONNECT_E_NOCONNECTION)?;
+    create(Point(listeners.clone()))?.into_com::<IConnectionPoint>().give(out);
     OK
-}
-
-fn point(l: &Shared<Listeners>) -> Result<Com<IConnectionPoint>, u32> {
-    Ok(create(Point(l.clone()))?.into_com())
 }
 
 /// A connection point as a program has it.
@@ -290,18 +282,6 @@ implement! {
             enumerate(s.0.connections()?)?.give(out);
             OK
         }
-    }
-}
-
-struct OnePoint(Com<IConnectionPoint>);
-impl Item for OnePoint {
-    type Enumerates = IEnumConnectionPoints;
-    type Heap = ProcessHeap;
-    fn give(&self) -> Result<GuestPtr<IConnectionPoint>, u32> {
-        Ok(self.0.clone().into_raw())
-    }
-    fn undo(point: GuestPtr<IConnectionPoint>) {
-        drop(Com::from_raw(point));
     }
 }
 

@@ -108,6 +108,12 @@ impl Freed for HBitmap {
     }
 }
 
+impl Freed for HPalette {
+    fn free(self) {
+        HGdiObj::from(self).free();
+    }
+}
+
 impl Freed for HFont {
     fn free(self) {
         HGdiObj::from(self).free();

@@ -16,7 +16,7 @@ use guest_common::object::{Answer, FALSE, OK, Shared, Weak, check, code, create}
 use guest_common::ptr::{GuestPtr, start_of, start_of_mut};
 use guest_common::sync::SpinLock;
 use guest_common::{class, implement};
-use nt_types::abi::{FontDesc, LogFontW, Point, TextMetricW};
+use nt_types::abi::{FontDesc, LogFontW, TextMetricW};
 use nt_types::wide;
 
 use crate::base::{HEAP, Vector, cleared, read_all, there, touch, with_room, write_all, zeroed};
@@ -330,12 +330,9 @@ impl Font {
         self.set(Property::Charset, |l| l.charset = charset)
     }
 
+    /// Another weight that is bold already is the usual one then (native run D25).
     fn put_bold(&self, bold: bool) -> Answer {
-        self.set(Property::Bold, |l| {
-            if is_bold(l.weight) != bold {
-                l.weight = weight_of(bold);
-            }
-        })
+        self.set(Property::Bold, |l| l.weight = weight_of(bold))
     }
 
     fn put_weight(&self, weight: i16) -> Answer {
@@ -370,17 +367,17 @@ implement! {
             there(out)?.write(s.seen().italic.into());
             OK
         }
-        fn put_italic(s, italic: u32) { s.set(Property::Italic, |l| l.italic = italic != 0) }
+        fn put_italic(s, italic: u32) { s.set(Property::Italic, |l| l.italic = low_bit(italic)) }
         fn get_underline(s: Uncounted, out: GuestPtr<u32>) {
             there(out)?.write(s.seen().underline.into());
             OK
         }
-        fn put_underline(s, underline: u32) { s.set(Property::Underline, |l| l.underline = underline != 0) }
+        fn put_underline(s, underline: u32) { s.set(Property::Underline, |l| l.underline = low_bit(underline)) }
         fn get_strikethrough(s: Uncounted, out: GuestPtr<u32>) {
             there(out)?.write(s.seen().strike.into());
             OK
         }
-        fn put_strikethrough(s, strike: u32) { s.set(Property::Strikethrough, |l| l.strike = strike != 0) }
+        fn put_strikethrough(s, strike: u32) { s.set(Property::Strikethrough, |l| l.strike = low_bit(strike)) }
         fn get_weight(s: Uncounted, out: GuestPtr<i16>) {
             there(out)?.write(s.seen().weight);
             OK
@@ -428,19 +425,9 @@ implement! {
         }
         fn add_ref_hfont(s: Uncounted, font: HFont) { cache::lock(font) }
         fn release_hfont(s: Uncounted, font: HFont) { cache::unlock(font) }
-        fn set_hdc(s: Uncounted, dc: HDc) {
-            // That nothing changes is inferred.
-            if dc.is_null() {
-                return OK;
-            }
-            // The logical units of an inch of the context.
-            let mut inch = [Point { x: 0, y: 0 }, Point { x: 0, y: dots(dc).ok_or(hr::E_INVALIDARG)? }];
-            if gdi32::DPtoLP(dc, start_of_mut(&mut inch), 2).is_none_or(|done| done == 0) {
-                return Err(hr::E_INVALIDARG);
-            }
-            let [from, to] = inch;
-            s.scale(Ratio::of_dpi(i32::try_from(from.y.abs_diff(to.y)).unwrap_or(i32::MAX).max(1)))
-        }
+        /// It changes nothing, whatever it gets and whatever Learn says (native run
+        /// D25).
+        fn set_hdc(s: Uncounted, _dc: HDc) { OK }
     }
 }
 
@@ -474,6 +461,12 @@ const fn property(name: &'static str, id: Property, t: u16) -> Member<Property> 
 
 const fn bool_of(b: bool) -> Val {
     Val::Bool(if b { -1 } else { 0 })
+}
+
+/// The flag of a `BOOL` that is neither 0 nor 1: the lowest bit says it, but for
+/// `put_Bold` (native run D25).
+const fn low_bit(b: u32) -> bool {
+    b & 1 != 0
 }
 
 /// The flag that `v`, a `VT_BOOL`, has.
@@ -563,8 +556,9 @@ implement! {
                 let mut head = [0; saved::HEAD];
                 read_all(stream, &mut head)?;
                 let (f, n) = Saved::read(head).ok_or(hr::E_FAIL)?;
-                let mut name = [0; u8::MAX as usize];
-                let name = &mut name[..n.into()];
+                let mut name = [0; Face::ROOM - 1];
+                // Not cut off (native run D25).
+                let name = name.get_mut(..n.into()).ok_or(hr::E_FAIL)?;
                 read_all(stream, name)?;
                 let look = Look {
                     face: Face::cut(to_units(name)?.into_iter()),
@@ -756,13 +750,14 @@ mod cache {
         if change(handle, |c| c.locks += 1).is_some() { OK } else { FALSE }
     }
 
-    /// `ReleaseHfont`: `S_FALSE` for one that nobody holds.
+    /// `ReleaseHfont`: `S_FALSE` for one that nobody holds and no font has (native
+    /// run D25). A font's own hold stays.
     pub fn unlock(handle: HFont) -> Answer {
         if handle.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         let held = change(handle, |c| {
-            let held = c.locks != 0;
+            let held = c.locks != 0 || c.users != 0;
             c.locks = c.locks.saturating_sub(1);
             held
         });
