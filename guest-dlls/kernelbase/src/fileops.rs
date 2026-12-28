@@ -42,8 +42,8 @@ pub(crate) fn attributes<T: Char>(name: GuestPtr<T>) -> R<u32> {
 }
 
 /// The attributes of the file `name`, or of the DOS device: `NUL`, `CON` and `COM1` are
-/// there, whether they can be opened or not (runs A28 and C35; that theirs are
-/// `FILE_ATTRIBUTE_ARCHIVE` is inferred).
+/// there, whether they can be opened or not (runs A28 and C35), and theirs are
+/// `FILE_ATTRIBUTE_ARCHIVE` (run B31).
 fn attributes_or_device<T: Char>(name: GuestPtr<T>) -> R<u32> {
     let name = Text::optional(name)?;
     attributes(ptr_of(&name)).or_else(|e| {

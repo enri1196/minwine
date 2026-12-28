@@ -18,6 +18,7 @@
 //   check K-link      a link whose parent is not there yet
 //   check K-user      another user's hive that is loaded before the user's own key is opened
 //   check K-ask       sizes and copies that the second run left open
+//   check K-tree      which copies of trees Windows refuses
 // minwine's own:
 //   check K-override  a predefined key that is replaced while it is used
 //   check K-count     a list of values that is said to be longer than memory
@@ -912,6 +913,75 @@ static void k_ask(void) {
     SAY("K-ask: GetComputerNameExW(size nowhere)", GetComputerNameExW(0, w, (DWORD *)nowhere));
 }
 
+// Where RegCopyTreeW refuses a copy that is of no key to one below it: the class, the
+// depth and the name of both keys, and whether one is the parent of the other.
+static void k_tree(void) {
+    static const struct {
+        const char *what;
+        const WCHAR *from, *from_class, *to, *to_class;
+    } trees[] = {
+        {"to the parent, no class", L"p\\c", NULL, L"p", NULL},
+        {"to the parent of class", L"p\\c", NULL, L"p", L"class"},
+        {"of class to the parent", L"p\\c", L"class", L"p", NULL},
+        {"to the grandparent", L"p\\q\\c", NULL, L"p", NULL},
+        {"to a sister", L"p\\c", NULL, L"p\\d", NULL},
+        {"to a sister of class", L"p\\c", NULL, L"p\\d", L"class"},
+        {"to a cousin", L"p\\c", NULL, L"q\\d", NULL},
+        {"to a key with a long name", L"p\\c", NULL, L"q\\a-name-of-thirty-letters-or-so", NULL},
+        {"of a key with a long name", L"p\\a-name-of-thirty-letters-or-so", NULL, L"q", NULL},
+        {"to a name that begins alike", L"p", NULL, L"pq", NULL},
+        {"to a shorter name", L"pq", NULL, L"p", NULL},
+    };
+    fresh_with(0);
+    for (int i = 0; i < (int)(sizeof trees / sizeof *trees); i++)
+        for (int full = 0; full < 2; full++) {
+            HKEY a, b, k;
+            char what[120];
+            DWORD keys = 0, values = 0;
+            RegDeleteTreeW(key, NULL);
+            RegCreateKeyExW(key, trees[i].from, 0, (WCHAR *)trees[i].from_class, 0, KEY_ALL_ACCESS, NULL, &a, NULL);
+            RegCreateKeyExW(key, trees[i].to, 0, (WCHAR *)trees[i].to_class, 0, KEY_ALL_ACCESS, NULL, &b, NULL);
+            RegSetValueExW(a, L"v", 0, REG_SZ, (BYTE *)L"text", 10);
+            if (full)
+                RegCreateKeyExW(a, L"below", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+            sprintf(what, "K-tree: %s%s", trees[i].what, full ? ", with a key" : "");
+            SAY_KEY(what, RegCopyTreeW(a, NULL, b));
+            RegQueryInfoKeyW(b, NULL, NULL, NULL, &keys, NULL, NULL, &values, NULL, NULL, NULL, NULL);
+            printf("K-tree: there are then %lu keys and %lu values\n", keys, values);
+            RegCloseKey(a), RegCloseKey(b);
+        }
+    // The same with the key of the test, its class and its handle.
+    for (int again = 0; again < 2; again++) {
+        HKEY a, b;
+        RegDeleteTreeW(key, NULL);
+        RegSetKeyValueW(key, L"s", L"v", REG_SZ, L"text", 10);
+        RegOpenKeyExW(key, L"s", 0, KEY_ALL_ACCESS, &a);
+        RegOpenKeyExW(HKEY_CURRENT_USER, PATH, 0, KEY_ALL_ACCESS, &b);
+        SAY_KEY("K-tree: a key to the test's", RegCopyTreeW(a, NULL, again ? b : key));
+        RegCreateKeyExW(HKEY_CURRENT_USER, PATH L"-other", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &b, NULL);
+        SAY_KEY("K-tree: a key to one beside the test's", RegCopyTreeW(a, NULL, b));
+        SAY_KEY("K-tree: the test's to one beside it", RegCopyTreeW(key, NULL, b));
+        RegDeleteTreeW(HKEY_CURRENT_USER, PATH L"-other");
+        RegCloseKey(a), RegCloseKey(b);
+    }
+    gone();
+    // Neither the name nor the class fits.
+    WCHAR name[40], class[40];
+    fresh_with(0);
+    HKEY k;
+    RegCreateKeyExW(key, L"a-name", 0, (WCHAR *)L"a-class", 0, KEY_ALL_ACCESS, NULL, &k, NULL), RegCloseKey(k);
+    for (int rooms = 0; rooms < 9; rooms++) {
+        DWORD n = rooms, c = 3;
+        LSTATUS r = RegEnumKeyExW(key, 0, name, &n, NULL, class, &c, NULL);
+        printf("K-tree: RegEnumKeyExW, room %d and 3: %ld, sizes %lu and %lu\n", rooms, r, n, c);
+        char narrow[40], narrow_class[40];
+        n = rooms, c = 3;
+        r = RegEnumKeyExA(key, 0, narrow, &n, NULL, narrow_class, &c, NULL);
+        printf("K-tree: RegEnumKeyExA, room %d and 3: %ld, sizes %lu and %lu\n", rooms, r, n, c);
+    }
+    gone();
+}
+
 // ------------------------------------------------------------ HUSKEYs
 
 static HUSKEY volatile user_key;
@@ -984,7 +1054,7 @@ static const struct part parts[] = {
     {"K-names", k_names, ASKED},       {"K-utf8", k_utf8, ASKED},       {"K-utf8-child", k_utf8_child, INNER},
     {"K-grow", k_grow, ASKED},         {"K-self", k_self, ASKED},       {"K-answers", k_answers, ASKED},   {"K-more", k_more, ASKED},
     {"K-classes", k_classes, ASKED},   {"K-link", k_link, ASKED},       {"K-user", k_user, ASKED},
-    {"K-user-child", k_user_child, INNER}, {"K-ask", k_ask, ASKED},     {"U-close", u_close, OWN},     {"L-uskey", l_uskey, OWN},
+    {"K-user-child", k_user_child, INNER}, {"K-ask", k_ask, ASKED},     {"K-tree", k_tree, ASKED},     {"U-close", u_close, OWN},     {"L-uskey", l_uskey, OWN},
     {"K-override", k_override, OWN},   {"K-count", k_count, OWN},       {"L-registry", l_registry, OWN},
 };
 EDGES("m11_kernelbase_registry", parts)
