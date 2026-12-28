@@ -190,14 +190,14 @@ fn version_text(program: &Text, what: &str) -> Answer<Option<Text>> {
     if k::GetFileVersionInfoW(program.ptr(), 0, size, block) == 0 {
         return Ok(None);
     }
-    // The units at a place of the block's.
+    // The place of a value in the block, and its length: of a text in units, of anything else
+    // in bytes.
     let query = |sub: &Text| {
         let (mut at, mut n) = (GuestPtr::<u16>::null(), 0u32);
         let found = k::VerQueryValueW(block, sub.ptr(), GuestPtr::of(&mut at), GuestPtr::of(&mut n)) != 0;
         (found && !at.is_null() && n != 0).then_some((at, n as usize))
     };
     let translation = match query(&joined(&[Ascii("\\VarFileInfo\\Translation")])?) {
-        // Its length is in bytes.
         Some((at, 4..)) => [at.read(), at.add(1).read()],
         // US English in UTF-16.
         _ => [0x409, 0x4B0],
@@ -209,7 +209,9 @@ fn version_text(program: &Text, what: &str) -> Answer<Option<Text>> {
     });
     let sub = joined(&[Ascii("\\StringFileInfo\\"), Units(&digits), Ascii("\\"), Ascii(what)])?;
     let Some((at, n)) = query(&sub) else { return Ok(None) };
-    let text = u16::copied(GuestSlice::new(at, n))?.up_to_nul();
+    // Whether it is a text, the file says: no more units are taken than the block has.
+    let rest = (size as usize).saturating_sub(at.cast::<u8>().count_from(block)) / 2;
+    let text = u16::copied(GuestSlice::new(at, n.min(rest)))?.up_to_nul();
     Ok(Some(text).filter(|text| !text.is_empty()))
 }
 
@@ -517,9 +519,20 @@ impl Found {
             }
             // ASSOCKEY_CLASS: the first there is.
             3 => self.first(|key| reopened(key).map(Some)),
-            // ASSOCKEY_BASECLASS: that of every file.
+            // ASSOCKEY_BASECLASS: that of every file, which each Windows has. A prefix of
+            // minwine's has none until a program makes it: there the class of `BaseClass`, as
+            // Learn has it, is better than no key.
             4 if self.kind == Kind::Extension => {
-                reopened(class(self.flags, "*", &[])?.ok_or(assoc::NO_ASSOCIATION)?.get())
+                const ASSOCF_IGNOREBASECLASS: u32 = 0x200;
+                let own = self.class.as_ref().filter(|_| self.flags & ASSOCF_IGNOREBASECLASS == 0);
+                let base = match (class(self.flags, "*", &[])?, own) {
+                    (None, Some(own)) => match filled(own.get(), &[], "BaseClass")? {
+                        Some(name) => class(self.flags, "", name.units())?,
+                        None => None,
+                    },
+                    (all, _) => all,
+                };
+                reopened(base.ok_or(assoc::NO_ASSOCIATION)?.get())
             }
             4 => Err(assoc::NOT_FOUND),
             _ => Err(hr::E_INVALIDARG),
@@ -547,11 +560,11 @@ impl Found {
 
 // ------------------------------------------------------- the functions
 
-/// Give the program the answer to a query of a string, in a buffer of `*count` units. A
-/// failure leaves an empty text and the count as it is; a text that is too long is cut, or
-/// with `ASSOCF_NOTRUNCATE` left out.
-fn give_text<T: Unit>(answer: Answer<Text>, flags: u32, out: GuestPtr<T>, count: GuestPtr<u32>) -> u32 {
-    let room = count.read() as usize;
+/// Give the program the answer to a query of a string, in a buffer of `room` units, which
+/// `*count` said before there was an answer to lose. A failure leaves an empty text and the
+/// count as it is; a text that is too long is cut, or with `ASSOCF_NOTRUNCATE` left out.
+fn give_text<T: Unit>(answer: Answer<Text>, flags: u32, out: GuestPtr<T>, room: u32, count: GuestPtr<u32>) -> u32 {
+    let room = room as usize;
     let text = match answer {
         Ok(text) => text,
         Err(e) => {
@@ -606,11 +619,12 @@ widths! {
         if name.is_empty() {
             return hr::E_INVALIDARG;
         }
+        let room = count.read();
         let answer = || {
             let (name, extra) = (T::copied(name)?, copied(extra)?);
             Found::of(flags, &name)?.string(place, extra.as_ref())
         };
-        give_text(answer(), flags, out, count)
+        give_text(answer(), flags, out, room, count)
     }
 
     /// `HRESULT AssocQueryStringByKey(ASSOCF flags, ASSOCSTR str, HKEY hkAssoc,
@@ -621,12 +635,12 @@ widths! {
         let (Some(place), false, false) = (assoc::place(what), key.is_null(), count.is_null()) else {
             return hr::E_INVALIDARG;
         };
-        let extra = optional(extra);
+        let (extra, room) = (optional(extra), count.read());
         let answer = || {
             let extra = copied(extra)?;
             Found::of_key(flags, key)?.string(place, extra.as_ref())
         };
-        give_text(answer(), flags, out, count)
+        give_text(answer(), flags, out, room, count)
     }
 
     /// `HRESULT AssocQueryKey(ASSOCF flags, ASSOCKEY key, LPCTSTR pszAssoc,
@@ -788,12 +802,12 @@ implement! {
             s: Uncounted, flags: u32, what: u32, extra: GuestPtr<u16>, out: GuestPtr<u16>, count: GuestPtr<u32>,
         ) {
             let (Some(place), false) = (assoc::place(what), count.is_null()) else { return Err(hr::E_INVALIDARG) };
-            let extra = optional(extra);
+            let (extra, room) = (optional(extra), count.read());
             let answer = || {
                 let extra = copied(extra)?;
                 s.get()?.string(place, extra.as_ref())
             };
-            Ok(give_text(answer(), flags, out, count))
+            Ok(give_text(answer(), flags, out, room, count))
         }
         fn get_key(s: Uncounted, _flags: u32, what: u32, extra: GuestPtr<u16>, out: GuestPtr<HKey>) {
             out.write(HKey::NULL);

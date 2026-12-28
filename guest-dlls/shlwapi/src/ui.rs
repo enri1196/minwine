@@ -12,7 +12,7 @@ use nt_types::Ptr;
 use nt_types::abi::{DllVersionInfo, DllVersionInfo2, MenuItemInfoW, Rect};
 use shell::assoc::file_name;
 
-use crate::handle::{HIcon, HMenu, HModule, Hwnd, Win32, WindowDc};
+use crate::handle::{HIcon, HMenu, HModule, Hwnd, Win32, WindowDc, window_font};
 use crate::imports::{self as k, LocalBlock, ProcessHeap};
 use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, give_object, keeping, start_of_mut, va_list};
 use crate::text::{InPlace, NoMemory, Text, Unit, copied, optional};
@@ -464,7 +464,7 @@ fn arrange(dialog: Hwnd, asked: Asked) {
     };
     let mut caption = [0u16; 64];
     late::GetWindowTextW(item(CHECK), start_of_mut(&mut caption), caption.len() as i32);
-    let dc = WindowDc::of(dialog);
+    let dc = WindowDc::of(dialog, window_font(dialog));
     // DT_NOPREFIX.
     let (text_w, text_h) = measure(&dc, asked.text, 0x800);
     // A line's height, by the check box's own text.
@@ -562,8 +562,10 @@ widths! {
             if name.as_ref().is_some_and(|name| k::SHRegGetBoolUSValueW(key.ptr(), name.ptr(), 0, 1) == 0) {
                 return Ok(Some(default));
             }
-            let text = copied(text)?.unwrap_or(Text::new());
-            let title = copied(title)?.map_or_else(program_name, Ok)?;
+            // A NUL that another thread puts in would end a text of the dialog's template
+            // early, and the rest of it would be taken for the items.
+            let text = copied(text)?.unwrap_or(Text::new()).up_to_nul();
+            let title = copied(title)?.map(Text::up_to_nul).map_or_else(program_name, Ok)?;
             let Some((button, last)) = checked_box(owner, &text, &title, style)? else { return Ok(None) };
             if let Some(name) = name.filter(|_| last) {
                 // A Boolean that says no to showing the box (run C45).

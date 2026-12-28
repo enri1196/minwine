@@ -8,7 +8,7 @@ use shell::legacy;
 use shell::paths::{self, Fit, MAX_PATH};
 use shell::text::utf16;
 
-use crate::handle::{HDc, HKey, Hwnd, Owned, Win32, WindowDc};
+use crate::handle::{HDc, HKey, Hwnd, Owned, Win32, WindowDc, window_font};
 use crate::imports as k;
 use crate::late;
 use crate::ptr::{GuestPtr, GuestSlice, keeping, start_of, start_of_mut};
@@ -197,14 +197,18 @@ widths! {
         if control.is_null() {
             return;
         }
-        let Ok(Some(text)) = copied(optional(path)) else { return };
+        let path = optional(path);
+        // The control's procedure is the program's.
+        let font = window_font(control);
+        let Ok(Some(text)) = copied(path) else { return };
         let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
         late::GetClientRect(control, GuestPtr::of(&mut rect));
-        let dc = WindowDc::of(control);
+        let dc = WindowDc::of(control, font);
         let shown = compact(dc.get(), &text, (rect.right - rect.left).max(0) as u32);
         drop(dc);
+        drop(text);
         if let Ok(shown) = shown {
-            late::SetWindowTextW(control, shown.ptr());
+            keeping(shown, |shown| late::SetWindowTextW(control, shown.ptr()));
         }
     }
     /// `BOOL PathFindOnPath(PTSTR pszPath, PZPCTSTR ppszOtherDirs)`: something with this
@@ -215,7 +219,8 @@ widths! {
             return FALSE;
         }
         let saved = k::GetLastError();
-        let Ok(Some(found)) = on_path(&name, others) else { return FALSE };
+        // The list and its folders may be bad.
+        let Ok(Some(found)) = keeping(name, |name| on_path(name, others)).1 else { return FALSE };
         k::SetLastError(saved);
         put_last(found, path, MAX_PATH).is_ok_and(|put| put.is_whole()).into()
     }

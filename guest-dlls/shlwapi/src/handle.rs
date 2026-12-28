@@ -92,6 +92,13 @@ impl RegKey {
     }
 }
 
+/// The font that `window` says it writes in, NULL for the system's. Its procedure may be the
+/// program's, and fault: nothing is held here that would be lost.
+pub fn window_font(window: Hwnd) -> HGdiObj {
+    const WM_GETFONT: u32 = 0x31;
+    HGdiObj::from_wide(late::SendMessageW(window, WM_GETFONT, WParam::ZERO, LParam::ZERO).wide())
+}
+
 /// The DC of a window, or of the screen, with a font in it.
 pub struct WindowDc {
     window: Hwnd,
@@ -106,11 +113,9 @@ impl WindowDc {
         WindowDc { window: Hwnd::NULL, dc: late::GetDC(Hwnd::NULL), old: HGdiObj::NULL }
     }
 
-    /// `window`'s, with the font that it says it writes in.
-    pub fn of(window: Hwnd) -> WindowDc {
-        const WM_GETFONT: u32 = 0x31;
+    /// `window`'s, with `font` in it.
+    pub fn of(window: Hwnd, font: HGdiObj) -> WindowDc {
         let dc = late::GetDC(window);
-        let font = HGdiObj::from_wide(late::SendMessageW(window, WM_GETFONT, WParam::ZERO, LParam::ZERO).wide());
         let old = if font.is_null() { font } else { late::SelectObject(dc, font) };
         WindowDc { window, dc, old }
     }

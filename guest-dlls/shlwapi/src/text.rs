@@ -314,10 +314,12 @@ pub fn narrow_char(units: &[u16]) -> ([u8; 8], usize) {
     (bytes, n.max(0) as usize)
 }
 
-/// The units of a character of one or more bytes, and how many there are.
-pub fn widened(bytes: &[u8]) -> ([u16; 2], usize) {
-    let mut units = [0; 2];
-    let n = k::MultiByteToWideChar(CP_ACP, 0, start_of(bytes), bytes.len() as i32, start_of_mut(&mut units), 2);
+/// The units of a character of up to four bytes, and how many there are: one for each byte
+/// when they are no character.
+pub fn widened(bytes: &[u8]) -> ([u16; 4], usize) {
+    let mut units = [0; 4];
+    let (to, room) = (start_of_mut(&mut units), units.len() as i32);
+    let n = k::MultiByteToWideChar(CP_ACP, 0, start_of(bytes), bytes.len() as i32, to, room);
     (units, n.max(0) as usize)
 }
 
@@ -365,7 +367,7 @@ pub fn mapped<T: Unit>(case: Case) -> impl Fn(u16) -> u16 {
         if T::WIDE || c < 0x80 {
             return letter(c, case);
         }
-        let ([unit, _], 1) = widened(&[c as u8]) else { return c };
+        let ([unit, ..], 1) = widened(&[c as u8]) else { return c };
         let changed = letter(unit, case);
         // `?` stands for a character that the code page lacks.
         match narrow_char(&[changed]) {
