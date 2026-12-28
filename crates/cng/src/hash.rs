@@ -604,13 +604,14 @@ nt_types::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectHeader {
         /// `tag` is a [`crate::tag`] value; `word1` the object's
-        /// [`object_kind`].
+        /// [`object_kind`], whether a thread holds it, and its number
+        /// (D1424, D1434).
         pub head: crate::ObjectHead = 0,
         /// The matrix index of the object's algorithm.
         pub alg: u32 = 8,
         /// [`object_flag`].
         pub flags: u32 = 12,
-        /// D581 item 8's busy word.
+        /// Not used, 0 (D581 item 8's busy word until D1434).
         pub busy: u32 = 16,
         /// The bytes the object uses from its handle (what destroy wipes).
         pub used: u32 = 20,
