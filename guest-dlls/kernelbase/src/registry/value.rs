@@ -36,6 +36,10 @@ pub trait Form: Char {
     /// What a name is refused with that has 32,767 characters or more.
     const TOO_LONG: Win32;
 
+    /// Does `RegEnumKeyEx` give the name of a key whose class does not fit? The W form gives
+    /// nothing then, and 0 as the class's size (run B32).
+    const NAME_WITHOUT_CLASS: bool;
+
     /// The data of a text value in this form.
     fn data(value: &Value) -> R<Data<'_>>;
 
@@ -60,6 +64,7 @@ pub trait Form: Char {
 
 impl Form for u16 {
     const TOO_LONG: Win32 = FILENAME_EXCED_RANGE;
+    const NAME_WITHOUT_CLASS: bool = false;
 
     fn data(value: &Value) -> R<Data<'_>> {
         Ok(Data::Stored(value.bytes()))
@@ -96,6 +101,7 @@ impl Form for u16 {
 
 impl Form for u8 {
     const TOO_LONG: Win32 = Win32::NOT_ENOUGH_MEMORY;
+    const NAME_WITHOUT_CLASS: bool = true;
 
     fn data(value: &Value) -> R<Data<'_>> {
         if is_text(value.kind) { narrowed(value.units()).map(Data::Converted) } else { Ok(Data::Stored(value.bytes())) }
@@ -326,11 +332,11 @@ pub fn query<T: Form>(
     keeping(value, |value| {
         tell(kind, value.kind);
         keeping(T::data(value)?, |shown| {
+            let done = if data.is_null() { Ok(()) } else { value.put(shown, room) };
             tell(size, shown.len() as u32);
-            if data.is_null() {
-                return Ok(());
+            if data.is_null() || done.is_err() {
+                return done;
             }
-            value.put(shown, room)?;
             // A converted text that is not empty gets a NUL that it does not have, where there
             // is room, and its size does not count it.
             let open = shown.last().is_some_and(|&last| last != 0);
@@ -439,15 +445,16 @@ impl Wanted {
             access |= ka::WOW64_32KEY;
         }
         let (sub, value) = (name(sub)?, name(value)?);
-        Key::of(key)?.at(sub.units(), access)?.value(value.units())
-    }
-
-    fn get<T: Form>(self, key: HKey, sub: GuestPtr<T>, value: GuestPtr<T>) -> R<()> {
-        let value = self.find(key, sub, value).inspect_err(|&e| {
+        Key::of(key)?.at(sub.units(), access)?.value(value.units()).inspect_err(|&e| {
+            // A missing key leaves the type as it was.
             if e == Win32::FILE_NOT_FOUND {
                 tell(self.kind, ty::NONE);
             }
-        })?;
+        })
+    }
+
+    fn get<T: Form>(self, key: HKey, sub: GuestPtr<T>, value: GuestPtr<T>) -> R<()> {
+        let value = self.find(key, sub, value)?;
         keeping(value, |value| self.answer::<T>(value)).1
     }
 

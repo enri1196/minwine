@@ -116,7 +116,8 @@ impl Char for u8 {
     }
 
     fn put(text: &[u16], to: GuestPtr<u8>) -> R<()> {
-        put(to, &narrowed(text)?);
+        // Not all of `to` has been touched: the bytes go when the end of it is nowhere.
+        ptr::keeping(narrowed(text)?, |bytes| put(to, bytes));
         Ok(())
     }
 

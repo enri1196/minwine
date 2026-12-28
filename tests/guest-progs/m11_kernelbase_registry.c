@@ -795,6 +795,14 @@ static void k_ask(void) {
         sprintf(what, "K-ask: RegEnumKeyExW(class in %d), the name's size %lu, first 0x%X", room, n, w[0]);
         bytes(what, r, m, (char *)d);
     }
+    // A class that does not fit: the A form cuts it and gives the name, the W form gives
+    // nothing (run B32).
+    n = 40, m = 3, memset(d, '-', sizeof d), memset(text, '-', sizeof text);
+    LSTATUS cut = RegEnumKeyExA(key, 0, text, &n, NULL, (char *)d, &m, NULL);
+    check(cut == ERROR_MORE_DATA && n == 1 && m == 3 && !strcmp(text, "k") && !strcmp((char *)d, "cl"), "K-ask a class is cut");
+    n = 40, m = 3, memset(d, '-', sizeof d), memset(w, '-', sizeof w);
+    cut = RegEnumKeyExW(key, 0, w, &n, NULL, (WCHAR *)d, &m, NULL);
+    check(cut == ERROR_MORE_DATA && n == 40 && m == 0 && w[0] == 0x2D2D && d[0] == '-', "K-ask a class is not cut");
     VALENTA one_a = {.ve_valuename = (char *)"name"};
     for (int room = 0; room < 12; room++) {
         memset(text, '-', sizeof text), n = room, one_a.ve_valuelen = 99;
@@ -828,6 +836,11 @@ static void k_ask(void) {
     SAY_KEY("K-ask: RegEnumValueW(9, nowhere)", RegEnumValueW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, nowhere, &m));
     n = 40, m = 40;
     SAY_KEY("K-ask: RegEnumKeyExW(9, nowhere)", RegEnumKeyExW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, NULL, NULL));
+    n = 40, m = 40;
+    LSTATUS past = RegEnumValueW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, nowhere, &m);
+    n = 40;
+    check(past == ERROR_NO_MORE_ITEMS && RegEnumKeyExW(key, 9, (WCHAR *)nowhere, &n, NULL, NULL, NULL, NULL) == past,
+          "K-ask nothing is touched past the last");
     SAY_KEY("K-ask: RegQueryValueExW(missing, size nowhere)", RegQueryValueExW(key, L"missing", NULL, NULL, d, (DWORD *)nowhere));
     SAY_KEY("K-ask: RegQueryValueExW(missing, type nowhere)", RegQueryValueExW(key, L"missing", NULL, (DWORD *)nowhere, NULL, NULL));
     static VALENTW many[70000];

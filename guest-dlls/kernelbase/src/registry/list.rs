@@ -18,7 +18,7 @@ use crate::answer::*;
 use crate::handle::HKey;
 use crate::imports::ProcessHeap;
 use crate::nt::imports as ntdll;
-use crate::ptr::{GuestPtr, GuestSlice, start_of};
+use crate::ptr::{GuestPtr, GuestSlice, keeping, start_of};
 use crate::text::*;
 use crate::touch;
 
@@ -142,20 +142,33 @@ pub fn enum_key<T: Form>(
     }
     touch_out(to.name_size);
     touch_out(to.class_size);
-    touch_out(time);
-    let (name, class) = (room_of(to.name, to.name_size), room_of(to.class, to.class_size));
-    touch_room(name);
-    touch_room(class);
+    let (name, room) = (room_of(to.name, to.name_size), room_of(to.class, to.class_size));
     let info = Key::of(key)?.entry(What::Keys, index, |key, index| nth_key(key, index, kc::NODE))?;
-    let head: KeyNodeInformation = info.head();
-    give(info.behind::<KeyNodeInformation>(head.name_length), name, to.name_size)?;
-    if !to.class.is_null() {
-        give(info.units(head.class_offset, head.class_length), class, to.class_size)?;
-    }
-    if !time.is_null() {
-        time.cast::<i64>().write(head.last_write_time);
-    }
-    Ok(())
+    // The places are not looked at before there is a key for them (run B32).
+    keeping(info, |info| {
+        let head: KeyNodeInformation = info.head();
+        let class = info.units(head.class_offset, head.class_length);
+        let class_fits = to.class.is_null() || T::count(class) < room.len();
+        if class_fits || T::NAME_WITHOUT_CLASS {
+            give(info.behind::<KeyNodeInformation>(head.name_length), name, to.name_size)?;
+        }
+        if !class_fits {
+            if !T::NAME_WITHOUT_CLASS {
+                to.class_size.write(0);
+            } else if !room.is_empty() {
+                T::cut_class(class, room)?;
+            }
+            return Err(Win32::MORE_DATA);
+        }
+        if !to.class.is_null() {
+            to.class_size.write(answer(class, room)?);
+        }
+        if !time.is_null() {
+            time.cast::<i64>().write(head.last_write_time);
+        }
+        Ok(())
+    })
+    .1
 }
 
 /// `LSTATUS RegEnumKeyExW(HKEY hKey, DWORD dwIndex, LPWSTR lpName, LPDWORD lpcchName,
@@ -211,27 +224,31 @@ fn enum_value<T: Form>(key: HKey, index: u32, to: Places<T>, reserved: GuestPtr<
     touch_out(to.kind);
     touch_out(to.size);
     let (name, room) = (room_of(to.name, to.name_size), room_of(to.data, to.size));
-    touch_room(name);
-    touch_room(room);
     let value = Key::of(key)?.nth_value(index)?;
-    let data = T::data(&value)?;
-    tell(to.kind, value.kind);
-    tell(to.size, data.len() as u32);
-    // The name stays when only the data does not fit (run B30), and the data when only the
-    // end of the name does not (run B31).
-    let named = if T::count(value.name()) < name.len() {
-        to.name_size.write(answer(value.name(), name)?);
-        true
-    } else if T::cut(value.name(), name)? {
-        false
-    } else {
-        return Err(Win32::MORE_DATA);
-    };
-    let fits = to.data.is_null() || data.len() <= room.len();
-    if fits && !to.data.is_null() {
-        put(to.data, &data);
-    }
-    if named && fits { Ok(()) } else { Err(Win32::MORE_DATA) }
+    // The places are not looked at before there is a value for them (run B32).
+    keeping(value, |value| {
+        keeping(T::data(value)?, |data| {
+            tell(to.kind, value.kind);
+            tell(to.size, data.len() as u32);
+            // The name stays when only the data does not fit (run B30), and the data when only
+            // the end of the name does not (run B31).
+            let named = if T::count(value.name()) < name.len() {
+                to.name_size.write(answer(value.name(), name)?);
+                true
+            } else if T::cut(value.name(), name)? {
+                false
+            } else {
+                return Err(Win32::MORE_DATA);
+            };
+            let fits = to.data.is_null() || data.len() <= room.len();
+            if fits && !to.data.is_null() {
+                put(to.data, data);
+            }
+            if named && fits { Ok(()) } else { Err(Win32::MORE_DATA) }
+        })
+        .1
+    })
+    .1
 }
 
 /// `LSTATUS RegEnumValueW(HKEY hKey, DWORD dwIndex, LPWSTR lpValueName,
