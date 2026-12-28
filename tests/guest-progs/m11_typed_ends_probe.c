@@ -579,9 +579,109 @@ static void odd_calls(void) {
     for (size_t i = 0; i < COUNT(odd); i++) odd_type = odd[i], part("(it crashes)", odd_direct), fails = 0;
 }
 
+/// Which references a parameter that is a pointer takes, and of which type the
+/// value is that a function returns or writes.
+#define TYPES 15
+static const VARTYPE simple[TYPES] = {VT_INT, VT_I4, VT_UINT, VT_UI4, VT_I2, VT_UI2, VT_BOOL, VT_I1, VT_UI1, VT_R4, VT_DATE, VT_CY, VT_ERROR, VT_I8, VT_USERDEFINED};
+static const void *taken;
+static HRESULT STDMETHODCALLTYPE takes(Obj *o, const void *p) { (void)o; return taken = p, S_OK; }
+static LONG STDMETHODCALLTYPE gives(Obj *o) { (void)o; return 5; }
+static HRESULT STDMETHODCALLTYPE writes(Obj *o, LONG *p) { (void)o; return *p = 6, S_OK; }
+static ITypeInfo *address_type(void) {
+    static const void *vtbl[3 + 3 * TYPES] = {obj_qi, obj_addref, obj_release};
+    const WCHAR *file = temp_name(L"minwine addresses.tlb");
+    ICreateTypeLib2 *l = NULL;
+    made_library(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, file, &l);
+    ICreateTypeInfo *e = made_type(l, L"Enum%d", 1, TKIND_ENUM), *t = made_type(l, L"Takes%d", 2, TKIND_INTERFACE);
+    ICreateTypeInfo_LayOut(e);
+    ITypeLib *standard = NULL, *in;
+    ITypeInfo *unknown = NULL;
+    LoadTypeLibEx(L"stdole2.tlb", REGKIND_NONE, &standard), ITypeLib_GetTypeInfoOfGuid(standard, &IID_IUnknown, &unknown);
+    ICreateTypeInfo_AddImplType(t, 0, to_type(t, unknown));
+    for (int i = 0; i < 3 * TYPES; i++) {
+        const int way = i / TYPES;
+        TYPEDESC is = of_vt(simple[i % TYPES]);
+        if (is.vt == VT_USERDEFINED) is.hreftype = to_user(t, e);
+        FUNCDESC f;
+        ELEMDESC param;
+        WCHAR name[8];
+        LPOLESTR all[2] = {name, (WCHAR *)L"x"};
+        swprintf(name, 8, L"T%d", i), memset(&f, 0, sizeof f), memset(&param, 0, sizeof param);
+        f.memid = 100 + i, f.funckind = FUNC_PUREVIRTUAL, f.invkind = INVOKE_FUNC, f.callconv = CC_STDCALL, f.cParams = way != 1, f.lprgelemdescParam = &param;
+        f.elemdescFunc.tdesc = way == 1 ? is : of_vt(VT_HRESULT);
+        param.tdesc.vt = VT_PTR, param.tdesc.lptdesc = &is;
+        if (way == 2) param.paramdesc.wParamFlags = PARAMFLAG_FOUT | PARAMFLAG_FRETVAL;
+        HRESULT hr = ICreateTypeInfo_AddFuncDesc(t, i, &f);
+        if (hr != S_OK) printf("function %d: %08lx\n", i, HR(hr));
+        ICreateTypeInfo_SetFuncAndParamNames(t, i, all, 1 + f.cParams);
+        vtbl[3 + i] = way == 0 ? (const void *)takes : way == 1 ? (const void *)gives : (const void *)writes;
+    }
+    printf("laid out: %08lx", HR(ICreateTypeInfo_LayOut(t))), printf(", saved: %08lx\n", HR(ICreateTypeLib2_SaveAllChanges(l)));
+    words_object.vtbl = vtbl;
+    const GUID id = numbered(2);
+    return type_of(in = load(file), &id);
+}
+static void addresses(void) {
+    ITypeInfo *t = address_type();
+    if (!t) return;
+    for (int i = 0; i < TYPES; i++) {
+        for (int by = 0; by < 2; by++) {
+            printf("a pointer to %d, given %s:", simple[i], by ? "a reference to" : "a value of");
+            for (int k = 0; k < TYPES - 1; k++) {
+                LONGLONG place[2] = {5, 0};
+                VARIANT arg = by ? var(VT_BYREF | simple[k], place) : var(simple[k], (void *)5);
+                DISPPARAMS p = {&arg, NULL, 1, 0};
+                UINT wrong = 77;
+                taken = NULL;
+                HRESULT hr = ITypeInfo_Invoke(t, &words_object, 100 + i, DISPATCH_METHOD, &p, NULL, NULL, &wrong);
+                printf(" %d ", simple[k]);
+                if (hr != S_OK) printf("%08lx", HR(hr));
+                else printf("%s", taken == place || taken == &V_I4(&arg) ? "its own" : "another");
+            }
+            puts("");
+        }
+        for (int way = 1; way < 3; way++) {
+            VARIANT v = var(VT_EMPTY, NULL);
+            DISPPARAMS p = {NULL, NULL, 0, 0};
+            HRESULT hr = ITypeInfo_Invoke(t, &words_object, 100 + way * TYPES + i, DISPATCH_METHOD, &p, &v, NULL, NULL);
+            printf("%s %d: %08lx, type %d\n", way == 1 ? "returning" : "writing", simple[i], HR(hr), V_VT(&v));
+        }
+    }
+}
+/// A dispinterface that names an interface beside IDispatch: one of its own library,
+/// which derives from either.
+static void stands_for(void) {
+    ICreateTypeLib2 *l = NULL;
+    ITypeLib *standard = NULL;
+    ITypeInfo *base[2] = {NULL};
+    made_library(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, temp_name(L"minwine stands for.tlb"), &l);
+    LoadTypeLibEx(L"stdole2.tlb", REGKIND_NONE, &standard), ITypeLib_GetTypeInfoOfGuid(standard, &IID_IUnknown, &base[0]), ITypeLib_GetTypeInfoOfGuid(standard, &IID_IDispatch, &base[1]);
+    for (int i = 0; i < 6; i++) {
+        const int derives = i & 1, with_functions = i >= 2, dual = i >= 4;
+        ICreateTypeInfo *f = made_type(l, L"For%d", 2 * i, TKIND_INTERFACE), *d = made_type(l, L"Stands%d", 2 * i + 1, TKIND_DISPATCH);
+        ICreateTypeInfo_SetTypeFlags(f, TYPEFLAG_FOLEAUTOMATION);
+        ICreateTypeInfo_AddImplType(f, 0, to_type(f, base[derives]));
+        FUNCDESC m;
+        memset(&m, 0, sizeof m), m.memid = 1, m.funckind = FUNC_PUREVIRTUAL, m.invkind = INVOKE_FUNC, m.callconv = CC_STDCALL, m.elemdescFunc.tdesc.vt = VT_HRESULT;
+        WCHAR *one_name[] = {L"DoIt"};
+        ICreateTypeInfo_AddFuncDesc(f, 0, &m), ICreateTypeInfo_SetFuncAndParamNames(f, 0, one_name, 1);
+        printf("%d: the interface %08lx", i, HR(ICreateTypeInfo_LayOut(f)));
+        if (dual) printf(", flags %08lx", HR(ICreateTypeInfo_SetTypeFlags(d, TYPEFLAG_FDUAL)));
+        printf(", IDispatch %08lx", HR(ICreateTypeInfo_AddImplType(d, 0, to_type(d, base[1]))));
+        printf(", the other %08lx", HR(ICreateTypeInfo_AddImplType(d, 1, to_user(d, f))));
+        m.funckind = FUNC_DISPATCH, m.elemdescFunc.tdesc.vt = VT_VOID, m.memid = 2;
+        if (with_functions) printf(", a function %08lx", HR(ICreateTypeInfo_AddFuncDesc(d, 0, &m)));
+        printf(", laid out %08lx\n", HR(ICreateTypeInfo_LayOut(d)));
+        ITypeInfo *seen = NULL;
+        ICreateTypeInfo_QueryInterface(d, &IID_ITypeInfo, (void **)&seen);
+        if (seen) tell_bases(seen);
+    }
+    printf("saved: %08lx\n", HR(ICreateTypeLib2_SaveAllChanges(l)));
+}
+
 static const Part ends_parts[] = {{"as-they-are", as_they_are, 0}, {"of-none", of_none, 0}, {"other-types", other_types, 0}, {"by-guid", by_guid, 0}, {"own-width", own_width, 0}, {"other-width", other_width, 0},
                                   {"other-as-other", other_as_other, 0}, {"own-as-other", own_as_other, 0}, {"other-as-it-is", other_as_it_is, 0}, {"bases", bases, 0}, {"versions", versions, 0},
-                                  {"by-value", by_value, 0}, {"odd-calls", odd_calls, 0}};
+                                  {"by-value", by_value, 0}, {"odd-calls", odd_calls, 0}, {"addresses", addresses, 0}, {"stands-for", stands_for, 0}};
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main, (void)width_parts, (void)field_parts;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

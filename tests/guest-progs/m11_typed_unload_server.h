@@ -7,12 +7,12 @@ static HANDLE server_event(int which) {
     swprintf(name, 60, L"minwine unload server %lu %d", GetCurrentProcessId(), which);
     return CreateEventW(NULL, TRUE, FALSE, name);
 }
-static void set(int which) {
+static void server_set(int which) {
     HANDLE e = server_event(which);
     SetEvent(e), CloseHandle(e);
 }
 /// In vain after some seconds: what a test waits for may never come.
-static __attribute__((unused)) int wait_for(int which) {
+static __attribute__((unused)) int server_wait(int which) {
     HANDLE e = server_event(which);
     const DWORD r = WaitForSingleObject(e, 4000);
     return CloseHandle(e), r == WAIT_OBJECT_0;

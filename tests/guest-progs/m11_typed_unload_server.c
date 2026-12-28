@@ -36,7 +36,7 @@ static HRESULT STDMETHODCALLTYPE create(void *f, IUnknown *outer, REFIID iid, vo
     void **o = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 2 * sizeof(void *));
     (void)f, (void)outer;
     o[0] = (void *)object_vtbl;
-    set(IN_CREATE), wait_for(CAN_COUNT);
+    server_set(IN_CREATE), server_wait(CAN_COUNT);
     InterlockedIncrement(&objects);
     return qi(o, iid, out);
 }
@@ -47,6 +47,6 @@ static const void *const *factory = factory_vtbl;
 __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void **out) { return (void)clsid, qi((void *)&factory, iid, out); }
 __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow(void) {
     const LONG n = objects;
-    set(CAN_COUNT), wait_for(IS_MADE);
+    server_set(CAN_COUNT), server_wait(IS_MADE);
     return n ? S_FALSE : S_OK;
 }

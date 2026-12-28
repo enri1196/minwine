@@ -754,7 +754,7 @@ static HRESULT slowly_made;
 static DWORD WINAPI makes_slowly(void *unused UNUSED) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     slowly_made = CoCreateInstance(&CLSID_Unload, NULL, CLSCTX_INPROC_SERVER, &IID_IUnknown, (void **)&got[0]);
-    set(IS_MADE);
+    server_set(IS_MADE);
     CoUninitialize();
     return 0;
 }
