@@ -92,8 +92,16 @@ static BOOL f_post_thread(UINT m) {
 static BOOL f_notify(UINT m) { return SendNotifyMessageW(target, m, 0, 0); }
 static BOOL f_callback(UINT m) { return SendMessageCallbackW(target, m, 0, 0, sent_back, 0); }
 static int swallows(HWND h UNUSED, UINT m UNUSED, WPARAM wp UNUSED, LPARAM lp UNUSED, LRESULT *r) { return *r = 0, 1; }
+/// A thread that no WM_QUIT ends.
+static DWORD WINAPI stays(void *ready) {
+    of_thread = make(NULL, WS_POPUP), SetEvent(ready);
+    MSG m;
+    for (;;) GetMessageW(&m, NULL, 0, 0), DispatchMessageW(&m);
+}
 static void not_posted(void) {
-    main_one = make(NULL, WS_POPUP), with_thread(WS_POPUP), act = swallows;
+    HANDLE ready = event();
+    start(stays, ready), WaitForSingleObject(ready, 5000);
+    main_one = make(NULL, WS_POPUP), act = swallows;
     target = main_one, ranges("posted to the own window", f_post), ranges("posted to the thread", f_post_thread);
     ranges("notified, own", f_notify), ranges("with a callback, own", f_callback);
     target = of_thread, ranges("posted to another thread's window", f_post), ranges("notified", f_notify), ranges("with a callback", f_callback);

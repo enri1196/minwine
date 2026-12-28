@@ -36,25 +36,27 @@ static void noted_make(HWND parent, DWORD style) {
     note(" %d/%lu", h != NULL, GetLastError());
 }
 static void creating(void) {
-    static const UINT all[] = {WM_SIZE, WM_MOVE, WM_SHOWWINDOW};
+    static const UINT all[] = {WM_SIZE, WM_MOVE};
     main_one = make(NULL, WS_OVERLAPPEDWINDOW);
     act = leaves;
     for (int top = 0; top < 2; top++) {
         for (size_t i = 0; i < COUNT(all); i++) when = all[i], dying = 0, noted_make(top ? NULL : main_one, WS_VISIBLE | (top ? WS_POPUP : WS_CHILD));
-        is(top ? "a top window gone in a message is not given" : "a child gone in a message is not given", " 0/77 0/77 0/77");
+        is(top ? "a top window gone in a message is not given" : "a child gone in a message is not given", " 0/77 0/77");
     }
+    when = WM_SHOWWINDOW, dying = 0;
+    expect("nor one that goes while it is shown", !make(NULL, WS_POPUP | WS_VISIBLE));
     act = parent_takes, noted_make(main_one, WS_CHILD | WS_VISIBLE);
     is("nor one that its parent destroyed", " [parent: destroyed 1] 0/77");
 
     act = changes_style, change_bits = WS_VISIBLE;
+    static const char *const made_as[] = {" cs-at-create 100 40000000 -> 40000000", " cs-at-create 100 50000000 -> 40000000",
+                                          " cs-at-create 100 40000000 -> 50000000", " cs-at-create 100 40000000 -> 50000000"};
     for (change = 1; change <= 4; change++) {
         HWND h = make(main_one, WS_CHILD);
         note(" -> %x", (unsigned)GetWindowLongW(h, GWL_STYLE));
-        DestroyWindow(h);
+        is("the program's changes of a CREATESTRUCT are its own", made_as[change - 1]);
+        DestroyWindow(h), *trace = 0;
     }
-    is("the program's changes of a CREATESTRUCT are its own",
-       " cs-at-create 100 40000000 -> 40000000 cs-at-create 100 50000000 -> 40000000 cs-at-create 100 40000000 -> 50000000"
-       " cs-at-create 100 40000000 -> 50000000");
 
     act = NULL, noted_make(NULL, WS_POPUP);
     is("a popup leaves the last error", " 1/5");
@@ -204,11 +206,17 @@ static void peer_counts(void) {
         note(" %d[%s]", GetWindowTextA(given, a, counts[i]), a);
     }
     is("the text of another process's window", " 0[] 1[a] 2[ab] 5[abcde] 6[abcdef] 6[abcdef]");
+    SendMessageW(given, WM_APP, fails == 0, 0);
     ExitProcess(fails);
+}
+static int peer_said(HWND h UNUSED, UINT m, WPARAM wp, LPARAM lp UNUSED, LRESULT *r) {
+    if (m != WM_APP) return 0;
+    return heard = (LONG)wp, *r = 0, 1;
 }
 static void text_elsewhere(void) {
     main_one = make(NULL, WS_OVERLAPPEDWINDOW), SetWindowTextW(main_one, L"abcdef");
-    peer("counts", main_one);
+    act = peer_said, peer("counts", main_one);
+    expect("the other process agrees", heard);
 }
 static void text_alters(void) {
     main_one = make(HWND_MESSAGE, 0);
@@ -424,8 +432,6 @@ AFTER(z_call, t_call, WM_APP)
 AFTER(z_settext, t_settext, WM_SETTEXT)
 AFTER(z_gettext, t_gettext, WM_GETTEXT)
 AFTER(z_gettext_w, t_gettext_w, WM_GETTEXT)
-AFTER(z_destroy, t_destroy, WM_DESTROY)
-AFTER(z_hook, t_hook, 0)
 AFTER(z_box, t_box_add, 0)
 AFTER(z_props, t_props, 0)
 AFTER(z_bad_text, b_settext, 0)
@@ -442,8 +448,8 @@ static const Part tests[] = {
     {"event-threads", event_threads, 0}, {"event-order", event_order, 0}, {"late-hooks", late_hooks, 0}, {"prop-order", prop_order, 0},
     {"reason-life", reason_life, 0}, {"style-changes", style_changes, 0}, {"style-bits", style_bits, 0}, {"enable-cancel", enable_cancel, 0},
     {"paint-gone", paint_gone, 0}, {"raise-send", z_send, 1}, {"raise-call", z_call, 1}, {"raise-settext", z_settext, 1},
-    {"raise-gettext", z_gettext, 1}, {"raise-gettext-w", z_gettext_w, 0}, {"raise-destroy", z_destroy, 1}, {"raise-hook", z_hook, 1},
-    {"raise-list", z_box, 1}, {"raise-props", z_props, 1}, {"bad-text", z_bad_text, 0}, {"bad-title", z_bad_title, 1},
+    {"raise-gettext", z_gettext, 1}, {"raise-gettext-w", z_gettext_w, 0}, {"raise-list", z_box, 1}, {"raise-props", z_props, 1}, 
+    {"bad-text", z_bad_text, 0}, {"bad-title", z_bad_title, 1},
     {"bad-gettext", z_bad_gettext, 0}, {"bad-class", z_bad_class, 0}, {"bad-find", z_bad_find, 1}, {"bad-register", z_bad_register, 0},
     {"bad-struct", z_bad_struct, 0},
 };

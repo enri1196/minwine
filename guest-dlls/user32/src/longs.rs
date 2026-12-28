@@ -91,17 +91,6 @@ nt_types::abi_struct! {
     }
 }
 
-nt_types::abi_struct! {
-    #[layout(size = 8, no_padding)]
-    /// What `private::STYLE` carries: the new style, and then the error of the change.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub(crate) struct Restyle {
-        style: u32 = 0,
-        error: u32 = 4,
-    }
-}
-
 /// A new style for the window; the one before. Its own thread does it, whichever thread
 /// of the process asks (native run D35).
 fn restyle(hwnd: Hwnd, index: i32, style: u32) -> Result<u32, Win32> {
@@ -109,24 +98,18 @@ fn restyle(hwnd: Hwnd, index: i32, style: u32) -> Result<u32, Win32> {
     if thread == 0 || thread == crate::ptr::thread_id() || hwnd.is_foreign() {
         return change_style(hwnd, index, style);
     }
-    let mut asked = Restyle { style, error: 0 };
-    let at = GuestPtr::of(&mut asked);
-    let m = Message::new(hwnd, private::STYLE, WParam::number(u64::from(index as u32)), LParam::at(at));
-    match send(m, How::Sync, Charset::Unicode) {
-        Some(old) => Win32(at.read().error).ok().map(|()| old.uint()),
-        None => Err(crate::bridge::last()),
+    // Nothing of this thread's goes there: a procedure that calls ReplyMessage lets it go on.
+    let m = Message::new(hwnd, private::STYLE, WParam::number(u64::from(index as u32)), LParam::number(style.into()));
+    let old = send(m, How::Sync, Charset::Unicode).ok_or_else(crate::bridge::last)?.uint();
+    if !hwnd.exists() {
+        set_last(error::INVALID_WINDOW_HANDLE);
     }
+    Ok(old)
 }
 
 /// `private::STYLE`: another thread's [`restyle`].
 pub(crate) fn restyled(m: Message) -> LResult {
-    let asked = m.lp.ptr::<Restyle>();
-    let (old, error) = match change_style(m.hwnd, m.wp.uint() as i32, asked.read().style) {
-        Ok(old) => (old, Win32::SUCCESS),
-        Err(e) => (0, e),
-    };
-    guest_common::field!(asked, Restyle.error).write(error.0);
-    LResult::from(old)
+    change_style(m.hwnd, m.wp.uint() as i32, m.lp.wide() as u32).map_or(LResult::ZERO, LResult::from)
 }
 
 /// One of the styles without a message.

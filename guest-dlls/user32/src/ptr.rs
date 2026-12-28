@@ -55,9 +55,6 @@ unsafe impl Pod for crate::geometry::DeferEntry {}
 // SAFETY: `#[repr(C)]`: two `u32`s; every bit pattern of each field is a value.
 unsafe impl Pod for crate::longs::StyleStruct {}
 
-// SAFETY: `#[repr(C)]`: two `u32`s; every bit pattern of each field is a value.
-unsafe impl Pod for crate::longs::Restyle {}
-
 // SAFETY: `#[repr(transparent)]` over a pointer-sized word, of which every bit pattern
 // is a value.
 unsafe impl Pod for crate::handle::HMenu {}
