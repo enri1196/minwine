@@ -3,20 +3,24 @@
 //! is a [`UsKey`] block with one path opened under `HKEY_CURRENT_USER` and
 //! `HKEY_LOCAL_MACHINE`; `shell::uskey` says which of the two a flag names.
 //!
-//! The functions of the group that no API set names are shlwapi's own
-//! (`reg.rs` there), over the same block.
+//! The functions of the group that no API set names are shlwapi's own (`reg.rs` there). They
+//! ask this file for the keys and the path of a handle (D1449).
 
+use core::mem::ManuallyDrop;
+
+use guest_common::sync::SpinLock;
 use guest_common::{field, handle_types};
 use nt_types::registry::{access as ka, value_type as ty};
-use nt_types::{narrow, wide};
+use nt_types::{SPtr, narrow, wide};
 use shell::uskey::{self, Roots, UsKey};
 
 use crate::answer::*;
 use crate::env;
 use crate::handle::HKey;
 use crate::imports::HeapBlock;
-use crate::ptr::{GuestPtr, GuestSlice};
-use crate::registry::key::{Key, New, OpenKey, Predefined, below, joined};
+use crate::list::{List, Node};
+use crate::ptr::{GuestPtr, GuestSlice, keeping};
+use crate::registry::key::{Key, New, OpenKey, Predefined, Root, below, joined};
 use crate::registry::list::{self, Room};
 use crate::registry::value::{self, Form, Given, Value};
 use crate::registry::{self, open_key};
@@ -28,6 +32,119 @@ handle_types! {
     HUsKey;
 }
 
+/// An `HUSKEY` that this DLL has given.
+struct Opened {
+    key: HUsKey,
+    /// The calls that use it at the moment, and one while it is `open`: the last of them
+    /// closes its keys and frees its block.
+    users: u32,
+    /// The program has not closed it yet.
+    open: bool,
+}
+
+/// All of them. Whether a handle is open is asked here and never of its block, which may be
+/// somebody else's memory by then. Only the counts change while this is held.
+static OPENED: SpinLock<List<Opened>> = SpinLock::new(List::new());
+
+/// One use of an `HUSKEY`. Its block and its keys stay until this is dropped, also when
+/// another thread closes the handle meanwhile.
+struct InUse(HUsKey);
+
+impl InUse {
+    fn of(key: HUsKey) -> R<InUse> {
+        InUse::with(key, |one| one.users += 1)
+    }
+
+    /// The use that the program has had since it opened `key`, which is no longer open: of
+    /// two threads that close it, one gets this.
+    fn last_of_program(key: HUsKey) -> R<InUse> {
+        InUse::with(key, |one| one.open = false)
+    }
+
+    fn with(key: HUsKey, change: impl FnOnce(&mut Opened)) -> R<InUse> {
+        let found = OPENED.with(|all| all.iter_mut().find(|one| one.open && one.key == key).map(change));
+        found.map(|()| InUse(key)).ok_or(Win32::INVALID_HANDLE)
+    }
+
+    fn block(&self) -> GuestPtr<UsKey> {
+        GuestPtr::new(self.0.wide())
+    }
+
+    /// Its keys: those it was opened with, and one that a write has made since.
+    fn keys(&self) -> Keys {
+        let key = |at: GuestPtr<SPtr>| HKey::from_wide(nt_types::wide_s(at.load_relaxed()));
+        let block = self.block();
+        Keys { user: key(field!(block, UsKey.user)), machine: key(field!(block, UsKey.machine)) }
+    }
+
+    /// The path that it was opened with.
+    fn path(&self) -> R<Units> {
+        let path = GuestPtr::<u16>::new(wide(field!(self.block(), UsKey.path).read()));
+        copy_in(GuestSlice::new(path, u16::length(path)), 0)
+    }
+
+    /// End the use. The error is the first of closing the two keys, for the last use.
+    fn end(self) -> R<()> {
+        ManuallyDrop::new(self).leave()
+    }
+
+    fn leave(&self) -> R<()> {
+        let unused = OPENED.with(|all| {
+            let one = all.iter_mut().find(|one| one.key == self.0)?;
+            one.users -= 1;
+            if one.users == 0 { all.take(|one| one.key == self.0) } else { None }
+        });
+        if unused.is_none() {
+            return Ok(());
+        }
+        let Keys { user, machine } = self.keys();
+        drop(HeapBlock::from_raw(wide(field!(self.block(), UsKey.path).read())));
+        drop(HeapBlock::from_raw(self.0.wide()));
+        let close = |key: HKey| if key.is_null() { Win32::SUCCESS } else { registry::RegCloseKey(key) };
+        let (user, machine) = (close(user), close(machine));
+        [user, machine].into_iter().find(|e| !e.is_success()).map_or(Ok(()), Err)
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        // Who only used it has no place for an error of closing it.
+        let _ = self.leave();
+    }
+}
+
+/// What the program's `HUSKEY` stands for, found once for a whole call.
+enum Used {
+    /// A predefined `HKEY` stands for itself under both roots (Learn allows them for
+    /// `SHRegQueryUSValue`).
+    Predefined(HKey),
+    Opened(InUse),
+}
+
+impl Used {
+    fn of(key: HUsKey) -> R<Used> {
+        match key.predefined() {
+            Some(key) => Ok(Used::Predefined(key)),
+            None => InUse::of(key).map(Used::Opened),
+        }
+    }
+
+    fn keys(&self) -> Keys {
+        match self {
+            Used::Predefined(key) => Keys { user: *key, machine: *key },
+            Used::Opened(key) => key.keys(),
+        }
+    }
+
+    /// The path below the roots.
+    fn path(&self) -> R<Units> {
+        match self {
+            Used::Predefined(_) => with_room(0),
+            Used::Opened(key) => key.path(),
+        }
+    }
+}
+
 impl HUsKey {
     /// The key itself, when the handle is a predefined one.
     fn predefined(self) -> Option<HKey> {
@@ -35,48 +152,24 @@ impl HUsKey {
         Predefined::of(key).map(|_| key)
     }
 
-    /// The block of a handle that is open.
-    fn block(self) -> R<GuestPtr<UsKey>> {
-        let block = GuestPtr::new(self.wide());
-        if block.is_null() || field!(block, UsKey.magic).read() != UsKey::MAGIC {
-            return Err(Win32::INVALID_HANDLE);
-        }
-        Ok(block)
-    }
-
-    /// Its keys. A predefined `HKEY` stands for itself under both roots (Learn allows them
-    /// for `SHRegQueryUSValue`).
-    fn keys(self) -> R<Keys> {
-        if let Some(key) = self.predefined() {
-            return Ok(Keys { user: key, machine: key });
-        }
-        self.block().map(Keys::of)
-    }
-
-    /// The path that it was opened with.
-    fn path(self) -> R<Units> {
-        if self.is_null() || self.predefined().is_some() {
-            return with_room(0);
-        }
-        let path = GuestPtr::<u16>::new(wide(field!(self.block()?, UsKey.path).read()));
-        copy_in(GuestSlice::new(path, u16::length(path)), 0)
+    /// Call `f` with the keys, which stay open until it is done, also when a place of the
+    /// program's faults in it.
+    fn with_keys(self, f: impl FnOnce(Keys) -> R<()>) -> R<()> {
+        keeping(Used::of(self)?, |used| f(used.keys())).1
     }
 }
 
 /// The keys of an `HUSKEY` under the two roots, NULL for one that is not there.
 #[derive(Clone, Copy)]
-struct Keys {
+#[repr(C)]
+pub struct Keys {
     user: HKey,
     machine: HKey,
 }
 
 impl Keys {
+    const NONE: Keys = Keys { user: HKey::NULL, machine: HKey::NULL };
     const ROOTS: Keys = Keys { user: HKey::CURRENT_USER, machine: HKey::LOCAL_MACHINE };
-
-    fn of(block: GuestPtr<UsKey>) -> Keys {
-        let key = |key| HKey::from_wide(nt_types::wide_s(key));
-        Keys { user: key(field!(block, UsKey.user).read()), machine: key(field!(block, UsKey.machine).read()) }
-    }
 
     /// Those that a value is looked for in, the user's first.
     fn searched(self, ignore_user: bool) -> impl Iterator<Item = HKey> {
@@ -91,10 +184,9 @@ struct Pair {
 }
 
 impl Pair {
-    /// `path` opened below the roots, or below `relative`'s keys. It is open when one of the
-    /// two is; the error of none is the machine's (inferred).
-    fn open(path: &[u16], access: u32, relative: HUsKey, ignore_user: bool) -> R<Pair> {
-        let roots = if relative.is_null() { Keys::ROOTS } else { relative.keys()? };
+    /// `path` opened below the keys `roots`. It is open when one of the two is; the error of
+    /// none is the machine's (inferred).
+    fn open(path: &[u16], access: u32, roots: Keys, ignore_user: bool) -> R<Pair> {
         let open = |root: HKey| {
             if root.is_null() { Err(Win32::FILE_NOT_FOUND) } else { open_key(root, path, 0, access) }
         };
@@ -115,6 +207,8 @@ impl Pair {
         let path = joined(&[path, &[0]])?;
         let text = HeapBlock::new(size_of_val(&path[..]) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         let handle = HeapBlock::new(size_of::<UsKey>() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+        let key = HUsKey::from_wide(handle.addr());
+        let opened = Node::new(Opened { key, users: 1, open: true })?;
         put(GuestPtr::new(text.addr()), &path);
         let block = GuestPtr::<UsKey>::new(handle.addr());
         let raw = |key: Option<OpenKey>| narrow(key.map_or(0, |key| key.into_handle().wide()));
@@ -122,30 +216,94 @@ impl Pair {
         field!(block, UsKey.user).write(raw(self.user));
         field!(block, UsKey.machine).write(raw(self.machine));
         field!(block, UsKey.path).write(narrow(text.into_raw()));
-        Ok(HUsKey::from_wide(handle.into_raw()))
+        handle.into_raw();
+        OPENED.with(|all| all.push(opened));
+        Ok(key)
     }
 }
 
 /// `LONG SHRegCloseUSKey(HUSKEY hUSKey)`: a predefined key stays open. Of two threads that
-/// close one handle, one does it, and the other is told `ERROR_INVALID_HANDLE`.
+/// close one handle, one does it, and the other is told `ERROR_INVALID_HANDLE`. A call of
+/// another thread that uses the handle goes on, and closes the keys at its end.
 #[unsafe(no_mangle)]
 pub extern "system" fn SHRegCloseUSKey(key: HUsKey) -> Win32 {
-    let close = || {
-        if key.predefined().is_some() {
-            return Ok(());
-        }
-        let block = key.block()?;
-        if field!(block, UsKey.magic).swap(0) != UsKey::MAGIC {
-            return Err(Win32::INVALID_HANDLE);
-        }
-        let Keys { user, machine } = Keys::of(block);
-        drop(HeapBlock::from_raw(wide(field!(block, UsKey.path).read())));
-        drop(HeapBlock::from_raw(key.wide()));
-        let close = |key: HKey| if key.is_null() { Win32::SUCCESS } else { registry::RegCloseKey(key) };
-        let (user, machine) = (close(user), close(machine));
-        [user, machine].into_iter().find(|e| !e.is_success()).map_or(Ok(()), Err)
+    if key.predefined().is_some() {
+        return Win32::SUCCESS;
+    }
+    let close = |key: InUse| {
+        // For a shlwapi that still asks the block.
+        field!(key.block(), UsKey.magic).swap(0);
+        key.end()
     };
-    close().into()
+    InUse::last_of_program(key).and_then(close).into()
+}
+
+/// `DWORD minwine_uskey_read(HUSKEY key, HKEY keys[2], PWSTR path, DWORD *length)`, private,
+/// for shlwapi (D1449): what an open `HUSKEY` has. Anything else is `ERROR_INVALID_HANDLE`.
+///
+/// - `keys`, or NULL: the user's and the machine's key, NULL for one that it lacks. They are
+///   handles of the caller's own, which it closes with `RegCloseKey`; they stay good when
+///   another thread closes the `HUSKEY`.
+/// - `path` and `length`: the path that it was opened with. `length` has the characters of
+///   room at `path`, and gets those of the path, each time with the NUL. A room too small is
+///   `ERROR_MORE_DATA`, and nothing else is given. A NULL `path` asks for the length, a NULL
+///   `length` for no path.
+///
+/// A predefined `HKEY` is taken: it is itself both keys, and its path is empty.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_uskey_read(
+    key: HUsKey,
+    keys: GuestPtr<Keys>,
+    path: GuestPtr<u16>,
+    length: GuestPtr<u32>,
+) -> Win32 {
+    let read = || {
+        let used = Used::of(key)?;
+        let text = if length.is_null() { None } else { Some(joined(&[&used.path()?, &[0]])?) };
+        let own = |key: HKey| if key.is_null() { Ok(None) } else { OpenKey::duplicate(key).map(Some) };
+        let Keys { user, machine } = if keys.is_null() { Keys::NONE } else { used.keys() };
+        let (user, machine) = (own(user)?, own(machine)?);
+        // Nothing of the HUSKEY is held when the caller's places are written to.
+        drop(used);
+        if let Some(text) = text {
+            let room = length.read() as usize;
+            length.write(text.len() as u32);
+            if !path.is_null() {
+                if room < text.len() {
+                    return Err(Win32::MORE_DATA);
+                }
+                put(path, &text);
+            }
+        }
+        if !keys.is_null() {
+            let give = |key: Option<OpenKey>| key.map_or(HKey::NULL, OpenKey::into_handle);
+            keys.write(Keys { user: give(user), machine: give(machine) });
+        }
+        Ok(())
+    };
+    read().into()
+}
+
+/// `DWORD minwine_uskey_adopt(HUSKEY key, HKEY root, HKEY opened)`, private, for shlwapi
+/// (D1449): make `opened` the key that `key` has below `root`, `HKEY_CURRENT_USER` or
+/// `HKEY_LOCAL_MACHINE`. After `ERROR_SUCCESS` it is the `HUSKEY`'s, and is closed with it;
+/// after any error it stays the caller's. `ERROR_ALREADY_EXISTS`: it has one there, as every
+/// predefined `HKEY` has. `ERROR_INVALID_HANDLE`: it is not open.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_uskey_adopt(key: HUsKey, root: HKey, opened: HKey) -> Win32 {
+    let adopt = || {
+        let Used::Opened(used) = Used::of(key)? else { return Err(Win32::ALREADY_EXISTS) };
+        let place = match Predefined::of(root) {
+            _ if opened.is_null() => return Err(Win32::INVALID_PARAMETER),
+            Some(Predefined::Root(Root::User)) => field!(used.block(), UsKey.user),
+            Some(Predefined::Root(Root::Machine)) => field!(used.block(), UsKey.machine),
+            _ => return Err(Win32::INVALID_PARAMETER),
+        };
+        // The block stays while it is used, so of several threads one puts its key there, and
+        // whoever uses it last finds that one.
+        if place.compare_exchange(0, narrow(opened.wide())) { Ok(()) } else { Err(Win32::ALREADY_EXISTS) }
+    };
+    adopt().into()
 }
 
 fn open<T: Form>(path: GuestPtr<T>, access: u32, relative: HUsKey, out: GuestPtr<HUsKey>, ignore_user: bool) -> R<()> {
@@ -153,8 +311,14 @@ fn open<T: Form>(path: GuestPtr<T>, access: u32, relative: HUsKey, out: GuestPtr
     let path = given(path)?;
     touch!(path);
     let path = value::name(path)?;
-    let full = below(&relative.path()?, path.units())?;
-    out.write(Pair::open(path.units(), access, relative, ignore_user)?.into_handle(&full)?);
+    let relative = if relative.is_null() { None } else { Some(Used::of(relative)?) };
+    let above = relative.as_ref().map_or_else(|| with_room(0), Used::path)?;
+    let full = below(&above, path.units())?;
+    let roots = relative.as_ref().map_or(Keys::ROOTS, Used::keys);
+    let key = Pair::open(path.units(), access, roots, ignore_user)?.into_handle(&full)?;
+    // Nothing but the handle is held when the program's place is written to.
+    drop((path, full, above, relative));
+    out.write(key);
     Ok(())
 }
 
@@ -185,13 +349,14 @@ pub extern "system" fn SHRegOpenUSKeyW(
 }
 
 fn enum_key<T: Form>(key: HUsKey, index: u32, name: GuestPtr<T>, size: GuestPtr<u32>, flags: u32) -> R<()> {
-    let keys = key.keys()?;
-    let read = uskey::reads(flags, keys.user.wide(), keys.machine.wide()).ok_or(Win32::INVALID_PARAMETER)?;
-    if read == 0 {
-        return Err(Win32::FILE_NOT_FOUND);
-    }
-    let room = Room { name, name_size: size, class: GuestPtr::null(), class_size: GuestPtr::null() };
-    list::enum_key(HKey::from_wide(read), index, room, GuestPtr::null(), GuestPtr::null())
+    key.with_keys(|keys| {
+        let read = uskey::reads(flags, keys.user.wide(), keys.machine.wide()).ok_or(Win32::INVALID_PARAMETER)?;
+        if read == 0 {
+            return Err(Win32::FILE_NOT_FOUND);
+        }
+        let room = Room { name, name_size: size, class: GuestPtr::null(), class_size: GuestPtr::null() };
+        list::enum_key(HKey::from_wide(read), index, room, GuestPtr::null(), GuestPtr::null())
+    })
 }
 
 /// `LONG SHRegEnumUSKeyA(HUSKEY hUSKey, DWORD dwIndex, PSTR pszName, LPDWORD pcchName,
@@ -222,7 +387,8 @@ pub extern "system" fn SHRegEnumUSKeyW(
 
 fn delete<T: Form>(key: HUsKey, name: GuestPtr<T>, flags: u32) -> R<()> {
     touch!(name);
-    let (keys, name) = (key.keys()?, value::name(name)?);
+    let used = Used::of(key)?;
+    let (keys, name) = (used.keys(), value::name(name)?);
     let delete = |key: HKey| {
         if key.is_null() { Err(Win32::FILE_NOT_FOUND) } else { Key::of(key)?.delete_value(name.units()) }
     };
@@ -313,7 +479,7 @@ impl<T: Form> Query<T> {
         touch!(path);
         let query = self.touch();
         let path = value::name(path)?;
-        match Pair::open(path.units(), ka::QUERY_VALUE, HUsKey::NULL, query.ignore_user) {
+        match Pair::open(path.units(), ka::QUERY_VALUE, Keys::ROOTS, query.ignore_user) {
             Ok(pair) => query.from(pair.keys()),
             Err(e) => query.otherwise(e, if query.size.is_null() { 0 } else { query.size.read() }),
         }
@@ -335,7 +501,7 @@ pub extern "system" fn SHRegQueryUSValueA(
     default_size: u32,
 ) -> Win32 {
     let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
-    key.keys().and_then(|keys| query.touch().from(keys)).into()
+    key.with_keys(|keys| query.touch().from(keys)).into()
 }
 
 /// `LONG SHRegQueryUSValueW(HUSKEY hUSKey, PCWSTR pszValue, DWORD *pdwType, void *pvData,
@@ -353,7 +519,7 @@ pub extern "system" fn SHRegQueryUSValueW(
     default_size: u32,
 ) -> Win32 {
     let query = Query { name, kind, data, size, ignore_user: ignore != 0, default: room_at(default, default_size) };
-    key.keys().and_then(|keys| query.touch().from(keys)).into()
+    key.with_keys(|keys| query.touch().from(keys)).into()
 }
 
 /// `LONG SHRegGetUSValueA(PCSTR pszSubKey, PCSTR pszValue, DWORD *pdwType, void *pvData,
@@ -409,7 +575,7 @@ fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool) -> Op
     }
     touch!(path, name);
     let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
-    let pair = Pair::open(path.units(), ka::QUERY_VALUE, HUsKey::NULL, ignore_user).ok()?;
+    let pair = Pair::open(path.units(), ka::QUERY_VALUE, Keys::ROOTS, ignore_user).ok()?;
     let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
     pair.keys().searched(false).filter_map(value).find_map(|value| truth_of(&value))
 }

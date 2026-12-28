@@ -16,7 +16,7 @@ use self::key::{BACKSLASH, BADKEY, Key, New, OpenKey, Predefined, Root, Security
 use self::value::{Form, Value, name, tell};
 use crate::answer::*;
 use crate::handle::{HKey, Handle};
-use crate::nt::{CURRENT_PROCESS, imports as ntdll};
+use crate::nt::imports as ntdll;
 use crate::ptr::GuestPtr;
 use crate::text::touch_out;
 use crate::touch;
@@ -176,16 +176,12 @@ pub extern "system" fn RegCloseKey(key: HKey) -> Win32 {
 /// handle: a key of `HKEY_CLASSES_ROOT` that is open stays one.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegOverridePredefKey(key: HKey, new: HKey) -> Win32 {
-    const SAME_ACCESS: u32 = 2;
     let set = || {
         let Some(Predefined::Root(root)) = Predefined::of(key) else { return Err(Win32::INVALID_HANDLE) };
         if new.is_null() {
             return key::set_override(root, None);
         }
-        let (new, mut own) = (Key::of(new)?, Handle::NULL);
-        let (from, to) = (new.handle().object(), GuestPtr::of(&mut own));
-        check(ntdll::NtDuplicateObject(CURRENT_PROCESS, from, CURRENT_PROCESS, to, 0, 0, SAME_ACCESS))?;
-        key::set_override(root, Some(OpenKey::new(HKey::from_wide(own.wide()))))
+        key::set_override(root, Some(OpenKey::duplicate(Key::of(new)?.handle())?))
     };
     set().into()
 }
