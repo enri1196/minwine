@@ -37,13 +37,15 @@ pub(crate) fn thread_id() -> u64 {
     wide(field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read())
 }
 
-/// Spin briefly, then give the processor away.
+/// Spin briefly, then give the processor away. Not through ntdll's own stub,
+/// which runs the program's instrumentation callback: a thread that waits for a
+/// list cannot be suspended, and the callback may wait for the one that wants to.
 fn backoff(n: &mut u32) {
     *n += 1;
     if *n < 64 {
         core::hint::spin_loop();
     } else {
-        stubs::NtYieldExecution();
+        guest_common::sync::yield_now();
     }
 }
 
@@ -326,8 +328,8 @@ impl Watched {
         let waiters = Entry::list_without(node, key);
         // A thread that changes the value from here on finds the node: it wakes
         // under the list's lock. This load runs no code of the program's, also
-        // when it fails; a word that is gone ends the wait, whose caller looks
-        // at it again.
+        // when it fails (see `ptr::loads`); a word that is gone ends the wait,
+        // whose caller looks at it again.
         if try_load(self.address, self.size) != Some(self.seen) {
             return NtStatus::SUCCESS;
         }

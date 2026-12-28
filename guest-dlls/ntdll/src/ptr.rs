@@ -165,8 +165,14 @@ mod boxes {
 /// thread may have freed since it was read, whose fault is no error of this
 /// thread's. An access violation in the assembly goes on at
 /// `minwine_load_failed`, before a debugger or a handler hears of it
-/// (`except.rs`, `load_failed`); any other exception there, as of a guard page,
-/// is the program's as usual.
+/// (`except.rs`, `load_failed`).
+///
+/// A caller may hold a lock here, so no other exception may come out of these
+/// loads. None can: the runtime refuses guard pages (D36, D1156) and data
+/// breakpoints (D87, D1106). Whoever adds one of them has to make [`try_load`]
+/// answer that exception too, for its caller to raise once it holds nothing. A
+/// program that single-steps its own thread steps through the locked stretch
+/// around the load as well, and through every other one.
 mod loads {
     use super::*;
 
