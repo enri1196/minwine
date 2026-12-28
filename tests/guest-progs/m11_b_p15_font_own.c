@@ -4,10 +4,10 @@
 // M11, P15 (D1320): the standard font where Learn's text and Wine differ, or
 // Wine stops: errors of IFont, the ratio, a program's own device context, the
 // handles that fonts share, damaged streams and oleaut32's own class objects.
-// Rules marked "inferred" have no page of Learn. In native run r2
+// In native run r2
 // (52106714478) Windows faulted in this program before it had written a line,
 // most likely for a NULL that is no longer here: it confirms nothing of this
-// but the weights, by its m11_b_p15_font.
+// but the weights, by its m11_b_p15_font. Native run D24 has all of it (D1491).
 #include "m11_b_p15_check.h"
 
 static IFont *make(const WCHAR *name, LONGLONG size) {
@@ -43,10 +43,10 @@ static void creating(void) {
     OleCreateFontIndirect(&d, &IID_IFont, (void **)&f);
     BOOL b = 9;
     IFont_get_Italic(f, &b);
-    check("a flag is TRUE or FALSE (inferred)", b == TRUE);
+    check("a flag is TRUE or FALSE", b == TRUE);
     SHORT weight = 0;
     IFont_get_Weight(f, &weight);
-    check("a weight is normal or bold (inferred here)", weight == 400);
+    check("a weight is normal or bold", weight == 400);
     static const SHORT puts[][2] = {{100, 400}, {300, 400}, {400, 400}, {700, 700}, {900, 700}};
     int same = 0;
     for (int i = 0; i < 5; i++) {
@@ -62,13 +62,13 @@ static void errors(void) {
     IFont *f = make(L"Arial", 120000);
     CY c;
     c.int64 = 0;
-    check_hr("size 0", IFont_put_Size(f, c), E_POINTER);
+    check_hr("size 0", IFont_put_Size(f, c), CTL_E_INVALIDPROPERTYVALUE);
     c.int64 = -120000;
-    check_hr("size below 0", IFont_put_Size(f, c), E_POINTER);
+    check_hr("size below 0", IFont_put_Size(f, c), CTL_E_INVALIDPROPERTYVALUE);
     check("size stays", size_of(f) == 120000);
-    check_hr("no name", IFont_put_Name(f, NULL), E_POINTER);
-    check_hr("weight below 0", IFont_put_Weight(f, -1), E_INVALIDARG);
-    check_hr("charset too large", IFont_put_Charset(f, 300), E_INVALIDARG);
+    check_hr("no name", IFont_put_Name(f, NULL), CTL_E_INVALIDPROPERTYVALUE);
+    check_hr("weight below 0", IFont_put_Weight(f, -1), CTL_E_INVALIDPROPERTYVALUE);
+    check_hr("charset too large", IFont_put_Charset(f, 300), CTL_E_INVALIDPROPERTYVALUE);
     check_hr("get name", IFont_get_Name(f, NULL), E_POINTER);
     check_hr("get size", IFont_get_Size(f, NULL), E_POINTER);
     check_hr("get bold", IFont_get_Bold(f, NULL), E_POINTER);
@@ -79,8 +79,8 @@ static void errors(void) {
     check_hr("get charset", IFont_get_Charset(f, NULL), E_POINTER);
     check_hr("get handle", IFont_get_hFont(f, NULL), E_POINTER);
     check_hr("metrics", IFont_QueryTextMetrics(f, NULL), E_POINTER);
-    check_hr("ratio 0", IFont_SetRatio(f, 0, 2540), E_INVALIDARG);
-    check_hr("ratio of 0", IFont_SetRatio(f, 96, 0), E_INVALIDARG);
+    check_hr("ratio 0", IFont_SetRatio(f, 0, 2540), E_FAIL);
+    check_hr("ratio of 0", IFont_SetRatio(f, 96, 0), E_FAIL);
     check("height stays", height(f) == -16);
     IFont_Release(f);
 }
@@ -103,19 +103,20 @@ static void sizes(void) {
 }
 
 static void properties(void) {
-    // Learn has them as what was set, and no word on the font GDI selects.
+    // Windows tells the name of the font that GDI selects instead, which is
+    // another one here (native run D24).
     IFont *f = make(L"No Font Has This Name", 120000), *g = NULL;
     BSTR name = NULL;
     short charset = 0;
     HFONT a = NULL, b = NULL;
     height(f);
     IFont_get_Name(f, &name);
-    check("the name stays as set (inferred)", name && !wcscmp(name, L"No Font Has This Name"));
+    check("a font that is not there has a name", SysStringLen(name) != 0);
     SysFreeString(name);
     IFont_put_Charset(f, GREEK_CHARSET);
     height(f);
     IFont_get_Charset(f, &charset);
-    check("the charset too (inferred)", charset == GREEK_CHARSET);
+    check("the charset too", charset == GREEK_CHARSET);
     IFont_Clone(f, &g);
     IFont_get_hFont(f, &a);
     IFont_get_hFont(g, &b);
@@ -130,7 +131,7 @@ static void properties(void) {
 static void contexts(void) {
     IFont *f = make(L"Arial", 120000);
     HDC dc = CreateCompatibleDC(NULL);
-    check_hr("no context", IFont_SetHdc(f, NULL), E_INVALIDARG);
+    check_hr("no context", IFont_SetHdc(f, NULL), S_OK);
     SetMapMode(dc, MM_ANISOTROPIC);
     SetWindowExtEx(dc, 1440, 1440, NULL);
     SetViewportExtEx(dc, 96, 96, NULL);
@@ -156,7 +157,7 @@ static void handles(void) {
     IFont_get_hFont(g, &b);
     check("fonts that are the same have one handle", a && a == b);
     check_hr("hold it", IFont_AddRefHfont(f, a), S_OK);
-    check_hr("not a font's", IFont_AddRefHfont(f, (HFONT)GetStockObject(SYSTEM_FONT)), E_INVALIDARG);
+    check_hr("not a font's", IFont_AddRefHfont(f, (HFONT)GetStockObject(SYSTEM_FONT)), S_FALSE);
     check_hr("none", IFont_AddRefHfont(f, NULL), E_INVALIDARG);
     IFont_Release(f);
     IFont_Release(g);
@@ -187,7 +188,7 @@ static HRESULT load(IPersistStream *p, const void *bytes, ULONG n) {
 
 static void streams(void) {
     // [MS-OFORMS] 2.4.12: version, charset, flags, weight, height, name.
-    static const BYTE good[] = {1, 0xCC, 0, 0x02, 0xBC, 0x02, 0xF8, 0x24, 1, 0, 4, 'A', 'b', 'c', 'd'};
+    static const BYTE good[] = {1, 0xCC, 0, 0x02, 0xBC, 0x02, 0xF8, 0x24, 1, 0, 5, 'A', 'r', 'i', 'a', 'l'};
     BYTE bad[sizeof good];
     IFont *f = make(L"Arial", 120000);
     IPersistStream *p = NULL;
@@ -199,9 +200,9 @@ static void streams(void) {
     IFont_get_Name(f, &name);
     IFont_get_Charset(f, &charset);
     IFont_get_Italic(f, &italic);
-    check("as it says", name && !wcscmp(name, L"Abcd") && charset == 0xCC && italic && size_of(f) == 75000);
+    check("as it says", name && !wcscmp(name, L"Arial") && charset == 0xCC && italic && size_of(f) == 75000);
     SysFreeString(name);
-    check_hr("not changed since", IPersistStream_IsDirty(p), S_FALSE);
+    check_hr("changed since, as always", IPersistStream_IsDirty(p), S_OK);
     memcpy(bad, good, sizeof good);
     bad[0] = 2;
     check_hr("another version", load(p, bad, sizeof bad), E_FAIL);
@@ -231,9 +232,8 @@ static void dispatch(void) {
     V_VT(&v) = VT_BSTR;
     V_BSTR(&v) = SysAllocString(L"yes and no");
     DISPPARAMS one = {&v, &put, 1, 1}, two = {&v, NULL, 1, 0};
-    check_hr("a get with an argument", INVOKE(DISPID_FONT_SIZE, &IID_NULL, DISPATCH_PROPERTYGET, &two), DISP_E_BADPARAMCOUNT);
-    check_hr("text for a flag", IFontDisp_Invoke(d, DISPID_FONT_BOLD, &IID_NULL, 0x409, DISPATCH_PROPERTYPUT, &one, NULL, NULL, NULL),
-             DISP_E_TYPEMISMATCH);
+    check_hr("a get with an argument", INVOKE(DISPID_FONT_SIZE, &IID_NULL, DISPATCH_PROPERTYGET, &two), S_OK);
+    check_hr("text for a flag", IFontDisp_Invoke(d, DISPID_FONT_BOLD, &IID_NULL, 0x409, DISPATCH_PROPERTYPUT, &one, NULL, NULL, NULL), S_OK);
     VariantClear(&v);
     V_VT(&v) = VT_BSTR;
     V_BSTR(&v) = SysAllocString(L"9.75");

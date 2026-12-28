@@ -236,7 +236,9 @@ static const Part parts[] = {
     {"refused-1", refused_1, 0}, {"refused-2", refused_2, 0}, {"refused-3", refused_3, 0}, {"refused-4", refused_4, 0},
     {"refused-5", refused_5, 0}, {"refused-6", refused_6, 0}, {"refused-7", refused_7, 0}, {"refused-8", refused_8, 0}, {"refused-9", refused_9, 0},
 };
+#ifndef MORE_FRAME_PARTS
 int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(parts, sizeof parts / sizeof *parts, argc, argv);
 }
+#endif
