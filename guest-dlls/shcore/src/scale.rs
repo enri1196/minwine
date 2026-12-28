@@ -18,7 +18,7 @@ fn bridge<const N: usize>(operation: u32, args: [u64; N]) -> u64 {
     let mut request = op::WindowCall::default();
     request.args[..N].copy_from_slice(&args);
     let mut result = op::WindowResult::default();
-    // raw-address: the arguments of a system call
+    // The arguments of a system call
     let args = [operation.into(), GuestPtr::of(&mut request).addr(), GuestPtr::of(&mut result).addr()];
     let status = ptr::gate_call(&RawCall::new(Sysno::MinwineWindow, &args));
     if status == NtStatus::SUCCESS { result.value } else { 0 }

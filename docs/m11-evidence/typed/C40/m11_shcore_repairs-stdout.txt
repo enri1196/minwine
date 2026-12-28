@@ -1,0 +1,63 @@
+mem: some of what is asked for is a success: ok
+mem: none of it is not: ok
+mem: seek before the start: ok
+mem: seek from nowhere: ok
+mem: seek to 2 GB: ok
+mem: seek over 4 GB: ok
+mem: revert and locks: ok
+mem: stat and clone to NULL: ok
+mem: a clone is where the stream is: ok
+mem: a clone writes to the same bytes: ok
+mem: a size leaves the position: ok
+mem: past the end the bytes between are 0: ok
+mem: only the low half of a size: ok
+mem: into itself: ok
+mem: into its clone: ok
+mem: one write to the target: ok
+mem: the target's answer: ok
+file: some of what is asked for is no success: ok
+file: none of it is not: ok
+file: seek before the start: ok
+file: seek from nowhere: ok
+file: no revert and no clone: ok
+file: the name without its folder: ok
+file: stat to NULL: ok
+file: a write lock: ok
+file: an exclusive lock: ok
+file: modes: ok
+file: others may delete: ok
+file: unless it is exclusive: ok
+file: no place for the stream: ok
+value: a commit writes nothing: ok
+value: nor does a release while a clone is left: ok
+value: the last one does: ok
+value: opened for writing it is empty: ok
+value: and without a byte it goes: ok
+value: none is an empty stream: ok
+value: no key: ok
+value: no key by the old function: ok
+registry: numbers: ok
+registry: a path of a number: ok
+registry: a path to NULL: ok
+registry: something reserved: ok
+registry: set no path: ok
+registry: without a name what is below goes: ok
+registry: with an empty name the key too: ok
+text: its length has 16 bits: ok
+text: read again: ok
+text: one write for a copy: ok
+text: cut to the same width: ok
+text: cut to the other: ok
+text: none: ok
+text: less than no room: ok
+text: missing ones: ok
+thread: a reference is not counted when it is set: ok
+thread: nor given back by its own thread: ok
+thread: no place for it: ok
+thread: gives the creator's back once: ok
+thread: not in two apartments: ok
+thread: the last reference: ok
+dpi: the own process by a handle: ok
+dpi: one place missing: ok
+dpi: no monitor: ok
+failures: 0

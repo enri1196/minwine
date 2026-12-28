@@ -218,7 +218,7 @@ implement! {
                     u16::copied::<CoTaskMem>(name).ok_or(hr::STG_E_INSUFFICIENTMEMORY)?.into_ptr()
                 };
                 let stat = StatStg {
-                    name: name.arg(), // raw-address: a field of the structure
+                    name: name.arg(),
                     kind: STGTY_STREAM,
                     size: u64::from(info.file_size_high) << 32 | u64::from(info.file_size_low),
                     mtime: info.last_write_time,

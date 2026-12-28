@@ -2,8 +2,8 @@
 // link: advapi32 ole32 user32
 // cflags: -fms-extensions
 //
-// shcore.dll as native runs C37 (52335025985), C38 (52336642996) and C39 (52337483558)
-// of its probes show it (D1466). Checked by the program itself (D49): each line is
+// shcore.dll as native runs C37 (52335025985), C38 (52336642996), C39 (52337483558) and
+// C40 (52343760193) of its probes show it (D1466); C40 ran this program too. Checked by the program itself (D49): each line is
 // `label: ok` or `label: FAIL`, and the exit code says whether one failed.
 #define COBJMACROS
 #include <initguid.h>
@@ -305,8 +305,10 @@ static void texts(void) {
         && !lstrcmpW(w, L"xy"));
     check("text: cut to the other", pSHAnsiToUnicode("xyz", w, 2) == 2 && !lstrcmpW(w, L"x") && pSHUnicodeToAnsi(L"xyz", a, 2) == 2 && !strcmp(a, "x"));
     check("text: none", pSHAnsiToUnicode(NULL, w, 8) == 1 && !w[0] && pSHUnicodeToAnsi(NULL, a, 8) == 1 && !a[0]);
-    lstrcpyW(w, L"ppp");
-    check("text: less than no room", pSHUnicodeToUnicode(L"xy", w, -1) == 0 && !w[0]);
+    lstrcpyW(w, L"ppp"), lstrcpyA(a, "ppp");
+    check("text: less than no room", pSHUnicodeToUnicode(L"xy", w, -1) == 0 && !w[0] && pSHAnsiToAnsi("xy", a, -1) == 0 && !a[0]);
+    lstrcpyW(w, L"ppp"), lstrcpyA(a, "ppp");
+    check("text: nor for the other width", pSHAnsiToUnicode("xy", w, -1) == 0 && !w[0] && pSHUnicodeToAnsi(L"xy", a, -1) == 0 && !a[0]);
     check("text: missing ones", FAULTS(pSHAnsiToAnsi(NULL, a, 8)) && FAULTS(pSHUnicodeToUnicode(L"xy", NULL, 5)) && pSHAnsiToUnicode("xy", NULL, 5) == 0);
 }
 

@@ -283,6 +283,7 @@ static void faulting(void) {
     edge = (BYTE *)VirtualAlloc(NULL, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) + 0x10000;
     VirtualProtect(edge, 0x10000, PAGE_NOACCESS, &old);
     leaves("a source that ends early", bad_source, 1000);
+    line[1] = ' ';
     leaves("no place for the arguments' count", bad_count, 200);
     leaves("a second text that is bad", bad_name, 50);
     leaves("no place for a file's stream", bad_out, 50);

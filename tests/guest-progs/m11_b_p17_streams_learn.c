@@ -192,6 +192,7 @@ static void files(void) {
     DeleteFileW(file);
     check("new", SHCreateStreamOnFileEx(file, STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE, 0, FALSE, NULL, &s) == S_OK);
     IStream_Write(s, "granite", 7);
+    // Windows answers that there is nothing to read (run 52343760193).
     check("write-only", s->lpVtbl->Read(s, a, 1, &n) == STG_E_ACCESSDENIED && n == 0);
     HANDLE other = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     check("exclusive", other == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION);

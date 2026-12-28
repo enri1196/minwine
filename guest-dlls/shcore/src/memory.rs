@@ -152,23 +152,25 @@ struct MemoryStream {
 class! { MemoryStream in ProcessHeap { IStream } }
 
 impl MemoryStream {
-    /// The next bytes, `most` or those that are left, of which `first`, memory of
-    /// shcore's, has as many as it holds now: where they are, and how many there are
-    /// in `first`. The position stays where it is until [`pass`](Self::pass).
-    fn next(&self, first: GuestSlice<u8>) -> (u64, usize) {
-        let position = self.position.read();
-        (*position, self.contents.copy_out(*position, first))
+    /// Go over the next `most` bytes, or those that are left, and copy the first ones
+    /// to `first`, memory of shcore's: where they are and how many.
+    fn take(&self, most: usize, first: GuestSlice<u8>) -> (u64, usize) {
+        let mut position = self.position.write();
+        let at = *position;
+        let memory = self.contents.memory.read();
+        ptr::write_bytes(first.ptr(), memory.from(at, first.len()));
+        let n = memory.from(at, most).len();
+        *position += n as u64;
+        (at, n)
     }
 
-    /// Go over the `n` bytes from `at` on; false when another call has moved the
-    /// position since.
-    fn pass(&self, at: u64, n: usize) -> bool {
+    /// The program did not get the `n` bytes from `at` on: back to them, unless
+    /// another call has moved the position since.
+    fn give_back(&self, at: u64, n: usize) {
         let mut position = self.position.write();
-        let there = *position == at;
-        if there {
-            *position += n as u64;
+        if *position == at + n as u64 {
+            *position = at;
         }
-        there
     }
 
     /// Make room for `len` bytes, go over them, and copy `first`, memory of shcore's,
@@ -209,26 +211,24 @@ implement! {
             fn read_bytes(s: Uncounted, data: GuestPtr<u8>, len: u32, read: GuestPtr<u32>) {
                 let len = len as usize;
                 let mut bounce = Bounce::new();
-                let mut done;
-                loop {
-                    let (at, mut n) = s.next(bounce.piece(len));
-                    done = 0;
-                    // No bytes: all are read, or another thread made the stream
-                    // shorter.
-                    while n != 0 {
-                        ptr::put(data.add(done), bounce.piece(n));
-                        done += n;
-                        n = match len - done {
-                            0 => 0,
-                            left => s.contents.copy_out(at + done as u64, bounce.piece(left)),
-                        };
-                    }
-                    // Another call can have read or written these meanwhile: then
-                    // this one's are the next ones.
-                    if s.pass(at, done) {
-                        break;
-                    }
-                }
+                let (at, all) = s.take(len, bounce.piece(len));
+                let mut done = 0;
+                ptr::give_by(
+                    || {
+                        let mut n = bounce.piece(all).len();
+                        while n != 0 {
+                            ptr::put(data.add(done), bounce.piece(n));
+                            done += n;
+                            // None, when another thread made the stream shorter.
+                            n = match all - done {
+                                0 => 0,
+                                left => s.contents.copy_out(at + done as u64, bounce.piece(left)),
+                            };
+                        }
+                    },
+                    || s.give_back(at, all),
+                );
+                // The program has the bytes: a bad address here leaves them read (run C37).
                 if !read.is_null() {
                     read.write(done as u32);
                 }

@@ -25,7 +25,6 @@ reg-read: ok
 reg-write: ok
 reg-written: ok
 reg-old: ok
-observe reg-old-none: 1
 reg-none: ok
 reg-cleanup: ok
 thread: ok

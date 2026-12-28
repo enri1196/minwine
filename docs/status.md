@@ -2891,3 +2891,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
   `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
   `m11_wow64_ntdll_full_heap`.
+- shcore's streams, command lines, registry helpers and thread references (D1466), in both widths: they hold when another
+  thread changes a text during the call, and a bad pointer leaves nothing open or locked. Streams over memory, files and
+  registry values, cut texts, stored paths and numbers, and `SHReleaseThreadRef` answer as native runs C37 to C40 show; the
+  decision lists what stays different. Cases `m11_shcore_repairs`, `m11_shcore_races` and their 32-bit twins.

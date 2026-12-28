@@ -167,21 +167,20 @@ fn fit<T: Unit>(text: GuestSlice<T>, to: GuestPtr<T>, room: usize) -> i32 {
     n as i32 + 1
 }
 
-/// A target's room as a number of units, unless it has none.
-fn units(room: i32) -> Option<usize> {
+/// The room at `to` as a number of units, unless it has none. Less than none leaves an
+/// empty text there (run C40).
+fn room_at<T: Unit>(to: GuestPtr<T>, room: i32) -> Option<usize> {
+    if room < 0 {
+        to.write(T::NUL);
+    }
     usize::try_from(room).ok().filter(|&n| n != 0)
 }
 
 /// `SHAnsiToAnsi` and `SHUnicodeToUnicode` (runs C37 and C38): a text that is cut is
 /// there and the answer is 0, and what is missing faults. No more of the text is
-/// read than there is room for. Less room than none leaves an empty text.
+/// read than there is room for.
 fn same_width<T: Unit>(from: GuestPtr<T>, to: GuestPtr<T>, room: i32) -> i32 {
-    let Some(room) = units(room) else {
-        if room < 0 {
-            to.write(T::NUL);
-        }
-        return 0;
-    };
+    let Some(room) = room_at(to, room) else { return 0 };
     match (0..room).find(|&i| from.add(i).read_once() == T::NUL) {
         Some(len) => fit(GuestSlice::new(from, len), to, room),
         None => {
@@ -200,7 +199,10 @@ fn other_width<S: Unit, T: Unit, O>(
     room: i32,
     convert: impl FnOnce(GuestSlice<S>) -> Option<(O, GuestSlice<T>)>,
 ) -> i32 {
-    let Some(room) = units(room).filter(|_| !to.is_null()) else { return 0 };
+    if to.is_null() {
+        return 0;
+    }
+    let Some(room) = room_at(to, room) else { return 0 };
     let Some(from) = optional(from) else {
         to.write(T::NUL);
         return 1;
