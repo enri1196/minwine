@@ -1,0 +1,11 @@
+# M11, D1499 (tests/guest-progs/m11_typed_user32.c): what window procedures, hooks, callbacks and other threads change
+# while a call of user32's core runs; by native runs D35 and D36 of the probes (docs/m11-evidence/typed/D35, D36) and
+# run D37 of this program.
+# Self-checking: it must exit 0 (D49).
+exe = m11_typed_user32.exe
+args = ours
+since = M11
+oracle = no
+profiles = nested-wayland
+timeout-seconds = 300
+release-profiles = nested-wayland
