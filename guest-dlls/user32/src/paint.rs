@@ -5,7 +5,7 @@ use guest_common::field;
 use nt_types::abi::{PaintStruct, Rect};
 use nt_types::window::{self as op, PaintRecord};
 
-use crate::bridge::{ask, error, fail, set_last};
+use crate::bridge::{Answer, Reply, ask, error, fail, set_last};
 use crate::handle::{HBrush, HDc, HRgn, Hwnd};
 use crate::message::{LParam, LResult, Message, WParam, wm};
 use crate::ptr::GuestPtr;
@@ -62,11 +62,18 @@ pub extern "system" fn GetClientRect(hwnd: Hwnd, rect: GuestPtr<Rect>) -> u32 {
 /// `DCX_WINDOW`.
 const WHOLE_WINDOW: u32 = 0x1;
 
+/// `f` for `hwnd`; for the desktop window, which the host does not have, for NULL, the
+/// screen (native run D36).
+fn on_screen(hwnd: Hwnd, f: impl Fn(Hwnd) -> Reply) -> Reply {
+    let reply = f(hwnd);
+    if reply.error() == error::INVALID_WINDOW_HANDLE && hwnd.is_desktop() { f(Hwnd::NULL) } else { reply }
+}
+
 /// A DC of `hwnd` with the clipping its styles and its class's CS_PARENTDC give (M9 Task
 /// 46, D443).
 fn dc_of(hwnd: Hwnd, flags: u32) -> HDc {
     const BY_STYLE: bool = true;
-    ask(op::GET_DC, (hwnd, flags, HRgn::NULL, BY_STYLE)).told()
+    on_screen(hwnd, |hwnd| ask(op::GET_DC, (hwnd, flags, HRgn::NULL, BY_STYLE))).told()
 }
 
 /// GetDC: GetDCEx's client DC.
@@ -87,12 +94,12 @@ pub extern "system" fn GetWindowDC(hwnd: Hwnd) -> HDc {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDCEx(hwnd: Hwnd, region: HRgn, flags: u32) -> HDc {
     const AS_ASKED: bool = false;
-    ask(op::GET_DC, (hwnd, flags, region, AS_ASKED)).told()
+    on_screen(hwnd, |hwnd| ask(op::GET_DC, (hwnd, flags, region, AS_ASKED))).told()
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ReleaseDC(hwnd: Hwnd, hdc: HDc) -> i32 {
-    ask(op::RELEASE_DC, (hwnd, hdc)).told()
+    on_screen(hwnd, |hwnd| ask(op::RELEASE_DC, (hwnd, hdc))).told()
 }
 
 /// BeginPaint: the host takes the update region and gives a DC clipped to it; WM_NCPAINT
@@ -121,18 +128,22 @@ pub extern "system" fn BeginPaint(hwnd: Hwnd, ps: GuestPtr<PaintStruct>) -> HDc 
 }
 
 /// EndPaint answers TRUE for a window; a DC it cannot release leaves the error (run r1,
-/// endpaint-zero-ps: ERROR_DC_NOT_FOUND). FALSE for what is none (native run D36).
+/// endpaint-zero-ps: ERROR_DC_NOT_FOUND). FALSE for what is none (native run D36), also when it
+/// went after BeginPaint (native run D35).
 #[unsafe(no_mangle)]
 pub extern "system" fn EndPaint(hwnd: Hwnd, ps: GuestPtr<PaintStruct>) -> u32 {
     let e = ask(op::END_PAINT, (hwnd, ps)).error();
+    if !hwnd.exists() {
+        return fail(error::INVALID_WINDOW_HANDLE);
+    }
     if !e.is_success() {
         set_last(e);
     }
-    u32::from(e != error::INVALID_WINDOW_HANDLE)
+    1
 }
 
 /// What becomes of the update region: `rect`, `region` or both, or the whole client.
-fn update_region(hwnd: Hwnd, rect: GuestPtr<Rect>, region: HRgn, flags: u32) -> crate::bridge::Reply {
+fn update_region(hwnd: Hwnd, rect: GuestPtr<Rect>, region: HRgn, flags: u32) -> Reply {
     ask(op::INVALIDATE, (hwnd, rect, region, flags))
 }
 
@@ -213,12 +224,18 @@ pub extern "system" fn RedrawWindow(hwnd: Hwnd, rect: GuestPtr<Rect>, region: HR
     1
 }
 
+/// What was asked about the update region of `hwnd`: the desktop window has none, which is
+/// no error (native run D36 for the rectangle; inferred for the region).
+fn nothing_of_desktop<T: Answer>(hwnd: Hwnd, reply: Reply) -> T {
+    if reply.error() == error::INVALID_WINDOW_HANDLE && hwnd.is_desktop() { reply.quiet() } else { reply.told() }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUpdateRect(hwnd: Hwnd, rect: GuestPtr<Rect>, erase: u32) -> u32 {
     if erase != 0 {
         erase_now(hwnd);
     }
-    ask(op::UPDATE_RECT, (hwnd, rect)).told()
+    nothing_of_desktop(hwnd, ask(op::UPDATE_RECT, (hwnd, rect)))
 }
 
 /// The kind of the region, 0 for a failure.
@@ -227,7 +244,7 @@ pub extern "system" fn GetUpdateRgn(hwnd: Hwnd, region: HRgn, erase: u32) -> i32
     if erase != 0 {
         erase_now(hwnd);
     }
-    ask(op::UPDATE_RGN, (hwnd, region)).told()
+    nothing_of_desktop(hwnd, ask(op::UPDATE_RGN, (hwnd, region)))
 }
 
 /// FillRect: user32's, drawn by the host's GDI (a brush handle or `COLOR_* + 1`).

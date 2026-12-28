@@ -152,7 +152,7 @@ fn change_style(hwnd: Hwnd, index: i32, style: u32) -> Result<u32, Win32> {
         set_last(error::INVALID_WINDOW_HANDLE);
         return Ok(old);
     }
-    let new = allowed(hwnd, index, shown.read().new);
+    let Some(new) = allowed(hwnd, index, shown.read().new) else { return Ok(0) };
     set_style(hwnd, index, new)?;
     if index == gwl::STYLE {
         // The style decides over the raised edge.
@@ -168,16 +168,19 @@ fn change_style(hwnd: Hwnd, index: i32, style: u32) -> Result<u32, Win32> {
 }
 
 /// What the window gets when `asked` is asked for (native run D36): a top-level window
-/// keeps WS_CLIPSIBLINGS; WS_EX_TOPMOST is SetWindowPos's to change, WS_EX_LAYERED only a
-/// top-level window's, and WS_EX_WINDOWEDGE goes by the frame.
-fn allowed(hwnd: Hwnd, index: i32, asked: u32) -> u32 {
-    let style = hwnd.style();
-    let child = style & ws::CHILD != 0;
+/// keeps WS_CLIPSIBLINGS, and which window is one its parent says, not its style;
+/// WS_EX_TOPMOST is SetWindowPos's to change, and WS_EX_WINDOWEDGE goes by the frame. A child
+/// does not become layered: `None`, nothing changes.
+fn allowed(hwnd: Hwnd, index: i32, asked: u32) -> Option<u32> {
+    let child = hwnd.has_parent_window();
     if index == gwl::STYLE {
-        return if child { asked } else { asked | ws::CLIPSIBLINGS };
+        return Some(if child { asked } else { asked | ws::CLIPSIBLINGS });
     }
-    let kept = ws_ex::TOPMOST | if child { ws_ex::LAYERED } else { 0 };
-    with_edge(style, asked & !kept | hwnd.ex_style() & kept)
+    let now = hwnd.ex_style();
+    if child && asked & !now & ws_ex::LAYERED != 0 {
+        return None;
+    }
+    Some(with_edge(hwnd.style(), asked & !ws_ex::TOPMOST | now & ws_ex::TOPMOST))
 }
 
 /// The extended style `ex` with WS_EX_WINDOWEDGE as the frame has it.

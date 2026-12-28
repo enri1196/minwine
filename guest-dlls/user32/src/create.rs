@@ -326,12 +326,27 @@ fn destroy_pre(hwnd: Hwnd) {
     }
 }
 
-/// WM_NCDESTROY to `hwnd`'s descendants in post-order, then to it.
+/// The windows that are getting their WM_NCDESTROY.
+static LEAVING: Monitor<List<Hwnd>> = Monitor::new(List::new());
+
+/// Is `hwnd` getting its WM_NCDESTROY, or are its children?
+pub(crate) fn is_leaving(hwnd: Hwnd) -> bool {
+    LEAVING.with(|all| all.contains(&hwnd)) == Some(true)
+}
+
+/// WM_NCDESTROY to `hwnd`'s descendants in post-order, then to it. A child is gone when its
+/// parent gets it (native run D35).
 fn ncdestroy_post(hwnd: Hwnd) {
+    let known = LEAVING.with(|all| all.push(hwnd)) == Some(true);
     for child in hwnd.relatives(Relatives::Children).into_iter().flatten() {
         ncdestroy_post(child);
+        // One of another thread goes with its parent.
+        let _ = ask(op::DESTROY_DONE, (child,));
     }
     kernel_send(Message::plain(hwnd, wm::NCDESTROY));
+    if known {
+        LEAVING.with(|all| all.take_last(|h| *h == hwnd));
+    }
     winevents::destroyed(hwnd);
     crate::shutdown::destroyed(hwnd);
     pointer::destroyed(hwnd.wide());
@@ -342,12 +357,12 @@ fn ncdestroy_post(hwnd: Hwnd) {
 static AGAIN: Monitor<List<Hwnd>> = Monitor::new(List::new());
 
 /// Such a call. A procedure that always makes one gets no further than Windows lets it
-/// (native run D36: 31).
+/// (native run D36: 31 levels with the first).
 struct Again(Hwnd);
 
 impl Again {
     fn enter(hwnd: Hwnd) -> Option<Again> {
-        const MOST: usize = 31;
+        const MOST: usize = 30;
         let entered = AGAIN.with(|calls| calls.iter().filter(|h| **h == hwnd).count() < MOST && calls.push(hwnd));
         (entered == Some(true)).then_some(Again(hwnd))
     }

@@ -41,6 +41,9 @@ pub extern "system" fn PrintWindow(hwnd: Hwnd, to: HDc, flags: u32) -> u32 {
     if flags & !(PW_CLIENTONLY | PW_RENDERFULLCONTENT) != 0 {
         return fail(Win32::INVALID_PARAMETER);
     }
+    if to.is_null() {
+        return 1;
+    }
     if hwnd.is_foreign() || !hwnd.is_visible() {
         return fail(Win32::NOT_SUPPORTED);
     }
@@ -59,9 +62,6 @@ pub extern "system" fn PrintWindow(hwnd: Hwnd, to: HDc, flags: u32) -> u32 {
         return 0;
     }
     let from = WindowDc { hwnd, hdc };
-    if to.is_null() {
-        return 1;
-    }
     let (w, h) = (r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top));
     let args = [to.slot(), 0, 0, w.slot(), h.slot(), from.hdc.slot(), 0, 0, w.slot(), h.slot(), SRCCOPY.slot(), 0];
     match ask_slots(op::GDI_BLT, &args).ok::<bool>() {

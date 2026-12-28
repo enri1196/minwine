@@ -24,6 +24,7 @@ pub(crate) mod error {
     pub(crate) const INVALID_HOOK_FILTER: Win32 = Win32(1426);
     pub(crate) const INVALID_FILTER_PROC: Win32 = Win32(1427);
     pub(crate) const HOOK_NEEDS_HMOD: Win32 = Win32(1428);
+    pub(crate) const CONTROL_ID_NOT_FOUND: Win32 = Win32(1421);
     pub(crate) const INVALID_THREAD_ID: Win32 = Win32(1444);
     pub(crate) const HOOK_NOT_INSTALLED: Win32 = Win32(1431);
 }

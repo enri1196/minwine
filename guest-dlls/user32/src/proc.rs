@@ -391,8 +391,9 @@ fn get_text<U: Unit>(m: Message, call: impl Fn(Message) -> LResult) -> LResult {
     if answer.wide() > most.wide() { most } else { answer }
 }
 
-/// WM_GETTEXTLENGTH of a procedure of the other set: the length of the text itself, in
-/// `U`s, when the procedure says that there is one (native runs D35 and D36).
+/// WM_GETTEXTLENGTH of a procedure of the other set: when it says that there is a text, how
+/// long the first units of its buffer are in `U`s, as many as WM_GETTEXT's answer says
+/// (native runs D35 and D36).
 fn text_length<U: Unit>(m: Message, call: impl Fn(Message) -> LResult) -> LResult {
     /// Longer than any window's text; what a procedure says may be anything.
     const MOST: u32 = 1 << 24;
@@ -400,10 +401,16 @@ fn text_length<U: Unit>(m: Message, call: impl Fn(Message) -> LResult) -> LResul
     if n.int() <= 0 {
         return n;
     }
-    match asked_text::<U::Other>(m.hwnd, n.uint().min(MOST) as usize + 1, call) {
-        Some((text, _)) => LResult::number(converted_len(text.all()) as u64),
-        None => n,
+    let size = n.uint().min(MOST) as usize + 1;
+    let Some(room) = Text::<U::Other>::room(size) else { return n };
+    let (room, answer) = keeping(room, |room| {
+        call(Message::new(m.hwnd, wm::GETTEXT, WParam::number(size as u64), LParam::at(room.ptr())))
+    });
+    if answer.int() <= 0 {
+        return answer;
     }
+    let given = GuestSlice::new(room.ptr(), size.min(answer.uint() as usize));
+    LResult::number(converted_len(given) as u64)
 }
 
 /// Item `m.wp`'s text from a list box or combo box, as its procedure gives it

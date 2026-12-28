@@ -10,8 +10,8 @@ use nt_types::abi::{CreateStructW, Point};
 use nt_types::window::{self as op, class, focus as plan, query as q, text as t};
 use nt_types::winevent as we;
 
-use crate::bridge::{Win32, ask, fail, set_last};
-use crate::create::not_desktop;
+use crate::bridge::{Win32, ask, error, fail, set_last};
+use crate::create::{is_leaving, not_desktop};
 use crate::handle::{HModule, Hwnd};
 use crate::message::{Charset, LParam, Message, WParam, wm};
 use crate::ptr::{GuestPtr, GuestSlice};
@@ -57,7 +57,7 @@ pub extern "system" fn IsWindowEnabled(hwnd: Hwnd) -> u32 {
 /// Is the window's procedure one for UTF-16?
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWindowUnicode(hwnd: Hwnd) -> u32 {
-    if hwnd.is_valid() { u32::from(hwnd.is_unicode()) } else { 0 }
+    u32::from(hwnd.is_valid() && (hwnd.is_unicode() || hwnd.is_desktop()))
 }
 
 /// EnableWindow: WM_CANCELMODE before any disabling, the style change and WM_ENABLE only
@@ -126,9 +126,13 @@ pub extern "system" fn GetParent(hwnd: Hwnd) -> Hwnd {
 
 /// SetParent (D344, D366): the previous parent. A child that moves to a real parent keeps
 /// its position in the new parent's client: SetWindowPos with SWP_NOSIZE | SWP_NOZORDER
-/// (run r3 own-setparent-child-trace).
+/// (run r3 own-setparent-child-trace). A window that got its WM_NCDESTROY moves nowhere
+/// any more (native run D36).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetParent(hwnd: Hwnd, parent: Hwnd) -> Hwnd {
+    if is_leaving(hwnd) {
+        return fail(Win32::INVALID_PARAMETER);
+    }
     // D719: the window's position in its new parent's client.
     let mut at = Point::default();
     let old = match ask(op::SET_PARENT, (hwnd, parent, GuestPtr::of(&mut at))).ok() {
@@ -144,10 +148,15 @@ pub extern "system" fn SetParent(hwnd: Hwnd, parent: Hwnd) -> Hwnd {
     old
 }
 
-/// GetDlgItem: the direct child with that id (ERROR_CONTROL_ID_NOT_FOUND).
+/// GetDlgItem: the direct child with that id (ERROR_CONTROL_ID_NOT_FOUND). The desktop
+/// window has none for a program (native run D36).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDlgItem(hwnd: Hwnd, id: i32) -> Hwnd {
-    ask(op::CLASS, (class::DLG_ITEM, hwnd, id)).told()
+    match ask(op::CLASS, (class::DLG_ITEM, hwnd, id)).ok() {
+        Ok(item) => item,
+        Err(error::INVALID_WINDOW_HANDLE) if hwnd.is_desktop() => fail(error::CONTROL_ID_NOT_FOUND),
+        Err(e) => fail(e),
+    }
 }
 
 // ------------------------------------------------------------ text
@@ -189,7 +198,8 @@ pub(crate) fn default_gettext(m: Message, to: Charset) -> usize {
     if !to.is_ansi() {
         return stored_text(m.hwnd, m.lp.ptr(), room);
     }
-    if room == 0 {
+    // A size of -1 is none (native run D35).
+    if room == 0 || m.wp.int() == -1 {
         return 0;
     }
     stored_ansi(m.hwnd).map_or(0, |text| text.give(GuestSlice::new(m.lp.ptr(), room as usize)))
@@ -266,7 +276,8 @@ pub extern "system" fn GetWindowTextA(hwnd: Hwnd, buf: GuestPtr<u8>, count: i32)
 }
 
 fn text_length(hwnd: Hwnd, to: Charset) -> i32 {
-    if !hwnd.is_valid() {
+    // The desktop window has no text, which is no error (native run D36).
+    if !hwnd.is_valid() || hwnd.is_desktop() {
         return 0;
     }
     if hwnd.is_foreign() {

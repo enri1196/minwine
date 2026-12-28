@@ -102,9 +102,8 @@ fn register<U: Unit>(mut class: WndClassExW) -> u16 {
     let Some(name) = Name::of(GuestPtr::<U>::new(nt_types::wide(class.class_name))) else {
         return fail(Win32::NOT_ENOUGH_MEMORY);
     };
-    let Some(menu) = MenuName::of(GuestPtr::<U>::new(nt_types::wide(class.menu_name))) else {
-        return fail(Win32::NOT_ENOUGH_MEMORY);
-    };
+    let (name, menu) = ptr::keeping(name, |_| MenuName::of(GuestPtr::<U>::new(nt_types::wide(class.menu_name))));
+    let Some(menu) = menu else { return fail(Win32::NOT_ENOUGH_MEMORY) };
     (class.class_name, class.menu_name) = (name.ptr().arg(), menu.ptr().arg());
     let atom: u16 = ask(op::REGISTER, (GuestPtr::of(&mut class), U::SET)).told();
     if atom != 0 {
@@ -263,8 +262,10 @@ pub(crate) fn class_name_a(hwnd: Hwnd, buf: GuestPtr<u8>, count: i32) -> i32 {
         return 0;
     }
     name.cut();
-    let Some(name) = Text::<u8>::converted(name.all()) else { return fail(Win32::NOT_ENOUGH_MEMORY) };
-    name.give(GuestSlice::new(buf, count)) as i32
+    let own = Text::<u8>::converted(name.all());
+    drop(name);
+    let Some(own) = own else { return fail(Win32::NOT_ENOUGH_MEMORY) };
+    own.give(GuestSlice::new(buf, count)) as i32
 }
 
 #[unsafe(no_mangle)]

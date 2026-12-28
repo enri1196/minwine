@@ -124,6 +124,13 @@ pub(crate) trait Window: Copy {
         self.style() & ws::CHILD != 0
     }
 
+    /// Is it in another window, whatever its style says, and not on the desktop?
+    fn has_parent_window(self) -> bool {
+        const GA_PARENT: u32 = 1;
+        let parent = Hwnd::from_wide(crate::focus::GetAncestor(self.hwnd().raw(), GA_PARENT));
+        !parent.is_null() && !parent.is_desktop()
+    }
+
     /// Is its procedure one for UTF-16?
     fn is_unicode(self) -> bool {
         ask(op::IS_UNICODE, (self.hwnd(),)).quiet()
