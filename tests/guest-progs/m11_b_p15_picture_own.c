@@ -128,8 +128,9 @@ static void errors(void) {
     check("that one", (HPALETTE)(LONG_PTR)(LONG)pal == h);
     DeleteDC(dc);
     IPicture_Release(p);
-    check("the program's still", GetObjectType(h) == OBJ_PAL);
-    DeleteObject(h);
+    // GetObjectType still says that it is a palette (native run D28).
+    WORD colours = 0;
+    check("the picture's palette went with it", !GetObjectW(h, sizeof colours, &colours));
     check_hr("no stream", OleLoadPicture(NULL, 0, FALSE, &IID_IPicture, (void **)&u), E_POINTER);
     IStream *s = stream_of(&bmp, sizeof bmp);
     check_hr("no place", OleLoadPicture(s, 0, FALSE, &IID_IPicture, NULL), E_POINTER);

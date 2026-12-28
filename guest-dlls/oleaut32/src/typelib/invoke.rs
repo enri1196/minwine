@@ -94,6 +94,10 @@ pub extern "system" fn DispCallFunc(
         if n != 0 && (types.is_null() || args.is_null()) || !matches!(convention, CC_CDECL | CC_STDCALL) {
             return Err(hr::E_INVALIDARG);
         }
+        // Windows calls nothing that returns a record (native run D29).
+        if result == vt::RECORD {
+            return Err(hr::E_INVALIDARG);
+        }
         let result = if result == ty::VOID { vt::EMPTY } else { result };
         let f = if this.is_null() { GuestPtr::new(wide(offset)) } else { method(this, offset as usize) };
         if f.is_null() {
@@ -257,7 +261,8 @@ impl Call {
             Kind::Value(vt::DECIMAL) => self.args.whole(v, DECIMAL),
             Kind::Value(t) => self.args.scalar(*t, v),
             Kind::Object(..) => self.args.pointer(v.pointer::<u8>()),
-            Kind::Record(_) => self.args.value(v.pointer(), want.kind.size()? as usize),
+            // As `perform` says before.
+            Kind::Record(_) => Err(hr::DISP_E_BADVARTYPE),
         }
     }
 
@@ -493,8 +498,10 @@ pub fn invoke(
         Ok(None) => OK,
         Ok(Some(e)) => raise(e, exception),
         Err(Refused { error, argument }) => {
-            // Learn: only these two errors say which argument it is.
-            if let (Some(i), hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND) = (argument, error) {
+            // Learn has the first two; the third is a record's (native run D29).
+            if let (Some(i), hr::DISP_E_TYPEMISMATCH | hr::DISP_E_PARAMNOTFOUND | hr::DISP_E_BADVARTYPE) =
+                (argument, error)
+            {
                 put(wrong, i);
             }
             Err(error)
@@ -522,8 +529,10 @@ fn perform(
     call.args.pointer(this)?;
 
     let is_status = c.result.is(ty::HRESULT);
-    let direct = if is_status || c.result.is(ty::VOID) { None } else { Some(real::real(i, c.result, Use::Call)?) };
-    let own = direct.as_ref().map_or(vt::EMPTY, Real::vartype);
+    // What is wrong with it is said after what is wrong with the arguments (native run
+    // D29).
+    let direct = (!is_status && !c.result.is(ty::VOID)).then(|| real::real(i, c.result, Use::Call)).transpose();
+    let own = direct.as_ref().ok().and_then(Option::as_ref).map_or(vt::EMPTY, Real::vartype);
     // The value: of `retval`, or a big one that the function returns.
     let mut room = Held::new();
     let mut answer: Option<Real> = None;
@@ -555,6 +564,10 @@ fn perform(
         }
         let at = given.of[next];
         next += 1;
+        // Windows passes a record only by reference (native run D29).
+        if !want.byref && want.vartype() == vt::RECORD {
+            return Err(Refused { error: hr::DISP_E_BADVARTYPE, argument: at });
+        }
         if many_at == Some(next - 1) && at.is_none() {
             let v = call.keep(many(p, &given.more)?);
             call.give(&want, &v)?;
@@ -572,6 +585,13 @@ fn perform(
             }
             _ => call.absent(&want, f.default)?,
         }
+    }
+
+    let direct = direct?;
+    // Where a method writes a record that it returns, is not known here: Windows
+    // refuses it (native run D29).
+    if own == vt::RECORD {
+        return Err(hr::E_INVALIDARG.into());
     }
 
     // An error object from before says nothing of this call.

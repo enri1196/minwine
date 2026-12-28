@@ -1,0 +1,52 @@
+-- after-each
+not own, asked nothing: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+not own, asked its type: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked its palette: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked its handle: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked its width: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked its attributes: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked whether it is kept: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+not own, asked its context: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked a file, copy 0: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked a file, copy 1: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked a stream: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked a stream's size: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked whether it is dirty: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+not own, asked to change: 80004005; it changes 80004005; it is kept 00000000; whether it is 00000000
+not own, asked to be kept: 00000000; it changes 00000000; it is kept 00000000; whether it is 00000000
+not own, asked not to be kept: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked a palette: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked to be drawn: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked to be selected: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+not own, asked its type through IDispatch: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked nothing: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+own, asked its type: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked its palette: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked its handle: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked its width: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked its attributes: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked whether it is kept: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+own, asked its context: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked a file, copy 0: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked a file, copy 1: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked a stream: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked a stream's size: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked whether it is dirty: 00000000; it changes 80004005; it is kept 00000000; whether it is 00000000
+own, asked to change: 80004005; it changes 80004005; it is kept 00000000; whether it is 00000000
+own, asked to be kept: 00000000; it changes 00000000; it is kept 00000000; whether it is 00000000
+own, asked not to be kept: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked a palette: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked to be drawn: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked to be selected: 80004005; it changes 00000000; it is kept 80004005; whether it is 00000000
+own, asked its type through IDispatch: 00000000; it changes 00000000; it is kept 80004005; whether it is 00000000
+after-each: ok
+-- in-a-row
+to change 80004005; to change 80004005; whether it is kept 00000000; to change 80004005
+a file, copy 0 00000000; whether it is kept 00000000; to change 00000000; to be kept 80004005; to change 00000000
+a file, copy 1 00000000; whether it is kept 00000000; to change 00000000; to be kept 80004005; to change 00000000
+to be kept 00000000; to change 00000000; to be kept 00000000; to change 00000000
+its type 00000000; its palette 80004005; to change 00000000; to be kept 80004005
+its palette 80004005; to change 00000000; to be kept 80004005; not to be kept 00000000; to be kept 80004005
+not to be kept 00000000; to be kept 80004005; to change 00000000; to be kept 80004005
+in-a-row: ok
+failures: 0

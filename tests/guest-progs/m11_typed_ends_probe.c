@@ -336,7 +336,9 @@ static void bases(void) {
         ICreateTypeInfo_QueryInterface(t[i], &IID_ITypeInfo, (void **)&seen[i]);
     }
     puts("being made:");
-    for (int i = 0; i < 7; i++) tell_bases(seen[i]);
+    for (int i = 0; i < 7; i++)
+        if (seen[i]) tell_bases(seen[i]);
+        else printf("  Based%d: none\n", i);
     printf("saved: %08lx\n", HR(ICreateTypeLib2_SaveAllChanges(l)));
     ITypeLib *in = load(file);
     for (int i = 0; in && i < 7; i++) {
@@ -537,9 +539,48 @@ static void by_value(void) {
         for (words_k = 0; words_k < 3; words_k++) part("(it crashes)", one_direct_call), fails = 0;
 }
 
+/// Which is said first of two wrong things, what becomes of a record that is left
+/// out, and what DispCallFunc does with types that are none.
+static void left_out(void) {
+    DISPPARAMS p = {NULL, NULL, 0, 0};
+    VARIANT v = var(VT_I4, (void *)77);
+    UINT wrong = 77;
+    HRESULT hr = ITypeInfo_Invoke(words, &words_object, 20 + words_i, DISPATCH_METHOD, &p, &v, NULL, &wrong);
+    printf("nothing given to %s: %08lx, argument %u\n", words_names[words_i], HR(hr), wrong);
+    if (words_i >= HAS_ARRAY) return;
+    VARIANT array = var(VT_ARRAY | VT_I4, got_array);
+    p.rgvarg = &array, p.cArgs = 1, wrong = 77;
+    hr = ITypeInfo_Invoke(words, &words_object, 20 + words_i, DISPATCH_METHOD, &p, &v, NULL, &wrong);
+    printf("an array given to %s: %08lx, argument %u\n", words_names[words_i], HR(hr), wrong);
+    array = var(0x77, NULL), wrong = 77;
+    hr = ITypeInfo_Invoke(words, &words_object, 20 + words_i, DISPATCH_METHOD, &p, &v, NULL, &wrong);
+    printf("no type given to %s: %08lx, argument %u\n", words_names[words_i], HR(hr), wrong);
+}
+static VARTYPE odd_type;
+static void odd_direct(void) {
+    VARIANT arg = var(VT_I4, (void *)0x55), v = var(VT_I4, (void *)77);
+    VARIANTARG *args[1] = {&arg};
+    VARTYPE type = VT_I4;
+    HRESULT hr = DispCallFunc(&words_object, 6 * sizeof(void *), CC_CDECL, odd_type, 1, &type, args, &v);
+    printf("DispCallFunc giving %x: %08lx, type %x\n", odd_type, HR(hr), V_VT(&v)), fflush(stdout);
+    type = odd_type, V_VT(&v) = VT_I4, V_VT(&arg) = odd_type;
+    if ((odd_type & ~VT_BYREF) == VT_RECORD) arg = words_arg(7), V_VT(&arg) = odd_type;
+    hr = DispCallFunc(&words_object, 6 * sizeof(void *), CC_CDECL, VT_I4, 1, &type, args, &v);
+    printf("DispCallFunc taking %x: %08lx, type %x\n", odd_type, HR(hr), V_VT(&v)), fflush(stdout);
+}
+static void odd_calls(void) {
+    static const VARTYPE odd[] = {VT_VOID, VT_NULL, VT_EMPTY, 15, 0x77, VT_PTR, VT_SAFEARRAY, VT_CARRAY, VT_USERDEFINED, VT_LPSTR, VT_FILETIME, VT_HRESULT, VT_INT_PTR, VT_RECORD, VT_BYREF | VT_RECORD, VT_ARRAY | VT_RECORD,
+                                  VT_ARRAY | VT_I4, VT_BYREF | VT_I4, VT_VECTOR | VT_I4, VT_BYREF | 0x77, VT_ARRAY | 0x77, VT_ARRAY | VT_BYREF | VT_I4};
+    got_array = SafeArrayCreate(VT_I4, 1, &(SAFEARRAYBOUND){3, 0}), got_text = SysAllocString(L"a text");
+    words = words_type(&words_in);
+    if (!words) return;
+    for (words_i = HAS_RECORD; words_i < METHODS; words_i++) part("(it crashes)", left_out), fails = 0;
+    for (size_t i = 0; i < COUNT(odd); i++) odd_type = odd[i], part("(it crashes)", odd_direct), fails = 0;
+}
+
 static const Part ends_parts[] = {{"as-they-are", as_they_are, 0}, {"of-none", of_none, 0}, {"other-types", other_types, 0}, {"by-guid", by_guid, 0}, {"own-width", own_width, 0}, {"other-width", other_width, 0},
                                   {"other-as-other", other_as_other, 0}, {"own-as-other", own_as_other, 0}, {"other-as-it-is", other_as_it_is, 0}, {"bases", bases, 0}, {"versions", versions, 0},
-                                  {"by-value", by_value, 0}};
+                                  {"by-value", by_value, 0}, {"odd-calls", odd_calls, 0}};
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main, (void)width_parts, (void)field_parts;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

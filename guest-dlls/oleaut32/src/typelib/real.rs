@@ -58,7 +58,7 @@ pub fn size_of_value(t: u16) -> Option<u32> {
 /// pointer to one, and whether that is a `SAFEARRAY`.
 #[derive(Clone)]
 pub struct Real {
-    /// The elements of a field that is an array; 1 of anything else.
+    /// The elements of a field that is a C array; 1 of anything else.
     pub times: u32,
     /// The bounds of that array.
     pub bounds: Vector<(u32, i32)>,
@@ -124,7 +124,8 @@ fn add(to: &mut Vector<Layer<ProcessHeap>>, from: &[Layer<ProcessHeap>]) -> Resu
 /// Where a type is asked for. They do not take the same ones (native run D28).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Use {
-    /// A parameter or a result: `int` and `long` are one there.
+    /// A parameter or a result, which is no C array (native run D29): `int` and `long`
+    /// are one there.
     Call,
     /// A record's field, which is no pointer to a class.
     Field,
@@ -203,6 +204,9 @@ pub fn real(owner: &Shared<Info>, shown: Shown, usage: Use) -> Result<Real, u32>
     let (mut times, mut bounds) = (1u32, Vector::new_in(HEAP));
     let mut rest = &layers[..];
     while let [Layer::Array(b), inner @ ..] = rest {
+        if usage == Use::Call {
+            return Err(hr::DISP_E_BADVARTYPE);
+        }
         for &(n, low) in b {
             times = times.checked_mul(n).ok_or(hr::TYPE_E_SIZETOOBIG)?;
             push(&mut bounds, (n, low))?;

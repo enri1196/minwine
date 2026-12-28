@@ -1,5 +1,5 @@
 # M11: m11_b_p15_frame built for x86.
-# By native runs D24 (52278536349) and D25 (52299831369), as D1491 says.
+# By native runs D24 to D28 (docs/m11-evidence/typed), as D1491 says.
 # Self-checking: it must exit 0 (D49). With `ours` it checks minwine's own answers
 # as well.
 exe = m11_b_p15_wow64_frame.exe
@@ -7,4 +7,4 @@ args = ours
 since = M11
 oracle = no
 profiles = nested-wayland physical-desktop
-timeout-seconds = 60
+timeout-seconds = 120

@@ -17,7 +17,7 @@ use crate::bstr::{self, Bstr};
 use crate::convert::How;
 use crate::dispatch::{self, DISPID_VALUE};
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::safearray::{SafeArrayCreateEx, SafeArrayPtrOfIndex};
+use crate::safearray::{SafeArrayCreateEx, SafeArrayPtrOfIndex, Shape};
 use crate::variant::{Arms, Held, can_go, followed, has_room, replace, with_bits};
 
 const INVOKE_PROPERTYPUT: u32 = 4;
@@ -34,6 +34,8 @@ struct Field {
     size: u32,
     /// Of a field that is a record itself.
     inner: Option<Shared<Rec>>,
+    /// Of a field that is a C array.
+    shape: Option<Shape>,
 }
 
 /// A record's description.
@@ -98,7 +100,11 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
         if end.is_none_or(|n| n > size) {
             return Err(hr::TYPE_E_INVDATAREAD);
         }
-        push(&mut fields, Field { name, offset, real, size: one, inner })?;
+        let shape = match real.bounds.is_empty() || real.array {
+            true => None,
+            false => Some(Shape::new(real.vartype(), &dimensions(&real)?, inner.as_ref().map(|r| r.as_ptr()))?),
+        };
+        push(&mut fields, Field { name, offset, real, size: one, inner, shape })?;
     }
     let plain = plain(&fields, size)?;
     create(Rec { info: i.clone(), guid, name, size, fields, plain })
@@ -113,6 +119,16 @@ fn is_describable(i: &Shared<Info>) -> Result<(), u32> {
         kind::RECORD => Ok(()),
         _ => Err(hr::TYPE_E_UNSUPFORMAT),
     })
+}
+
+/// The dimensions of a C array as a `SAFEARRAY`'s. Its first one is C's last, so that
+/// the elements lie in it as in the record (native run D28).
+fn dimensions(real: &Real) -> Result<Vector<SafeArrayBound>, u32> {
+    let mut all = Vector::new_in(HEAP);
+    for &(elements, lbound) in real.bounds.iter().rev() {
+        push(&mut all, SafeArrayBound { elements, lbound })?;
+    }
+    Ok(all)
 }
 
 /// What is between the fields that own something.
@@ -257,9 +273,9 @@ impl Field {
         if self.is_variant() || self.fits(&v)? { Ok(v) } else { Err(self.mismatch()) }
     }
 
-    /// What Windows says of a value of another type (native run D28).
+    /// What Windows says of a value of another type (native runs D28 and D29).
     fn mismatch(&self) -> u32 {
-        if self.real.array { hr::E_INVALIDARG } else { hr::DISP_E_TYPEMISMATCH }
+        if self.real.array || self.inner.is_some() { hr::E_INVALIDARG } else { hr::DISP_E_TYPEMISMATCH }
     }
 
     /// A copy of the field. An array that is none is an empty one then (native run
@@ -306,27 +322,21 @@ impl Field {
         held.changed(&How { lcid: USER_LOCALE, flags: 0, words: false }, t)
     }
 
-    /// The field that is an array, as a `SAFEARRAY` of copies. Its first
-    /// dimension is C's last, so that the elements lie in it as in the record
-    /// (native run D28).
+    /// The field that is an array, as a `SAFEARRAY` of copies.
     fn as_array(&self, record: GuestPtr<Record>) -> Result<Held, u32> {
-        let bounds = &self.real.bounds;
-        let mut b = Vector::new_in(HEAP);
-        for &(elements, lbound) in bounds.iter().rev() {
-            push(&mut b, SafeArrayBound { elements, lbound })?;
-        }
+        let bounds = dimensions(&self.real)?;
         let t = self.real.vartype();
         if self.real.array {
             return Err(hr::DISP_E_BADVARTYPE);
         }
-        let held = self.new_array(t, &b, self.inner.as_ref())?;
+        let held = self.new_array(t, &bounds, self.inner.as_ref())?;
         let array = held.value().pointer();
         for (n, from) in self.elements(record).enumerate() {
             let mut at = Vector::new_in(HEAP);
             let mut rest = n as u32;
-            for &(count, low) in bounds.iter().rev() {
-                push(&mut at, low.wrapping_add((rest % count.max(1)) as i32))?;
-                rest /= count.max(1);
+            for b in &bounds {
+                push(&mut at, b.lbound.wrapping_add((rest % b.elements.max(1)) as i32))?;
+                rest /= b.elements.max(1);
             }
             let mut to = GuestPtr::null();
             check(SafeArrayPtrOfIndex(array, start_of_mut(&mut at), GuestPtr::of(&mut to)))?;
@@ -431,16 +441,16 @@ impl Rec {
             return Err(hr::E_INVALIDARG);
         }
         let f = self.field(name)?;
-        // An array as a whole has no rules.
-        if !f.real.bounds.is_empty() {
-            return Err(hr::DISP_E_TYPEMISMATCH);
+        // No C array can be put (native run D29), nor a record that nobody describes.
+        if !f.real.bounds.is_empty() || v.vt == vt::RECORD && v.description().is_null() {
+            return Err(hr::E_INVALIDARG);
         }
         // Learn has the usual conversions for PUTREF; Windows takes nothing but
         // an object, in either method (run 52106714478).
         if flags == INVOKE_PROPERTYPUTREF {
             let object = match &f.real.kind {
                 Kind::Object(..) => !f.real.array,
-                Kind::Value(vt::VARIANT) => !f.real.array && matches!(v.vt, vt::DISPATCH | vt::UNKNOWN),
+                Kind::Value(vt::VARIANT) => !f.real.array && matches!(v.vt & !vt::BYREF, vt::DISPATCH | vt::UNKNOWN),
                 _ => false,
             };
             if !object {
@@ -468,13 +478,14 @@ impl Rec {
                 let object = Com::of(at.cast::<GuestPtr<IDispatch>>().read_once());
                 return put_default(object.ok_or(hr::TYPE_E_INVALIDSTATE)?.ptr(), v);
             }
-            if f.is_variant() {
-                let held = Held::copy_value(v)?;
-                if held.vt() == vt::DISPATCH {
-                    let object = held.value().pointer();
-                    return f.fill(at, dispatch::default_value(object, USER_LOCALE, dispatch::mismatch)?);
+            // Of an object it is the value that is put (native run D29).
+            if f.is_variant() || matches!(f.real.kind, Kind::Object(..)) && !f.real.array {
+                let mut held = Held::copy_value(v)?;
+                let object = held.value().pointer::<IDispatch>();
+                if held.vt() == vt::DISPATCH && !object.is_null() {
+                    held = dispatch::default_value(object, USER_LOCALE, dispatch::mismatch)?;
                 }
-                return f.fill(at, held);
+                return f.fill(at, f.wants(*held.value())?);
             }
         }
         f.fill(at, f.wants(v)?)
@@ -559,13 +570,15 @@ implement! {
             let f = s.field(name)?;
             has_room(out)?;
             touch(data);
-            // Of an array the first element; what follows it is the program's
-            // to find. Only there `data` is the field's address, as its name
-            // says ("CArray"): inferred, from two fields that are none, where
-            // Windows gave something else (run 52106714478).
             let at = within(record, f.offset);
-            let (v, array) = (f.refer(at), !f.real.bounds.is_empty());
-            data.write(if array { at.cast() } else { GuestPtr::null() });
+            // Of a C array it is how its elements lie, and `data` says where (native
+            // run D29).
+            let (v, first) = match &f.shape {
+                Some(s) => (Held::bits(f.real.vartype() | vt::ARRAY | vt::BYREF, s.place().addr()), at),
+                None if !f.real.bounds.is_empty() => return Err(hr::DISP_E_BADVARTYPE),
+                None => (f.refer(at), GuestPtr::null()),
+            };
+            data.write(first.cast());
             // What `out` had is released now: `s` is not used after this.
             replace(out, v)
         }

@@ -122,8 +122,9 @@ static void inside(void) {
     check("  is copied", d.Where.X == 30 && d.Where.Y == 40);
     V_RECORD(&v) = &d;
     V_RECORDINFO(&v) = rec;
-    check_hr("another record", IRecordInfo_PutField(rec, INVOKE_PROPERTYPUT, &d, L"Where", &v), DISP_E_TYPEMISMATCH);
-    check_hr("another record, not copied", IRecordInfo_PutFieldNoCopy(rec, INVOKE_PROPERTYPUT, &d, L"Where", &v), DISP_E_TYPEMISMATCH);
+    // Native run D29.
+    check_hr("another record", IRecordInfo_PutField(rec, INVOKE_PROPERTYPUT, &d, L"Where", &v), E_INVALIDARG);
+    check_hr("another record, not copied", IRecordInfo_PutFieldNoCopy(rec, INVOKE_PROPERTYPUT, &d, L"Where", &v), E_INVALIDARG);
     check("  leaves the field", d.Where.X == 30 && d.Where.Y == 40);
     check_hr("Where", get(L"Where"), S_OK);
     Point *q = V_RECORD(&got);

@@ -62,7 +62,8 @@ static void as_others_see_it(void) {
         expect("  a-file", la->wLibFlags & LIBFLAG_FHASDISKIMAGE);
         ITypeInfo *r = type_of(l[i], &GUID_Mixed), *d = type_of(l[i], &GUID_Thing);
         ITypeInfo_GetTypeAttr(r, &ta), expect("  the-record", ta->cbSizeInstance == all[i].record);
-        ITypeInfo_GetTypeAttr(d, &ta), expect("  the-interface", ta->cbSizeInstance == all[i].word && ta->cbSizeVft == 7 * all[i].word);
+        // The vtable is as large as here, whatever the library is loaded for (native run D28).
+        ITypeInfo_GetTypeAttr(d, &ta), expect("  the-interface", ta->cbSizeInstance == all[i].word && ta->cbSizeVft == 7 * sizeof(void *));
         ITypeInfo_GetFuncDesc(d, 0, &f);
         IRecordInfo *info = NULL;
         const HRESULT hr = GetRecordInfoFromTypeInfo(r, &info);
@@ -491,6 +492,121 @@ static void no_texts(void) {
     has_constants("loaded", type_of(load(file), &GUID_Thing));
 }
 
+// Functions with a record or a C array as a value, which `ITypeInfo::Invoke` does not
+// call (native run D29).
+enum { GIVES_SMALL = 3, GIVES_LARGE, TAKES_SMALL, TAKES_LARGE, TAKES_ARRAY, TAKES_TO_ARRAY, GIVES_ARRAY, GIVES_WRONG, VALUED };
+static int times_called;
+static ULONGLONG __cdecl value_method(void *o UNUSED, void *a UNUSED, void *b UNUSED) { return times_called++, 0; }
+static const void *const value_vtbl[] = {obj_qi, obj_addref, obj_release, value_method, value_method, value_method, value_method, value_method, value_method, value_method, value_method};
+static Obj value_object = {value_vtbl, "valued", 1, NULL};
+static ITypeInfo *values_type;
+static IRecordInfo *small_info, *large_info;
+DEFINE_GUID(GUID_Small, 0x5a1c0df0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+DEFINE_GUID(GUID_Large, 0x5a1c0df1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+DEFINE_GUID(GUID_Values, 0x5a1c0df2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+typedef struct {
+    LONG n[6];
+} Numbers;
+static TYPEDESC record_in(ICreateTypeInfo *t, ICreateTypeInfo *r) {
+    TYPEDESC d = of_vt(VT_USERDEFINED);
+    ITypeInfo *seen = NULL;
+    ICreateTypeInfo_QueryInterface(r, &IID_ITypeInfo, (void **)&seen), ICreateTypeInfo_AddRefTypeInfo(t, seen, &d.hreftype);
+    DROP(seen);
+    return d;
+}
+/// A record of one number, one of a C array of six, and the interface.
+static void values_library(void) {
+    static ARRAYDESC three = {.cDims = 1, .rgbounds = {{3, 0}}}, six = {.cDims = 1, .rgbounds = {{6, 4}}};
+    const WCHAR *file = temp_name(L"minwine typed values.tlb");
+    ICreateTypeLib2 *l = NULL;
+    ICreateTypeInfo *one_of = NULL, *six_of = NULL, *t = NULL;
+    TYPEDESC array = of_vt(VT_CARRAY), to_array = of_vt(VT_PTR), number = of_vt(VT_I4);
+    three.tdescElem = six.tdescElem = number, array.lpadesc = &six;
+    CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, file, &l);
+    new_type(l, L"Small", TKIND_RECORD, &GUID_Small, &one_of), add_field(one_of, 0, L"n", number), ICreateTypeInfo_LayOut(one_of);
+    new_type(l, L"Large", TKIND_RECORD, &GUID_Large, &six_of), add_field(six_of, 0, L"n", array), ICreateTypeInfo_LayOut(six_of);
+    new_type(l, L"Values", TKIND_INTERFACE, &GUID_Values, &t);
+    array.lpadesc = &three, to_array.lptdesc = &array;
+    const TYPEDESC one_number = record_in(t, one_of), six_numbers = record_in(t, six_of);
+    for (int i = 0; i < VALUED; i++) {
+        const TYPEDESC given = i == GIVES_SMALL ? one_number : i == GIVES_LARGE ? six_numbers : i == GIVES_ARRAY || i == GIVES_WRONG ? array : number;
+        const TYPEDESC taken = i == TAKES_SMALL ? one_number : i == TAKES_LARGE ? six_numbers : i == TAKES_ARRAY ? array : i == TAKES_TO_ARRAY ? to_array : number;
+        ELEMDESC param = {.tdesc = taken};
+        FUNCDESC f = {.memid = 20 + i, .funckind = FUNC_PUREVIRTUAL, .invkind = INVOKE_FUNC, .callconv = CC_CDECL, .cParams = 1, .lprgelemdescParam = &param, .elemdescFunc.tdesc = given};
+        WCHAR name[8], *all[] = {name, (WCHAR *)L"x"};
+        swprintf(name, 8, L"M%d", i);
+        if (ICreateTypeInfo_AddFuncDesc(t, i, &f) != S_OK || ICreateTypeInfo_SetFuncAndParamNames(t, i, all, 2) != S_OK) expect("a-function", 0);
+    }
+    result("the-library", ICreateTypeLib2_SaveAllChanges(l), S_OK);
+    ITypeLib *in = load(file);
+    values_type = type_of(in, &GUID_Values);
+    result("one-number", GetRecordInfoFromTypeInfo(type_of(in, &GUID_Small), &small_info), S_OK);
+    result("six-numbers", GetRecordInfoFromTypeInfo(type_of(in, &GUID_Large), &large_info), S_OK);
+}
+static void refused(const char *what, int method, VARIANT arg, HRESULT want, UINT argument) {
+    char line[80];
+    VARIANT v = var(VT_I4, (void *)77);
+    DISPPARAMS p = {&arg, NULL, 1, 0};
+    EXCEPINFO e;
+    UINT wrong = 77;
+    memset(&e, 0, sizeof e), times_called = 0;
+    result(what, ITypeInfo_Invoke(values_type, &value_object, 20 + method, DISPATCH_METHOD, &p, &v, &e, &wrong), want);
+    snprintf(line, sizeof line, "%s:-not-called", what), expect(line, !times_called);
+    snprintf(line, sizeof line, "%s:-the-result", what), expect(line, v.vt == VT_I4 && v.lVal == 77);
+    snprintf(line, sizeof line, "%s:-argument-%u", what, wrong), expect(line, wrong == argument);
+}
+static VARIANT a_record(IRecordInfo *info, void *r) {
+    VARIANT v = var(VT_RECORD, r);
+    V_RECORDINFO(&v) = info;
+    return v;
+}
+static void records_by_value(void) {
+    LONG one_number = 5;
+    Numbers numbers = {{1, 2, 3, 4, 5, 6}};
+    const VARIANT n = var(VT_I4, (void *)7);
+    values_library();
+    refused("gives-one-number", GIVES_SMALL, n, E_INVALIDARG, 77), refused("gives-six", GIVES_LARGE, n, E_INVALIDARG, 77);
+    refused("takes-one-number", TAKES_SMALL, a_record(small_info, &one_number), DISP_E_BADVARTYPE, 0);
+    refused("takes-six", TAKES_LARGE, a_record(large_info, &numbers), DISP_E_BADVARTYPE, 0);
+    refused("takes-no-number", TAKES_SMALL, n, DISP_E_BADVARTYPE, 0);
+    VARIANT arg = n, v = var(VT_I4, (void *)77), *args[] = {&arg};
+    VARTYPE type = VT_I4;
+    times_called = 0;
+    result("DispCallFunc", DispCallFunc(&value_object, GIVES_LARGE * sizeof(void *), CC_CDECL, VT_RECORD, 1, &type, args, &v), E_INVALIDARG);
+    expect("does-not-call", !times_called && v.vt == VT_I4 && v.lVal == 77);
+}
+static void arrays_by_value(void) {
+    LONG numbers[] = {1, 2, 3};
+    const VARIANT n = var(VT_I4, (void *)7), by_reference = var(VT_BYREF | VT_I4, numbers);
+    values_library();
+    refused("takes-numbers", TAKES_ARRAY, n, DISP_E_BADVARTYPE, 77), refused("takes-numbers-by-reference", TAKES_ARRAY, by_reference, DISP_E_BADVARTYPE, 77);
+    refused("takes-a-pointer-to-numbers", TAKES_TO_ARRAY, by_reference, DISP_E_BADVARTYPE, 77);
+    refused("gives-numbers", GIVES_ARRAY, n, DISP_E_BADVARTYPE, 77);
+    // What is wrong with an argument is said first.
+    refused("gives-numbers-for-an-array", GIVES_WRONG, var(VT_ARRAY | VT_I4, SafeArrayCreateVector(VT_I4, 0, 1)), DISP_E_TYPEMISMATCH, 0);
+}
+/// A C array in a record as it is: how its elements lie, and where.
+static void array_as_it_is(void) {
+    Numbers numbers = {{1, 2, 3, 4, 5, 6}};
+    VARIANT v = var(VT_EMPTY, NULL), again = v, n = var(VT_I4, (void *)7);
+    void *at = NULL;
+    LONG low = 0, high = 0;
+    values_library();
+    const ULONG r = refs(large_info);
+    result("get", IRecordInfo_GetFieldNoCopy(large_info, &numbers, L"n", &v, &at), S_OK);
+    expect("where", at == &numbers), expect("an-array", v.vt == (VT_BYREF | VT_ARRAY | VT_I4));
+    if (v.vt != (VT_BYREF | VT_ARRAY | VT_I4)) return;
+    const SAFEARRAY *a = *v.pparray;
+    expect("without-elements", a->cDims == 1 && !a->pvData && !a->cLocks && a->cbElements == 4 && !a->fFeatures);
+    SafeArrayGetLBound(*v.pparray, 1, &low), SafeArrayGetUBound(*v.pparray, 1, &high), expect("its-bounds", low == 4 && high == 9);
+    IRecordInfo_GetFieldNoCopy(large_info, &numbers, L"n", &again, &at), expect("the-same", again.pparray == v.pparray && refs(large_info) == r);
+    result("put", IRecordInfo_PutField(large_info, INVOKE_PROPERTYPUT, &numbers, L"n", &n), E_INVALIDARG);
+    result("put-itself", IRecordInfo_PutFieldNoCopy(large_info, INVOKE_PROPERTYPUT, &numbers, L"n", &n), E_INVALIDARG);
+    // What a program puts in the descriptor stays the program's.
+    a = NULL, (*v.pparray)->pvData = &numbers;
+    IRecordInfo_Release(large_info), expect("untouched", numbers.n[0] == 1 && numbers.n[5] == 6);
+}
+
 static const Part parts[] = {
     {"wide-names", wide_names, 0},
     {"widths", as_others_see_it, 0},
@@ -509,6 +625,9 @@ static const Part parts[] = {
     {"odd-fields", odd_fields, 0},
     {"failed-invoke", failed_invoke, 0},
     {"no-texts", no_texts, 0},
+    {"records-by-value", records_by_value, 0},
+    {"arrays-by-value", arrays_by_value, 0},
+    {"array-as-it-is", array_as_it_is, 0},
 };
 int main(int argc, char **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

@@ -597,9 +597,9 @@ static void loaded(void) {
     check_hr("it is found", LoadRegTypeLib(&SAMPLER_ID, 1, 18, 0x409, &again), S_OK);
     check("the same object", again == l);
     if (again) ITypeLib_Release(again);
-    // The locale asked for, its language, none, and then any (the last is
-    // inferred): it is there in English only.
-    check_hr("in another locale", LoadRegTypeLib(&SAMPLER_ID, 1, 18, 0x411, &again), S_OK);
+    // The locale asked for, its language or none: it is there in English only (native
+    // run D28).
+    check_hr("in another locale", LoadRegTypeLib(&SAMPLER_ID, 1, 18, 0x411, &again), TYPE_E_LIBNOTREGISTERED);
     if (again) ITypeLib_Release(again);
     check_hr("not for the user any more", UnRegisterTypeLibForUser(&SAMPLER_ID, 1, 18, 0x409, system), S_OK);
     check_hr("it is not found", LoadRegTypeLib(&SAMPLER_ID, 1, 18, 0x409, &again), TYPE_E_LIBNOTREGISTERED);

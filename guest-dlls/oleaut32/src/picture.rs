@@ -410,12 +410,6 @@ fn clamped(n: i64) -> i32 {
     n.clamp(i32::MIN.into(), i32::MAX.into()) as i32
 }
 
-/// `n / of`, where a half goes away from 0.
-fn rounded(n: i64, of: i64) -> i64 {
-    let half = of.abs() / 2;
-    (n + if n < 0 { -half } else { half }) / of
-}
-
 impl Drawing {
     /// The rectangle of the bitmap's pixels, from its top left.
     fn pixels(&self, e: &Extents) -> [i32; 4] {
@@ -429,16 +423,16 @@ impl Drawing {
     }
 
     /// Where the whole picture is when this part of it goes to its place, and
-    /// whether the part is the whole.
-    fn whole(&self, size: Extent) -> (Rect, bool) {
-        let ([x, y, cx, cy], [sx, sy, sw, sh]) = (self.to.map(i64::from), self.from.map(i64::from));
-        let [width, height] = size.map(i64::from);
+    /// whether the part is the whole. `None` when the part is nothing.
+    fn whole(&self, size: Extent) -> Option<(Rect, bool)> {
+        let ([x, y, cx, cy], [sx, sy, sw, sh]) = (self.to, self.from.map(i64::from));
+        let [width, height] = size;
         // From the top, as the device context has it.
-        let (sy, sh) = (height - sy, -sh);
-        let (left, top) = (x - rounded(sx * cx, sw), y - rounded(sy * cy, sh));
-        let (right, bottom) = (left + rounded(width * cx, sw), top + rounded(height * cy, sh));
-        let [left, top, right, bottom] = [left, top, right, bottom].map(clamped);
-        (Rect { left, top, right, bottom }, (sx, sy, sw, sh) == (0, 0, width, height))
+        let (sy, sh) = (i64::from(height) - sy, -sh);
+        let [left, right] = metafile::whole_axis([x, cx], [sx, sw], width)?;
+        let [top, bottom] = metafile::whole_axis([y, cy], [sy, sh], height)?;
+        let is_whole = (sx, sy, sw, sh) == (0, 0, width.into(), height.into());
+        Some((Rect { left, top, right, bottom }, is_whole))
     }
 
     fn target(&self) -> Rect {
@@ -651,7 +645,7 @@ impl Drop for Saved {
 /// seen; `None` when GDI cannot.
 fn draw_whole(dc: HDc, image: &Image, how: &Drawing) -> Option<u32> {
     let _saved = Saved::of(dc)?;
-    let (mut to, is_whole) = how.whole(image.extents.size);
+    let (mut to, is_whole) = how.whole(image.extents.size)?;
     if !is_whole {
         let Rect { left, top, right, bottom } = how.target();
         gdi32::IntersectClipRect(dc, left, top, right, bottom)?;

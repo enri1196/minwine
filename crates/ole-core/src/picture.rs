@@ -187,6 +187,21 @@ pub fn nested<A: Alloc>(a: &A, wmf: &[u8], size: [u32; 2], bounds: [i32; 4], win
     Ok(out.into_bytes())
 }
 
+/// Where the whole of a picture is on one axis when `part` of it, from `from` on,
+/// is drawn at `at` with the length `length`: its two ends. `size` is the whole. A
+/// half goes away from 0, and what no `i32` has is the last one that there is.
+/// `None` when the part is nothing.
+pub fn whole_axis([at, length]: [i32; 2], [from, part]: [i64; 2], size: i32) -> Option<[i32; 2]> {
+    let (length, part) = (i128::from(length), i128::from(part));
+    let scaled = |n: i128| {
+        let (n, half) = (n * length, part.abs() / 2);
+        (n + if n < 0 { -half } else { half }).checked_div(part)
+    };
+    let first = i128::from(at) - scaled(from.into())?;
+    let last = first + scaled(size.into())?;
+    Some([first, last].map(|n| n.clamp(i32::MIN.into(), i32::MAX.into()) as i32))
+}
+
 const SPACE: u16 = 0x20;
 
 /// The lines of a label at most `most` wide by `width`: broken at spaces, and

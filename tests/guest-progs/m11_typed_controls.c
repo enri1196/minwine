@@ -657,6 +657,8 @@ static void nothing_yet(void) {
         OleCreatePictureIndirect(NULL, &IID_IPicture, FALSE, (void **)&pic);
         result("as-a-file", IPicture_SaveAsFile(pic, s, copy, &size), S_OK), expect("says-no-size", size == 77);
     }
+    // Before anything else is asked of it (native run D29).
+    OleCreatePictureIndirect(NULL, &IID_IPicture, FALSE, (void **)&pic);
     result("a-file-to-come", IPicture_put_KeepOriginalFormat(pic, TRUE), S_OK);
     result("none-to-come", IPicture_put_KeepOriginalFormat(pic, FALSE), S_OK);
     result("nor-later", IPicture_put_KeepOriginalFormat(pic, TRUE), E_FAIL);
