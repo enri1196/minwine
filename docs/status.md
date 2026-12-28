@@ -2872,3 +2872,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Automation's strings, VARIANTs and arrays (oleaut32; D1489), in both widths: a VARIANT is empty before its object is
   released; threads can lock one array at once; the arithmetic functions ask objects for their default property in
   Windows' order, with Windows' errors. Cases `m11_typed_oleaut32` and `m11_wow64_typed_oleaut32`.
+- ntdll's heaps, environment, paths and process state (D1426), in both widths: the current directory, the
+  environment and the process parameters stay whole when threads change them at once, and a bad pointer in a call
+  for them leaves nothing locked; any number of heaps; a 32-bit program whose address space is full gets memory
+  from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
+  `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
+  `m11_wow64_ntdll_full_heap`.

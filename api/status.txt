@@ -11434,3 +11434,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 
 # Typed DLLs, agent D (D1489): oleaut32's lines above stand. New cases over strings, VARIANTs, arrays and default
 # properties: conformance:m11_typed_oleaut32, conformance:m11_wow64_typed_oleaut32.
+
+# Typed DLLs, agent A (D1426): ntdll's lines above stand. New cases over its heaps, environment, current directory,
+# paths, searches, process parameters and DLL directories: conformance:m11_ntdll_state, conformance:m11_ntdll_state_own,
+# conformance:m11_wow64_ntdll_state, conformance:m11_wow64_ntdll_state_own; over a 32-bit heap above 2 GB and a full
+# address space: conformance:m11_wow64_ntdll_high_heap, conformance:m11_wow64_ntdll_full_heap.
