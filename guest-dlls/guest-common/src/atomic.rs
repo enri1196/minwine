@@ -105,7 +105,7 @@ impl<T> GuestPtr<GuestPtr<T>> {
     /// `new` in place of `old` in an object of the program's, and `Ok`; or the
     /// pointer that is there instead, left alone (D1463): a text that the first
     /// of several threads makes.
-    pub fn compare_exchange(self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
+    pub fn compare_exchange_seen(self, old: GuestPtr<T>, new: GuestPtr<T>) -> Result<(), GuestPtr<T>> {
         ptr::cas_ptr_seen(self.addr(), old.addr(), new.addr()).map_err(GuestPtr::new)
     }
 }

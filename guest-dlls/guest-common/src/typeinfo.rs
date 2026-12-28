@@ -87,7 +87,7 @@ pub fn name(
             text.add(len - skip).write(0);
         }
     }
-    if let Err(winner) = cached.compare_exchange(GuestPtr::null(), text) {
+    if let Err(winner) = cached.compare_exchange_seen(GuestPtr::null(), text) {
         free(node);
         return winner;
     }
