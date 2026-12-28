@@ -61,6 +61,7 @@ use cng::pseudo::{self, Kind};
 use cng::state::{self, Change, Setter, State};
 use cng::status::*;
 use cng::{AlgorithmObject, ObjectHead, fips, random, tag};
+use core::cell::Cell;
 use guest_common::atomic::Atomic;
 use guest_common::field;
 use handle::{HBcryptAlg, HBcryptHash, HBcryptKey, HBcryptObject, HBcryptSecret, Handle, HandleValue, Owned};
@@ -246,35 +247,67 @@ pub extern "system" fn BCryptOpenAlgorithmProvider(
         return e;
     }
     let found = cngopen::find_algorithm(units(alg));
-    let primitive = || match found {
-        Ok(a) => open_primitive(out, a, flags),
+    let opened = Cell::new(None);
+    let primitive = || match found.and_then(|a| open_primitive(a, flags)) {
+        Ok(o) => {
+            opened.set(Some(Opened::Own(o)));
+            SUCCESS
+        }
         Err(e) => e,
     };
-    if !provider.is_null() && cngopen::provider_ok(units(provider)) {
-        return primitive();
+    let status = if !provider.is_null() && cngopen::provider_ok(units(provider)) {
+        primitive()
+    } else {
+        let [name, prov] = config::strings([alg, provider]);
+        cng::config::open::open_algorithm(
+            &mut config::NtRegistry,
+            &mut config::NtLoader { opened: &opened, flags },
+            &name.unwrap_or_default(),
+            prov.as_deref(),
+            found.ok().map(|a| cng::tables::ALGS[a].class),
+            primitive,
+        )
+    };
+    // Only now, when the call has nothing else in the heap (D1435).
+    if let Some(o) = opened.take() {
+        ptr::give(out, o.handle(), || o.close());
     }
-    let name = config::string(alg).unwrap_or_default();
-    let class = found.ok().map(|a| cng::tables::ALGS[a].class);
-    let prov = config::string(provider);
-    cng::config::open::open_algorithm(
-        &mut config::NtRegistry,
-        &mut config::NtLoader { out, flags },
-        &name,
-        prov.as_deref(),
-        class,
-        primitive,
-    )
+    status
+}
+
+/// An algorithm that is open, and whose handle the program does not have yet.
+enum Opened {
+    /// This DLL's own object.
+    Own(Algorithm),
+    /// A registered provider's, by its wrapper.
+    Routed(router::W),
+}
+
+impl Opened {
+    fn handle(&self) -> HBcryptAlg {
+        match self {
+            Opened::Own(o) => HBcryptAlg::from_wide(o.at.addr()),
+            Opened::Routed(w) => HBcryptAlg::from_wide(w.addr()),
+        }
+    }
+
+    fn close(&self) {
+        match self {
+            Opened::Own(o) => drop(o.close()),
+            Opened::Routed(w) => {
+                let _ = router::close(w, 0);
+            }
+        }
+    }
 }
 
 /// Task 35's open through the primitive provider (D574 item 5): the flags,
 /// then the object.
-fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
-    if let Err(e) = cngopen::check_flags(a, flags) {
-        return e;
-    }
-    let Some(block) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
+fn open_primitive(a: usize, flags: u32) -> Result<Algorithm, u32> {
+    cngopen::check_flags(a, flags)?;
+    let block = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64).ok_or(NO_MEMORY)?;
     let s = State::open(a, flags);
-    let o = Algorithm { at: GuestPtr::new(block.addr()), word: numbered(s.alg as u32) };
+    let o = Algorithm { at: block.start(), word: numbered(s.alg as u32) };
     field!(o.head(), ObjectHead.word1).store(o.word);
     o.flags().store(s.flags);
     o.mode().store(s.mode);
@@ -283,9 +316,9 @@ fn open_primitive(out: GuestPtr<HBcryptAlg>, a: usize, flags: u32) -> u32 {
     o.curve().store(s.curve);
     // The tag last: the object is a handle only once it is whole.
     field!(o.head(), ObjectHead.tag).store(tag::ALGORITHM);
-    // The program's handle: BCryptCloseAlgorithmProvider takes it back.
-    out.write(HBcryptAlg::from_wide(block.into_raw()));
-    SUCCESS
+    // The object's from here on: [`Algorithm::close`] takes it back.
+    block.into_raw();
+    Ok(o)
 }
 
 /// `NTSTATUS BCryptCloseAlgorithmProvider(BCRYPT_ALG_HANDLE hAlgorithm,
@@ -491,21 +524,30 @@ pub extern "system" fn BCryptEnumAlgorithms(
     if let Err(e) = cngopen::enum_check(mask, flags, count.is_null(), list.is_null()) {
         return e;
     }
+    let made = algorithm_list(mask);
+    made.map(|(block, n)| give_list(block, n, count, list)).err().unwrap_or(SUCCESS)
+}
+
+/// The list of `BCryptEnumAlgorithms`, and how many it has.
+fn algorithm_list(mask: u32) -> Result<(HeapBlock, u32), u32> {
     // Task 39 (D645 item 8): the algorithms registered providers list.
     let extra = cng::config::open::registered_algorithms(&mut config::NtRegistry, mask);
     let extra: alloc::vec::Vec<(&[u16], u32)> = extra.iter().map(|(n, c)| (n.as_slice(), *c)).collect();
     let size = cngopen::enum_size_with(mask, &extra);
-    let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+    let p = HeapBlock::new(size as u64).ok_or(NO_MEMORY)?;
     // Built in bcrypt.dll's buffer, then copied into the block.
-    let written = ptr::copy_out(GuestPtr::new(p.addr()), size, |o| cngopen::enum_write_with(mask, &extra, p.addr(), o));
-    let n = match written {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    count.write(n);
-    // The program's: BCryptFreeBuffer frees it.
-    list.write(GuestPtr::new(p.into_raw()));
-    SUCCESS
+    let n = ptr::copy_out(p.start(), size, |o| cngopen::enum_write_with(mask, &extra, p.addr(), o))?;
+    Ok((p, n))
+}
+
+/// Give the program `block`, a list of `n`: the count at `count`, then the block
+/// at `list`, which is the program's then and `BCryptFreeBuffer`'s to free.
+fn give_list<T>(block: HeapBlock, n: u32, count: GuestPtr<u32>, list: GuestPtr<GuestPtr<T>>) {
+    let (block, ()) = ptr::keeping(block, |block| {
+        count.write(n);
+        list.write(block.start());
+    });
+    block.into_raw();
 }
 
 /// `NTSTATUS BCryptEnumProviders(LPCWSTR pszAlgId, ULONG *pImplCount,
@@ -524,15 +566,35 @@ pub extern "system" fn BCryptEnumProviders(
     if let Err(e) = cngopen::providers_check(alg.is_null(), flags, count.is_null(), list.is_null()) {
         return e;
     }
+    let known = cngopen::provider_algorithm(units(alg));
+    let name = config::string(alg).unwrap_or_default();
+    match provider_list(&name, known) {
+        Ok((block, n)) => {
+            drop(name);
+            give_list(block, n, count, list);
+            SUCCESS
+        }
+        Err(NOT_FOUND) => {
+            drop(name);
+            count.write(0);
+            list.write(GuestPtr::null());
+            NOT_FOUND
+        }
+        Err(e) => e,
+    }
+}
+
+/// The list of `BCryptEnumProviders` for the algorithm `name`, `known` if it is
+/// an advertised one, and how many it has.
+fn provider_list(name: &[u16], known: Result<usize, u32>) -> Result<(HeapBlock, u32), u32> {
     // Task 39 (D639 item 5): the providers of Default's resolution, in
     // order, each once; Task 35's answer where it knows nothing.
-    let class = cngopen::provider_algorithm(units(alg)).ok().map(|a| cng::tables::ALGS[a].class);
-    let name = config::string(alg).unwrap_or_default();
-    if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
+    let class = known.ok().map(|a| cng::tables::ALGS[a].class);
+    if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, name, class) {
         let size = size_of::<ProviderName>() * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
-        let Some(block) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+        let block = HeapBlock::new(size as u64).ok_or(NO_MEMORY)?;
         // The name pointers, then the names, each stored where it lies.
-        let array = GuestPtr::<ProviderName>::new(block.addr());
+        let array = block.start::<ProviderName>();
         let mut at = array.add(names.len()).cast::<u16>();
         for (i, n) in names.iter().enumerate() {
             field!(array.add(i), ProviderName.name).write(at.arg());
@@ -541,31 +603,14 @@ pub extern "system" fn BCryptEnumProviders(
             }
             at = at.add(n.len() + 1);
         }
-        count.write(names.len() as u32);
-        // The program's: BCryptFreeBuffer frees it.
-        list.write(GuestPtr::new(block.into_raw()));
-        return SUCCESS;
+        return Ok((block, names.len() as u32));
     }
-    match cngopen::provider_algorithm(units(alg)) {
-        Ok(_) => {}
-        Err(NOT_FOUND) => {
-            count.write(0);
-            list.write(GuestPtr::null());
-            return NOT_FOUND;
-        }
-        Err(e) => return e,
-    }
+    known?;
     let size = cngopen::providers_size();
-    let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+    let p = HeapBlock::new(size as u64).ok_or(NO_MEMORY)?;
     // Built in bcrypt.dll's buffer, then copied into the block.
-    let n = match ptr::copy_out(GuestPtr::new(p.addr()), size, |o| cngopen::providers_write(p.addr(), o)) {
-        Ok(n) => n,
-        Err(e) => return e,
-    };
-    count.write(n);
-    // The program's: BCryptFreeBuffer frees it.
-    list.write(GuestPtr::new(p.into_raw()));
-    SUCCESS
+    let n = ptr::copy_out(p.start(), size, |o| cngopen::providers_write(p.addr(), o))?;
+    Ok((p, n))
 }
 
 /// `VOID BCryptFreeBuffer(PVOID pvBuffer)`: frees an enumeration block on

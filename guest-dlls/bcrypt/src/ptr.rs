@@ -131,17 +131,30 @@ pub fn with_state<T, R>(at: GuestPtr<T>, end: GuestPtr<u8>, f: impl FnOnce(&mut 
     r
 }
 
+/// `len` bytes of 0, or `STATUS_NO_MEMORY`.
+pub fn zeros(len: usize) -> Result<Vec<u8>, u32> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
+    v.resize(len, 0);
+    Ok(v)
+}
+
 /// The bytes of the program's memory at `src` copied into a `Vec`
 /// (copy-in, D688 rule 7): touched first, so a fault there allocates
 /// nothing (D593); `STATUS_NO_MEMORY` if the heap refuses. A length of 0
 /// touches nothing.
 pub fn copy_in(src: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
+    if src.is_empty() {
+        return Ok(Vec::new());
+    }
     probe_read(src);
-    let mut v = Vec::new();
-    v.try_reserve_exact(src.len()).map_err(|_| NO_MEMORY)?;
-    v.resize(src.len(), 0);
-    src.read_into(&mut v);
-    Ok(v)
+    Ok(keeping(zeros(src.len())?, |v| src.read_into(v)).0)
+}
+
+/// [`copy_in`] of several texts, in their order.
+pub fn copies<const N: usize>(from: [GuestSlice<u8>; N]) -> Result<[Vec<u8>; N], u32> {
+    let got = gather(from, |src| copy_in(src).ok());
+    if got.iter().any(Option::is_none) { Err(NO_MEMORY) } else { Ok(got.map(Option::unwrap_or_default)) }
 }
 
 /// `len` bytes built by `f` in an [`Answer`], then copied to `dst`.
@@ -187,40 +200,79 @@ impl Answer {
     }
 }
 
-// ------------------------------------------------------------ secrets
+// ------------------------------------------------------------ what a call owns
 
-/// A secret on its way to the program: a local of [`write_secret`]'s.
-struct Handout {
-    dst: GuestPtr<u8>,
-    secret: Vec<u8>,
+/// The functions of a [`Kept`], its first field: what the stub calls, and what
+/// the handler of the stub's frame does.
+#[repr(C)]
+struct Frame {
+    run: extern "system" fn(GuestPtr<Frame>),
+    give_up: extern "system" fn(GuestPtr<Frame>),
 }
 
-impl Handout {
-    fn view(at: GuestPtr<Handout>) -> *mut Handout {
-        at.addr() as *mut Handout // raw-address: a local of ours, not the program's
+/// A call of [`keeping`]'s: a local of its own.
+#[repr(C)]
+struct Kept<S, R, F> {
+    frame: Frame,
+    owned: Option<S>,
+    body: Option<F>,
+    result: Option<R>,
+}
+
+impl<S, R, F: FnOnce(&mut S) -> R> Kept<S, R, F> {
+    fn view(at: GuestPtr<Frame>) -> *mut Self {
+        at.addr() as *mut Self // raw-address: a local of ours, not the program's
+    }
+
+    extern "system" fn run(at: GuestPtr<Frame>) {
+        // SAFETY: `at` is the `kept` of the `keeping` that made this function's
+        // address, which nothing else uses until this returns.
+        let kept = unsafe { &mut *Self::view(at) };
+        if let (Some(owned), Some(body)) = (&mut kept.owned, kept.body.take()) {
+            kept.result = Some(body(owned));
+        }
+    }
+
+    /// Drop what the abandoned call owned.
+    extern "system" fn give_up(at: GuestPtr<Frame>) {
+        // SAFETY: as above, and `keeping`'s frame is above the stub's and not
+        // unwound yet; `run`, which had a reference to `owned`, is gone.
+        drop(unsafe { (*Self::view(at)).owned.take() });
     }
 }
 
-/// Write `secret` at `dst`, which is touched to its end before any of it is
-/// written, and free ours, which wipes it. A fault at `dst` is the program's to
-/// handle, as on Windows, and abandons the frames of the call: [`unwound`]
-/// frees it then (D1434).
-pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
-    let mut handout = Handout { dst, secret };
-    let at = start_of_mut(core::slice::from_mut(&mut handout));
+/// `body`, during which the call owns `owned`, and `owned` again after it.
+///
+/// If `body` faults at the program's memory, the exception is the program's to
+/// handle, as on Windows. A program that repairs the memory and goes on is not
+/// disturbed. One that does not abandons the frames of the call, whose owners
+/// Rust does not drop then; `owned` is dropped, as by C's `__finally` (D1434,
+/// D1435). So everything that a call has in the heap while it uses the program's
+/// memory is in the `owned` of a `keeping`.
+///
+/// `body` may change the bytes that `owned` has, not which memory it has: the
+/// compiler does not know that a fault ends `body`, and may store that later.
+pub fn keeping<S, R, F: FnOnce(&mut S) -> R>(owned: S, body: F) -> (S, R) {
+    let frame = Frame { run: Kept::<S, R, F>::run, give_up: Kept::<S, R, F>::give_up };
+    let mut kept = Kept { frame, owned: Some(owned), body: Some(body), result: None };
+    let at = GuestPtr::of(&mut kept).cast::<Frame>();
     #[cfg(all(windows, not(target_arch = "x86")))]
-    // SAFETY: the stub calls `hand_out` with `at`, which outlives the call, and
-    // returns normally or is unwound with this function's frame.
+    // SAFETY: the stub calls `run` with `at`, which outlives the call, and returns
+    // normally or is unwound with this function's frame.
     unsafe {
-        minwine_bcrypt_hand_out(at);
+        minwine_bcrypt_keeping(at);
     }
     #[cfg(all(windows, target_arch = "x86"))]
     {
         // `unwound` never ends the call, so there is no `Err`.
-        let _ = guarded_call32(unwound, hand_out as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: `guarded_call32` has numbers
+        let _ = guarded_call32(unwound, Kept::<S, R, F>::run as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: `guarded_call32` has numbers
     }
     #[cfg(not(windows))]
-    hand_out(at);
+    (kept.frame.run)(at);
+    match (kept.owned, kept.result) {
+        (Some(owned), Some(result)) => (owned, result),
+        _ => guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR),
+    }
 }
 
 #[cfg(all(windows, not(target_arch = "x86")))]
@@ -228,67 +280,57 @@ core::arch::global_asm!(
     r#"
     .text
 
-    // void minwine_bcrypt_hand_out(Handout *at): hand_out(at) under a frame whose
-    // handler runs when the frame is unwound, and finds `at` in it
-    // (HandOutFrame).
-    .globl minwine_bcrypt_hand_out
-    .def minwine_bcrypt_hand_out; .scl 2; .type 32; .endef
+    // void minwine_bcrypt_keeping(Frame *at): at->run(at) under a frame whose
+    // handler runs when the frame is unwound, and finds `at` in it (StubFrame).
+    .globl minwine_bcrypt_keeping
+    .def minwine_bcrypt_keeping; .scl 2; .type 32; .endef
     .p2align 4
-minwine_bcrypt_hand_out:
-    .seh_proc minwine_bcrypt_hand_out
+minwine_bcrypt_keeping:
+    .seh_proc minwine_bcrypt_keeping
     .seh_handler {unwound}, @unwind
     sub rsp, 0x38
     .seh_stackalloc 0x38
     .seh_endprologue
     mov [rsp + 0x20], rcx
-    call {hand_out}
+    call [rcx + {run}]
     nop
     add rsp, 0x38
     ret
     .seh_endproc
 "#,
     unwound = sym unwound,
-    hand_out = sym hand_out,
+    run = const core::mem::offset_of!(Frame, run),
 );
 
 #[cfg(all(windows, not(target_arch = "x86")))]
 unsafe extern "system" {
-    fn minwine_bcrypt_hand_out(at: GuestPtr<Handout>);
+    fn minwine_bcrypt_keeping(at: GuestPtr<Frame>);
 }
 
 /// What the stub's frame has above RSP.
 #[cfg(not(target_arch = "x86"))]
 #[repr(C)]
-struct HandOutFrame {
+struct StubFrame {
     /// The callee's home space.
     _home: [u64; 4],
     /// The stub's argument.
-    at: GuestPtr<Handout>,
+    at: GuestPtr<Frame>,
 }
 #[cfg(not(target_arch = "x86"))]
-const _: () = assert!(core::mem::offset_of!(HandOutFrame, at) == 0x20);
+const _: () = assert!(core::mem::offset_of!(StubFrame, at) == 0x20);
 
-/// Write the secret of the [`Handout`] at `at`.
-extern "system" fn hand_out(at: GuestPtr<Handout>) {
-    // SAFETY: `at` is `write_secret`'s `handout`, which nothing else uses until
-    // this returns.
-    let handout = unsafe { &*Handout::view(at) };
-    probe_write(GuestSlice::new(handout.dst, handout.secret.len()));
-    write_bytes(handout.dst, &handout.secret);
-}
-
-/// The exception handler of [`hand_out`]'s frame.
+/// The exception handler of [`keeping`]'s frame.
 #[cfg(not(target_arch = "x86"))]
 extern "system" fn unwound(
     record: GuestPtr<ExceptionRecord>,
-    frame: GuestPtr<HandOutFrame>,
+    frame: GuestPtr<StubFrame>,
     _context: GuestPtr<c_void>,
     _dispatcher: GuestPtr<c_void>,
 ) -> u32 {
-    give_up(record, || field!(frame, HandOutFrame.at).read())
+    give_up(record, || field!(frame, StubFrame.at).read())
 }
 
-/// The exception handler of [`hand_out`]'s frame, as `Handler32` has it.
+/// The exception handler of [`keeping`]'s frame, as `Handler32` has it.
 #[cfg(target_arch = "x86")]
 extern "system" fn unwound(
     record: Ptr,      // raw-address: `Handler32` has numbers
@@ -300,16 +342,67 @@ extern "system" fn unwound(
     give_up(record, || GuestPtr::new(nt_types::wide(guarded_arg32(nt_types::wide(frame), 0)))) // raw-address: as above
 }
 
-/// Once the frame is given up, free the secret of its [`Handout`].
-fn give_up(record: GuestPtr<ExceptionRecord>, handout: impl FnOnce() -> GuestPtr<Handout>) -> u32 {
+/// Once the frame is given up, what its call owned is too.
+fn give_up(record: GuestPtr<ExceptionRecord>, call: impl FnOnce() -> GuestPtr<Frame>) -> u32 {
     if field!(record, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
-        let at = Handout::view(handout());
-        // SAFETY: the stub's frame has the address of `write_secret`'s
-        // `handout`, whose frame is above it and not unwound yet; the code that
-        // read it is gone.
-        drop(unsafe { core::mem::take(&mut (*at).secret) });
+        let at = call();
+        // SAFETY: the stub's frame has the address of `keeping`'s `kept`, whose
+        // frame is above it and not unwound yet, and which begins with a `Frame`.
+        let give_up = unsafe { (*(at.addr() as *const Frame)).give_up }; // raw-address: a local of ours, not the program's
+        give_up(at);
     }
     nt_types::abi::disposition::CONTINUE_SEARCH
+}
+
+/// What `each` makes of every one of `from`, in their order. Those that are made
+/// are the call's while the next one is.
+pub fn gather<A, B: Default, const N: usize>(from: [A; N], mut each: impl FnMut(A) -> B) -> [B; N] {
+    let mut got = [const { None }; N];
+    for (i, one) in from.into_iter().enumerate() {
+        let (mut all, made) = keeping(got, |_| each(one));
+        all[i] = Some(made);
+        got = all;
+    }
+    got.map(Option::unwrap_or_default)
+}
+
+/// [`gather`] for as many as the program says, but for those that are `None`.
+pub fn collect<A, B>(from: impl Iterator<Item = A>, mut each: impl FnMut(A) -> Option<B>) -> Vec<B> {
+    from.fold(Vec::new(), |got, one| {
+        let (mut got, made) = keeping(got, |_| each(one));
+        got.extend(made);
+        got
+    })
+}
+
+/// Write `secret` at `dst`, which is touched to its end before any of it is
+/// written, and free ours, which wipes it.
+pub fn write_secret(dst: GuestPtr<u8>, secret: Vec<u8>) {
+    keeping(secret, |secret| {
+        probe_write(GuestSlice::new(dst, secret.len()));
+        write_bytes(dst, secret);
+    });
+}
+
+/// Give the program the new handle `h` at `out`. `end` ends what it names, if
+/// the program does not get it because `out` is bad.
+pub fn give<H: Pod>(out: GuestPtr<H>, h: H, end: impl FnOnce()) {
+    give_by(|| out.write(h), end);
+}
+
+/// [`give`] of a handle that takes more than one write: the last one gives it.
+pub fn give_by(write: impl FnOnce(), end: impl FnOnce()) {
+    /// What the program has no handle of.
+    struct Unclaimed<F: FnOnce()>(Option<F>);
+    impl<F: FnOnce()> Drop for Unclaimed<F> {
+        fn drop(&mut self) {
+            if let Some(end) = self.0.take() {
+                end();
+            }
+        }
+    }
+    let (mut unclaimed, ()) = keeping(Unclaimed(Some(end)), |_| write());
+    unclaimed.0 = None;
 }
 
 /// The bytes of the program's output buffer at `output`, handed to `f`,

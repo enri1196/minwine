@@ -101,10 +101,11 @@ impl Snapshot {
 /// room is a cipher key's extent (what destroy wipes, D613 item 3).
 fn allocate<T: Layout>(place: Place, buffer: GuestSlice<u8>, object_length: u32) -> Result<NewObject<T>, u32> {
     probe_place(place, room(place, buffer, object_length));
-    NewObject::new(place, buffer, object_length)
+    NewObject::new(place, buffer, object_length, None)
 }
 
-/// Build cipher key `k` over `bytes` in `key` and publish it in `*out`.
+/// Build cipher key `k` over `bytes` in `key` and give the program its handle at
+/// `out`.
 #[allow(clippy::too_many_arguments)]
 fn build(
     key: NewObject<CipherKey>,
@@ -115,30 +116,33 @@ fn build(
     iv: Option<&[u8; 16]>,
     out: GuestPtr<HBcryptKey>,
 ) -> u32 {
-    key.describe(Header {
-        kind: Kind::Cipher.word(),
-        alg: alg as u32,
-        flags: key.allocated(),
-        used: k.cipher.used(k.key_len),
-        provider,
-        block: None,
-        count: k.key_len,
-        extra: key.room(),
+    let rc4 = if k.cipher == Cipher::Rc4 { cc::rc4_new(bytes) } else { None };
+    if k.cipher == Cipher::Rc4 && rc4.is_none() {
+        return INTERNAL;
+    }
+    key.give(out, |key| {
+        key.describe(Header {
+            kind: Kind::Cipher.word(),
+            alg: alg as u32,
+            flags: key.allocated(),
+            used: k.cipher.used(k.key_len),
+            provider,
+            count: k.key_len,
+            extra: key.room(),
+        });
+        key.zero_body();
+        key.mode().store(k.mode);
+        key.segment().store(k.segment);
+        key.effective().store(k.effective);
+        key.unit().store(k.unit);
+        locked_field!(key, CipherKey.key).write_first(bytes);
+        if let Some(v) = iv {
+            locked_field!(key, CipherKey.iv).write(*v);
+        }
+        if let Some(r) = rc4 {
+            key.init_rc4(r);
+        }
     });
-    key.zero_body();
-    key.mode().store(k.mode);
-    key.segment().store(k.segment);
-    key.effective().store(k.effective);
-    key.unit().store(k.unit);
-    locked_field!(key, CipherKey.key).write_first(bytes);
-    if let Some(v) = iv {
-        locked_field!(key, CipherKey.iv).write(*v);
-    }
-    if k.cipher == Cipher::Rc4 {
-        let Some(r) = cc::rc4_new(bytes) else { return INTERNAL };
-        key.init_rc4(r);
-    }
-    out.write(key.publish());
     SUCCESS
 }
 
@@ -229,25 +233,19 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
 }
 
 /// `NTSTATUS BCryptDestroyKey(BCRYPT_KEY_HANDLE hKey)` (D581 item 5, D610
-/// item 7, D613 item 3): the tag is cleared first by compare-and-swap; a
-/// KDF key's secret and bytes are wiped ([`kdf::destroy`]); a cipher key's
-/// whole extent is wiped (Windows leaves the caller's buffer zero to its
-/// end); a provider object is freed.
+/// item 7, D613 item 3): the handle ends first, then the key's secrets and the
+/// key are wiped, and a provider object is freed ([`Object::destroy`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDestroyKey(h: HBcryptKey) -> u32 {
     if let Some(w) = router::of(h) {
         return router::destroy_key(&w);
     }
-    let destroyed = match AnyKey::named(h) {
-        Ok(AnyKey::Kdf(key)) => key.retire().map(kdf::destroy),
-        Ok(AnyKey::Asymmetric(key)) => key.retire().map(asym::destroy),
-        Ok(AnyKey::Cipher(key)) => key.retire().map(|key| {
-            let extent = key.extra().load();
-            key.free(extent);
-        }),
-        Err(e) => return e,
-    };
-    if destroyed.is_some() { SUCCESS } else { INVALID_HANDLE }
+    let destroyed = AnyKey::named(h).and_then(|key| match key {
+        AnyKey::Kdf(key) => key.destroy(),
+        AnyKey::Asymmetric(key) => key.destroy(),
+        AnyKey::Cipher(key) => key.destroy(),
+    });
+    destroyed.err().unwrap_or(SUCCESS)
 }
 
 /// `NTSTATUS BCryptDuplicateKey(BCRYPT_KEY_HANDLE hKey, BCRYPT_KEY_HANDLE
@@ -276,40 +274,42 @@ pub extern "system" fn BCryptDuplicateKey(
     let copied = match key {
         // r1 `kdfkey-sp800-108-key dup=0x0 dup-keylen=256`: the HKDF state, the
         // PRK and the secret too.
-        AnyKey::Kdf(key) => copy_key(key, kdf::object_length(key), buffer, flags, |_| ()),
+        AnyKey::Kdf(key) => copy_key(key, kdf::object_length(key), buffer, flags, out, |_| ()),
         AnyKey::Cipher(key) => match Cipher::of_alg(key.alg as usize) {
             Some(cipher) => {
-                copy_key(key, cipher.object_length(), buffer, flags, |copy| copy.extra().store(copy.room()))
+                copy_key(key, cipher.object_length(), buffer, flags, out, |copy| copy.extra().store(copy.room()))
             }
             None => Err(INVALID_HANDLE),
         },
         // r1 `keyops-* duplicate=0xc00000bb` for every asymmetric family.
         AnyKey::Asymmetric(_) => Err(NOT_SUPPORTED),
     };
-    match copied {
-        Ok(copy) => {
-            out.write(copy);
-            SUCCESS
-        }
-        Err(e) => e,
-    }
+    copied.err().unwrap_or(SUCCESS)
 }
 
-/// A copy of `key`, an object of `object_length` bytes in `buffer` or the
-/// heap, once `finish` has set what is the copy's own.
+/// Give the program a copy of `key` at `out`, an object of `object_length` bytes
+/// in `buffer` or the heap, once `finish` has set what is the copy's own.
 fn copy_key<T: Layout>(
     key: Object<T>,
     object_length: u32,
     buffer: GuestSlice<u8>,
     flags: u32,
+    out: GuestPtr<HBcryptKey>,
     finish: impl FnOnce(&NewObject<T>),
-) -> Result<HBcryptKey, u32> {
+) -> Result<(), u32> {
     let place = ch::place(buffer.ptr().addr(), ptr::cb(buffer), object_length, ch::KEY_SLACK)?;
     ck::duplicate_flags(flags)?;
-    let copy = allocate(place, buffer, object_length)?;
-    copy.copy_of(&key.copied()?)?;
-    finish(&copy);
-    Ok(copy.publish())
+    let room = room(place, buffer, object_length);
+    probe_place(place, room);
+    let copied = key.copied()?;
+    let copy = NewObject::<T>::new(place, buffer, object_length, copied.block_for(room)?)?;
+    ptr::keeping(copied, |copied| {
+        copy.give(out, |copy| {
+            copy.describe_copy(copied);
+            finish(copy);
+        });
+    });
+    Ok(())
 }
 
 /// The AES key that wraps or unwraps, `hExportKey`/`hImportKey` (D613
@@ -784,9 +784,11 @@ fn guest_bytes(bytes: GuestSlice<u8>) -> Result<Vec<u8>, u32> {
 /// crate read them before, after the data was moved.
 fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
     let nonce = guest_bytes(ptr::buffer(ptr::read_pointer(field!(info, Info.nonce)), cb_nonce))?;
-    let aad = ptr::read_pointer(field!(info, Info.auth_data));
-    let aad = guest_bytes(ptr::buffer(aad, field!(info, Info.cb_auth_data).read()))?;
-    Ok((nonce, aad))
+    let (nonce, aad) = ptr::keeping(nonce, |_| {
+        let aad = ptr::read_pointer(field!(info, Info.auth_data));
+        guest_bytes(ptr::buffer(aad, field!(info, Info.cb_auth_data).read()))
+    });
+    Ok((nonce, aad?))
 }
 
 /// `BCryptEncrypt`/`BCryptDecrypt` in GCM, CCM and ChaCha20-Poly1305 (D614
@@ -890,19 +892,38 @@ fn auth_data(
     expect: Option<&[u8]>,
 ) -> u32 {
     let info: InfoPtr = a.padding.cast();
-    let t = tag_out.len();
     if mode == aead::Mode::ChaCha {
         return chacha(dir, a.input, out, snap.bytes(), info, i.cb_nonce, expect);
     }
     if !a.input.is_empty() {
         ptr::move_bytes(out.ptr(), a.input);
     }
-    let (nonce, aad) = match nonce_aad(info, i.cb_nonce) {
+    let copied = match nonce_aad(info, i.cb_nonce) {
         Ok(v) => v,
         Err(e) => return e,
     };
+    ptr::keeping(copied, |(nonce, aad)| block_data(dir, snap, a, mode, run, i, out, tag_out, expect, nonce, aad)).1
+}
+
+/// [`auth_data`] in GCM and CCM, once the data is in the output.
+#[allow(clippy::too_many_arguments)]
+fn block_data(
+    dir: Dir,
+    snap: &Snapshot,
+    a: &Args,
+    mode: aead::Mode,
+    run: &aead::Run,
+    i: &aead::Info,
+    out: GuestSlice<u8>,
+    tag_out: GuestSlice<u8>,
+    expect: Option<&[u8]>,
+    nonce: &[u8],
+    aad: &[u8],
+) -> u32 {
+    let info: InfoPtr = a.padding.cast();
+    let t = tag_out.len();
     if mode == aead::Mode::Ccm {
-        let r = ptr::in_place(out, |data| aead::ccm(snap.bytes(), &nonce, &aad, t, dir, data, expect));
+        let r = ptr::in_place(out, |data| aead::ccm(snap.bytes(), nonce, aad, t, dir, data, expect));
         return match r {
             Ok(tag) => {
                 if dir == Dir::Encrypt {
@@ -918,7 +939,7 @@ fn auth_data(
     if run.cont {
         st.y = aead::mac_context(&mac.read());
     }
-    let r = ptr::in_place(out, |data| aead::gcm(snap.bytes(), &nonce, &aad, run, dir, &mut st, data, expect));
+    let r = ptr::in_place(out, |data| aead::gcm(snap.bytes(), nonce, aad, run, dir, &mut st, data, expect));
     let tag = match r {
         Ok(tag) => tag,
         Err(e) => return e,
@@ -931,7 +952,7 @@ fn auth_data(
         // The running value, the next counter block, then the lengths and
         // the flag go back to the caller (r2 `chain2-gcm-16-16-32`).
         mac.write(aead::mac_context(&st.y));
-        let counter = aead::gcm_counter(snap.bytes(), &nonce, st.cb_data);
+        let counter = aead::gcm_counter(snap.bytes(), nonce, st.cb_data);
         ptr::probe_write(iv);
         iv.copy_from(&counter[..ivn]);
         field!(info, Info.cb_aad).write(st.cb_aad);
@@ -971,11 +992,14 @@ fn chacha(
         if !input.is_empty() {
             ptr::move_bytes(out.ptr(), input);
         }
-        let (nonce, aad) = match nonce_aad(info, cb_nonce) {
+        let copied = match nonce_aad(info, cb_nonce) {
             Ok(v) => v,
             Err(e) => return e,
         };
-        return match ptr::in_place(out, |data| aead::chacha(key, &nonce, &aad, dir, data, None)) {
+        let (_, sealed) = ptr::keeping(copied, |(nonce, aad)| {
+            ptr::in_place(out, |data| aead::chacha(key, nonce, aad, dir, data, None))
+        });
+        return match sealed {
             Ok(tag) => {
                 tag_out.write(tag);
                 SUCCESS
@@ -985,15 +1009,12 @@ fn chacha(
     }
     // The input was touched already; the copy is bcrypt.dll's own, wiped
     // when it is freed (D623).
-    let mut data = match ptr::copy_in(input) {
+    let data = match ptr::copy_in(input) {
         Ok(d) => d,
         Err(e) => return e,
     };
-    let (nonce, aad) = match nonce_aad(info, cb_nonce) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    match aead::chacha(key, &nonce, &aad, dir, &mut data, expect) {
+    let (mut data, copied) = ptr::keeping(data, |_| nonce_aad(info, cb_nonce));
+    match copied.and_then(|(nonce, aad)| aead::chacha(key, &nonce, &aad, dir, &mut data, expect)) {
         Ok(_) => {
             ptr::write_secret(out.ptr(), data);
             SUCCESS
