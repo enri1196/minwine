@@ -5,10 +5,12 @@
 //! and then writes, or reads more than one value, holds this lock meanwhile.
 
 use crate::error::Win32;
-use crate::handle::{HHeap, Owned};
+use crate::handle::Owned;
 use crate::imports as k;
 use crate::ptr::GuestPtr;
 use crate::store::Name;
+
+use guest_common::handle::HHeap;
 
 /// The process heap is this thread's until it drops. What works on a store
 /// allocates, here and in kernelbase. Were the store taken before the heap, a
@@ -16,10 +18,9 @@ use crate::store::Name;
 /// store, and the store's owner for the heap, for ever. So the heap comes first,
 /// and nobody waits for a store of this process with the heap.
 ///
-/// Nor may the holder wait for a lock under which others use the heap: ntdll
-/// allocates with the PEB's lock (environment variables, the current
-/// directory), and the loader with its own. Names, folders and DLLs are looked
-/// up before it.
+/// Nor may the holder wait for a lock under which others use the heap: the
+/// loader allocates with its own, and kernelbase copies the environment's
+/// strings with the PEB's. Names, folders and DLLs are looked up before it.
 pub struct HeldHeap(());
 
 impl HeldHeap {
