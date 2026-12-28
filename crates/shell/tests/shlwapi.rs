@@ -3,6 +3,7 @@
 //! from the probe's own source, so both sides have the same lists.
 
 use shell::color::{adjust_luma, hls_to_colorref};
+use shell::dates;
 use shell::matchspec::path_match_spec;
 use shell::nprintf::{self, Call, Form, Room};
 use shell::paths::{self, Fit};
@@ -456,4 +457,53 @@ fn formats() {
     let format: Vec<u16> = "%#p".encode_utf16().collect();
     assert!(nprintf::format(&format[..], Form { wide: true, wide_pointers: false }, &mut call).is_continue());
     assert_eq!(String::from_utf16(&call.out).unwrap(), "0X0000ABCD");
+}
+
+/// The times of today, seen from the minute that the run printed.
+#[test]
+fn times_ago() {
+    const SECOND: u64 = 10_000_000;
+    let day = 865 * 86400 * SECOND;
+    for (form, now) in [("todayA", 18 * 3600 + 9 * 60 + 18), ("todayW", 18 * 3600 + 9 * 60 + 19)] {
+        assert_eq!(C44.part(form)[0], "it is 18:09");
+        let now = day + now * SECOND;
+        let mut seen = 0;
+        for line in C44.part(form) {
+            let Some((seconds, native)) = line.split_once(" s ago, flags 18: ") else { continue };
+            let back = seconds.parse::<i64>().unwrap() * SECOND as i64 - 1_000_000;
+            let text = native.split_once('[').unwrap().1.trim_end_matches(']');
+            match dates::ago((now as i64 - back) as u64, now) {
+                Some((n, unit)) => {
+                    let marks = if form == "todayA" { "??" } else { "\\x200f\\x200e" };
+                    assert_eq!(text, format!("{marks}{n}{unit}"), "{line}");
+                }
+                None => assert!(text.ends_with(" PM"), "{line}"),
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 38);
+    }
+    for (flags, date, time) in [
+        (0, "\u{200E}", "\u{200F}\u{200E}"),
+        (0x100, "\u{200E}", "\u{200F}\u{200E}"),
+        (0x200, "\u{200F}", "\u{200E}\u{200F}"),
+        (0x300, "\u{200E}", "\u{200E}\u{200F}"),
+        (0x400, "", ""),
+        (0x500, "\u{200E}", "\u{200F}\u{200E}"),
+        (0x600, "\u{200F}", "\u{200E}\u{200F}"),
+        (0x700, "\u{200E}", "\u{200E}\u{200F}"),
+    ] {
+        let show = |marks: &[u16]| marks.iter().map(|m| format!("\\x{m:x}")).collect::<String>();
+        let (d, t): (Vec<u16>, Vec<u16>) = (date.encode_utf16().collect(), time.encode_utf16().collect());
+        assert_eq!(
+            (dates::date_mark(flags).into_iter().collect(), dates::time_marks(flags)),
+            (d.clone(), &t[..]),
+            "{flags:x}"
+        );
+        if flags != 0 {
+            let native = C43.answers("daysW", &format!("order {:x}: ", flags | 3))[0];
+            let line = format!("[{0}3/{0}5/{0}2026 {1}2:07 PM.", show(&d), show(&t));
+            assert!(native.contains(&line), "{native} has not {line}");
+        }
+    }
 }
