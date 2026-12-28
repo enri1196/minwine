@@ -1,0 +1,9 @@
+# M11, D1428, 32 bits: the checks of m11_ntdll_loader that Windows does not pass, for it leaves a
+# reference, a section or a block behind, or asks for more than these calls give
+# (docs/m11-evidence/typed/A35, A36). Self-checking, no golden.
+exe = m11_wow64_ntdll_loader.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

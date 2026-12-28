@@ -167,6 +167,8 @@ const QUERY_USE_ACTIVE: u32 = 1;
 const QUERY_IS_HMODULE: u32 = 2;
 const QUERY_IS_ADDRESS: u32 = 4;
 const QUERY_NO_ADDREF: u32 = 0x8000_0000;
+/// All of them, and one that Windows takes too and minwine does not know the use of (run A37).
+const QUERY_FLAGS: u32 = QUERY_USE_ACTIVE | QUERY_IS_HMODULE | QUERY_IS_ADDRESS | QUERY_NO_ADDREF | 0x4000_0000;
 
 /// `FIND_ACTCTX_SECTION_KEY_RETURN_*`.
 const FIND_RETURN_HACTCTX: u32 = 1;
@@ -860,9 +862,6 @@ pub extern "system" fn RtlGetActiveActivationContext(out: GuestPtr<Context>) -> 
 /// The object a query is about; NULL when that is the process default and
 /// there is none.
 fn resolve(flags: u32, h: Context) -> Result<Context, NtStatus> {
-    if flags & !(QUERY_USE_ACTIVE | QUERY_IS_HMODULE | QUERY_IS_ADDRESS | QUERY_NO_ADDREF) != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
     if flags & QUERY_USE_ACTIVE != 0 {
         return Ok(Stack::active().filter(|c| !c.is_null()).unwrap_or_else(process_obj));
     }
@@ -916,6 +915,10 @@ pub extern "system" fn RtlQueryInformationActivationContext(
     const LAST: u32 = 7;
     if !returned.is_null() {
         returned.write(0);
+    }
+    // The arguments in their order (run A37).
+    if flags & !QUERY_FLAGS != 0 {
+        return NtStatus::INVALID_PARAMETER_1;
     }
     if class == 0 || class > LAST {
         return NtStatus::INVALID_PARAMETER_3;
@@ -1125,16 +1128,14 @@ struct Keyed {
 type K = ActCtxSectionKeyedData;
 
 impl Keyed {
-    /// `None` for NULL, with which the lookup only says whether there is one (run A35).
-    fn check(flags: u32, data: GuestPtr<K>) -> Result<Option<Keyed>, NtStatus> {
-        if flags & !(FIND_RETURN_HACTCTX | FIND_RETURN_FLAGS | FIND_RETURN_METADATA) != 0 {
+    /// With NULL Windows only says whether there is an answer (run A35). kernelbase's
+    /// `FindActCtxSection…`, which refuse NULL there, leave that to these functions here.
+    fn check(flags: u32, data: GuestPtr<K>) -> Result<Keyed, NtStatus> {
+        if data.is_null() || flags & !(FIND_RETURN_HACTCTX | FIND_RETURN_FLAGS | FIND_RETURN_METADATA) != 0 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        if data.is_null() {
-            return Ok(None);
-        }
         let size = field!(data, K.cb_size).read_once();
-        if size < K::SIZE_TO_ACT_CTX { Err(NtStatus::INVALID_PARAMETER) } else { Ok(Some(Keyed { data, size, flags })) }
+        if size < K::SIZE_TO_ACT_CTX { Err(NtStatus::INVALID_PARAMETER) } else { Ok(Keyed { data, size, flags }) }
     }
 
     /// The answer `f` in the compiled context `b` of `o`. `hActCtx` and `ulFlags` stay as
@@ -1196,14 +1197,7 @@ pub extern "system" fn RtlFindActivationContextSectionString(
     };
     // Read unit by unit as the lookup compares, again for each context.
     let key = text::counted(name.read()).iter();
-    let found = search(
-        |b| b.find(s, key.clone()),
-        |o, b, f| {
-            if let Some(keyed) = keyed {
-                keyed.fill(o, b, f);
-            }
-        },
-    );
+    let found = search(|b| b.find(s, key.clone()), |o, b, f| keyed.fill(o, b, f));
     found.map_or(KEY_NOT_FOUND, |()| NtStatus::SUCCESS)
 }
 
@@ -1237,7 +1231,6 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
     let found = search(
         |b| b.find_com(&class),
         |o, b, f| {
-            let Some(keyed) = keyed else { return };
             keyed.fill(o, b, f);
             // The entry names its ProgID and DLL by offsets in the
             // compiled context: the answer names that context as the
@@ -1252,10 +1245,11 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
 /// `NTSTATUS RtlQueryActivationContextApplicationSettings(DWORD Flags, HANDLE ActCtx,
 /// const WCHAR *Namespace, const WCHAR *Settings, WCHAR *Buffer, SIZE_T Size, SIZE_T *Written)`:
 /// a setting's text (`QueryActCtxSettingsW`); NULL namespace is the 2005
-/// WindowsSettings one. Flags change nothing (run A36).
+/// WindowsSettings one. Flags change nothing on Windows (run A36); kernelbase leaves it to this
+/// function to refuse them, which Learn asks of `QueryActCtxSettingsW`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryActivationContextApplicationSettings(
-    _flags: u32,
+    flags: u32,
     h: Context,
     namespace: GuestPtr<u16>,
     name: GuestPtr<u16>,
@@ -1272,6 +1266,9 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
         // A context without settings has none, whatever else is wrong (run A35), and none is
         // the one without a name (run A36).
         let b = held.blob().filter(|b| b.count(blob::S_SETTING) != 0 && !name.is_null()).ok_or(KEY_NOT_FOUND)?;
+        if flags != 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
         let (mut spaces, mut names) = ([0u16; 128], [0u16; 128]);
         let namespace = if namespace.is_null() {
             let default = manifest::schema::WS_2005.encode_utf16();

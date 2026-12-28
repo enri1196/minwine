@@ -1186,6 +1186,49 @@ static void two_wrongs(void) {
     for (int bits = 1; bits < 4; bits++) SEE("by a handle with bits", LdrGetDllHandleByMapping((BYTE *)GetModuleHandleA("kernel32.dll") + bits, &out)), printf(" %d\n", bits);
     LINE("removed, a bad size", LdrRemoveLoadAsDataTable(no_page(), NULL, no_page(), 0));
 }
+/// What the functions of kernel32 over these answer.
+static void through_kernel32(void) {
+    HANDLE h = context_of(FILES), with = context_of(SETTINGS);
+    BYTE b[600];
+    SIZE_T n = 77;
+    ACTCTX_SECTION_KEYED_DATA d = {.cbSize = sizeof d};
+    static const GUID guid = {0x6D313131, 0x6C64, 0x7270, {1, 2, 3, 4, 5, 6, 7, 8}};
+    ULONG_PTR cookie;
+    ULONG none = 0, first = 1;
+#define ASK(what, call) (SetLastError(0), n = 77, SEE(what, (call) ? 1 : 0), printf(" error %lu, size %d\n", GetLastError(), (int)n))
+    for (DWORD flag = 1; flag; flag <<= 1) ASK("QueryActCtx, flag", QueryActCtxW(flag, NULL, NULL, 1, b, sizeof b, &n));
+    ASK("QueryActCtx, a module", QueryActCtxW(QUERY_ACTCTX_FLAG_ACTCTX_IS_HMODULE, GetModuleHandleA(NULL), NULL, 1, b, sizeof b, &n));
+    ASK("QueryActCtx, an address", QueryActCtxW(QUERY_ACTCTX_FLAG_ACTCTX_IS_ADDRESS, (HANDLE)(ULONG_PTR)through_kernel32, NULL, 1, b, sizeof b, &n));
+    for (ULONG class = 0; class < 9; class++) {
+        ULONG *part = class == 3 ? &first : class == 4 ? (ULONG[2]){0, 0} : &none;
+        printf("observe class %lu\n", class);
+        ASK("QueryActCtx, room", QueryActCtxW(0, h, part, class, b, sizeof b, &n));
+        ASK("QueryActCtx, no room", QueryActCtxW(0, h, part, class, NULL, 0, &n));
+        ASK("QueryActCtx, no buffer with a size", QueryActCtxW(0, h, part, class, NULL, 100, &n));
+        ASK("QueryActCtx, no room, no size", QueryActCtxW(0, h, part, class, NULL, 0, NULL));
+    }
+    ASK("QueryActCtx, -1", QueryActCtxW(0, INVALID_HANDLE_VALUE, NULL, 1, b, sizeof b, &n));
+    static const WCHAR space[] = L"http://schemas.microsoft.com/SMI/2016/WindowsSettings", name[] = L"longPathAware";
+    WCHAR *w = (WCHAR *)b;
+    ASK("a setting", QueryActCtxSettingsW(0, with, space, name, w, 20, &n));
+    for (DWORD flag = 1; flag < 0x20; flag <<= 1) ASK("a setting, flag", QueryActCtxSettingsW(flag, with, space, name, w, 20, &n));
+    ASK("a setting, no name", QueryActCtxSettingsW(0, with, space, NULL, w, 20, &n));
+    ASK("a setting, no namespace", QueryActCtxSettingsW(0, with, NULL, name, w, 20, &n));
+    ASK("a setting, no buffer with a size", QueryActCtxSettingsW(0, with, space, name, NULL, 20, &n));
+    ASK("a setting, no buffer", QueryActCtxSettingsW(0, with, space, name, NULL, 0, &n));
+    ASK("a setting of none, flag", QueryActCtxSettingsW(1, h, space, name, w, 20, &n));
+    ASK("a setting of none, no name", QueryActCtxSettingsW(0, h, space, NULL, w, 20, &n));
+    ASK("a setting, -1", QueryActCtxSettingsW(0, INVALID_HANDLE_VALUE, space, name, w, 20, &n));
+    ActivateActCtx(h, &cookie);
+    ASK("a string", FindActCtxSectionStringW(0, NULL, 2, L"m11ldrx.dll", &d));
+    ASK("a string, no data", FindActCtxSectionStringW(0, NULL, 2, L"m11ldrx.dll", NULL));
+    ASK("a string that is none, no data", FindActCtxSectionStringW(0, NULL, 2, L"m11none.dll", NULL));
+    ASK("a string, an extension", FindActCtxSectionStringW(0, &guid, 2, L"m11ldrx.dll", &d));
+    ASK("a string, flag 8", FindActCtxSectionStringW(8, NULL, 2, L"m11ldrx.dll", &d));
+    ASK("a guid, no data", FindActCtxSectionGuid(0, NULL, 4, &guid, NULL));
+    ASK("a guid, an extension", FindActCtxSectionGuid(0, &guid, 4, &guid, &d));
+    for (ULONG id = 0; id < 14; id++) ASK("a guid in a section", FindActCtxSectionGuid(0, NULL, id, &guid, &d));
+}
 /// The names a known DLL is asked for by.
 static void known_names(void) {
     GET(LdrGetKnownDllSectionHandle);
@@ -1209,7 +1252,7 @@ int main(int argc, char **argv) {
         {"notices", notices, FALSE}, {"data-table", data_table, FALSE}, {"checksums", checksums, FALSE}, {"resources", resources, FALSE},
         {"messages", messages, FALSE}, {"contexts", contexts, FALSE}, {"debugging", debugging, FALSE},
         {"cut-files", cut_files, FALSE}, {"no-ids", no_ids, FALSE}, {"directories", directories, FALSE}, {"two-wrongs", two_wrongs, FALSE},
-        {"known-names", known_names, FALSE},
+        {"known-names", known_names, FALSE}, {"through-kernel32", through_kernel32, FALSE},
     };
     return run_parts(parts, ARRAYSIZE(parts), argc, argv);
 }

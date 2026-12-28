@@ -422,7 +422,7 @@ static void checksums(void) {
     CHECK(imports == 2 * before && info.Info.Section);
     CloseHandle(info.Info.Section);
     info.Size--;
-    CHECK(OR_RAISES(LdrVerifyImageMatchesChecksumEx(h, &info) == ST_INVALID_PARAMETER)); // inferred
+    EQUAL(LdrVerifyImageMatchesChecksumEx(h, &info), 0xC00000F0); // native run A35
     BYTE changed = file[size - 1] ^ 1;
     SetFilePointer(h, (LONG)size - 1, NULL, FILE_BEGIN);
     WriteFile(h, &changed, 1, &done, NULL);
@@ -438,15 +438,15 @@ static void data_table(void) {
     WCHAR path[] = L"C:\\dir\\file.dll", *name = NULL;
     void *handle = view + 1, *base = NULL;
     SIZE_T size = 0;
-    // The statuses of the last three are inferred.
+    // The statuses are those of native runs A35 and A36, and the places stay as they are (D1428).
     EQUAL(LdrAddLoadAsDataTable(handle, path, 0x1234, NULL, NULL), 0);
     path[0] = 'D';
     EQUAL(LdrGetFileNameFromLoadAsDataTable(handle, &name), 0);
     CHECK(name && !lstrcmpW(name, L"C:\\dir\\file.dll"));
-    EQUAL(LdrGetFileNameFromLoadAsDataTable(view + 8, &name), ST_NOT_FOUND);
+    EQUAL(LdrGetFileNameFromLoadAsDataTable(view + 8, &name), 0xC0000001);
     EQUAL(LdrRemoveLoadAsDataTable(handle, &base, &size, 0), 0);
-    CHECK(base == view && size == 0x1234);
-    EQUAL(LdrRemoveLoadAsDataTable(handle, &base, &size, 0), ST_NOT_FOUND);
+    CHECK(!base && !size);
+    EQUAL(LdrRemoveLoadAsDataTable(handle, &base, &size, 0), ST_ENTRYPOINT_NOT_FOUND);
 }
 
 static void api_sets(void) {

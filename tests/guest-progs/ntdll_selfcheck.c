@@ -232,7 +232,8 @@ static void process_bits(void) {
                                      nt == (char *)base + *(u32 *)((char *)base + 0x3C));
     expect("RtlImageNtHeaderEx size check", RtlImageNtHeaderEx(0, base, 0x40, &nt) == (NTSTATUS)0xC000007B);
     expect("RtlImageNtHeaderEx no size check", RtlImageNtHeaderEx(1, base, 0x40, &nt) == STATUS_SUCCESS);
-    expect("RtlImageNtHeaderEx bad flags", RtlImageNtHeaderEx(2, base, 0x1000, &nt) == STATUS_INVALID_PARAMETER);
+    // 2 is a flag of Windows' (native run A35, D1428).
+    expect("RtlImageNtHeaderEx bad flags", RtlImageNtHeaderEx(4, base, 0x1000, &nt) == STATUS_INVALID_PARAMETER);
 }
 
 static void directory_ex(void) {

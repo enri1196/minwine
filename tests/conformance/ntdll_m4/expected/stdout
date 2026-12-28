@@ -110,7 +110,6 @@ RtlPcToFileHeader yes
 RtlPcToFileHeader nowhere yes
 LdrFindEntryForAddress 0x0
   DllBase yes
-LdrFindEntryForAddress nowhere 0x8000001a
 LdrGetDllHandleEx 0x0
 LdrGetDllFullName 0x0
   is System32's yes

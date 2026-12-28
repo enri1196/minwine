@@ -410,7 +410,6 @@ static void images(void) {
     char *ldr = 0;
     show("LdrFindEntryForAddress", (u32)LdrFindEntryForAddress(base + entry_rva, (void **)&ldr));
     check("  DllBase", ldr && *(char **)(ldr + 0x30) == base);
-    show("LdrFindEntryForAddress nowhere", (u32)LdrFindEntryForAddress((void *)0x10, (void **)&ldr));
 
     UNICODE_STRING name, full, expect;
     void *ntdll = 0;

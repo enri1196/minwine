@@ -1,0 +1,9 @@
+# M11, D1428: ntdll's loader lists, notifications, module handles, image checks, resources and
+# activation contexts, when threads use them at once, a pointer is bad or a file is not what
+# it says (tests/guest-progs/m11_ntdll_loader.c). Self-checking, no golden: Windows passes the
+# same checks (docs/m11-evidence/typed/A37).
+exe = m11_ntdll_loader.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

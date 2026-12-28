@@ -33,6 +33,8 @@ NT(LONG, RtlImageNtHeaderEx, ULONG, void *, ULONGLONG, void **);
 NT(void *, RtlFindExportedRoutineByName, void *, const char *);
 NT(LONG, LdrGetDllFullName, void *, STRING16 *);
 NT(LONG, LdrFindResource_U, void *, const ULONG_PTR *, ULONG, void **);
+NT(LONG, RtlFindMessage, void *, ULONG, ULONG, ULONG, void **);
+NT(LONG, LdrEnumResources, void *, const ULONG_PTR *, ULONG, ULONG *, void *);
 
 // ------------------------------------------------------- files of our own
 
@@ -454,17 +456,22 @@ static void large_ids(void) {
     const ULONG_PTR six[] = {6, 1, 0}, five[] = {(ULONG_PTR)L"FIVE", 1, 0};
     void *at;
     check(!LdrFindResource_U(b + 1, six, 3, &at), "resource.id");
+    // The first look-up that fails in such a mapping has a status of its own on Windows (0xC0000141,
+    // run A37).
+    const ULONG_PTR nine[] = {9, 1, 0};
+    check(LdrFindResource_U(b + 1, nine, 3, &at) != 0, "resource.no-type");
     LONG status = 0;
     CAUGHT(status = LdrFindResource_U(b + 1, five, 3, &at));
-    SAY(!raised && status == (LONG)0xC0000141, "status %#lx, raises %#lx", status, raised);
-    check(!raised && status == (LONG)0xC0000141, "resource.large-id");
+    SAY(!raised && status == (LONG)0xC000008A, "status %#lx, raises %#lx", status, raised);
+    check(!raised && status == (LONG)0xC000008A, "resource.large-id");
 }
 
 // ------------------------------------------------------- places
 
 /// What is asked for a place that is not all there.
 static void places(void) {
-    GET(RtlImageNtHeaderEx); GET(LdrGetDllFullName);
+    GET(RtlImageNtHeaderEx); GET(LdrGetDllFullName); GET(LdrFindEntryForAddress); GET(RtlFindMessage);
+    GET(LdrEnumResources);
     HMODULE k = GetModuleHandleA("kernel32.dll");
     void *at = NULL;
     // The headers start within the size, and end behind it.
@@ -481,6 +488,17 @@ static void places(void) {
         LdrGetDllFullName(k, &s);
     }
     check(text[0] >> 8 == 0x77 && text[1] == 0x7777, "name.within-its-room");
+    check(LdrFindEntryForAddress((void *)0x10, &at) == (LONG)0xC0000135, "address.nowhere");
+    static const struct { ULONG blocks, low, high, offset; USHORT length, flags; WCHAR text[6]; } table = {1, 0x101, 0x101, 16, 16, 1, L"told\n"};
+    pw_res r[] = {{NULL, 11, NULL, 1, 0, &table, sizeof table}};
+    pw_build(0, 0x180000000ull, r, 1);
+    BYTE *file = VirtualAlloc(NULL, pw_len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memcpy(file, pw_file, pw_len);
+    check(!RtlFindMessage(file + 1, 11, 0, 0x101, &at), "message.found");
+    CAUGHT(RtlFindMessage(file + 1, 11, 0, 0x101, NULL));
+    check(raised == STATUS_ACCESS_VIOLATION, "message.no-place");
+    CAUGHT(LdrEnumResources(file + 1, NULL, 0, NULL, NULL));
+    check(raised == STATUS_ACCESS_VIOLATION, "resource.no-count");
 }
 
 // ------------------------------------------------------- activation contexts
