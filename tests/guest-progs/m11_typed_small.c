@@ -88,7 +88,8 @@ static int reflected(const char *what) {
     printf("observe %s: %08lx, object %s\n", what, (unsigned long)answered,
            !object ? "null" : object == (void *)1 ? "as it was" : "there");
     fflush(stdout);
-    if (FAILED(answered)) object = NULL;
+    snprintf(line, sizeof line, "%s: the place stays", what);
+    if (FAILED(answered)) expect(line, object == (void *)1), object = NULL;
     return object != NULL;
 }
 static int load_reflect(void) {
@@ -108,8 +109,8 @@ static void reflect_many(void) {
     if (!load_reflect()) return;
     changed_shader(CB + 4, 0xFFFFFFFF);
     reflected("variables ffffffff");
+    expect("many: refused", answered == E_INVALIDARG);
     drop_object();
-    expect("many: came back", 1);
 }
 /// Other counts and places that are not true.
 static void reflect_claims(void) {
@@ -123,13 +124,15 @@ static void reflect_claims(void) {
         {"bindings' place", 12, 0xFFFFFFF0}, {"creator's place", 24, 0xFFFFFF}, {"buffer's name", CB, 0xFFFFFF},
         {"variable's name", VAR, 0xFFFFFF}, {"variable's type", VAR + 16, 0xFFFFFF}, {"no type", VAR + 16, 0},
         {"variable's default", VAR + 20, 0xFFFFFF}, {"members 1000", STRUCT + 8, 1000u << 16},
-        {"members' place", STRUCT + 12, 0xFFFFFF}, {"a type in itself", MEMBER + 4, STRUCT},
+        {"members' place", STRUCT + 12, 0xFFFFFF},
         {"member's type", MEMBER + 4, 0xFFFFFF}, {"stride 0", 28 + 16, 0}, {"stride ffffffff", 28 + 16, 0xFFFFFFFF},
     };
     if (!load_reflect()) return;
     for (size_t i = 0; i < sizeof claims / sizeof *claims; i++) {
         changed_shader(claims[i].at, claims[i].value);
-        if (!reflected(claims[i].what)) continue;
+        const int there = reflected(claims[i].what);
+        if (i) expect(claims[i].what, answered == E_INVALIDARG);
+        if (!there) continue;
         ID3D11ShaderReflection *r = object;
         D3D11_SHADER_DESC d = {0};
         D3D11_SHADER_BUFFER_DESC bd = {0};
@@ -148,6 +151,13 @@ static void reflect_claims(void) {
         fflush(stdout);
         drop_object();
     }
+}
+/// A structure that is a member of itself: Windows runs out of stack.
+static void reflect_itself(void) {
+    if (!load_reflect()) return;
+    changed_shader(MEMBER + 4, STRUCT);
+    ours("itself: a reflection", reflected("a type in itself"));
+    drop_object();
 }
 /// Arguments that are none, which the SDK says nothing of.
 static ID3D11ShaderReflection *whole;
@@ -178,17 +188,14 @@ static void reflect_arguments(void) {
     raises_ready();
     shader_size = build_vs();
     object = (void *)1;
-    observe("reflect nothing", (unsigned long)reflect(NULL, shader_size, &iid_reflection, &object));
-    observe("  the place", object == (void *)1 ? 1 : object ? 2 : 0);
-    object = (void *)1;
-    object = NULL;
-    observe("reflect as IUnknown", (unsigned long)reflect(vs, shader_size, &IID_IUnknown, &object));
-    drop_object();
-    observe("reflect no bytes", (unsigned long)reflect(vs, 0, &iid_reflection, &object));
-    observe("reflect a part", (unsigned long)reflect(vs, shader_size - 1, &iid_reflection, &object));
-    observe("reflect more", (unsigned long)reflect(vs, sizeof vs, &iid_reflection, &object));
-    if (object && object != (void *)1) drop_object();
-    vs[4] ^= 1;
+    const HRESULT ill = (HRESULT)0x8876086C;
+    expect("reflect nothing", reflect(NULL, shader_size, &iid_reflection, &object) == ill);
+    expect("reflect as IUnknown", reflect(vs, shader_size, &IID_IUnknown, &object) == E_INVALIDARG);
+    expect("reflect no bytes", reflect(vs, 0, &iid_reflection, &object) == ill);
+    expect("reflect a part", reflect(vs, shader_size - 1, &iid_reflection, &object) == ill);
+    expect("reflect more", reflect(vs, sizeof vs, &iid_reflection, &object) == ill);
+    expect("reflect: the place stays", object == (void *)1);
+    vs[4] ^= 1; // Not looked at by minwine.
     observe("reflect a wrong checksum", (unsigned long)reflect(vs, shader_size, &iid_reflection, &object));
     if (object && object != (void *)1) drop_object();
     vs[4] ^= 1;
@@ -339,16 +346,16 @@ static void open_nowhere(void) {
 
 // ------------------------------------------------------------ what the others answer to bad arguments
 
-/// A call with up to seven arguments, zero where none is given; a `BOOL`, a code or
-/// an `HRESULT` comes back.
+/// What the last call answered: a `BOOL`, a code or an `HRESULT`.
+static DWORD answer;
 #define CALL(dll, name, types, ...)                                                                                   \
     do {                                                                                                               \
         DWORD(WINAPI * f) types = (void *)GetProcAddress(LoadLibraryA(dll), name);                                     \
         SetLastError(1234);                                                                                            \
         if (!f) printf("observe %s: absent\n", name);                                                                  \
         else {                                                                                                         \
-            const DWORD r = f(__VA_ARGS__);                                                                            \
-            printf("observe %s(%s): %lx, error %lu\n", name, #__VA_ARGS__, (unsigned long)r, GetLastError());          \
+            answer = f(__VA_ARGS__);                                                                                   \
+            printf("observe %s(%s): %lx, error %lu\n", name, #__VA_ARGS__, (unsigned long)answer, GetLastError());     \
         }                                                                                                              \
         fflush(stdout);                                                                                                \
     } while (0)
@@ -360,6 +367,7 @@ static HWND own_window;
 static void composition_null(void) { CALL("dwmapi", "DwmIsCompositionEnabled", (void *), NULL); }
 static void timing_null(void) { CALL("dwmapi", "DwmGetCompositionTimingInfo", (HWND, void *), NULL, NULL); }
 static void color_null(void) { CALL("dwmapi", "DwmGetColorizationColor", (void *, void *), &first, NULL); }
+static void color_null2(void) { CALL("dwmapi", "DwmGetColorizationColor", (void *, void *), NULL, &first); }
 static void margins_null(void) {
     CALL("dwmapi", "DwmExtendFrameIntoClientArea", (HWND, void *), own_window, NULL);
 }
@@ -387,31 +395,45 @@ static void format_null(void) {
 }
 static void convert_null(void) { CALL("msacm32", "acmStreamConvert", (void *, void *, DWORD), NULL, NULL, 0); }
 static void bad_arguments(void) {
-    static void (*const calls[])(void) = {
-        composition_null, timing_null, color_null, margins_null, printers_null, printers_null2, default_null, open_null,
-        guids_null, guids_null2, host_null, raise_null, free_cache_null, format_null, convert_null,
+    enum { ANY = 0xFFFFFFFF, ILL = E_INVALIDARG };
+    // Where Windows raises, and with ANY alone, minwine answers with an error.
+    static const struct {
+        void (*call)(void);
+        DWORD wanted;
+    } calls[] = {
+        {composition_null, ILL}, {timing_null, ILL},  {color_null, ILL},       {color_null2, ILL},
+        {margins_null, ANY},     {printers_null, 0},  {printers_null2, 0},     {default_null, 0},
+        {open_null, ANY},        {guids_null, 0xA0},  {guids_null2, 0xA0},     {host_null, ILL},
+        {raise_null, ILL},       {free_cache_null, 0}, {format_null, ANY},     {convert_null, MMSYSERR_INVALHANDLE},
     };
     own_window = CreateWindowExW(0, L"static", L"", WS_POPUP, 0, 0, 50, 50, NULL, NULL, NULL, NULL);
     raises_ready();
     for (size_t i = 0; i < sizeof calls / sizeof *calls; i++)
-        if (raises(calls[i])) printf("observe call %u: raises\n", (unsigned)i);
+        if (raises(calls[i].call)) printf("observe call %u: raises\n", (unsigned)i);
+        else if (calls[i].wanted != ANY) {
+            char line[32];
+            snprintf(line, sizeof line, "call %u", (unsigned)i);
+            expect(line, answer == calls[i].wanted);
+        }
     *(DWORD *)timing = 292;
     CALL("dwmapi", "DwmGetCompositionTimingInfo", (HWND, void *), own_window, timing);
+    expect("timing of a window", answer == E_INVALIDARG);
     *(DWORD *)timing = 288;
     CALL("dwmapi", "DwmGetCompositionTimingInfo", (HWND, void *), NULL, timing);
+    expect("timing of another size", answer == 0x88980090);
     CALL("winspool.drv", "EnumPrintersW", (DWORD, void *, DWORD, void *, DWORD, void *, void *), 2, NULL, 3, NULL, 0,
          &first, &second);
     CALL("winspool.drv", "EnumPrintersW", (DWORD, void *, DWORD, void *, DWORD, void *, void *), 2, NULL, 9, NULL, 0,
          &first, &second);
     CALL("winspool.drv", "OpenPrinterW", (void *, void *, void *), NULL, &provider, NULL);
     CALL("winspool.drv", "OpenPrinterW", (void *, void *, void *), L"none", &provider, NULL);
-    CALL("winspool.drv", "GetPrinterW", (void *, DWORD, void *, DWORD, void *), (void *)8, 2, NULL, 0, &first);
     CALL("winspool.drv", "ClosePrinter", (void *), (void *)8);
     CALL("xinput9_1_0", "XInputGetDSoundAudioDeviceGuids", (DWORD, void *, void *), 4, &render_guid, &capture_guid);
     CALL("xinput9_1_0", "XInputGetDSoundAudioDeviceGuids", (DWORD, void *, void *), 0, &render_guid, &capture_guid);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), NULL, &provider);
     observe("  a provider", provider != NULL);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), (HWND)8, &provider);
+    expect("host provider of no window", answer == 0x80040201);
     observe("  a provider", provider != NULL);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), own_window, &provider);
     observe("  a provider", provider != NULL);
@@ -468,7 +490,7 @@ static void adl_read_only(void) {
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"reflect-many", reflect_many, 0},       {"reflect-claims", reflect_claims, 0},
-        {"reflect-arguments", reflect_arguments, 0}, {"cache-read-only", cache_read_only, 0},
+        {"reflect-itself", reflect_itself, 1},   {"reflect-arguments", reflect_arguments, 0}, {"cache-read-only", cache_read_only, 0},
         {"cache-two", cache_two, 0},             {"header-fields", header_fields, 0},
         {"open-nowhere", open_nowhere, 0},       {"bad-arguments", bad_arguments, 0},
     };

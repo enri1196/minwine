@@ -150,8 +150,8 @@ impl Buffer {
     }
 }
 impl Variable {
-    const fn new(buffer: u32, index: u32) -> Variable {
-        Variable { head: Head::new(&VARIABLE), buffer, index, of_type: None }
+    const fn new(buffer: u32, index: u32, of_type: Option<usize>) -> Variable {
+        Variable { head: Head::new(&VARIABLE), buffer, index, of_type }
     }
 }
 impl Type {
@@ -161,7 +161,7 @@ impl Type {
 }
 
 static NO_BUFFER: Buffer = Buffer::new(0, 0);
-static NO_VARIABLE: Variable = Variable::new(0, 0);
+static NO_VARIABLE: Variable = Variable::new(0, 0, None);
 static NO_TYPE: Type = Type::new(0, 0);
 
 impl Part for Buffer {
@@ -193,7 +193,8 @@ fn push<T>(list: &mut List<T>, item: T) -> Result<(), u32> {
 }
 
 impl Parts {
-    /// Those of what `rdef` describes; none without one.
+    /// Those of what `rdef` describes; none without one. A false claim of it is
+    /// `E_INVALIDARG`.
     pub fn new(rdef: Option<&Rdef<'_>>) -> Result<Parts, u32> {
         let mut parts = Parts {
             buffers: Vec::new_in(ProcessHeap::new()),
@@ -206,33 +207,29 @@ impl Parts {
         Ok(parts)
     }
 
+    /// `E_INVALIDARG` when RDEF claims what is not in it (native run D39).
     fn fill(&mut self, rdef: &Rdef<'_>) -> Result<(), u32> {
-        // The counts are the container's claims: nothing is made before all of
-        // them together are known to be possible.
-        let buffers = rdef.header.cb_count;
-        let mut left = MOST.checked_sub(buffers as usize).ok_or(E_OUTOFMEMORY)?;
-        for i in 0..buffers {
-            let variables = rdef.constant_buffer(i).map_or(0, |b| b.variable_count as usize);
-            left = left.checked_sub(variables).ok_or(E_OUTOFMEMORY)?;
+        if !rdef.sound() {
+            return Err(E_INVALIDARG);
         }
-        for i in 0..buffers {
-            push(&mut self.buffers, Buffer::new(i, self.variables.len()))?;
-            let variables = rdef.constant_buffer(i).map_or(0, |b| b.variable_count);
-            for v in 0..variables {
-                push(&mut self.variables, Variable::new(i, v))?;
-            }
+        // Constant buffers may share their variables, so that a small container still
+        // asks for many objects: nothing is made before their number is known.
+        let buffers = || (0..rdef.header.cb_count).filter_map(|i| rdef.constant_buffer(i));
+        let mut left = MOST;
+        for buffer in buffers() {
+            left = left.checked_sub(1 + buffer.variable_count as usize).ok_or(E_OUTOFMEMORY)?;
         }
-        // Types, breadth first: each variable's, then the members' of each,
-        // one after the other. `levels` says how deep each is.
+        // How deep each type is: variables' first, then the members' of each type, one
+        // after the other.
         let mut levels: List<u32> = Vec::new_in(ProcessHeap::new());
-        for variable in &mut self.variables {
-            let described = rdef.constant_buffer(variable.buffer).and_then(|b| rdef.variable(&b, variable.index));
-            let Some(at) = described.map(|v| v.base.type_offset).filter(|&at| rdef.type_at(at).is_some()) else {
-                continue;
-            };
-            variable.of_type = Some(self.types.len());
-            push(&mut self.types, Type::new(at, 0))?;
-            push(&mut levels, 0)?;
+        for (i, buffer) in (0..).zip(buffers()) {
+            push(&mut self.buffers, Buffer::new(i, self.variables.len()))?;
+            for v in 0..buffer.variable_count {
+                let described = rdef.variable(&buffer, v).filter(|v| rdef.variable_sound(v)).ok_or(E_INVALIDARG)?;
+                push(&mut self.variables, Variable::new(i, v, Some(self.types.len())))?;
+                push(&mut self.types, Type::new(described.base.type_offset, 0))?;
+                push(&mut levels, 0)?;
+            }
         }
         let mut next = 0;
         while let (Some(of), Some(&level)) = (self.types.get(next), levels.get(next)) {
@@ -244,7 +241,7 @@ impl Parts {
                 }
                 self.types[next].members = Some(first);
                 for m in 0..u32::from(t.members) {
-                    let member = rdef.member(&t, m).unwrap_or_default();
+                    let member = rdef.sound_member(&t, m).ok_or(E_INVALIDARG)?;
                     push(&mut self.types, Type::new(member.type_offset, member.offset))?;
                     push(&mut levels, level + 1)?;
                 }

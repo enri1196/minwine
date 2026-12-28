@@ -123,13 +123,17 @@ pub struct Variable {
     pub sm5: RdefVariable5,
 }
 
+/// What the sizes of shader model 5's structures begin with, in 5.0 and in 5.1
+/// (native run D40).
+const RD11: [FourCc; 2] = [*b"RD11", 0x2544_1313u32.to_le_bytes()];
+
 impl<'a> Rdef<'a> {
     pub fn new(c: &Container<'a>) -> Option<Self> {
         let chunk = c.chunk(b"RDEF")?;
         let header: RdefHeader = chunk.read(0)?;
         let rd11 = if header.major >= 5 {
             let r: Rd11 = chunk.read(u32::try_from(RdefHeader::SIZE).ok()?)?;
-            (&r.magic == b"RD11").then_some(r)
+            RD11.contains(&r.magic).then_some(r)
         } else {
             None
         };
@@ -138,6 +142,48 @@ impl<'a> Rdef<'a> {
 
     fn size(&self, f: impl Fn(&Rd11) -> u32, default: usize) -> u32 {
         self.rd11.as_ref().map_or(default as u32, f)
+    }
+
+    /// Whether what RDEF claims is in its chunk: the arrays of bindings, constant buffers
+    /// and variables, whose elements are at least the size this crate reads, and the names
+    /// of the first two. Windows' `D3DReflect` refuses a container with anything else
+    /// (native run D39, D1506). For a variable see [`variable_sound`](Self::variable_sound).
+    pub fn sound(&self) -> bool {
+        let named = |offset| self.chunk.string(offset).is_some();
+        let h = &self.header;
+        self.creator().is_some()
+            && self.holds::<RdefBinding>(h.binding_offset, h.binding_count, |r| r.binding_size)
+            && self.holds::<RdefConstantBuffer>(h.cb_offset, h.cb_count, |r| r.cb_size)
+            && (0..h.binding_count).all(|i| self.binding(i).is_some_and(|b| named(b.name_offset)))
+            && (0..h.cb_count).all(|i| {
+                self.constant_buffer(i).is_some_and(|b| {
+                    named(b.name_offset)
+                        && self.holds::<RdefVariable>(b.variable_offset, b.variable_count, |r| r.variable_size)
+                })
+            })
+    }
+
+    /// Whether `count` elements at `offset`, whose size RD11 has at `size`, are in the
+    /// chunk and have room for a `T`.
+    fn holds<T: Plain>(&self, offset: u32, count: u32, size: impl Fn(&Rd11) -> u32) -> bool {
+        let size = u64::from(self.size(size, T::SIZE));
+        let all = u64::from(count).checked_mul(size).and_then(|all| all.checked_add(u64::from(offset)));
+        count == 0 || size >= T::SIZE as u64 && all.is_some_and(|end| end <= self.chunk.data.len() as u64)
+    }
+
+    /// Whether `v`'s name, type and default are in the chunk.
+    pub fn variable_sound(&self, v: &Variable) -> bool {
+        let b = &v.base;
+        self.chunk.string(b.name_offset).is_some()
+            && b.type_offset != 0
+            && self.type_at(b.type_offset).is_some()
+            && (b.default_offset as usize) < self.chunk.data.len()
+    }
+
+    /// Member `i` of `t`, when its name and its type are in the chunk.
+    pub fn sound_member(&self, t: &RdefType, i: u32) -> Option<RdefMember> {
+        let m = self.member(t, i)?;
+        (self.chunk.string(m.name_offset).is_some() && self.type_at(m.type_offset).is_some()).then_some(m)
     }
 
     /// RD11's interface slot count (0 before shader model 5).

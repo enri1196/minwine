@@ -118,8 +118,9 @@ int main(int argc, char **argv) {
     int ok = color == 0xE3006FC4 && opaque == TRUE;
     printf("colorization value: %s (%#lx %d)\n", ok ? "ok" : "FAIL", color, opaque);
     fails += !ok;
-    expect("colorization null color", DwmGetColorizationColor(NULL, &opaque), E_POINTER);
-    expect("colorization null blend", DwmGetColorizationColor(&color, NULL), E_POINTER);
+    // Native run D39 for the blend (D1506).
+    expect("colorization null color", DwmGetColorizationColor(NULL, &opaque), E_INVALIDARG);
+    expect("colorization null blend", DwmGetColorizationColor(&color, NULL), E_INVALIDARG);
 
     DestroyWindow(h);
     printf("dwm selfcheck: %s\n", fails ? "fail" : "pass");

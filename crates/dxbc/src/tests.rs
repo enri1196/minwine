@@ -231,3 +231,66 @@ fn a_broken_container_is_refused() {
     h.write_to(&mut bad);
     assert!(Container::parse(&bad).is_none(), "a chunk past the end");
 }
+
+/// Where the parts of [`rdef`] are in its chunk.
+mod place {
+    pub const CB: usize = 60;
+    pub const BINDING: usize = CB + 24;
+    pub const VARIABLE: usize = BINDING + 2 * 32;
+    pub const STRUCT: usize = VARIABLE + 2 * 40 + 36;
+    pub const MEMBER: usize = STRUCT + 36;
+}
+
+/// Whether [`rdef`] with `value` at `at` is sound, each variable and member too.
+fn sound_with(at: usize, value: u32) -> bool {
+    let mut chunk = rdef();
+    chunk[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let blob = container(&[(*b"RDEF", chunk)]);
+    let c = Container::parse(&blob).unwrap();
+    let r = Rdef::new(&c).unwrap();
+    let whole = |v: Variable| {
+        let (t, _) = r.type_at(v.base.type_offset).unwrap();
+        r.variable_sound(&v) && (0..u32::from(t.members)).all(|m| r.sound_member(&t, m).is_some())
+    };
+    r.sound()
+        && (0..r.header.cb_count).all(|b| {
+            let cb = r.constant_buffer(b).unwrap();
+            (0..cb.variable_count)
+                .all(|v| r.variable(&cb, v).is_some_and(|v| r.type_at(v.base.type_offset).is_some() && whole(v)))
+        })
+}
+
+/// What Windows refuses (native run D39, D1506).
+#[test]
+fn a_claim_past_the_chunk_is_not_sound() {
+    use place::*;
+    let kept = u32::from_le_bytes(*b"RD11");
+    assert!(sound_with(28, kept));
+    assert!(sound_with(28, 0x2544_1313), "shader model 5.1");
+    for (what, at, value) in [
+        ("buffers", 0, 1000),
+        ("buffers", 0, u32::MAX),
+        ("buffers' place", 4, 0xFFFF_FFF0),
+        ("bindings", 8, 1000),
+        ("bindings' place", 12, 0xFFFF_FFF0),
+        ("creator", 24, 0xFF_FFFF),
+        ("a buffer's size", 28 + 8, 0),
+        ("a variable's size", 28 + 16, 0),
+        ("a variable's size", 28 + 16, u32::MAX),
+        ("a buffer's name", CB, 0xFF_FFFF),
+        ("variables", CB + 4, 1000),
+        ("variables", CB + 4, u32::MAX),
+        ("variables' place", CB + 8, 0xFFFF_FF00),
+        ("a binding's name", BINDING, 0xFF_FFFF),
+        ("a variable's name", VARIABLE, 0xFF_FFFF),
+        ("a variable's type", VARIABLE + 16, 0xFF_FFFF),
+        ("no type", VARIABLE + 16, 0),
+        ("a variable's default", VARIABLE + 20, 0xFF_FFFF),
+        ("members", STRUCT + 8, 1000 << 16),
+        ("members' place", STRUCT + 12, 0xFF_FFFF),
+        ("a member's name", MEMBER, 0xFF_FFFF),
+        ("a member's type", MEMBER + 4, 0xFF_FFFF),
+    ] {
+        assert!(!sound_with(at, value), "{what}: {value:#x}");
+    }
+}

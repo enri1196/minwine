@@ -273,12 +273,13 @@ pub extern "system" fn ScriptGetLogicalWidths(
 }
 
 /// `HRESULT ScriptFreeCache(SCRIPT_CACHE *psc)` (D752 §7): frees the
-/// cache and always sets `*psc` to NULL. A NULL `*psc` is S_OK; a NULL
-/// `psc`, or a cache minwine did not make (not freed), E_INVALIDARG.
+/// cache and always sets `*psc` to NULL. A NULL `psc` or `*psc` is
+/// S_OK (native run D39 for `psc`); a cache minwine did not make E_INVALIDARG, and it is
+/// not freed.
 #[unsafe(no_mangle)]
 pub extern "system" fn ScriptFreeCache(psc: ScriptCache) -> u32 {
     if psc.is_null() {
-        return usp::E_INVALIDARG;
+        return usp::S_OK;
     }
     // Of two threads that free it, one has it.
     let cache = psc.swap(GuestPtr::null());

@@ -30,7 +30,8 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 /// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`.
 const E_INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
 const E_NOTIMPL: u32 = 0x8000_4001;
-const E_POINTER: u32 = 0x8000_4003;
+/// WGXERR's code for a structure of another size (native run D39).
+const MILERR_MISMATCHED_SIZE: u32 = 0x8898_0090;
 
 use guest_common::log::log;
 
@@ -129,11 +130,11 @@ pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: Hwnd, margins: GuestPt
 /// `HRESULT DwmGetColorizationColor(DWORD *pcrColorization, BOOL
 /// *pfOpaqueBlend)`: 10.0.26100's default theme colour, 0xE3006FC4, with
 /// an opaque blend (D606, amending D437's 0xC40078D7); a NULL output is
-/// E_POINTER.
+/// E_INVALIDARG (native run D39 for `opaque`; inferred for `color`).
 #[unsafe(no_mangle)]
 pub extern "system" fn DwmGetColorizationColor(color: GuestPtr<u32>, opaque: GuestPtr<u32>) -> u32 {
     if color.is_null() || opaque.is_null() {
-        return E_POINTER;
+        return E_INVALIDARG;
     }
     let (c, o) = dwm::COLORIZATION;
     color.write(c);
@@ -225,8 +226,11 @@ pub extern "system" fn DwmFlush() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: Hwnd, info: GuestPtr<TimingInfo>) -> u32 {
     const SIZE: u32 = size_of::<TimingInfo>() as u32;
-    if !hwnd.is_null() || info.is_null() || field!(info, TimingInfo.size).read() != SIZE {
+    if !hwnd.is_null() || info.is_null() {
         return E_INVALIDARG;
+    }
+    if field!(info, TimingInfo.size).read() != SIZE {
+        return MILERR_MISMATCHED_SIZE;
     }
     let r = Refresh::now();
     let (period, count) = (r.period(), r.count());

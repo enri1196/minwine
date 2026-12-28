@@ -9,9 +9,10 @@
 //! last `Release`. The constant buffer, variable and type objects ([`parts`])
 //! are made with it, so their addresses are stable for its life.
 //!
-//! What Windows answers for invalid arguments, and the STAT fields behind
-//! the instruction counts, are inferred (the SDK documents the interfaces,
-//! not their errors); `GetBitwiseInstructionCount` answers 0.
+//! What it answers for invalid arguments and for a container that claims what is not
+//! in it is Windows' (native run D39, D1506), but the checksum is not looked at. The STAT
+//! fields behind the instruction counts are inferred; `GetBitwiseInstructionCount`
+//! answers 0.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -28,8 +29,8 @@ use dxbc::{Chunk, Code, Container, Rdef, Signature, Stat, Which};
 use guest_common::com::{Guid, ID3D11ShaderReflection, Identified};
 use guest_common::object::{Answer, OK, code, create};
 use guest_common::ptr::{Arg64, GuestPtr, GuestSlice, bytes, start_of, strlen};
-use guest_common::{class, implement};
-use nt_types::abi::{D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11SignatureParameterDesc};
+use guest_common::{class, field, implement};
+use nt_types::abi::{D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11SignatureParameterDesc, DxbcHeader};
 
 use imports::ProcessHeap;
 use parts::{List, Parts};
@@ -42,8 +43,8 @@ const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
 const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
-const E_NOINTERFACE: u32 = 0x8000_4002;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const D3DERR_INVALIDCALL: u32 = 0x8876_086C;
 
 /// `D3D_FEATURE_LEVEL_9_1`, `10_0`, `10_1`, `11_0`.
 const LEVEL_9_1: u32 = 0x9100;
@@ -67,9 +68,9 @@ class! { Reflection in ProcessHeap { ID3D11ShaderReflection } }
 
 /// `HRESULT D3DReflect(LPCVOID pSrcData, SIZE_T SrcDataSize, REFIID
 /// pInterface, void **ppReflector)`: an `ID3D11ShaderReflection` over a
-/// copy of the container. Another interface (d3dcompiler_47 also answers
-/// `ID3D12ShaderReflection`) is `E_NOINTERFACE` here; a buffer that is
-/// not a container is `E_FAIL` (inferred).
+/// copy of the container. Another interface is `E_INVALIDARG` (d3dcompiler_47 also has
+/// `ID3D12ShaderReflection`, which this one does not). The place of a call that fails is
+/// left as it is (native run D39).
 #[unsafe(no_mangle)]
 pub extern "system" fn D3DReflect(
     src: GuestPtr<u8>,
@@ -78,17 +79,13 @@ pub extern "system" fn D3DReflect(
     out: GuestPtr<GuestPtr<ID3D11ShaderReflection>>,
 ) -> u32 {
     if out.is_null() {
-        return E_INVALIDARG;
+        return E_FAIL;
     }
-    out.write(GuestPtr::null());
-    if src.is_null() || size == 0 {
-        return E_INVALIDARG;
-    }
-    if iid.is_null() || iid.read() != ID3D11ShaderReflection::IID {
-        return E_NOINTERFACE;
-    }
-    code(reflect(GuestSlice::new(src, size)).and_then(|shader| {
-        let parts = Parts::new(Container::parse(&shader).as_ref().and_then(Rdef::new).as_ref())?;
+    code(copy_of(src, size).and_then(|shader| {
+        if iid.read() != ID3D11ShaderReflection::IID {
+            return Err(E_INVALIDARG);
+        }
+        let parts = Parts::new(rdef_of(&shader)?.as_ref())?;
         let reflection = create(Reflection { shader, parts })?;
         reflection.parts.belong_to(reflection.as_ptr());
         reflection.into_com::<ID3D11ShaderReflection>().give(out);
@@ -96,17 +93,30 @@ pub extern "system" fn D3DReflect(
     }))
 }
 
-/// A copy of the container that `src` begins with. The program may change it
-/// meanwhile, so what counts is the copy.
-fn reflect(src: GuestSlice<u8>) -> Result<List<u8>, u32> {
-    let len = Container::parse(bytes(src.ptr().addr(), src.len())).ok_or(E_FAIL)?.len();
-    let mut shader = Vec::new_in(ProcessHeap::new());
-    shader.try_reserve_exact(len).map_err(|_| E_OUTOFMEMORY)?;
-    shader.extend(GuestSlice::new(src.ptr(), len).iter());
-    if Container::parse(&shader).is_none() {
-        return Err(E_FAIL);
+/// A copy of the container at `src`, which is `size` bytes and no more or less (native run
+/// D39). The program may change it meanwhile, so what counts is the copy.
+fn copy_of(src: GuestPtr<u8>, size: usize) -> Result<List<u8>, u32> {
+    let header = src.cast::<DxbcHeader>();
+    if src.is_null() || size < size_of::<DxbcHeader>() || field!(header, DxbcHeader.total_size).read() as usize != size
+    {
+        return Err(D3DERR_INVALIDCALL);
     }
-    Ok(shader)
+    let mut shader = Vec::new_in(ProcessHeap::new());
+    shader.try_reserve_exact(size).map_err(|_| E_OUTOFMEMORY)?;
+    shader.extend(GuestSlice::new(src, size).iter());
+    match Container::parse(&shader) {
+        Some(c) if c.len() == size => Ok(shader),
+        _ => Err(D3DERR_INVALIDCALL),
+    }
+}
+
+/// The RDEF of a container; `None` when it has none, `E_INVALIDARG` when it is too short.
+fn rdef_of(shader: &[u8]) -> Result<Option<Rdef<'_>>, u32> {
+    let c = Container::parse(shader).ok_or(D3DERR_INVALIDCALL)?;
+    if c.chunk(b"RDEF").is_none() {
+        return Ok(None);
+    }
+    Rdef::new(&c).map(Some).ok_or(E_INVALIDARG)
 }
 
 /// The minimum feature level of shader model `major.minor` (inferred:

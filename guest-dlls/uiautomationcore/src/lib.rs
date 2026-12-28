@@ -22,9 +22,8 @@
 //!   handled". Learn's own case, `(hwnd, 0, 0, NULL)` after the window is
 //!   destroyed, is 0 as documented.
 //!
-//! The checks Learn does not name are inferred (no native run): a NULL
-//! provider is `E_INVALIDARG`; a NULL or non-window `hwnd`, or a NULL
-//! `ppProvider`, is `E_INVALIDARG` (D858).
+//! A NULL provider, `hwnd` or `ppProvider` is `E_INVALIDARG`, and a `hwnd` that is no
+//! window `UIA_E_ELEMENTNOTAVAILABLE` (native run D39, D1506).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -50,6 +49,7 @@ guest_common::dll_entry!();
 const S_OK: u32 = 0;
 const E_NOTIMPL: u32 = 0x8000_4001;
 const E_INVALIDARG: u32 = 0x8007_0057;
+const UIA_E_ELEMENTNOTAVAILABLE: u32 = 0x8004_0201;
 
 /// The limits already logged, one bit each.
 static LOGGED: Once = Once::new();
@@ -67,8 +67,8 @@ pub extern "system" fn UiaClientsAreListening() -> u32 {
 }
 
 /// `HRESULT UiaHostProviderFromHwnd(HWND hwnd, IRawElementProviderSimple
-/// **ppProvider)`: `E_INVALIDARG` for a NULL `ppProvider` or a `hwnd` that
-/// is not a window; else `E_NOTIMPL`, a limit (no host provider object).
+/// **ppProvider)`: `E_INVALIDARG` for a NULL `ppProvider` or `hwnd`,
+/// `UIA_E_ELEMENTNOTAVAILABLE` for a `hwnd` that is not a window; else `E_NOTIMPL`, a limit (no host provider object).
 /// `*ppProvider` is NULL on every failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn UiaHostProviderFromHwnd(hwnd: Hwnd, provider: GuestPtr<GuestPtr<Provider>>) -> u32 {
@@ -76,8 +76,11 @@ pub extern "system" fn UiaHostProviderFromHwnd(hwnd: Hwnd, provider: GuestPtr<Gu
         return E_INVALIDARG;
     }
     provider.write(GuestPtr::null());
-    if hwnd.is_null() || im::IsWindow(hwnd) == 0 {
+    if hwnd.is_null() {
         return E_INVALIDARG;
+    }
+    if im::IsWindow(hwnd) == 0 {
+        return UIA_E_ELEMENTNOTAVAILABLE;
     }
     once(1, b"UiaHostProviderFromHwnd: no host provider objects: E_NOTIMPL");
     E_NOTIMPL

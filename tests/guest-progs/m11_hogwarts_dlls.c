@@ -217,7 +217,8 @@ static void uiautomationcore(HWND w, HWND stale) {
     expect_hr("uia-host-null-window", UiaHostProviderFromHwnd(NULL, &host), E_INVALIDARG);
     expect("uia-host-null-window-provider", host == NULL, 1);
     host = (void *)1;
-    expect_hr("uia-host-stale", UiaHostProviderFromHwnd(stale, &host), E_INVALIDARG);
+    // UIA_E_ELEMENTNOTAVAILABLE (runs 49606840429 and D39, D1506).
+    expect_hr("uia-host-stale", UiaHostProviderFromHwnd(stale, &host), (HRESULT)0x80040201);
     expect("uia-host-stale-provider", host == NULL, 1);
     expect_hr("uia-host-null-out", UiaHostProviderFromHwnd(w, NULL), E_INVALIDARG);
     // minwine's limit: no host provider object (Windows makes one).
