@@ -170,6 +170,9 @@ pub extern "system" fn LdrGetKnownDllSectionHandle(
     /// `SECTION_QUERY`, `_MAP_READ`, `_MAP_EXECUTE`.
     const ACCESS: u32 = 0xD;
     const LONGEST: usize = u16::MAX as usize / 2;
+    if name.is_null() {
+        return NtStatus::OBJECT_TYPE_MISMATCH;
+    }
     let dir = if wow64 != 0 { r"\KnownDlls32\" } else { r"\KnownDlls\" };
     let path = match text::collected(dir.encode_utf16().chain(ptr::wide_str(name).iter())) {
         Ok(path) if path.len() == dir.len() => return NtStatus::OBJECT_TYPE_MISMATCH,

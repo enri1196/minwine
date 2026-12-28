@@ -2927,3 +2927,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   key that is replaced while another thread uses it stays open for that thread; names and values are whole in a UTF-8
   process; two threads can close one `HUSKEY`; `RegCopyTree` of a key below itself ends. Cases
   `m11_kernelbase_registry_edges`, `m11_kernelbase_registry_own` and their 32-bit twins.
+- ntdll's module lists, load notices, delayed loads, resources, messages and activation contexts (D1428), in both widths:
+  a module found by name is the one that was asked for even when other threads load and free DLLs, and a DLL that another
+  thread is unloading gives no reference; satellites stay while they are read, any number of them; a bad pointer leaves no
+  reference, view, context or lock behind; unusual arguments are answered as native runs A35 to A38 show, and the
+  decision lists what stays different. Cases `m11_ntdll_loader`, `m11_ntdll_loader_own` and their 32-bit twins.

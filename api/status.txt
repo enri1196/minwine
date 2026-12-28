@@ -8672,9 +8672,9 @@ ntdll.dll LdrProcessRelocationBlock                  tested   tests=conformance:
 ntdll.dll LdrProcessRelocationBlockEx                partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::reloc::tests   # D1277: x64 and x86 only; NULL for other machines
 ntdll.dll LdrVerifyImageMatchesChecksum              tested   tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::image_sum::tests   # D1277
 ntdll.dll LdrVerifyImageMatchesChecksumEx            tested   tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::image_sum::tests   # D1277
-ntdll.dll LdrAddLoadAsDataTable                      partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277: the statuses are inferred; LoadLibraryEx does not fill the table
-ntdll.dll LdrGetFileNameFromLoadAsDataTable          partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277: the statuses are inferred; LoadLibraryEx does not fill the table
-ntdll.dll LdrRemoveLoadAsDataTable                   partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277: the statuses are inferred; LoadLibraryEx does not fill the table
+ntdll.dll LdrAddLoadAsDataTable                      partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277, D1428: the statuses are as in native run A35; LoadLibraryEx does not fill the table, on Windows it does
+ntdll.dll LdrGetFileNameFromLoadAsDataTable          partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277, D1428: the statuses are as in native run A35; LoadLibraryEx does not fill the table, on Windows it does
+ntdll.dll LdrRemoveLoadAsDataTable                   partial  tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86   # D1277, D1428: the statuses are as in native run A35; LoadLibraryEx does not fill the table, on Windows it does
 ntdll.dll ApiSetQueryApiSetPresence                  tested   tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::apiset::tests   # D1277: present: the schema's host is in System32
 ntdll.dll ApiSetQueryApiSetPresenceEx                tested   tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::apiset::tests   # D1277: present: the schema's host is in System32
 ntdll.dll RtlIsApiSetImplemented                     tested   tests=conformance:m11_b_p04_loader_checks,conformance:m11_b_p04_loader_checks_x86,rtl::apiset::tests   # D1277: STATUS_NOT_FOUND for one that is not is inferred
@@ -11460,3 +11460,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # conformance:m11_ntdll_pool, conformance:m11_ntdll_pool_own, conformance:m11_wow64_ntdll_pool,
 # conformance:m11_wow64_ntdll_pool_own; over what these, threads, stacks, processes, tracing and debug texts answer to
 # unusual arguments: conformance:m11_ntdll_threads, conformance:m11_wow64_ntdll_threads.
+
+# Typed DLLs, agent A (D1428): ntdll's lines above stand. New cases over module lists, load notices, module handles,
+# image checksums, delayed loads, satellites, resources, messages and activation contexts, under threads and with bad
+# pointers: conformance:m11_ntdll_loader, conformance:m11_ntdll_loader_own, conformance:m11_wow64_ntdll_loader,
+# conformance:m11_wow64_ntdll_loader_own.

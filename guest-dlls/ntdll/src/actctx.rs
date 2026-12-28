@@ -1181,7 +1181,11 @@ pub extern "system" fn RtlFindActivationContextSectionString(
         Ok(keyed) => keyed,
         Err(status) => return status,
     };
-    if !extension.is_null() || name.is_null() {
+    // No extension has sections here (run A37).
+    if !extension.is_null() {
+        return SECTION_NOT_FOUND;
+    }
+    if name.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
     let s = match section {
@@ -1216,7 +1220,11 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
         Ok(keyed) => keyed,
         Err(status) => return status,
     };
-    if !extension.is_null() || guid.is_null() {
+    // No extension has sections here (run A37).
+    if !extension.is_null() {
+        return SECTION_NOT_FOUND;
+    }
+    if guid.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
     match section {
@@ -1279,6 +1287,9 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
             copied(namespace, &mut spaces)
         };
         let value = b.setting(namespace, copied(name, &mut names)).ok_or(KEY_NOT_FOUND)?;
+        if out.is_null() && size != 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
         let units = value.len as usize / 2 + 1;
         if !written.is_null() {
             written.write(units);

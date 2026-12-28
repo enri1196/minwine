@@ -268,11 +268,15 @@ static void verified(void) {
     int left = mapped() - before;
     SAY(called == 32 && left < 8, "%d calls, %d views are left", called, left);
     check(called == 32 && left < 8, "verify.no-view-left");
-    CloseHandle(f);
-    // A file that ends before the section with its imports.
-    f = summed_file(4096);
+    CloseHandle(f), DeleteFileW(file(L"m11ldrs.exe")), no_files();
+}
+/// A file that ends before the section with its imports. Windows reads what lies behind the
+/// file's view, so its answer changes (native runs A37 and A38).
+static void verified_cut(void) {
+    GET(LdrVerifyImageMatchesChecksum);
+    HANDLE f = summed_file(4096);
     LONG status = 0;
-    called = 0;
+    int called = 0;
     CAUGHT(status = LdrVerifyImageMatchesChecksum(f, import_raises, &called, NULL));
     SAY(!raised && status == (LONG)0xC0000221 && !called, "status %#lx, raises %#lx, %d calls", status, raised, called);
     check(!raised && status == (LONG)0xC0000221 && !called, "verify.a-cut-file");
@@ -609,6 +613,7 @@ int main(int argc, char **argv) {
         {"reference-by-name", reference_by_name, TRUE}, {"reference-by-mapping", reference_by_mapping, TRUE},
         {"notified", notified, FALSE},
         {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, TRUE},
+        {"verified-cut", verified_cut, TRUE},
         {"delay-loaded", delay_loaded, TRUE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
         {"contexts", contexts, FALSE}, {"contexts-made", contexts_made, FALSE}, {"context-stacks", context_stacks, TRUE},
         {"large-ids", large_ids, FALSE}, {"places", places, FALSE}, {"flat-exports", flat_exports, TRUE},
