@@ -1,6 +1,6 @@
-//! Comparing texts and finding one in another. The order without a flag is
-//! `crt::windows_collation`'s, which is Windows' for both locales (run B34). With a flag it is
-//! `crt::nls`', which differs from Windows in places (D185).
+//! Comparing texts and finding one in another. The order is `crt::windows_collation`'s, which
+//! is Windows' for both locales (run B34). With `SORT_DIGITSASNUMBERS`, alone or beside other
+//! flags, it is `crt::nls`', which differs from Windows in places (D185).
 
 use core::cmp::Ordering;
 
@@ -19,8 +19,9 @@ use crate::ptr::{GuestPtr, GuestSlice, keeping};
 /// How `CompareString` compares under its flags.
 #[derive(Clone, Copy)]
 pub(crate) enum Rules {
-    Windows,
-    Flags(u32),
+    Windows(windows_collation::Rules),
+    /// The flags, `SORT_DIGITSASNUMBERS` among them.
+    Digits(u32),
 }
 
 /// A flag that `CompareString` takes and that changes nothing (run B37). It is in no
@@ -35,14 +36,14 @@ impl Rules {
             return Err(INVALID_FLAGS);
         }
         let flags = flags & !(USE_CP_ACP | NOTHING);
-        Ok(if flags == 0 { Rules::Windows } else { Rules::Flags(flags) })
+        Ok(windows_collation::Rules::new(flags).map_or(Rules::Digits(flags), Rules::Windows))
     }
 
     /// The order of `n` units of `a` and `bn` of `b`.
     fn order(self, a: &impl Fn(usize) -> u16, n: usize, b: &impl Fn(usize) -> u16, bn: usize) -> Ordering {
         match self {
-            Rules::Windows => windows_collation::compare(a, n, b, bn),
-            Rules::Flags(flags) => crt::nls::compare(a, n, b, bn, flags),
+            Rules::Windows(rules) => windows_collation::compare_with(a, n, b, bn, rules),
+            Rules::Digits(flags) => crt::nls::compare(a, n, b, bn, flags),
         }
     }
 }
@@ -66,7 +67,7 @@ pub(crate) trait Compared: Form {
 
 impl Compared for u16 {
     fn order(rules: Rules, page: Page, a: GuestSlice<u16>, b: GuestSlice<u16>) -> R<Ordering> {
-        if matches!(rules, Rules::Flags(_)) {
+        if matches!(rules, Rules::Digits(_)) {
             // That order counts the digits of a number and reads them again, and would not
             // end if they were others by then.
             return copied(rules, page, a, b);
