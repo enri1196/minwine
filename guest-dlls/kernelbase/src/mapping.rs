@@ -1,9 +1,8 @@
-//! File mappings (D170, D173) and image sections (D445). All backing and VA
+//! File mappings (D170, D173, D1445) and image sections (D445). All backing and VA
 //! operations go through ntdll.
 
-use guest_common::ptr::addr_of;
 use nt_types::NtStatus;
-use nt_types::abi::ObjectBasicInformation;
+use nt_types::abi::{IoStatusBlock, ObjectBasicInformation, SecurityAttributes};
 use nt_types::file::access::STANDARD_RIGHTS_REQUIRED;
 use nt_types::memory::{
     MEM_LARGE_PAGES, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY,
@@ -11,95 +10,108 @@ use nt_types::memory::{
 };
 use nt_types::section::{self, file_map, sec};
 
-use crate::base::{self, CURRENT_PROCESS, IoStatusBlock, TRUE, bool_of, err};
-use crate::{imports, sync};
-use nt_types::{Ptr, SPtr};
+use crate::answer::{R, Win32, boolean, check, or, or_null};
+use crate::cpu;
+use crate::handle::{FileHandle, Handle};
+use crate::nt::{CURRENT_PROCESS, imports as ntdll};
+use crate::ptr::GuestPtr;
+use crate::sync::{create_named, open_named};
+use crate::text::Char;
 
-/// `HANDLE CreateFileMappingW(HANDLE, SECURITY_ATTRIBUTES*, DWORD, DWORD, DWORD, LPCWSTR)`.
-#[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64 {
-    let file = nt_types::wide_s(file);
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
+/// `ERROR_INVALID_ADDRESS`.
+const INVALID_ADDRESS: Win32 = Win32(487);
+
+/// The number whose halves a function takes as two `DWORD`s.
+fn joined(high: u32, low: u32) -> u64 {
+    u64::from(high) << 32 | u64::from(low)
+}
+
+/// Make the section that a view of `file` (or of the paging file, for
+/// `INVALID_HANDLE_VALUE`) is made of; `size` 0 is the file's.
+fn create<T: Char>(
+    file: FileHandle,
+    security: GuestPtr<SecurityAttributes>,
+    protect: u32,
+    mut size: u64,
+    name: GuestPtr<T>,
+) -> R<Handle> {
     let protection = protect & !sec::KNOWN;
-    let mut attributes = protect & sec::KNOWN;
-    if attributes == 0 {
-        attributes = sec::COMMIT;
-    }
-    if !matches!(
-        protection,
-        PAGE_READONLY
-            | PAGE_READWRITE
-            | PAGE_WRITECOPY
-            | PAGE_EXECUTE_READ
-            | PAGE_EXECUTE_READWRITE
-            | PAGE_EXECUTE_WRITECOPY
-    ) {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
+    let attributes = match protect & sec::KNOWN {
+        0 => sec::COMMIT,
+        attributes => attributes,
+    };
+    let mut access = STANDARD_RIGHTS_REQUIRED | section::QUERY | section::MAP_READ;
+    access |= match protection {
+        PAGE_READONLY | PAGE_WRITECOPY => 0,
+        PAGE_READWRITE => section::MAP_WRITE,
+        PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY => section::MAP_EXECUTE,
+        PAGE_EXECUTE_READWRITE => section::MAP_WRITE | section::MAP_EXECUTE,
+        _ => return Err(Win32::INVALID_PARAMETER),
+    };
     // D173 27: even an existing name cannot bypass a bogus file handle.
     // Native named-create ordering remains D170's unobserved rule.
-    if file != 0 && file != u64::MAX {
+    if !file.is_null() && !file.is_invalid() {
         let mut info = ObjectBasicInformation::default();
-        let size = size_of::<ObjectBasicInformation>() as u32;
-        let s = imports::NtQueryObject(file, 0, addr_of(&mut info), size, 0);
-        if s != 0 {
-            base::nt_error(s);
-            return 0;
-        }
+        let length = size_of::<ObjectBasicInformation>() as u32;
+        check(ntdll::NtQueryObject(file.into(), 0, GuestPtr::of(&mut info).cast(), length, GuestPtr::null()))?;
     }
-    let mut access = STANDARD_RIGHTS_REQUIRED | section::QUERY | section::MAP_READ;
-    if matches!(protection, PAGE_READWRITE | PAGE_EXECUTE_READWRITE) {
-        access |= section::MAP_WRITE;
-    }
-    if matches!(protection, PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY) {
-        access |= section::MAP_EXECUTE;
-    }
-    let mut size = ((hi as u64) << 32) | lo as u64;
-    let maximum = if size == 0 { 0 } else { addr_of(&mut size) };
-    let file = if file == u64::MAX { 0 } else { file };
-    sync::create_named(name, base::inherit(sa), |h, oa| {
-        imports::NtCreateSection(h, access, oa, maximum, protection, attributes, file)
-    })
+    let most = if size == 0 { GuestPtr::null() } else { GuestPtr::of(&mut size) };
+    let file = if file.is_invalid() { FileHandle::NULL } else { file };
+    create_named(name, security, |h, oa| ntdll::NtCreateSection(h, access, oa, most, protection, attributes, file))
 }
 
-/// ANSI name conversion uses the same code page as other A wrappers.
+/// `HANDLE CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES
+/// lpFileMappingAttributes, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD
+/// dwMaximumSizeLow, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMappingA(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64 {
-    let file = nt_types::wide_s(file);
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
-    sync::with_wide(name, |w| {
-        CreateFileMappingW(nt_types::narrow(file), nt_types::narrow(sa), protect, hi, lo, nt_types::narrow(w))
-    })
+pub extern "system" fn CreateFileMappingW(
+    file: FileHandle,
+    security: GuestPtr<SecurityAttributes>,
+    protect: u32,
+    size_high: u32,
+    size_low: u32,
+    name: GuestPtr<u16>,
+) -> Handle {
+    or_null(create(file, security, protect, joined(size_high, size_low), name))
 }
 
+/// `HANDLE CreateFileMappingA(HANDLE hFile, LPSECURITY_ATTRIBUTES
+/// lpFileMappingAttributes, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD
+/// dwMaximumSizeLow, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFileMappingW(access: u32, inherit: u32, name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
+pub extern "system" fn CreateFileMappingA(
+    file: FileHandle,
+    security: GuestPtr<SecurityAttributes>,
+    protect: u32,
+    size_high: u32,
+    size_low: u32,
+    name: GuestPtr<u8>,
+) -> Handle {
+    or_null(create(file, security, protect, joined(size_high, size_low), name))
+}
+
+fn open<T: Char>(access: u32, inherit: u32, name: GuestPtr<T>) -> R<Handle> {
     let access = if access == file_map::COPY { section::MAP_READ } else { access };
     let access =
         if access & file_map::EXECUTE != 0 { (access & !file_map::EXECUTE) | section::MAP_EXECUTE } else { access };
-    sync::open_named(name, inherit, |h, oa| imports::NtOpenSection(h, access, oa))
+    open_named(name, inherit, |h, oa| ntdll::NtOpenSection(h, access, oa))
 }
 
+/// `HANDLE OpenFileMappingW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFileMappingA(access: u32, inherit: u32, name: Ptr) -> u64 {
-    let name = nt_types::wide(name);
-    if name == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    sync::with_wide(name, |w| OpenFileMappingW(access, inherit, nt_types::narrow(w)))
+pub extern "system" fn OpenFileMappingW(access: u32, inherit: u32, name: GuestPtr<u16>) -> Handle {
+    or_null(open(access, inherit, name))
 }
 
+/// `HANDLE OpenFileMappingA(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCSTR lpName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenFileMappingA(access: u32, inherit: u32, name: GuestPtr<u8>) -> Handle {
+    or_null(open(access, inherit, name))
+}
+
+/// Map a view of `size` bytes, 0 for the rest, at `address`, if that is not NULL.
 /// D173: WRITE wins over COPY; no data bits select a NOACCESS view.
-#[unsafe(no_mangle)]
-pub extern "system" fn MapViewOfFileEx(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr, address: Ptr) -> u64 {
-    let section = nt_types::wide_s(section);
-    let size = nt_types::wide(size);
-    let address = nt_types::wide(address);
+fn map(section: Handle, access: u32, mut offset: u64, mut size: usize, address: GuestPtr<u8>) -> R<GuestPtr<u8>> {
     let protection = if access & file_map::WRITE != 0 {
         PAGE_READWRITE
     } else if access & file_map::COPY != 0 {
@@ -113,49 +125,66 @@ pub extern "system" fn MapViewOfFileEx(section: SPtr, access: u32, hi: u32, lo: 
         if protection != PAGE_NOACCESS && access & file_map::EXECUTE != 0 { protection << 4 } else { protection };
     let allocation = if access & file_map::LARGE_PAGES != 0 { MEM_LARGE_PAGES } else { 0 };
     // TARGETS_INVALID is accepted and ignored: minwine has no CFG (D170).
-    let (mut base, mut offset, mut length) = (address, ((hi as u64) << 32) | lo as u64, size);
-    let s = imports::NtMapViewOfSection(
-        section,
-        CURRENT_PROCESS,
-        addr_of(&mut base),
-        0,
-        0,
-        addr_of(&mut offset),
-        addr_of(&mut length),
-        section::VIEW_SHARE,
-        allocation,
-        protection,
-    );
+    let mut base = address;
     // An image view's informational statuses (STATUS_IMAGE_NOT_AT_BASE,
     // STATUS_IMAGE_MACHINE_TYPE_MISMATCH) are successes: the view is mapped
     // (D445).
-    if (s as i32) < 0 {
-        base::nt_error(s);
-        return 0;
-    }
-    base
+    check(ntdll::NtMapViewOfSection(
+        section,
+        CURRENT_PROCESS,
+        GuestPtr::of(&mut base),
+        0,
+        0,
+        GuestPtr::of(&mut offset),
+        GuestPtr::of(&mut size),
+        section::VIEW_SHARE,
+        allocation,
+        protection,
+    ))?;
+    Ok(base)
 }
 
+/// `LPVOID MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD
+/// dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap, LPVOID
+/// lpBaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64 {
-    let section = nt_types::wide_s(section);
-    let size = nt_types::wide(size);
-    MapViewOfFileEx(nt_types::narrow(section), access, hi, lo, nt_types::narrow(size), 0)
+pub extern "system" fn MapViewOfFileEx(
+    section: Handle,
+    access: u32,
+    offset_high: u32,
+    offset_low: u32,
+    size: usize,
+    address: GuestPtr<u8>,
+) -> GuestPtr<u8> {
+    or(map(section, access, joined(offset_high, offset_low), size, address), GuestPtr::null())
 }
 
+/// `LPVOID MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD
+/// dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UnmapViewOfFile(address: Ptr) -> u32 {
-    let address = nt_types::wide(address);
-    bool_of(imports::NtUnmapViewOfSection(CURRENT_PROCESS, address))
+pub extern "system" fn MapViewOfFile(
+    section: Handle,
+    access: u32,
+    offset_high: u32,
+    offset_low: u32,
+    size: usize,
+) -> GuestPtr<u8> {
+    MapViewOfFileEx(section, access, offset_high, offset_low, size, GuestPtr::null())
 }
 
+/// `BOOL UnmapViewOfFile(LPCVOID lpBaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushViewOfFile(address: Ptr, size: Ptr) -> u32 {
-    let address = nt_types::wide(address);
-    let size = nt_types::wide(size);
-    let (mut base, mut length, mut io) = (address, size, IoStatusBlock::default());
-    let s = imports::NtFlushVirtualMemory(CURRENT_PROCESS, addr_of(&mut base), addr_of(&mut length), addr_of(&mut io));
-    if s == NtStatus::NOT_MAPPED_DATA.to_raw() { TRUE } else { bool_of(s) }
+pub extern "system" fn UnmapViewOfFile(address: GuestPtr<u8>) -> u32 {
+    boolean(check(ntdll::NtUnmapViewOfSection(CURRENT_PROCESS, address)))
+}
+
+/// `BOOL FlushViewOfFile(LPCVOID lpBaseAddress, SIZE_T dwNumberOfBytesToFlush)`
+#[unsafe(no_mangle)]
+pub extern "system" fn FlushViewOfFile(address: GuestPtr<u8>, size: usize) -> u32 {
+    let (mut base, mut length, mut iosb) = (address, size, IoStatusBlock::default());
+    let (base, length) = (GuestPtr::of(&mut base), GuestPtr::of(&mut length));
+    let s = ntdll::NtFlushVirtualMemory(CURRENT_PROCESS, base, length, GuestPtr::of(&mut iosb));
+    boolean(if s == NtStatus::NOT_MAPPED_DATA { Ok(()) } else { check(s) })
 }
 
 // ------------------------------------------------------------ M11 (D1111)
@@ -166,17 +195,14 @@ const NUMA_NO_PREFERRED_NODE: u32 = u32::MAX;
 const MEM_UNMAP_WITH_TRANSIENT_BOOST: u32 = 1;
 const MEM_PRESERVE_PLACEHOLDER: u32 = 2;
 
-/// Is `node` a preference the system can take? A node past the highest is
+/// `Ok` if `node` is a preference the system can take. A node past the highest is
 /// `ERROR_INVALID_PARAMETER` (inferred). The preference itself is a hint:
 /// the host places the pages.
-fn node_ok(node: u32) -> bool {
+fn node_ok(node: u32) -> R<()> {
     let mut highest = 0u32;
-    let ok = node == NUMA_NO_PREFERRED_NODE
-        || crate::cpu::GetNumaHighestNodeNumber(nt_types::narrow(addr_of(&mut highest))) != 0 && node <= highest;
-    if !ok {
-        base::set_error(err::INVALID_PARAMETER);
-    }
-    ok
+    let known = node == NUMA_NO_PREFERRED_NODE
+        || cpu::GetNumaHighestNodeNumber(GuestPtr::of(&mut highest).arg()) != 0 && node <= highest;
+    if known { Ok(()) } else { Err(Win32::INVALID_PARAMETER) }
 }
 
 /// `HANDLE CreateFileMappingNumaW(HANDLE hFile, LPSECURITY_ATTRIBUTES
@@ -184,22 +210,15 @@ fn node_ok(node: u32) -> bool {
 /// dwMaximumSizeLow, LPCWSTR lpName, DWORD nndPreferred)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileMappingNumaW(
-    file: SPtr,
-    sa: Ptr,
+    file: FileHandle,
+    security: GuestPtr<SecurityAttributes>,
     protect: u32,
-    hi: u32,
-    lo: u32,
-    name: Ptr,
+    size_high: u32,
+    size_low: u32,
+    name: GuestPtr<u16>,
     node: u32,
-) -> u64 {
-    let file = nt_types::wide_s(file);
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
-    if node_ok(node) {
-        CreateFileMappingW(nt_types::narrow(file), nt_types::narrow(sa), protect, hi, lo, nt_types::narrow(name))
-    } else {
-        0
-    }
+) -> Handle {
+    or_null(node_ok(node).and_then(|()| create(file, security, protect, joined(size_high, size_low), name)))
 }
 
 /// `LPVOID MapViewOfFileExNuma(HANDLE hFileMappingObject, DWORD
@@ -207,22 +226,16 @@ pub extern "system" fn CreateFileMappingNumaW(
 /// dwNumberOfBytesToMap, LPVOID lpBaseAddress, DWORD nndPreferred)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn MapViewOfFileExNuma(
-    section: SPtr,
+    section: Handle,
     access: u32,
-    hi: u32,
-    lo: u32,
-    size: Ptr,
-    address: Ptr,
+    offset_high: u32,
+    offset_low: u32,
+    size: usize,
+    address: GuestPtr<u8>,
     node: u32,
-) -> u64 {
-    let section = nt_types::wide_s(section);
-    let size = nt_types::wide(size);
-    let address = nt_types::wide(address);
-    if node_ok(node) {
-        MapViewOfFileEx(nt_types::narrow(section), access, hi, lo, nt_types::narrow(size), nt_types::narrow(address))
-    } else {
-        0
-    }
+) -> GuestPtr<u8> {
+    let view = node_ok(node).and_then(|()| map(section, access, joined(offset_high, offset_low), size, address));
+    or(view, GuestPtr::null())
 }
 
 /// `HANDLE CreateFileMappingFromApp(HANDLE hFile, PSECURITY_ATTRIBUTES
@@ -231,18 +244,14 @@ pub extern "system" fn MapViewOfFileExNuma(
 /// the executable ones, are taken as well (native run 51620172278,
 /// `from-app-execute-*`, D1156).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMappingFromApp(file: SPtr, sa: Ptr, protect: u32, maximum: u64, name: Ptr) -> u64 {
-    let file = nt_types::wide_s(file);
-    let sa = nt_types::wide(sa);
-    let name = nt_types::wide(name);
-    CreateFileMappingW(
-        nt_types::narrow(file),
-        nt_types::narrow(sa),
-        protect,
-        (maximum >> 32) as u32,
-        maximum as u32,
-        nt_types::narrow(name),
-    )
+pub extern "system" fn CreateFileMappingFromApp(
+    file: FileHandle,
+    security: GuestPtr<SecurityAttributes>,
+    protect: u32,
+    size: u64,
+    name: GuestPtr<u16>,
+) -> Handle {
+    or_null(create(file, security, protect, size, name))
 }
 
 /// `PVOID MapViewOfFileFromApp(HANDLE hFileMappingObject, ULONG
@@ -250,10 +259,8 @@ pub extern "system" fn CreateFileMappingFromApp(file: SPtr, sa: Ptr, protect: u3
 /// `MapViewOfFile`; an executable view is refused as that one refuses it
 /// (observed for a section without execution: `ERROR_ACCESS_DENIED`).
 #[unsafe(no_mangle)]
-pub extern "system" fn MapViewOfFileFromApp(section: SPtr, access: u32, offset: u64, size: Ptr) -> u64 {
-    let section = nt_types::wide_s(section);
-    let size = nt_types::wide(size);
-    MapViewOfFile(nt_types::narrow(section), access, (offset >> 32) as u32, offset as u32, nt_types::narrow(size))
+pub extern "system" fn MapViewOfFileFromApp(section: Handle, access: u32, offset: u64, size: usize) -> GuestPtr<u8> {
+    or(map(section, access, offset, size, GuestPtr::null()), GuestPtr::null())
 }
 
 /// `BOOL UnmapViewOfFileEx(PVOID BaseAddress, ULONG UnmapFlags)`: the
@@ -263,14 +270,12 @@ pub extern "system" fn MapViewOfFileFromApp(section: SPtr, access: u32, offset: 
 /// is `ERROR_INVALID_PARAMETER` (both observed, D1156). The view stays
 /// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn UnmapViewOfFileEx(address: Ptr, flags: u32) -> u32 {
-    let address = nt_types::wide(address);
-    const ERROR_INVALID_ADDRESS: u32 = 487;
+pub extern "system" fn UnmapViewOfFileEx(address: GuestPtr<u8>, flags: u32) -> u32 {
     match flags {
-        0 | MEM_UNMAP_WITH_TRANSIENT_BOOST => UnmapViewOfFile(nt_types::narrow(address)),
+        0 | MEM_UNMAP_WITH_TRANSIENT_BOOST => UnmapViewOfFile(address),
         f if f & !(MEM_UNMAP_WITH_TRANSIENT_BOOST | MEM_PRESERVE_PLACEHOLDER) != 0 => {
-            base::fail(err::INVALID_PARAMETER)
+            boolean(Err(Win32::INVALID_PARAMETER))
         }
-        _ => base::fail(ERROR_INVALID_ADDRESS),
+        _ => boolean(Err(INVALID_ADDRESS)),
     }
 }

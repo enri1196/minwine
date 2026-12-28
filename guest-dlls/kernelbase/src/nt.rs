@@ -141,6 +141,9 @@ pub struct OnePrivilege {
     pub attributes: u32,
 }
 
+/// A `SID`, which only ntdll looks into.
+pub enum Sid {}
+
 /// How long a wait lasts, as the NT calls take it.
 pub struct Timeout(Option<i64>);
 

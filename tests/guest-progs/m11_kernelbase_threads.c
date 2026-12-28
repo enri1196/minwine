@@ -14,6 +14,9 @@
 //   check M-going     a text whose page goes while it is looked at
 //   check M-answers   what the memory functions say of odd arguments (run B27)
 //   check S-barrier   a barrier deleted by the last thread is touched by none after it
+//   check S-names     what the functions of the waits say of names, flags and times (run B27)
+//   check S-space     private namespaces and their aliases (run B27)
+//   check S-hold      a name whose page goes does not stop the next call
 //   check T-name      the name of a thread that changes while it is asked for
 //   check T-tid       a thread whose number cannot be stored
 //   check P-start     two threads that ask GetStartupInfoA for the first time
@@ -187,6 +190,124 @@ static void s_barrier(void) {
         for (int k2 = 0; k2 < 6; k2++)
             join(t[k2]);
     }
+}
+
+// Run B27.
+static void s_names(void) {
+    WCHAR name[80];
+    HANDLE h, same;
+    FAILS(6, OpenEventW(EVENT_ALL_ACCESS, FALSE, L""));
+    FAILS(87, OpenEventA(EVENT_ALL_ACCESS, FALSE, NULL));
+    FAILS(161, CreateEventW(NULL, FALSE, FALSE, L"\\"));
+    FAILS(161, CreateMutexA(NULL, FALSE, "\\"));
+    FAILS(161, OpenEventW(EVENT_ALL_ACCESS, FALSE, L"\\"));
+    FAILS(123, CreateEventW(NULL, FALSE, FALSE, L"Global\\"));
+    FAILS(123, CreateMutexA(NULL, FALSE, "Local\\"));
+    FAILS(3, CreateEventW(NULL, FALSE, FALSE, L"local\\edges"));
+    FAILS(3, CreateEventW(NULL, FALSE, FALSE, L"Global\\a\\b"));
+    swprintf(name, 80, L"Session\\0\\edges-%lu", GetCurrentProcessId());
+    SetLastError(777);
+    h = CreateEventW(NULL, FALSE, FALSE, name);
+    check(h && !GetLastError(), "S-names Session\\0\\ is a place");
+    swprintf(name, 80, L"Global\\edges-%lu", GetCurrentProcessId());
+    same = CreateEventW(NULL, FALSE, FALSE, name);
+    check(same && GetLastError() == ERROR_ALREADY_EXISTS, "S-names the same as Global\\");
+    FAILS(6, CreateMutexW(NULL, FALSE, name));
+    FAILS(87, CreateEventExW(NULL, NULL, 4, EVENT_ALL_ACCESS));
+    FAILS(87, CreateMutexExW(NULL, NULL, 2, MUTEX_ALL_ACCESS));
+    FAILS(87, CreateSemaphoreW(NULL, 2, 1, NULL));
+    CloseHandle(same), CloseHandle(h);
+    h = CreateWaitableTimerW(NULL, FALSE, NULL);
+    FAILS(87, SetWaitableTimer(h, NULL, 0, NULL, NULL, FALSE));
+    CloseHandle(h);
+    HMODULE k = GetModuleHandleW(L"kernelbase.dll");
+    Init init = (Init)(void *)GetProcAddress(k, "InitializeSynchronizationBarrier");
+    Enter enter = (Enter)(void *)GetProcAddress(k, "EnterSynchronizationBarrier");
+    ULONG_PTR room[8];
+    DWORD code = 0;
+    FAILS(87, init(room, 0, 0));
+    FAILS(87, init(room, 1, -2));
+    check(init(room, 1, -1), "S-names a barrier for one");
+    FAULT_CODE(code, enter(room, 8));
+    check(code == 0xC000000D, "S-names a flag that a barrier does not have");
+    check(enter(room, 1 | 2 | 4) == TRUE, "S-names and those that it has");
+}
+
+typedef HANDLE(WINAPI *Describe)(const WCHAR *, ULONG);
+typedef HANDLE(WINAPI *CreateSpace)(SECURITY_ATTRIBUTES *, void *, const WCHAR *);
+typedef HANDLE(WINAPI *OpenSpace)(void *, const WCHAR *);
+typedef BOOLEAN(WINAPI *CloseSpace)(HANDLE, ULONG);
+static Describe describe;
+static CreateSpace create_space;
+static OpenSpace open_space;
+static CloseSpace close_space;
+
+// A boundary that only this process has.
+static HANDLE boundary_of(const WCHAR *what) {
+    WCHAR name[80];
+    HMODULE k = GetModuleHandleW(L"kernel32.dll");
+    describe = (Describe)(void *)GetProcAddress(k, "CreateBoundaryDescriptorW");
+    create_space = (CreateSpace)(void *)GetProcAddress(k, "CreatePrivateNamespaceW");
+    open_space = (OpenSpace)(void *)GetProcAddress(k, "OpenPrivateNamespaceW");
+    close_space = (CloseSpace)(void *)GetProcAddress(k, "ClosePrivateNamespace");
+    swprintf(name, 80, L"%ls-%lu", what, GetCurrentProcessId());
+    HANDLE b = describe(name, 0);
+    typedef BOOL(WINAPI * AddSid)(HANDLE *, PSID);
+    AddSid add = (AddSid)(void *)GetProcAddress(k, "AddSIDToBoundaryDescriptor");
+    BYTE everyone[] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0};
+    check(b && add(&b, everyone), "a boundary");
+    return b;
+}
+
+static void s_space(void) {
+    HANDLE b = boundary_of(L"edges"), space, again, e, same;
+    FAILS(777, describe(NULL, 0));
+    FAILS(777, describe(L"", 0));
+    FAILS(777, describe(L"x", 2));
+    space = create_space(NULL, b, L"Alias");
+    check(space != NULL, "S-space a namespace");
+    FAILS(183, create_space(NULL, b, L"Another"));
+    again = open_space(b, L"Second");
+    check(again != NULL, "S-space opened under another alias");
+    FAILS(52, open_space(b, L"ALIAS"));
+    e = CreateEventW(NULL, FALSE, FALSE, L"Alias\\e");
+    check(e && !GetLastError(), "S-space an event in it");
+    same = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"sEcOnD\\e");
+    check(same != NULL, "S-space the case of an alias does not count");
+    CloseHandle(same);
+    SetLastError(777);
+    same = CreateEventW(NULL, FALSE, FALSE, L"Alias\\");
+    check(same && !GetLastError(), "S-space an event with no name in it");
+    CloseHandle(same), CloseHandle(e);
+    FAILS(6, close_space(NULL, 0));
+    FAILS(6, close_space((HANDLE)0x7FF0, 2));
+    check(close_space(again, 0), "S-space the second alias closes");
+    FAILS(3, CreateEventW(NULL, FALSE, FALSE, L"Second\\e"));
+    check(close_space(space, 1), "S-space and the first ends it");
+    FAILS(6, close_space(space, 0));
+    again = open_space(b, NULL);
+    check(!again, "S-space it is gone");
+    space = create_space(NULL, b, NULL);
+    check(space != NULL, "S-space one without an alias");
+    check(close_space(space, 1), "S-space closes");
+}
+
+static void s_hold(void) {
+    HANDLE b = boundary_of(L"edges-hold"), space = create_space(NULL, b, L"Alias");
+    going = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    wcscpy((WCHAR *)going, L"Alias");
+    HANDLE t = run(goes, NULL);
+    DWORD code, there = 0, bad = 0;
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0) {
+        code = 0;
+        FAULT_CODE(code, open_space(b, (WCHAR *)going));
+        if (code)
+            bad++;
+        else
+            there++;
+    }
+    printf("observe S-hold: %s\n", bad && there ? "faults and answers" : "one of the two only");
+    check(close_space(space, 1), "S-hold the list of aliases is free");
 }
 
 // ------------------------------------------------------------ threads
@@ -454,6 +575,8 @@ static const struct part parts[] = {
     {"M-count", m_count, ASKED},     {"M-guard", m_guard, ASKED},
     {"M-going", m_going, ASKED},     {"M-answers", m_answers, ASKED},
     {"M-odd", m_odd, ASKED},         {"S-barrier", s_barrier, ASKED},
+    {"S-names", s_names, ASKED},     {"S-space", s_space, ASKED},
+    {"S-hold", s_hold, ASKED},
     {"T-name", t_name, ASKED},       {"T-tid", t_tid, ASKED},
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
     {"P-restart", p_restart, ASKED}, {"P-module", p_module, ASKED},

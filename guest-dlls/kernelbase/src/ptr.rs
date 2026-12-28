@@ -45,3 +45,5 @@ unsafe impl Pod for memory::HeapHandle {}
 unsafe impl Pod for memory::HLocal {}
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them (`abi_struct!`).
 unsafe impl Pod for memory::MoveablePrefix {}
+// SAFETY: a number.
+unsafe impl Pod for nt::Param {}

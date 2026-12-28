@@ -22,11 +22,8 @@ pub mod err {
     pub const CALL_NOT_IMPLEMENTED: u32 = 120;
     pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
-    pub const INVALID_NAME: u32 = 123;
     pub const MOD_NOT_FOUND: u32 = 126;
     pub const NOT_LOCKED: u32 = 158;
-    pub const ALREADY_EXISTS: u32 = 183;
-    pub const DUP_NAME: u32 = 52;
     pub const MORE_DATA: u32 = 234;
     pub const FILENAME_EXCED_RANGE: u32 = 206;
     pub const MR_MID_NOT_FOUND: u32 = 317;

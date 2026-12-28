@@ -378,7 +378,7 @@ pub(crate) fn result(
         }
         let event = io::event(ov);
         let on = if event.is_null() { file.into() } else { event };
-        match WaitForSingleObjectEx(narrow(on.wide()), ms, alertable) {
+        match WaitForSingleObjectEx(on, ms, alertable) {
             0 => {}
             // The two are errors of their own.
             state @ (WAIT_TIMEOUT | WAIT_IO_COMPLETION) => return Err(Win32(state)),

@@ -14,6 +14,7 @@ use crate::ptr::GuestPtr;
 /// The errors of `winerror.h` that guest-common has no name for.
 pub const NO_MORE_FILES: Win32 = Win32(18);
 pub const BAD_LENGTH: Win32 = Win32(24);
+pub const GEN_FAILURE: Win32 = Win32(31);
 pub const SHARING_VIOLATION: Win32 = Win32(32);
 pub const HANDLE_EOF: Win32 = Win32(38);
 pub const BAD_NETPATH: Win32 = Win32(53);
@@ -31,6 +32,8 @@ pub const PIPE_BUSY: Win32 = Win32(231);
 /// `ERROR_DIRECTORY`: what should be a directory is none.
 pub const DIRECTORY: Win32 = Win32(267);
 pub const ABANDONED_WAIT_0: Win32 = Win32(735);
+/// `ERROR_TIMEOUT`, of a wait that a function reports as a failure.
+pub const TIMEOUT: Win32 = Win32(1460);
 pub const OPERATION_ABORTED: Win32 = Win32(995);
 pub const IO_INCOMPLETE: Win32 = Win32(996);
 pub const FILE_INVALID: Win32 = Win32(1006);
