@@ -1,0 +1,10 @@
+# D1466: what minwine promises for shcore.dll in a 32-bit process when a text changes
+# during the call, a pointer is bad or shcore is loaded over and over
+# (tests/guest-progs/m11_shcore_races.c). Windows itself fails eight of these lines (run C38), and the
+# shcore.dll from before all but two; its first check writes past a block.
+# Checked by the program itself; no goldens: it must exit 0.
+exe = m11_wow64_shcore_races.exe
+since = M11
+timeout-seconds = 180
+profiles = no-display
+oracle = no

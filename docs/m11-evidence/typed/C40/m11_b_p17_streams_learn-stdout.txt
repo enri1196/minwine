@@ -1,0 +1,83 @@
+mem-end-count: ok
+mem-end: ok
+observe mem-end some: 0
+observe mem-end none: 1
+clone: ok
+clone-place: ok
+clone-write: ok
+copy-to-clone: ok
+seek-before: ok
+seek-after: ok
+gap: ok
+locks: ok
+no-hglobal: ok
+released: ok
+clone-lives: ok
+copy: ok
+inferred copy-short: ok
+observe NULL with a count: 0
+ordinal 12: ok
+large: ok
+write-str: ok
+read-str: ok
+read-str-empty: ok
+read-str-end: ok
+observe bytes of heather and an empty string: 18
+write-pidl: ok
+read-pidl: ok
+read-pidl-end: ok
+observe bytes before a list: 4
+read-pidl-bad: ok
+new: ok
+write-only: FAIL
+exclusive: ok
+read-only: ok
+stat-name: ok
+observe the name is the whole path: 0
+stat-no-name: ok
+file-clone: ok
+temporary: ok
+transacted: ok
+reg-key-made: ok
+reg-commit: ok
+reg-both: ok
+reg-both-written: ok
+reg-no-value: ok
+reg-old-no-value: ok
+reg-old-no-key: ok
+reg-bad-key: ok
+with-handle: ok
+with-handle-code: ok
+counted: ok
+counted-waits: ok
+counted-ends: ok
+holds-creator: ok
+lets-go: ok
+release-ref: ok
+release-ref-last: ok
+sent-while-waiting: ok
+sent-with-com: ok
+no-reentrancy: ok
+ordinal 615: ok
+no-source: ok
+no-room: ok
+a-to-w-cut: ok
+a-to-a-cut: ok
+w-to-w-cut: ok
+inferred dup-none: ok
+shared-other: ok
+shared-other-free: ok
+observe memory for another process: 1
+shared-empty: FAIL
+shared-nobody: ok
+fault-0: ok
+fault-0-after: FAIL
+fault-1: FAIL
+fault-1-after: FAIL
+fault-2: FAIL
+fault-2-after: FAIL
+fault-3: FAIL
+fault-3-after: FAIL
+fault-4: FAIL
+fault-4-after: FAIL
+failures: 11

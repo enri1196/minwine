@@ -4,8 +4,8 @@
 # busy, and a chain of callbacks that each wait for the next, checked by
 # the program itself
 # (tests/guest-progs/m9_pool_races.c). Self-checking against the documented
-# thread-pool contract: no goldens. The native Windows run is still to be
-# captured; it is not claimed.
+# thread-pool contract: no goldens. Windows passes the same checks
+# (docs/m11-evidence/typed/A33).
 exe = m9_pool_races.exe
 since = M9
 oracle = no

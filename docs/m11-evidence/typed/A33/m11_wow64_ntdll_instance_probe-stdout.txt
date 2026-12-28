@@ -1,0 +1,38 @@
+observe ReleaseMutexWhenCallbackReturns: 0
+observe ReleaseMutexWhenCallbackReturns again: raises 0xc000000d
+observe two mutexes: free 1, 0
+observe LeaveCriticalSectionWhenCallbackReturns: 0
+observe LeaveCriticalSectionWhenCallbackReturns again: raises 0xc000000d
+observe two critical sections: free 1, 0
+observe FreeLibraryWhenCallbackReturns: 0
+observe FreeLibraryWhenCallbackReturns again: raises 0xc000000d
+observe two libraries: loaded 0, 1
+observe together, event: 0
+observe together, semaphore: 0
+observe together, mutex: 0
+observe together, section: 0
+observe together, library: 0
+observe all of them: event 1, semaphore 2, mutex 1, section 1, library loaded 0
+observe an event that is none: 0
+  exception 0xc000070b in ntdll.dll
+part event_bad: exit code 0x1
+observe no event: raises 0xc000000d
+observe no event: the next callback ran 1
+observe a full semaphore: 0
+  exception 0xc000070c in ntdll.dll
+part semaphore_full: exit code 0x1
+observe a mutex of nobody: 0
+  exception 0xc000070d in ntdll.dll
+part mutex_foreign: exit code 0x1
+observe no library: raises 0xc000000d
+observe no library: the next callback ran 1
+observe no critical section: raises 0xc000000d
+observe no critical section: the next callback ran 1
+observe a full pool, CallbackMayRunLong: 0
+observe a full pool, CallbackMayRunLong again: raises 0xc000000d
+observe DisassociateCurrentThreadFromCallback: 0
+observe CallbackMayRunLong after it: 0x1
+observe SetEventWhenCallbackReturns after it: 0
+observe the event is set 1
+observe CallbackMayRunLong, said by the environment: raises 0xc000000d
+done failures=3

@@ -306,36 +306,44 @@ fn create(flags: u32, reserve: u64) -> Option<HHeap> {
     Some(HHeap::from_wide(heap.0))
 }
 
-/// `reserve` bytes for a thread's stack, all committed but the lowest page
-/// (userproc.rs, D795): where they are.
-pub(crate) fn commit_stack(reserve: u64, zero_bits: Ptr) -> Result<u64, u32> {
-    let allocate = |mut base: u64, mut size: u64, kind: u32| {
-        let s = stubs::NtAllocateVirtualMemory(
-            nt_types::narrow(Handle::CURRENT_PROCESS.0),
-            nt_types::narrow(addr_of(&mut base)),
-            zero_bits,
-            nt_types::narrow(addr_of(&mut size)),
-            kind,
-            PAGE_READWRITE,
-        );
-        if s == 0 { Ok(base) } else { Err(s) }
-    };
-    let base = allocate(0, reserve, MEM_RESERVE)?;
-    allocate(base + PAGE_SIZE, reserve - PAGE_SIZE, MEM_COMMIT).inspect_err(|_| {
-        free_stack(base);
-    })?;
-    Ok(base)
+/// A thread's stack that its creator has not got yet (userproc.rs).
+pub(crate) struct OwnedStack(GuestPtr<u8>);
+
+impl OwnedStack {
+    /// `reserve` bytes, all committed but the lowest page (D795).
+    pub(crate) fn new(reserve: usize, zero_bits: usize) -> Result<OwnedStack, NtStatus> {
+        let allocate = |mut at: GuestPtr<u8>, mut size: usize, kind: u32| {
+            let process = nt_types::narrow(Handle::CURRENT_PROCESS.0);
+            let (start, size) = (GuestPtr::of(&mut at).arg(), GuestPtr::of(&mut size).arg());
+            let zero_bits = zero_bits as Ptr;
+            match NtStatus(stubs::NtAllocateVirtualMemory(process, start, zero_bits, size, kind, PAGE_READWRITE)) {
+                NtStatus::SUCCESS => Ok(at),
+                status => Err(status),
+            }
+        };
+        let stack = OwnedStack(allocate(GuestPtr::null(), reserve, MEM_RESERVE)?);
+        allocate(stack.0.add(PAGE_SIZE as usize), reserve - PAGE_SIZE as usize, MEM_COMMIT)?;
+        Ok(stack)
+    }
+
+    /// Its lowest place.
+    pub(crate) fn start(&self) -> GuestPtr<u8> {
+        self.0
+    }
+}
+
+impl Drop for OwnedStack {
+    fn drop(&mut self) {
+        free_stack(self.0);
+    }
 }
 
 /// Release the stack at `base`.
-pub(crate) fn free_stack(mut base: u64) -> u32 {
-    let mut size = 0u64;
-    stubs::NtFreeVirtualMemory(
-        nt_types::narrow(Handle::CURRENT_PROCESS.0),
-        nt_types::narrow(addr_of(&mut base)),
-        nt_types::narrow(addr_of(&mut size)),
-        MEM_RELEASE,
-    )
+pub(crate) fn free_stack(mut base: GuestPtr<u8>) -> NtStatus {
+    let mut size = 0usize;
+    let process = nt_types::narrow(Handle::CURRENT_PROCESS.0);
+    let (base, size) = (GuestPtr::of(&mut base).arg(), GuestPtr::of(&mut size).arg());
+    NtStatus(stubs::NtFreeVirtualMemory(process, base, size, MEM_RELEASE))
 }
 
 /// Is `p` a block of the process heap? Read only as far as it can be one.
