@@ -370,7 +370,8 @@ static void others(int argc) {
         char *p = SHLockShared(h, info.dwProcessId);
         // minwine cannot put a handle into another process, and says so.
         check("shared-other", h ? same_a(p, "fern") && SHUnlockShared(p) : !p);
-        check("shared-other-free", SHFreeShared(h, info.dwProcessId) == (h != NULL) && !SHLockShared(h, info.dwProcessId));
+        // No handle is freed with TRUE as well (C43 probe2, "free another's that is none").
+        check("shared-other-free", SHFreeShared(h, info.dwProcessId) && !SHLockShared(h, info.dwProcessId));
         observe("memory for another process", h != NULL);
         TerminateProcess(info.hProcess, 0);
         CloseHandle(info.hProcess);
@@ -378,7 +379,10 @@ static void others(int argc) {
     } else {
         check("child", 0);
     }
-    check("shared-empty", !SHAllocShared(NULL, 0, GetCurrentProcessId()));
+    // Memory of 0 bytes is memory (C43 probe2, "share 0 of no data").
+    HANDLE empty = SHAllocShared(NULL, 0, GetCurrentProcessId());
+    void *view = SHLockShared(empty, GetCurrentProcessId());
+    check("shared-empty", empty && view && SHUnlockShared(view) && SHFreeShared(empty, GetCurrentProcessId()));
     check("shared-nobody", !SHAllocShared("x", 1, 0xFFFFFFF0) && !SHLockShared((HANDLE)4, 0xFFFFFFF0));
 }
 

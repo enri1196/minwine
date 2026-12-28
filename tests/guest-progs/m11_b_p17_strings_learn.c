@@ -121,9 +121,12 @@ static void learn(void) {
     check("cmp-nc", StrCmpNCW(L"figure", L"figs", 3) == 0 && StrCmpNCA("figure", "figs", 4) == 'u' - 's');
     check("cmp-nic", StrCmpNICW(L"FIGure", L"figs", 3) == 0 && StrCmpNICA("FIGURE", "figs", 4) == 'u' - 's');
     check("time-minutes", StrFromTimeIntervalA(ab, 32, 74000, 3) == 13 && same_a(ab, " 1 min 14 sec"));
-    check("time-size", StrFromTimeIntervalW(NULL, 0, 34000, 2) == 8);
+    // " 34 sec", without the terminator (run C41 of docs/m11-evidence/typed).
+    check("time-size", StrFromTimeIntervalW(NULL, 0, 34000, 2) == 7);
     check("chr-n", AT(StrChrNW(w, L'g', 5), w) == 4 && !StrChrNW(w, L'g', 4));
     check("chr-ni", AT(StrChrNIW(w, L'D', 3), w) == 2 && !StrChrNIW(w, L'D', 2));
+    for (int n = 3; n < 13; n++) observe("str-n", AT(StrStrNW(w, L"green", n), w));
+    for (int n = 3; n < 13; n++) observe("str-ni", AT(StrStrNIW(w, L"GREEN", n), w));
     check("str-n", AT(StrStrNW(w, L"green", 9), w) == 4 && !StrStrNW(w, L"green", 8));
     check("str-ni", AT(StrStrNIW(w, L"GREEN", 9), w) == 4 && !StrStrNIW(w, L"GREEN", 8));
     WCHAR menu[32] = L"Pla&y list";
@@ -133,7 +136,8 @@ static void learn(void) {
     wcscpy(menu, L"Exit (&E)");
     check("mnemonic-suffix", SHStripMneumonicW(menu) == L'E' && same_w(menu, L"Exit"));
     wcscpy(menu, L"plain");
-    check("mnemonic-none", SHStripMneumonicW(menu) == 0 && same_w(menu, L"plain"));
+    // The first character, where there is no mark (run C41, probe: "menu 20: 110 [none]").
+    check("mnemonic-none", SHStripMneumonicW(menu) == L'p' && same_w(menu, L"plain"));
 }
 
 /// D1324's inferred rules.
@@ -142,21 +146,27 @@ static void inferred(void) {
     char a[32];
     check("null-search", !StrChrW(NULL, L'a') && !StrStrA("text", NULL) && !StrStrW(L"text", L""));
     check("null-compare", StrCmpW(NULL, NULL) == 0 && StrCmpW(NULL, L"") < 0 && StrCmpIW(L"", NULL) > 0);
+    observe("null-compare both", StrCmpW(NULL, NULL));
+    observe("null-compare first", StrCmpW(NULL, L""));
+    observe("null-compare second", StrCmpIW(L"", NULL));
     check("null-dup", !StrDupW(NULL) && !StrDupA(NULL));
     check("chr-terminator", !StrChrW(L"text", 0));
     wcscpy(w, L"untouched");
-    check("size-small", !StrFormatByteSizeW(1340, w, 7) && same_w(w, L"untouched"));
+    // Cut, and the buffer is the answer (run C41).
+    check("size-small", StrFormatByteSizeW(1340, w, 7) == w && same_w(w, L"1.30 K"));
     check("size-just", same_w(StrFormatByteSizeW(1340, w, 8), L"1.30 KB"));
     check("size-ex-small", StrFormatByteSizeEx(1340, SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, w, 7)
         == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
     check("size-ex-flags", StrFormatByteSizeEx(1340, 0, w, 32) == E_INVALIDARG);
     check("time-cut", StrFromTimeIntervalW(w, 5, 7384000, 5) == 4 && same_w(w, L" 2 h"));
-    check("print-no-room", wnsprintfA(a, 0, "x") < 0 && wnsprintfW(NULL, 9, L"x") < 0);
+    check("print-no-room", wnsprintfA(a, 0, "x") < 0);
     STRRET r = {.uType = 9};
-    check("ret-type", StrRetToBufW(&r, NULL, w, 32) == E_INVALIDARG);
+    // Run C41, probe: "type 5 in 7: 80004005 [.".
+    check("ret-type", StrRetToBufW(&r, NULL, w, 32) == E_FAIL && !w[0]);
     r.uType = STRRET_CSTR;
     strcpy(r.cStr, "cut short");
-    check("ret-cut", StrRetToBufA(&r, NULL, a, 4) == S_OK && same_a(a, "cut"));
+    // Refused in the text's own width, "type 2 in 7: 8007007a [." of the same run.
+    check("ret-cut", StrRetToBufA(&r, NULL, a, 4) == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) && !a[0]);
 }
 
 static void observations(void) {

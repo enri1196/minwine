@@ -6,14 +6,16 @@
 // differently, by Learn's pages; minwine's inferred answers are marked
 // "inferred" at their check. Self-checking (D49).
 // Native run 52106714478 confirmed the checks up to "guid-a", where the
-// program hung on Windows; what follows is not confirmed (D1418).
+// program hung on Windows (D1418). A comment names the later run and the line of its output
+// (docs/m11-evidence/typed) that an answer comes from.
 #define COBJMACROS
 #define _WIN32_IE 0x0700
 #include <initguid.h>
 #include <objbase.h>
 #include "m11_b_p17.h"
 
-#define SUPPRESSED L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\LowRegistry\\DontShowMeThisDialogAgain"
+// Not below LowRegistry, as Learn has it (C45 probe6, "a box not to show").
+#define SUPPRESSED L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\DontShowMeThisDialogAgain"
 #define NAME L"{6D0E9C1A-0017-4D0B-9E55-3B1F0C5A1717}"
 #define NAME_A "{6D0E9C1A-0017-4D0B-9E55-3B1F0C5A1717}"
 
@@ -22,13 +24,14 @@ static struct {
     const WCHAR *title;
     WCHAR text[200];
     int button;
-    BOOL tick, seen, has_check;
+    BOOL tick, seen, has_check, task;
 } plan;
 
 static void look(HWND child) {
     WCHAR class[32], text[200];
     GetClassNameW(child, class, 32);
     GetWindowTextW(child, text, 200);
+    if (!lstrcmpiW(class, L"DirectUIHWND")) plan.task = TRUE;
     if (!lstrcmpiW(class, L"Static") && text[0]) lstrcpyW(plan.text, text);
     if (!lstrcmpiW(class, L"Button") && (GetWindowLongW(child, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX) {
         plan.has_check = TRUE;
@@ -43,10 +46,19 @@ static DWORD WINAPI press(void *p) {
         if (!box || !IsWindowVisible(box)) continue;
         plan.seen = TRUE;
         for (HWND c = GetWindow(box, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) look(c);
-        PostMessageW(box, plan.button ? WM_COMMAND : WM_CLOSE, plan.button, 0);
+        // Windows shows a task dialog, whose parts are no windows: TDM_CLICK_VERIFICATION and
+        // TDM_CLICK_BUTTON.
+        if (plan.task && plan.tick) PostMessageW(box, WM_USER + 113, TRUE, 0);
+        if (plan.task && plan.button) PostMessageW(box, WM_USER + 102, plan.button, 0);
+        else PostMessageW(box, plan.button ? WM_COMMAND : WM_CLOSE, plan.button, 0);
         return 0;
     }
     return 1;
+}
+
+/// Whether the box says this. Of a task dialog it cannot be seen.
+static BOOL says(const WCHAR *text) {
+    return plan.seen && (plan.task || same_w(plan.text, text));
 }
 
 static HANDLE next(const WCHAR *title, int button, BOOL tick) {
@@ -70,23 +82,36 @@ static void boxes(void) {
     t = next(L"P17 seeds", IDYES, FALSE);
     r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_YESNO | MB_ICONQUESTION, IDNO, NAME);
     end(t);
-    check("check-yes", r == IDYES && plan.seen && plan.has_check && same_w(plan.text, L"Sow the seeds?"));
+    check("check-yes", r == IDYES && says(L"Sow the seeds?") && (plan.task || plan.has_check));
     t = next(L"P17 seeds", 0, FALSE);
     r = SHMessageBoxCheckW(NULL, L"Sow the seeds?", L"P17 seeds", MB_OK, IDOK, NAME);
     end(t);
     check("check-closed", r == IDCANCEL && plan.seen);
-    t = next(L"Error!", IDCANCEL, TRUE);
+    // Without a title the program's name (C45 probe6, "a checked box without a title"), not
+    // Learn's "Error!".
+    WCHAR self[MAX_PATH];
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    t = next(PathFindFileNameW(self), IDCANCEL, TRUE);
     r = SHMessageBoxCheckA(NULL, "Water them?", NULL, MB_OKCANCEL, IDOK, NAME_A);
     end(t);
-    check("check-ticked", r == IDCANCEL && plan.seen && same_w(plan.text, L"Water them?"));
+    check("check-ticked", r == IDCANCEL && says(L"Water them?"));
     check("check-stored", !RegOpenKeyExW(HKEY_CURRENT_USER, SUPPRESSED, 0, KEY_READ, &k)
         && !RegQueryValueExW(k, NAME, NULL, NULL, NULL, NULL) && !RegCloseKey(k));
     // "Simply returns the default value", whichever button was clicked.
     check("check-default", SHMessageBoxCheckW(NULL, L"Water them?", L"P17 none", MB_OKCANCEL, 1717, NAME) == 1717);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, SUPPRESSED, NAME);
-    // A type that Learn does not list, and no text (inferred).
-    check("check-type", SHMessageBoxCheckW(NULL, L"x", L"P17 none", MB_RETRYCANCEL, IDOK, NAME) == -1
-        && SHMessageBoxCheckW(NULL, NULL, L"P17 none", MB_OK, IDOK, NAME) == -1);
+    // No text is an empty one (C45 probe6, "a checked box without a text").
+    t = next(L"P17 none", IDOK, FALSE);
+    r = SHMessageBoxCheckW(NULL, NULL, L"P17 none", MB_OK, 5, NAME);
+    end(t);
+    check("check-no-text", r == IDOK && plan.seen);
+    // A type that Learn does not list (inferred).
+    t = next(L"P17 types", IDCANCEL, FALSE);
+    r = SHMessageBoxCheckW(NULL, L"x", L"P17 types", MB_RETRYCANCEL, 5, NAME);
+    observe("check-type", r), observe("check-type shown", plan.seen);
+    check("check-type", r == -1);
+    if (!plan.seen) plan.title = L"";
+    end(t);
 
     typedef int(__cdecl * box_w)(HINSTANCE, HWND, LPCWSTR, LPCWSTR, UINT, ...);
     typedef int(__cdecl * box_a)(HINSTANCE, HWND, LPCSTR, LPCSTR, UINT, ...);
@@ -95,18 +120,22 @@ static void boxes(void) {
     t = next(L"P17 basket", IDNO, FALSE);
     r = bw(NULL, NULL, L"%1!d! pears and %2", L"P17 basket", MB_YESNO, 17, L"plums");
     end(t);
-    check("shell-box", r == IDNO && plan.seen && same_w(plan.text, L"17 pears and plums"));
+    check("shell-box", r == IDNO && says(L"17 pears and plums"));
     t = next(L"P17 basket", IDYES, FALSE);
     r = ba(NULL, NULL, "%2 before %1", "P17 basket", MB_YESNO, "lunch", "breakfast");
     end(t);
-    check("shell-box-a", r == IDYES && same_w(plan.text, L"breakfast before lunch"));
+    check("shell-box-a", r == IDYES && says(L"breakfast before lunch"));
     HWND owner = CreateWindowW(L"Static", L"P17 owner", WS_OVERLAPPEDWINDOW, 0, 0, 80, 80, NULL, NULL, NULL, NULL);
     t = next(L"P17 owner", IDNO, FALSE);
     r = bw(NULL, owner, L"By the owner's name", NULL, MB_YESNO);
     end(t);
     check("shell-box-owner", r == IDNO && plan.seen);
-    // "This value must be valid if pszMsg or pszTitle is a resource ID."
-    check("shell-box-resource", bw(NULL, NULL, MAKEINTRESOURCEW(17), L"P17 none", MB_OK) == 0);
+    // A string that the module does not have is an empty text (C45 probe6, "a box of a string
+    // that is none").
+    t = next(L"P17 resource", IDNO, FALSE);
+    r = bw(GetModuleHandleW(NULL), NULL, MAKEINTRESOURCEW(17), L"P17 resource", MB_YESNO);
+    end(t);
+    check("shell-box-resource", r == IDNO && plan.seen);
 
     HWND child = CreateWindowW(L"Static", L"in", WS_CHILD, 0, 0, 9, 9, owner, NULL, NULL, NULL);
     HWND deep = CreateWindowW(L"Static", L"in", WS_CHILD, 0, 0, 9, 9, child, NULL, NULL, NULL);
@@ -162,7 +191,8 @@ static void dates(void) {
     check("yesterday", !wcsncmp(w, L"Yesterday, ", 11) && f & FDTF_RELATIVE);
     f = FDTF_SHORTDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER;
     SHFormatDateTimeW(&now, &f, w, 100);
-    check("relative-short", f == (FDTF_SHORTDATE | FDTF_NOAUTOREADINGORDER));
+    // The day's name in place of the short date too (C43 probe4, "day 0, flags 12").
+    check("relative-short", f == (FDTF_SHORTDATE | FDTF_RELATIVE | FDTF_NOAUTOREADINGORDER) && same_w(w, L"Today"));
     // Marks without being asked; not the flag that says which, as Learn has it
     // (run 52106714478).
     f = FDTF_DEFAULT;

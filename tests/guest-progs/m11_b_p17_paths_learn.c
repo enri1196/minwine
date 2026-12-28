@@ -47,6 +47,10 @@ static void undecorated(void) {
 
 int main(void) {
     undecorated();
+    // Learn: a pointer to the suffix that matches. It is the suffix's place in the path (runs
+    // C41 and C43, docs/m11-evidence/typed).
+    const WCHAR *file = L"north.map", *ends[] = {L"-old.map", L".MAP", L".map"};
+    check("suffix", AT(PathFindSuffixArrayW(file, ends, 3), file) == 5);
     WCHAR w[MAX_PATH];
     char a[MAX_PATH];
     wcscpy(w, L"D:\\MAPS\\NORTH");
@@ -95,10 +99,10 @@ int main(void) {
         && !PathFindNextComponentW(NULL) && !PathGetArgsA(NULL));
     wcscpy(w, L"D:\\maps\\north\\village.map");
     HDC dc = CreateCompatibleDC(NULL);
-    // TRUE even so (run 52106714478, which did not come to the text).
-    check("compact-narrow", PathCompactPathW(dc, w, 1) && same_w(w, L"...\\village.map"));
+    // Without room for the shortest text: more dots than ever, and TRUE (run C43).
+    check("compact-narrow", PathCompactPathW(dc, w, 1) && same_w(w, L"...\\village.map..."));
     wcscpy(w, L"village.map");
-    check("compact-name", PathCompactPathW(dc, w, 1) && same_w(w, L"village.map"));
+    check("compact-name", PathCompactPathW(dc, w, 1) && same_w(w, L"village.map..."));
     DeleteDC(dc);
     PathCompactPathExW(w, L"D:\\maps\\northern\\village.map", 12, 0);
     observe_text("compact 12", w);

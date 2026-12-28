@@ -22,8 +22,7 @@ unc-share: ok
 icon: ok
 icon-none: ok
 suffix-none: ok
-observe suffix: 1
-observe suffix case: 1
+suffix case: ok
 build: ok
 undecorate: ok
 pretty-mixed: ok
