@@ -181,8 +181,9 @@ fn touch_list<T: Pod>(items: GuestSlice<T>) {
     if items.is_null() || items.is_empty() {
         return;
     }
-    (0..items.len()).step_by(PAGE / size_of::<T>()).for_each(|i| _ = items.get(i));
-    items.get(items.len() - 1);
+    // `read_once`: a `read` that nobody looks at is not in a release build.
+    let last = items.len() - 1;
+    (0..last).step_by(PAGE / size_of::<T>()).chain([last]).for_each(|i| _ = items.ptr().add(i).read_once());
 }
 
 const PAGE: usize = 0x1000;

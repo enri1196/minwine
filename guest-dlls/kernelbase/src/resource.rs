@@ -492,8 +492,8 @@ const RT_STRING: Id = Id::Number(6);
 
 /// The string `id`, of which only the low 16 bits count (run B21), of `module`'s
 /// RT_STRING block `id / 16 + 1` in the lookup's language order, satellites included:
-/// none for an empty slot. The error is FindResource's when the block is missing.
-pub(crate) fn string_of(module: HModule, id: u32) -> R<Option<GuestSlice<u16>>> {
+/// empty for a slot without one. The error is FindResource's when the block is missing.
+pub(crate) fn string_of(module: HModule, id: u32) -> R<GuestSlice<u16>> {
     let id = id as u16;
     let entry = find_id(module, &RT_STRING, &Id::Number((id >> 4) + 1), 0)?;
     let block = access(module, entry)?;
@@ -501,8 +501,9 @@ pub(crate) fn string_of(module: HModule, id: u32) -> R<Option<GuestSlice<u16>>> 
     let length_at = |at| if at < units.len() { usize::from(units.get(at)) } else { 0 };
     let at = (0..id & 15).fold(0, |at, _| at + 1 + length_at(at));
     let length = length_at(at);
-    let there = length > 0 && at + 1 + length <= units.len();
-    Ok(there.then(|| GuestSlice::new(units.ptr().add(at + 1), length)))
+    // A damaged block's string is empty, where the block begins.
+    let (at, length) = if at + 1 + length <= units.len() { (at + 1, length) } else { (0, 0) };
+    Ok(GuestSlice::new(units.ptr().add(at), length))
 }
 
 /// `int LoadStringW(HINSTANCE hInstance, UINT uID, LPWSTR lpBuffer, int
@@ -519,15 +520,15 @@ pub extern "system" fn LoadStringW(module: HModule, id: u32, buffer: GuestPtr<u1
     }
     let string = string_of(module, id);
     if max == 0 {
-        let string = or(string, None);
-        if let Some(string) = string {
+        let there = string.map(|string| {
             buffer.cast::<GuestPtr<u16>>().write(string.ptr());
-        }
-        return string.map_or(0, |string| string.len() as i32);
+            string.len() as i32
+        });
+        return or(there, 0);
     }
     let Some(most) = usize::try_from(max).ok().and_then(|max| max.checked_sub(1)) else { return 0 };
     let mut taken = 0;
-    if let Ok(Some(string)) = string {
+    if let Ok(string) = &string {
         taken = string.len().min(most);
         string.iter().take(taken).enumerate().for_each(|(i, unit)| buffer.add(i).write(unit));
     }
@@ -543,12 +544,9 @@ pub extern "system" fn LoadStringA(module: HModule, id: u32, buffer: GuestPtr<u8
     let most = usize::try_from(max).ok().and_then(|max| max.checked_sub(1));
     let (false, Some(most)) = (buffer.is_null(), most) else { return or(Err(Win32::INVALID_PARAMETER), 0) };
     touch_out(buffer);
-    let text = string_of(module, id).and_then(|string| match string {
-        Some(string) => {
-            let string = copy_in(string, 0)?;
-            narrowed(&string[..ansi::fitting(&string, most)])
-        }
-        None => with_room(0),
+    let text = string_of(module, id).and_then(|string| {
+        let string = copy_in(string, 0)?;
+        narrowed(&string[..ansi::fitting(&string, most)])
     });
     let taken = text.as_ref().map_or(0, |text| text.len());
     if let Ok(text) = &text {

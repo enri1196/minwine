@@ -231,6 +231,9 @@ static void r_strings(void) {
         e = GetLastError();
         printf("observe R-strings: no string (room %d): %d, error %lu, first %d\n", room, n, e, w[0]);
     }
+    const WCHAR *empty = NULL;
+    int none_there = p_LoadStringW(m, 4, (WCHAR *)&empty, 0);
+    printf("observe R-strings: LoadStringW(an empty one, room 0): %d, in the module %d\n", none_there, empty != NULL);
     SAY("LoadStringW(NULL)", p_LoadStringW(m, 3, NULL, 40));
     SAY("LoadStringW(NULL, 0)", p_LoadStringW(m, 3, NULL, 0));
     SAY("LoadStringA(NULL)", p_LoadStringA(m, 3, NULL, 40));

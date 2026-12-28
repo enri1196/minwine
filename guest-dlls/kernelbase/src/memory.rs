@@ -9,6 +9,7 @@
 use core::mem::size_of;
 
 use guest_common::field;
+use guest_common::handle::HHeap;
 use guest_common::heap::{Block, Family};
 use nt_types::abi::{
     EventBasicInformation, KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ProcessHeapEntry,
@@ -29,16 +30,14 @@ use crate::nt::{CURRENT_PROCESS, imports};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 guest_common::handle_types! {
-    /// A heap of `HeapCreate`, or the process's: its address.
-    HeapHandle;
     /// An `HLOCAL` or `HGLOBAL`, which are one type in the SDK too. A fixed block's
     /// is the block's address, as on Windows; so is a moveable one's here.
     HLocal;
 }
 
 /// The heap `GetProcessHeap` returns.
-fn process_heap() -> HeapHandle {
-    HeapHandle::from_wide(base::process_heap())
+fn process_heap() -> HHeap {
+    HHeap::from_wide(base::process_heap())
 }
 
 /// `GetCurrentProcess()`.
@@ -326,7 +325,7 @@ pub extern "system" fn VirtualUnlock(at: GuestPtr<u8>, size: usize) -> u32 {
 
 /// `HANDLE GetProcessHeap(void)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessHeap() -> HeapHandle {
+pub extern "system" fn GetProcessHeap() -> HHeap {
     process_heap()
 }
 
@@ -345,7 +344,7 @@ pub extern "system" fn FreeEnvironmentStringsA(block: GuestPtr<u8>) -> u32 {
 
 /// `DWORD GetProcessHeaps(DWORD NumberOfHeaps, PHANDLE ProcessHeaps)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessHeaps(room: u32, heaps: GuestPtr<HeapHandle>) -> u32 {
+pub extern "system" fn GetProcessHeaps(room: u32, heaps: GuestPtr<HHeap>) -> u32 {
     imports::RtlGetProcessHeaps(room, heaps)
 }
 
@@ -356,7 +355,7 @@ const HEAP_REALLOC_IN_PLACE_ONLY: u32 = 0x10;
 
 /// `HANDLE HeapCreate(DWORD flOptions, SIZE_T dwInitialSize, SIZE_T dwMaximumSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCreate(flags: u32, initial: usize, most: usize) -> HeapHandle {
+pub extern "system" fn HeapCreate(flags: u32, initial: usize, most: usize) -> HHeap {
     let flags = flags | if most == 0 { HEAP_GROWABLE } else { 0 };
     let heap = imports::RtlCreateHeap(flags, GuestPtr::null(), most, initial, GuestPtr::null(), GuestPtr::null());
     if heap.is_null() {
@@ -367,19 +366,19 @@ pub extern "system" fn HeapCreate(flags: u32, initial: usize, most: usize) -> He
 
 /// `BOOL HeapDestroy(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapDestroy(heap: HeapHandle) -> u32 {
+pub extern "system" fn HeapDestroy(heap: HHeap) -> u32 {
     boolean(if imports::RtlDestroyHeap(heap).is_null() { Ok(()) } else { Err(Win32::INVALID_HANDLE) })
 }
 
 /// `BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, LPVOID lpMem)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapFree(heap: HeapHandle, flags: u32, block: GuestPtr<u8>) -> u32 {
+pub extern "system" fn HeapFree(heap: HHeap, flags: u32, block: GuestPtr<u8>) -> u32 {
     boolean(if imports::RtlFreeHeap(heap, flags, block) != 0 { Ok(()) } else { Err(Win32::INVALID_PARAMETER) })
 }
 
 /// `BOOL HeapValidate(HANDLE hHeap, DWORD dwFlags, LPCVOID lpMem)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapValidate(heap: HeapHandle, flags: u32, block: GuestPtr<u8>) -> u32 {
+pub extern "system" fn HeapValidate(heap: HHeap, flags: u32, block: GuestPtr<u8>) -> u32 {
     u32::from(imports::RtlValidateHeap(heap, flags, block))
 }
 
@@ -389,7 +388,7 @@ pub extern "system" fn HeapValidate(heap: HeapHandle, flags: u32, block: GuestPt
 /// (Learn): then `heap` is no heap, and the error says so (which error is
 /// inferred: Windows raises an exception for NULL).
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapCompact(heap: HeapHandle, flags: u32) -> usize {
+pub extern "system" fn HeapCompact(heap: HHeap, flags: u32) -> usize {
     let largest = imports::RtlCompactHeap(heap, flags);
     if largest == 0 {
         let is_one = imports::RtlValidateHeap(heap, 0, GuestPtr::null()) != 0;
@@ -400,23 +399,23 @@ pub extern "system" fn HeapCompact(heap: HeapHandle, flags: u32) -> usize {
 
 /// `BOOL HeapLock(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapLock(heap: HeapHandle) -> u32 {
+pub extern "system" fn HeapLock(heap: HHeap) -> u32 {
     u32::from(imports::RtlLockHeap(heap))
 }
 
 /// `BOOL HeapUnlock(HANDLE hHeap)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapUnlock(heap: HeapHandle) -> u32 {
+pub extern "system" fn HeapUnlock(heap: HHeap) -> u32 {
     u32::from(imports::RtlUnlockHeap(heap))
 }
 
 /// A heap's lock, held by this thread until the value is dropped: no block of the
 /// heap is freed or moved meanwhile. A thread may hold it twice.
-struct HeldHeap(HeapHandle);
+struct HeldHeap(HHeap);
 
 impl HeldHeap {
     /// `None` for what is no heap.
-    fn new(heap: HeapHandle) -> Option<HeldHeap> {
+    fn new(heap: HHeap) -> Option<HeldHeap> {
         (imports::RtlLockHeap(heap) != 0).then(|| HeldHeap(heap))
     }
 }
@@ -443,7 +442,7 @@ impl Drop for HeldHeap {
 /// has no entry at `ERROR_INVALID_PARAMETER`: Windows reads through either and
 /// raises an access violation.
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapWalk(heap: HeapHandle, entry: GuestPtr<ProcessHeapEntry>) -> u32 {
+pub extern "system" fn HeapWalk(heap: HHeap, entry: GuestPtr<ProcessHeapEntry>) -> u32 {
     boolean(next_entry(heap, entry.read()).map(|next| next.tell(entry)).map_err(of_status))
 }
 
@@ -454,7 +453,7 @@ struct Walked {
 }
 
 /// The entry after `from`.
-fn next_entry(heap: HeapHandle, from: ProcessHeapEntry) -> N<Walked> {
+fn next_entry(heap: HHeap, from: ProcessHeapEntry) -> N<Walked> {
     let mut entry = RtlHeapWalkEntry { data_address: from.data, ..Default::default() };
     if from.data != 0 {
         if from.flags & ProcessHeapEntry::REGION != 0 {
@@ -519,7 +518,7 @@ impl Walked {
 /// PVOID HeapInformation, SIZE_T HeapInformationLength, PSIZE_T ReturnLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn HeapQueryInformation(
-    heap: HeapHandle,
+    heap: HHeap,
     class: u32,
     info: GuestPtr<u8>,
     length: usize,
@@ -531,7 +530,7 @@ pub extern "system" fn HeapQueryInformation(
 /// `BOOL HeapSetInformation(HANDLE HeapHandle, HEAP_INFORMATION_CLASS HeapInformationClass,
 /// PVOID HeapInformation, SIZE_T HeapInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn HeapSetInformation(heap: HeapHandle, class: u32, info: GuestPtr<u8>, length: usize) -> u32 {
+pub extern "system" fn HeapSetInformation(heap: HHeap, class: u32, info: GuestPtr<u8>, length: usize) -> u32 {
     boolean(check(imports::RtlSetHeapInformation(heap, class, info, length)))
 }
 

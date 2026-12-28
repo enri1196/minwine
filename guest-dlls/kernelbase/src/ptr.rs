@@ -44,8 +44,6 @@ unsafe impl Pod for dosdev::MountPointHeader {}
 // SAFETY: as above.
 unsafe impl Pod for dosdev::DiskSpace {}
 // SAFETY: a number.
-unsafe impl Pod for memory::HeapHandle {}
-// SAFETY: a number.
 unsafe impl Pod for memory::HLocal {}
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them (`abi_struct!`).
 unsafe impl Pod for memory::MoveablePrefix {}

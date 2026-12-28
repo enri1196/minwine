@@ -135,10 +135,7 @@ fn indirect_string(file: &[u16], id: u32, directory: Option<&Text>, searched: bo
     }
     // An image away from its base is still read by RVA; no code of it runs.
     let view = View::new(&file::open_to_read(path.ptr())?, sec::IMAGE)?;
-    match string_of(view.module(), id)? {
-        Some(string) => copy_in(string, 1),
-        None => with_room(1),
-    }
+    copy_in(string_of(view.module(), id)?, 1)
 }
 
 /// `string` and a NUL to `out`, which has room for them.

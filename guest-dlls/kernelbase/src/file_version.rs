@@ -391,7 +391,8 @@ impl VersionBlock {
     /// Fault now if the block cannot be read to its end.
     fn touch(block: GuestPtr<VersionBlock>) {
         let size = block.cast::<u16>().read();
-        block.cast::<u8>().add(usize::from(size.max(1)) - 1).read();
+        // `read_once`: a `read` that nobody looks at is not in a release build.
+        block.cast::<u8>().add(usize::from(size.max(1)) - 1).read_once();
     }
 }
 

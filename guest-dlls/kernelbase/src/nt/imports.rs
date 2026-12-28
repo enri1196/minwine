@@ -225,24 +225,24 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
         process: (crate::handle::Handle), flags: u32, base: (crate::ptr::GuestPtr<u8>), size: usize, addresses: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>), count: (crate::ptr::GuestPtr<usize>), granularity: (crate::ptr::GuestPtr<u32>),
     ) -> (nt_types::NtStatus);
     fn NtResetWriteWatch(process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), size: usize) -> (nt_types::NtStatus);
-    fn RtlAllocateHeap(heap: (crate::memory::HeapHandle), flags: u32, size: usize) -> (crate::ptr::GuestPtr<u8>);
-    fn RtlReAllocateHeap(heap: (crate::memory::HeapHandle), flags: u32, block: (crate::ptr::GuestPtr<u8>), size: usize) -> (crate::ptr::GuestPtr<u8>);
-    fn RtlFreeHeap(heap: (crate::memory::HeapHandle), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> u8;
-    fn RtlSizeHeap(heap: (crate::memory::HeapHandle), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> usize;
+    fn RtlAllocateHeap(heap: (guest_common::handle::HHeap), flags: u32, size: usize) -> (crate::ptr::GuestPtr<u8>);
+    fn RtlReAllocateHeap(heap: (guest_common::handle::HHeap), flags: u32, block: (crate::ptr::GuestPtr<u8>), size: usize) -> (crate::ptr::GuestPtr<u8>);
+    fn RtlFreeHeap(heap: (guest_common::handle::HHeap), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> u8;
+    fn RtlSizeHeap(heap: (guest_common::handle::HHeap), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> usize;
     fn RtlCreateHeap(
         flags: u32, base: (crate::ptr::GuestPtr<u8>), reserve: usize, commit: usize, lock: (crate::ptr::GuestPtr<u8>), parameters: (crate::ptr::GuestPtr<u8>),
-    ) -> (crate::memory::HeapHandle);
-    fn RtlDestroyHeap(heap: (crate::memory::HeapHandle)) -> (crate::memory::HeapHandle);
-    fn RtlValidateHeap(heap: (crate::memory::HeapHandle), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> u8;
-    fn RtlCompactHeap(heap: (crate::memory::HeapHandle), flags: u32) -> usize;
-    fn RtlLockHeap(heap: (crate::memory::HeapHandle)) -> u8;
-    fn RtlUnlockHeap(heap: (crate::memory::HeapHandle)) -> u8;
-    fn RtlWalkHeap(heap: (crate::memory::HeapHandle), entry: (crate::ptr::GuestPtr<nt_types::abi::RtlHeapWalkEntry>)) -> (nt_types::NtStatus);
-    fn RtlGetProcessHeaps(room: u32, heaps: (crate::ptr::GuestPtr<crate::memory::HeapHandle>)) -> u32;
+    ) -> (guest_common::handle::HHeap);
+    fn RtlDestroyHeap(heap: (guest_common::handle::HHeap)) -> (guest_common::handle::HHeap);
+    fn RtlValidateHeap(heap: (guest_common::handle::HHeap), flags: u32, block: (crate::ptr::GuestPtr<u8>)) -> u8;
+    fn RtlCompactHeap(heap: (guest_common::handle::HHeap), flags: u32) -> usize;
+    fn RtlLockHeap(heap: (guest_common::handle::HHeap)) -> u8;
+    fn RtlUnlockHeap(heap: (guest_common::handle::HHeap)) -> u8;
+    fn RtlWalkHeap(heap: (guest_common::handle::HHeap), entry: (crate::ptr::GuestPtr<nt_types::abi::RtlHeapWalkEntry>)) -> (nt_types::NtStatus);
+    fn RtlGetProcessHeaps(room: u32, heaps: (crate::ptr::GuestPtr<guest_common::handle::HHeap>)) -> u32;
     fn RtlQueryHeapInformation(
-        heap: (crate::memory::HeapHandle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: usize, needed: (crate::ptr::GuestPtr<usize>),
+        heap: (guest_common::handle::HHeap), class: u32, info: (crate::ptr::GuestPtr<u8>), length: usize, needed: (crate::ptr::GuestPtr<usize>),
     ) -> (nt_types::NtStatus);
-    fn RtlSetHeapInformation(heap: (crate::memory::HeapHandle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: usize) -> (nt_types::NtStatus);
+    fn RtlSetHeapInformation(heap: (guest_common::handle::HHeap), class: u32, info: (crate::ptr::GuestPtr<u8>), length: usize) -> (nt_types::NtStatus);
     fn NtQuerySystemInformation(class: u32, info: (crate::ptr::GuestPtr<u8>), length: u32, needed: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
     fn NtQueryEvent(event: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: u32, needed: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
     fn NtOpenEvent(handle: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, name: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>)) -> (nt_types::NtStatus);
