@@ -1,0 +1,18 @@
+today: ok
+yesterday: ok
+relative-short: FAIL
+marks: ok
+null-flags: ok
+marks-rtl: ok
+ansi: ok
+observe two dates: 29
+small: ok
+version: ok
+observe version platform: 1
+observe version whole: 10
+observe version: 1000
+version-size: ok
+guid: ok
+guid-bad: ok
+guid-ordinal: ok
+guid-a: ok

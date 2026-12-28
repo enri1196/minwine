@@ -1,0 +1,43 @@
+undecorate-empty: ok
+undecorate-empty-a: ok
+pretty: ok
+inferred rel-self: ok
+prefix-slash: ok
+root-share: ok
+inferred lfn-space: ok
+inferred icon-text: ok
+observe icon-space: 0
+ex-room: ok
+ex-more-room: ok
+inferred make-file: ok
+make-honest: ok
+unmake: ok
+observe make: 1
+make-none: ok
+content: ok
+inferred content-case: ok
+observe match-flag: 0
+observe match-null: 1
+match-spaces: ok
+inferred null: ok
+  got "...\village.map..." want "...\village.map"
+compact-narrow: FAIL
+  got "village.map..." want "village.map"
+compact-name: FAIL
+observe compact 12: ...\vill...
+observe compact 4: ...
+inferred unexpand-server: ok
+inferred qualify-small: ok
+unexpand-small: ok
+observe unexpand-whole: %SystemRoot%elsewhere
+build-bad: ok
+type-plus: ok
+observe type slash: 0
+observe type e-acute: 3
+observe type colon: 8
+observe type plus: 3
+observe type space: 1
+dialog: ok
+item-fits: ok
+observe item-cut: D:\maps\northern\region\of\the\old\village.map
+failures: 2

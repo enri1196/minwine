@@ -1,0 +1,54 @@
+counted -1: ok
+counted 0: ok
+counted 1: ok
+counted 2: ok
+counted 3: ok
+counted 4: ok
+counted 5: ok
+counted 6: ok
+counted 7: ok
+counted 8: ok
+chain at 3: ok
+chain at 5: ok
+chain at 6: ok
+chain at 7: ok
+int-blanks: ok
+intex-blanks: ok
+intex-hex-none: ok
+intex-none: ok
+int-low-bits: ok
+size-1000: ok
+size-largest: ok
+size-ex-unsigned: ok
+size-ex-next: ok
+kb-up: ok
+kb-negative: ok
+kb-largest: ok
+time-nearest: ok
+time-carry: ok
+time-hours: ok
+time-no-minutes: ok
+time-wraps: ok
+rchr-i: ok
+cmp-c: ok
+cmp-nc: ok
+cmp-nic: ok
+time-minutes: ok
+time-size: FAIL
+chr-n: ok
+chr-ni: ok
+str-n: FAIL
+str-ni: FAIL
+mnemonic: ok
+mnemonic-a: ok
+mnemonic-suffix: ok
+mnemonic-none: FAIL
+null-search: ok
+null-compare: FAIL
+null-dup: ok
+chr-terminator: ok
+size-small: FAIL
+size-just: ok
+size-ex-small: ok
+size-ex-flags: ok
+time-cut: ok
