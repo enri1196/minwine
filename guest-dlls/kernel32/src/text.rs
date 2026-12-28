@@ -50,17 +50,28 @@ pub fn copy_in<T: Pod + Default>(from: GuestSlice<T>, more: usize) -> R<Vec<T, P
     Ok(v)
 }
 
+/// A number of characters for a function that counts them in an `int`. There a
+/// negative one means "to the NUL", and our copies have none.
+pub fn count(n: usize) -> R<i32> {
+    i32::try_from(n).map_err(|_| Win32::INVALID_PARAMETER)
+}
+
+/// How many characters a conversion of some made.
+fn made(n: i32) -> R<i32> {
+    if n > 0 { Ok(n) } else { Err(last()) }
+}
+
 /// `b` in code page `cp` as UTF-16.
 pub fn widen(cp: u32, b: &[u8], more: usize) -> R<Units> {
     if b.is_empty() {
         return copied(&[], more);
     }
-    let (from, len) = (ptr::start_of(b), b.len() as i32);
-    let n = imports::MultiByteToWideChar(cp, 0, from, len, GuestPtr::null(), 0).max(0);
+    let (from, len) = (ptr::start_of(b), count(b.len())?);
+    let n = made(imports::MultiByteToWideChar(cp, 0, from, len, GuestPtr::null(), 0))?;
     let mut u = empty();
     u.try_reserve_exact(n as usize + more).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
     u.resize(n as usize, 0);
-    imports::MultiByteToWideChar(cp, 0, from, len, ptr::start_of_mut(&mut u), n);
+    made(imports::MultiByteToWideChar(cp, 0, from, len, ptr::start_of_mut(&mut u), n))?;
     Ok(u)
 }
 
@@ -69,12 +80,38 @@ pub fn narrowed(cp: u32, u: &[u16]) -> R<Bytes> {
     if u.is_empty() {
         return Ok(empty());
     }
-    let (from, len) = (ptr::start_of(u), u.len() as i32);
+    let (from, len) = (ptr::start_of(u), count(u.len())?);
     let null = GuestPtr::null();
-    let n = imports::WideCharToMultiByte(cp, 0, from, len, null, 0, null, GuestPtr::null()).max(0);
+    let n = made(imports::WideCharToMultiByte(cp, 0, from, len, null, 0, null, GuestPtr::null()))?;
     let mut b = zeroed(n as usize)?;
-    imports::WideCharToMultiByte(cp, 0, from, len, ptr::start_of_mut(&mut b), n, null, GuestPtr::null());
+    made(imports::WideCharToMultiByte(cp, 0, from, len, ptr::start_of_mut(&mut b), n, null, GuestPtr::null()))?;
     Ok(b)
+}
+
+/// `u` in the ANSI code page with a NUL, `None` if the page has not all of it. In
+/// UTF-8 that is a half of a pair alone; there no default character may be asked
+/// for.
+pub fn narrowed_exactly(u: &[u16]) -> R<Option<Bytes>> {
+    const WC_ERR_INVALID_CHARS: u32 = 0x80;
+    const NO_UNICODE_TRANSLATION: Win32 = Win32(1113);
+    if u.is_empty() {
+        return zeroed(1).map(Some);
+    }
+    let (from, len, null) = (ptr::start_of(u), count(u.len())?, GuestPtr::null());
+    let mut lost = 0u32;
+    let utf8 = imports::GetACP() == UTF8;
+    let flags = if utf8 { WC_ERR_INVALID_CHARS } else { 0 };
+    let convert = |to, room, lost: &mut u32| {
+        let lost = if utf8 { GuestPtr::null() } else { GuestPtr::of(lost) };
+        made(imports::WideCharToMultiByte(ACP, flags, from, len, to, room, null, lost))
+    };
+    let n = match convert(null, 0, &mut lost) {
+        Err(NO_UNICODE_TRANSLATION) => return Ok(None),
+        n => n?,
+    };
+    let mut b = zeroed(n as usize + 1)?;
+    convert(ptr::start_of_mut(&mut b), n, &mut lost)?;
+    Ok((lost == 0).then_some(b))
 }
 
 /// A character of an export's text: a byte in the ANSI code page or a UTF-16 unit.
@@ -85,6 +122,9 @@ pub trait Char: Pod + Default {
     fn read(from: GuestSlice<Self>) -> R<Units>;
     /// `text` in this character.
     fn of(text: &[u16]) -> R<Vec<Self, ProcessHeap>>;
+    /// How many characters of `text` go where there is room for `room`. As an
+    /// error: of those that do not all fit in UTF-8, the whole ones.
+    fn fitting(text: &[Self], room: usize) -> Result<usize, usize>;
 }
 
 impl Char for u8 {
@@ -99,6 +139,14 @@ impl Char for u8 {
     fn of(text: &[u16]) -> R<Bytes> {
         narrowed(ACP, text)
     }
+
+    fn fitting(text: &[u8], room: usize) -> Result<usize, usize> {
+        match text.get(room) {
+            None => Ok(text.len()),
+            Some(_) if imports::GetACP() != UTF8 => Ok(room),
+            Some(_) => Err((0..=room).rev().find(|&i| text[i] & 0xC0 != 0x80).unwrap_or(0)),
+        }
+    }
 }
 
 impl Char for u16 {
@@ -112,6 +160,10 @@ impl Char for u16 {
 
     fn of(text: &[u16]) -> R<Units> {
         copied(text, 0)
+    }
+
+    fn fitting(text: &[u16], room: usize) -> Result<usize, usize> {
+        Ok(text.len().min(room))
     }
 }
 

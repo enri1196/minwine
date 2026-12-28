@@ -6,11 +6,11 @@
 //! bridge's atom operation (`nt_types::window::atom`); the naming rules are
 //! `rtl::atom`'s and the table's `nt_layer::atoms`'.
 //!
-//! The caller's string is copied here first, at most 256 units (one more
-//! than the longest name, so a longer one is refused by the host); a bad
-//! pointer faults in the caller's thread. A name is copied out here too.
-//! The ANSI forms convert through the ANSI code page, which is single-byte
-//! in minwine (D48), so a byte is a unit.
+//! The caller's string is copied here first; the host gets at most 256 units
+//! of it (one more than the longest name, so a longer one is refused there). A
+//! bad pointer faults in the caller's thread. A name is copied out here too.
+//! The ANSI forms convert through the process's ANSI code page, in which a unit
+//! has up to three bytes: a manifest can make it UTF-8 (D314).
 
 use nt_types::window::{self as op, atom as sel};
 use nt_types::{NtStatus, RawCall, Sysno};
@@ -21,6 +21,9 @@ use crate::text::Char;
 
 /// `ERROR_NOACCESS`: the bridge itself failed.
 const NOACCESS: Win32 = Win32(998);
+
+/// The most characters of a name that count: in UTF-8 a unit has at most three.
+const NAME: usize = 3 * sel::NAME_UNITS;
 
 /// An `ATOM` in a register: its low 16 bits count, and the upper ones of an
 /// argument are undefined (Win64).
@@ -70,9 +73,9 @@ impl Table {
         if name.addr() <= 0xFFFF {
             return self.call(selector, name.addr(), 0).map(|atom| Atom(atom as u32));
         }
-        let mut own = [T::default(); sel::NAME_UNITS];
+        let mut own = [T::default(); NAME];
         let mut n = 0;
-        for unit in &mut own {
+        for unit in own.iter_mut().take(NAME / size_of::<T>()) {
             *unit = name.add(n).read();
             if *unit == T::default() {
                 break;
@@ -80,7 +83,8 @@ impl Table {
             n += 1;
         }
         let units = T::read(GuestSlice::new(ptr::start_of(&own), n))?;
-        self.call(selector, ptr::start_of(&units).addr(), units.len() as u64).map(|atom| Atom(atom as u32))
+        let n = units.len().min(sel::NAME_UNITS);
+        self.call(selector, ptr::start_of(&units).addr(), n as u64).map(|atom| Atom(atom as u32))
     }
 
     fn add<T: Char + PartialEq>(self, name: GuestPtr<T>) -> Atom {
@@ -98,20 +102,27 @@ impl Table {
     }
 
     /// The name of `atom` copied to `out` with a NUL, at most `size - 1`
-    /// characters: how many.
+    /// characters: how many. In UTF-8 one that does not fit is an error, and as
+    /// many whole characters as fit are there (native run 52188316749).
     fn name<T: Char + From<u8>>(self, atom: Atom, out: GuestPtr<T>, size: i32) -> R<u32> {
         let mut units = [0; sel::NAME_UNITS];
         let n = self.call(sel::NAME, atom.number().into(), ptr::start_of_mut(&mut units).addr())?;
         // On the stack: nothing is held if `out` is bad.
-        let mut name = [T::default(); 2 * sel::NAME_UNITS];
+        let mut name = [T::default(); NAME];
         let n = {
             let converted = T::of(&units[..(n as usize).min(sel::NAME_UNITS - 1)])?;
             name[..converted.len()].copy_from_slice(&converted);
             converted.len()
         };
-        let copied = rtl::atom::copy_name(&name[..n], size.max(0) as usize, |i, c| out.add(i).write(c));
-        // A size of 0 (the error is inferred).
-        copied.map(|n| n as u32).ok_or(Win32::INSUFFICIENT_BUFFER)
+        let (name, size) = (&name[..n], size.max(0) as usize);
+        let whole = T::fitting(name, size.saturating_sub(1));
+        let copied = rtl::atom::copy_name(&name[..whole.unwrap_or_else(|n| n)], size, |i, c| out.add(i).write(c));
+        // Also a size of 0 (the error is inferred).
+        if whole.is_err() {
+            Err(Win32::INSUFFICIENT_BUFFER)
+        } else {
+            copied.map(|n| n as u32).ok_or(Win32::INSUFFICIENT_BUFFER)
+        }
     }
 }
 

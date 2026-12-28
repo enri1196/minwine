@@ -4,7 +4,8 @@
 //! The program's handle is a number made of a place in the table and of how many
 //! objects the place has had, and not the object's address. So a handle that is
 //! closed names nothing, whatever took its place, and a call may look its handle
-//! up a second time. It is odd, and so no address either.
+//! up a second time. The number comes back only when 32,767 objects have had the
+//! place. It is odd, and so no address either.
 //!
 //! The table is locked for a few instructions only. A call that works longer with
 //! an object, or passes it to other functions, takes it out ([`Slots::lend`]) and
@@ -77,7 +78,7 @@ impl<T, H> fmt::Debug for Slots<T, H> {
 }
 
 /// The bits of a handle: 1, the place, how many objects the place has had.
-const PLACE_BITS: u32 = 20;
+const PLACE_BITS: u32 = 16;
 const GENERATIONS: u32 = 1 << (32 - 1 - PLACE_BITS);
 
 impl<T, H: Key> Slots<T, H> {

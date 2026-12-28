@@ -12,7 +12,7 @@
 
 use core::mem::take;
 
-use nt_types::abi::{FileRenameInformation, IoStatusBlock};
+use nt_types::abi::{FileRenameInformation, IoStatusBlock, SecurityDescriptorRelative};
 use nt_types::file::{attribute as attrs, fsctl, info_class as ic};
 use nt_types::{NtStatus, narrow, wide};
 use rtl::backup::{self as streams, HEADER, Header, Restore, id};
@@ -419,7 +419,7 @@ impl State {
         let Some(mut data) = data else { return Ok(()) };
         let from = GuestSlice::new(ptr::start_of_mut(&mut data), data.len());
         success_only(match h.id {
-            id::SECURITY_DATA => imports::NtSetSecurityObject(file.into(), SECURITY, from.ptr()),
+            id::SECURITY_DATA => return secure(file, data),
             id::EA_DATA => {
                 let mut iosb = IoStatusBlock::default();
                 imports::NtSetEaFile(file, GuestPtr::of(&mut iosb), from.ptr(), from.len() as u32)
@@ -428,6 +428,40 @@ impl State {
             _ => return link(file, from),
         })
     }
+}
+
+/// Give `file` the security descriptor in `data`, which a program may have damaged.
+/// The errors are those of native run 52188316749; there too an access list may
+/// say that it is longer than the data. `NtSetSecurityObject` is told no length,
+/// so the data has zeros behind it, as many as an access list or a security
+/// identifier can say it has bytes.
+fn secure(file: FileHandle, mut data: Bytes) -> Nt<()> {
+    const UNKNOWN_REVISION: NtStatus = NtStatus(0xC000_0058);
+    const MOST: usize = 1 << 16;
+    const DACL_PRESENT: u16 = 4;
+    const SACL_PRESENT: u16 = 0x10;
+    const SELF_RELATIVE: u16 = 0x8000;
+    let len = data.len();
+    data.try_reserve_exact(MOST).map_err(|_| NtStatus::NO_MEMORY)?;
+    data.resize(len + MOST, 0);
+    let at = ptr::start_of_mut(&mut data);
+    let d = at.cast::<SecurityDescriptorRelative>().read();
+    if len < size_of::<SecurityDescriptorRelative>() {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    if d.revision != 1 {
+        return Err(UNKNOWN_REVISION);
+    }
+    let list = |present, offset| if d.control & present != 0 { offset } else { 0 };
+    let lists = [list(SACL_PRESENT, d.sacl), list(DACL_PRESENT, d.dacl)];
+    let far = [d.owner, d.group].iter().chain(&lists).any(|&offset| offset as usize > len);
+    if d.control & SELF_RELATIVE == 0 || far {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    if lists.iter().any(|&offset| offset != 0 && imports::RtlValidAcl(at.add(offset as usize)) == 0) {
+        return Err(NtStatus::INVALID_ACL);
+    }
+    success_only(imports::NtSetSecurityObject(file.into(), SECURITY, at))
 }
 
 /// Every other status than `STATUS_SUCCESS` is a failure.

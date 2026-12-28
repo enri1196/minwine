@@ -22,7 +22,7 @@ use crate::legacy::{HFile, OpenFile};
 use crate::owned::{File, GENERIC_READ, OPEN_EXISTING, SHARE_READ};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::slots::{Gone, Slots};
-use crate::text::{ACP, Bytes, Char, copy_in, empty, put, touch_room, zeroed};
+use crate::text::{ACP, Bytes, Char, copy_in, empty, narrowed_exactly, put, touch_room, zeroed};
 use crate::touch;
 
 /// `LZERROR_*` (`lzexpand.h`), which these functions answer in place of a handle
@@ -486,12 +486,7 @@ pub extern "system" fn LZOpenFileA(name: GuestPtr<u8>, buffer: GuestPtr<OfStruct
 #[unsafe(no_mangle)]
 pub extern "system" fn LZOpenFileW(name: GuestPtr<u16>, buffer: GuestPtr<OfStruct>, style: u32) -> LzHandle {
     open_file(name, buffer, style, |name| {
-        let (from, n, null) = (ptr::start_of(name), name.len() as i32, GuestPtr::null());
-        let need = imports::WideCharToMultiByte(ACP, 0, from, n, null, 0, null, GuestPtr::null()).max(0);
-        let mut bytes = zeros(need as usize + 1)?;
-        let (to, mut lost) = (ptr::start_of_mut(&mut bytes), 0u32);
-        imports::WideCharToMultiByte(ACP, 0, from, n, to, need, null, GuestPtr::of(&mut lost));
-        if lost == 0 { Ok(bytes) } else { Err(LzError::BADINHANDLE) }
+        narrowed_exactly(name).map_err(|_| LzError::GLOBALLOC)?.ok_or(LzError::BADINHANDLE)
     })
 }
 

@@ -23,12 +23,13 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 /// What kind of program the file at the path `name` is.
 fn binary_type(name: GuestPtr<u16>) -> R<u32> {
     const BAD_EXE_FORMAT: Win32 = Win32(193);
-    let file = File::open(name, GENERIC_READ, SHARE_ALL, OPEN_EXISTING)?;
-    // The last four units tell a three-letter extension.
+    // The last four units tell a three-letter extension. They are read before the
+    // file is open: the name may be bad.
     let mut end = [0; 4];
     if let Some(from) = u16::length(name).checked_sub(end.len()) {
         GuestSlice::new(name.add(from), end.len()).read_into(&mut end);
     }
+    let file = File::open(name, GENERIC_READ, SHARE_ALL, OPEN_EXISTING)?;
     let extension = if end[0] == u16::from(b'.') { &end[1..] } else { &[] };
     exetype::of(extension, |at, to| file.seek(at).and_then(|()| file.read(to)) == Ok(to.len())).ok_or(BAD_EXE_FORMAT)
 }

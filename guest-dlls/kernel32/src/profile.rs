@@ -694,6 +694,7 @@ pub extern "system" fn GetStringTypeExA(
             return Err(Win32::INVALID_PARAMETER);
         }
         let n = if count < 0 { u8::length(from) + 1 } else { count as usize };
+        let count = text::count(n)?;
         let from = GuestSlice::new(from, n);
         text::touch_data(from);
         text::touch_room(GuestSlice::new(out, n));
@@ -703,7 +704,7 @@ pub extern "system" fn GetStringTypeExA(
         for (i, d) in units.iter_mut().take(n).enumerate() {
             *d = rtl::bytechar::unit_of(&bytes, i, cp);
         }
-        done(imports::GetStringTypeW(kind, ptr::start_of(&units), n as i32, out))
+        done(imports::GetStringTypeW(kind, ptr::start_of(&units), count, out))
     };
     boolean(types())
 }

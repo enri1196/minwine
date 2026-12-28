@@ -16,10 +16,10 @@
 use pe_core::resource_write::{self, ImageError, Key};
 
 use crate::error::*;
-use crate::imports;
+use crate::imports::{self, RwLock};
 use crate::owned::{CREATE_ALWAYS, File, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING, SHARE_ALL};
 use crate::ptr::{self, GuestPtr, GuestSlice};
-use crate::slots::Slots;
+use crate::slots::{Gone, Slots};
 use crate::text::{Bytes, Char, Text, Units, copied, copy_in, empty, touch, touch_data, zeroed};
 
 const BAD_EXE_FORMAT: Win32 = Win32(193);
@@ -38,6 +38,11 @@ guest_common::handle_types! {
     /// An update of a file's resources, as `BeginUpdateResource` gives it.
     UpdateHandle;
 }
+
+/// Held while the records of an update are changed, and while one is ended, so
+/// that no other call finds an update that is out of [`UPDATES`]. Not much waits
+/// for it: the records are copied and nothing of the program's is touched.
+static CHANGING: RwLock<()> = RwLock::new(());
 
 static UPDATES: Slots<Update, UpdateHandle> = Slots::new(Slots::<Update, UpdateHandle>::MANY);
 
@@ -202,10 +207,11 @@ impl KeyArg {
 }
 
 /// `UpdateResource`, in either character. The new record is made of the program's
-/// bytes before the update is looked at again: reading them may fault or take
-/// long. The handle names the same update then, or none.
+/// bytes before the update is taken out: reading them may fault or take long. The
+/// handle names the same update then, or none.
 fn update<T: Char>(update: UpdateHandle, ty: GuestPtr<T>, name: GuestPtr<T>, lang: u16, data: GuestSlice<u8>) -> R<()> {
-    if UPDATES.with(update, |_| ()).is_err() || data.is_null() != data.is_empty() {
+    // One that another thread changes just now is there.
+    if UPDATES.with(update, |_| ()) == Err(Gone::Closed) || data.is_null() != data.is_empty() {
         return Err(Win32::INVALID_PARAMETER);
     }
     [ty, name].into_iter().filter(|&key| id(key).is_none()).for_each(touch);
@@ -216,15 +222,14 @@ fn update<T: Char>(update: UpdateHandle, ty: GuestPtr<T>, name: GuestPtr<T>, lan
     if !data.is_null() {
         new.append(&ty, &name, lang, &copy_in(data, 0)?)?;
     }
-    let changed = UPDATES.with(update, |update| {
-        if data.is_null() {
-            update.records.delete(&ty, &name, lang)
-        } else {
-            update.records.replace(&new, &ty, &name, lang)
-        }
-    });
+    let _changing = CHANGING.write();
     // Ended by another thread since the check above.
-    changed.unwrap_or(Err(Win32::INVALID_PARAMETER))
+    let mut update = UPDATES.lend(update).map_err(|_| Win32::INVALID_PARAMETER)?;
+    if data.is_null() {
+        update.records.delete(&ty, &name, lang)
+    } else {
+        update.records.replace(&new, &ty, &name, lang)
+    }
 }
 
 /// `BOOL UpdateResourceW(HANDLE hUpdate, LPCWSTR lpType, LPCWSTR lpName,
@@ -267,8 +272,11 @@ pub extern "system" fn EndUpdateResourceW(h: UpdateHandle, discard: u32) -> u32 
         if h.is_null() {
             return Err(Win32::INVALID_PARAMETER);
         }
-        // No call has it out: `UPDATES` is only looked at.
-        let update = UPDATES.close(h)?.ok_or(Win32::INVALID_HANDLE)?;
+        let ended = {
+            let _changing = CHANGING.write();
+            UPDATES.close(h)?
+        };
+        let update = ended.ok_or(Win32::INVALID_HANDLE)?;
         let saved = last();
         if discard == 0 {
             update.commit()?;

@@ -131,6 +131,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtSetSecurityObject(
         handle: (crate::handle::Handle), info: u32, sd: (crate::ptr::GuestPtr<u8>),
     ) -> (nt_types::NtStatus);
+    fn RtlValidAcl(acl: (crate::ptr::GuestPtr<u8>)) -> u8;
     fn RtlInitUnicodeString(
         s: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), text: (crate::ptr::GuestPtr<u16>),
     ) -> ();

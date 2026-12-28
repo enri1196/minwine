@@ -19,8 +19,7 @@
 //   check W-text      a narrow text that changes while it is read is one of the two
 //   check Z-short     a compressed file that ends too early: what there is of it is
 //                     given before the error
-//   check B-damaged   BackupWrite of a security descriptor that points past its end is
-//                     refused
+//   check B-damaged   BackupWrite of a damaged security descriptor: Windows' errors
 //   check A-utf8      names of atoms and files in a process whose code page is UTF-8
 //   check S-ids       a string's id has 16 bits, and one that is not there empties the
 //                     buffer
@@ -34,7 +33,8 @@
 //                     the same time (Windows refuses some and loses others, run B19)
 //   check U-handle    an update that ends while UpdateResource reads the data, and
 //                     another that gets its handle: the other file is not changed
-//   check Z-again     the same of an LZ handle while LZRead writes
+//   check U-both      two threads that change one update: none is refused
+//   check Z-again     as U-handle, of an LZ handle while LZRead writes
 //   check Z-close     LZClose while LZCopy waits: the file is closed
 //   check V-wild      handles that are no search of mounted folders
 //   check V-twice     one search closed by two threads at the same time
@@ -647,6 +647,36 @@ static void u_handle(void) {
     FreeLibrary(b);
 }
 
+// 100 resources of 40,000 bytes, from the number `first` on.
+static DWORD WINAPI adds(void *first) {
+    static BYTE data[40000];
+    int bad = 0;
+    for (int i = 0; i < 100; i++)
+        bad += !UpdateResourceW(update, (LPCWSTR)RT_RCDATA, MAKEINTRESOURCEW((ULONG_PTR)first + i), 0x409, data, sizeof data);
+    return bad;
+}
+static void u_both(void) {
+    WCHAR self[MAX_PATH];
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    CopyFileW(self, L"both.exe", FALSE);
+    update = BeginUpdateResourceW(L"both.exe", FALSE);
+    HANDLE t[2] = {run(adds, (void *)1000), run(adds, (void *)2000)};
+    for (int i = 0; i < 2; i++) {
+        DWORD bad = 1;
+        WaitForSingleObject(t[i], 20000);
+        GetExitCodeThread(t[i], &bad);
+        check(!bad, "U-both, a thread's updates");
+        CloseHandle(t[i]);
+    }
+    check(EndUpdateResourceW(update, FALSE), "U-both, the end");
+    HMODULE b = LoadLibraryExW(L"both.exe", NULL, LOAD_LIBRARY_AS_DATAFILE);
+    int there = 0;
+    for (int i = 0; i < 200; i++)
+        there += FindResourceExW(b, (LPCWSTR)RT_RCDATA, MAKEINTRESOURCEW((i / 100 + 1) * 1000 + i % 100), 0x409) != NULL;
+    check(there == 200, "U-both, all resources are there");
+    FreeLibrary(b);
+}
+
 // ------------------------------------------------------------ LZ files
 
 #define EXPANDED 12000
@@ -987,7 +1017,9 @@ static void b_damaged(void) {
         BOOL r = BackupWrite(h, one, 20 + m, &n, FALSE, TRUE, &ctx);
         DWORD e = GetLastError();
         printf("observe B-damaged, %s: %d, error %lu, %s\n", WAYS[i], r, r ? 0 : e, n == 20 + m ? "all written" : n ? "in part" : "nothing");
-        check(i == 0 || !r, "B-damaged");
+        // Windows takes the long ACL: it only says that it is longer (run B23).
+        static const DWORD TOLD[] = {0, 998, 1337, 0, 1305, 998, 1336, 998};
+        check(r ? !TOLD[i] : e == TOLD[i], "B-damaged");
         BackupWrite(h, NULL, 0, &n, TRUE, FALSE, &ctx);
         CloseHandle(h);
     }
@@ -1013,9 +1045,13 @@ static void utf8_child(void) {
     n = GetAtomNameA(a, got, sizeof got);
     check(n == 765 && !strcmp(got, bytes), "A-utf8, GetAtomNameA");
     memset(got, 7, sizeof got);
-    n = GlobalGetAtomNameA(GlobalFindAtomW(name), got, 9);
-    printf("observe A-utf8: with room for 9 GlobalGetAtomNameA gives %u, and %02X %02X %02X %02X at 5 to 8\n", n,
+    a = GlobalFindAtomW(name);
+    SetLastError(777);
+    n = GlobalGetAtomNameA(a, got, 9);
+    DWORD e = GetLastError();
+    printf("observe A-utf8: with room for 9 GlobalGetAtomNameA gives %u, error %lu, and %02X %02X %02X %02X at 5 to 8\n", n, e,
            (BYTE)got[5], (BYTE)got[6], (BYTE)got[7], (BYTE)got[8]);
+    check(!n && !strcmp(got, "\xE2\x82\xAC\xE2\x82\xAC"), "A-utf8, the whole characters that fit");
     typedef INT(WINAPI * Open)(LPWSTR, OFSTRUCT *, WORD);
     PROC(Open, LZOpenFileW);
     PROC(Read, LZRead);
@@ -1281,7 +1317,7 @@ static const struct {
     {"B-fault", b_fault, 1},     {"B-stale", b_stale, 1},     {"G-files", g_files, 1},
     {"H-views", h_views, 1},     {"L-texts", l_texts, 1},     {"P-child", p_child, 2},
     {"Z-short", z_short, 0},     {"S-ids", s_ids, 0},         {"B-damaged", b_damaged, 0},
-    {"A-utf8", a_utf8, 0},       {"utf8-child", utf8_child, 2},
+    {"A-utf8", a_utf8, 0},       {"utf8-child", utf8_child, 2}, {"U-both", u_both, 1},
 };
 
 // The check `name` in a process of its own: whether it fails.
