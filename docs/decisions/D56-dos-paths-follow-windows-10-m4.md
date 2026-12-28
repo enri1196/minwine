@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M4
-- **Amended by:** —
+- **Amended by:** D1426
 - **Superseded by:** —
 
 Answered by the user: full Windows 10 rules, in `rtl::path`, used by ntdll's `Rtl*Path*` functions and so by every kernelbase path function.

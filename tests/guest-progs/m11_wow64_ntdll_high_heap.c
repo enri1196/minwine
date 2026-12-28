@@ -18,16 +18,38 @@ static void check(int ok, const char *what) {
 
 static BOOL high(const void *p) { return (ULONG_PTR)p >= 0x80000000; }
 
-int main(void) {
-    // Reserve what is free below 2 GB, in steps that leave no room for a heap.
+/// Reserve what is free below 2 GB, in steps that leave no room for a heap: first
+/// region by region, then whatever the system itself still finds there, for a
+/// region may be too large to be reserved at once.
+static void take_low(void) {
     MEMORY_BASIC_INFORMATION m;
+    int refused = 0;
+    DWORD why = 0;
     for (BYTE *at = NULL; !high(at) && VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize) {
         BYTE *from = (BYTE *)(((ULONG_PTR)m.BaseAddress + 0xFFFF) & ~(ULONG_PTR)0xFFFF);
         BYTE *end = (BYTE *)m.BaseAddress + m.RegionSize;
-        if (m.State != MEM_FREE || from >= end || !from) continue;
+        // At 0 there is no asking for a place.
+        if (!from) from += 0x10000;
+        if (m.State != MEM_FREE || from >= end) continue;
         if (high(end)) end = (BYTE *)0x80000000;
-        VirtualAlloc(from, end - from, MEM_RESERVE, PAGE_NOACCESS);
+        for (SIZE_T step = 0x10000000; step >= 0x10000; step /= 16)
+            for (; (SIZE_T)(end - from) >= step && VirtualAlloc(from, step, MEM_RESERVE, PAGE_NOACCESS); from += step) {}
+        // One that the system keeps for itself does not end it.
+        for (; (SIZE_T)(end - from) >= 0x10000; from += 0x10000)
+            if (!VirtualAlloc(from, 0x10000, MEM_RESERVE, PAGE_NOACCESS)) refused++, why = GetLastError();
     }
+    printf("refused below 2 GB: %d, the last with error %lu\n", refused, why);
+    SIZE_T largest = 0;
+    for (BYTE *at = NULL; !high(at) && VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize)
+        if (m.State == MEM_FREE) {
+            SIZE_T n = high((BYTE *)m.BaseAddress + m.RegionSize) ? 0x80000000 - (SIZE_T)m.BaseAddress : m.RegionSize;
+            largest = n > largest ? n : largest;
+        }
+    printf("a region of 256 KB is left below 2 GB: %s\n", largest >= 0x40000 ? "yes" : "no");
+}
+
+int main(void) {
+    take_low();
     HANDLE h = HeapCreate(0, 0, 0), fixed = HeapCreate(0, 0x10000, 0x40000);
     check(h && high(h), "heap.high");
     check(fixed && high(fixed), "heap.high-fixed");

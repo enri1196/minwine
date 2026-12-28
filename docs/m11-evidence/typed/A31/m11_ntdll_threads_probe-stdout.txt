@@ -1,0 +1,379 @@
+observe a pool for NULL: raises 0xc000000d
+observe a pool with a reserved argument: raises 0xc000000d
+observe a cleanup group for NULL: raises 0xc000000d
+observe work for NULL: raises 0xc000000d
+observe work without a callback: raises 0xc000000d
+observe a timer without a callback: raises 0xc000000d
+observe a wait without a callback: raises 0xc000000d
+observe a simple callback that is none: raises 0xc000000d
+observe I/O without a file: raises 0xc000000d
+observe I/O for no file: 0xc0000024
+observe NULL posted: raises 0xc000000d
+observe NULL waited for: raises 0xc000000d
+observe NULL released: raises 0xc000000d
+observe a NULL pool released: raises 0xc000000d
+observe a NULL pool's maximum: raises 0xc000000d
+observe a NULL pool's minimum: raises 0xc000000d
+observe a NULL pool's stacks: 0
+observe a NULL timer set: raises 0xc000000d
+observe a NULL wait set: raises 0xc0000005
+observe the pool's stacks: 0
+observe reserve 0x100000, commit 0x1000
+observe stacks set: 0
+observe set to 0x10000, 0x1000: reserve 0x10000, commit 0x1000
+observe stacks set: 0
+observe set to 0x1000, 0x10000: reserve 0x1000, commit 0x10000
+observe stacks set: 0
+observe set to 0x1, 0x1: reserve 0x1, commit 0x1
+observe stacks set: 0
+observe set to 0, 0: reserve 0, commit 0
+observe stacks set: 0
+observe set to 0xffffffff, 0: reserve 0xffffffff, commit 0
+observe a minimum: 0
+observe a minimum: 0xc000000d
+observe a minimum: raises 0xc000000d
+observe a minimum: 0xc000000d
+observe a maximum below the minimum: 0
+observe a minimum above the maximum: 0xc000000d
+observe a maximum of 0: 0
+observe a maximum of -1: raises 0xc000000d
+observe a priority: 0 for 0
+observe a priority: 0 for 1
+observe a priority: 0 for 2
+observe a priority: 0 for 3
+observe a priority: 0 for 14
+observe a priority: 0 for 15
+observe a priority: 0 for 16
+observe a priority: 0 for 32
+observe a priority: 0 for -1
+observe a priority: 0 for -2
+observe a priority: 0 for -3
+observe a priority: 0 for -15
+observe a priority: 0 for -16
+observe a priority: 0 for 1000
+observe a maximum of 1: 1 run
+observe it is raised to 3: 3 run
+observe one more is posted: 3 run
+observe a minimum of 4: 4 run
+observe 5 ran, 4 at once
+observe work: 0 with an environment of version 0
+observe work: 0 with an environment of version 1
+observe work: 0 with an environment of version 2
+observe work: 0 with an environment of version 3
+observe work: 0 with an environment of version 4
+observe work: 0 with an environment of version 5
+observe work: 0xc000000d with priority -1
+observe work: 0 with priority 0
+observe work: 0 with priority 1
+observe work: 0 with priority 2
+observe work: 0xc000000d with priority 3
+observe work: 0xc000000d with priority 4
+observe work: 0 with size case 0
+observe work: 0 with size case 1
+observe work: 0 with size case 2
+observe work: 0 with size case 3
+observe work: 0 with flags 0x1
+observe work: 0 with flags 0x2
+observe work: 0 with flags 0x3
+observe work: raises 0xc000000d with flags 0x4
+observe work: raises 0xc000000d with flags 0x80000000
+observe a pool closed with 1 running and 2 queued: 1 ran
+observe 3 more after it: 1 ran
+observe a pool for a bad place: raises 0xc0000005
+observe a group for a bad place: raises 0xc0000005
+observe work for a bad place: raises 0xc0000005
+observe its group had 0 members
+  exception 0xc000000d in ntdll.dll
+part instances: exit code 0x1
+observe a new timer is set: 0
+observe set to come late: 0
+observe set again: 0x1
+observe is it: 0x1
+observe taken back: 0x1
+observe is it: 0
+observe set to come soon: 0
+observe 1 callbacks
+observe is it: 0x1
+observe set after it came: 0
+observe set to 0: 0x1
+observe 2 callbacks
+observe set to a time that is past: 0
+observe 3 callbacks
+observe a period of -1: 0
+observe one callback
+observe a bad due time: raises 0xc0000005
+observe a wait for an event: 0
+observe the same again: 0x1
+observe no object: 0x1
+observe no object again: 0
+observe a timeout of 0: 0
+observe 1 callbacks, result 0x102
+observe after its callback: 0
+observe 2 callbacks, result 0x102
+observe a set event with a timeout of 0: 0
+observe 3 callbacks, result 0
+observe a mutex its thread left: raises 0xc000070a
+  part waits does not end
+part waits: exit code 0x1
+observe a handle that is closed: raises 0xc000070a
+observe the wait that was there: 0 callbacks
+observe a registry key: raises 0xc000070a
+observe 0 callbacks
+  exception 0xc000000d in ntdll.dll
+part timer-deleted-twice: exit code 0x1
+observe a queue for NULL: raises 0xc0000005
+observe a queue for a bad place: raises 0xc0000005
+observe a timer without a callback: 0
+observe a timer for NULL: raises 0xc0000005
+observe a timer for a bad place: raises 0xc0000005
+observe 0 callbacks of it
+observe a timer: 0 with flag 0x1
+observe a timer: 0 with flag 0x2
+observe a timer: 0 with flag 0x4
+observe a timer: 0 with flag 0x8
+observe a timer: 0 with flag 0x10
+observe a timer: 0 with flag 0x20
+observe a timer: 0 with flag 0x40
+observe a timer: 0 with flag 0x80
+observe a timer: 0 with flag 0x100
+observe a timer: 0 with flag 0x200
+observe a timer: 0 with flag 0x400
+observe a timer: 0 with flag 0x800
+observe a registration for NULL: raises 0xc0000005
+observe a registration without a callback: 0xc000000d
+observe a registration for a bad place: raises 0xc0000005
+observe 0 callbacks of it
+observe a registration: 0 with flag 0x1observe , then ended: 0
+observe a registration: 0 with flag 0x2observe , then ended: 0
+observe a registration: 0 with flag 0x4observe , then ended: 0
+observe a registration: 0 with flag 0x8observe , then ended: 0
+observe a registration: 0 with flag 0x10observe , then ended: 0
+observe a registration: 0 with flag 0x20observe , then ended: 0
+observe a registration: 0 with flag 0x40observe , then ended: 0
+observe a registration: 0 with flag 0x80observe , then ended: 0
+observe a registration: 0 with flag 0x100observe , then ended: 0
+observe a registration: 0 with flag 0x200observe , then ended: 0
+observe a registration: 0 with flag 0x400observe , then ended: 0
+observe a registration: 0 with flag 0x800observe , then ended: 0
+observe a registration for no object: 0xc000000d
+observe its place is as it was
+observe no callback
+observe a work item that is none: 0
+observe a thread: 0
+observe it ends with its ids set: 1
+observe a thread for no place: 0
+observe 2 ran
+observe a thread for a bad place: raises 0xc0000005
+observe 3 ran
+observe a thread with a bad place for its ids: raises 0xc0000005
+observe 4 ran
+observe a thread of no process: 0xc0000008
+observe a thread of an event: 0xc0000024
+observe a thread with a bad descriptor: 0xc0000005
+observe a thread: 0 with 0x1 zero bits
+observe a thread: 0xc0000018 with 0xc zero bits
+observe a thread: 0xc000000d with 0x14 zero bits
+observe a thread: 0xc000000d with 0x15 zero bits
+observe a thread: 0xc000000d with 0x20 zero bits
+observe a thread: 0 with 0x7fffffff zero bits
+observe a thread: 0 with 0xffffffff zero bits
+observe a thread without a context: 0xc000000d
+observe a thread without a TEB: 0xc0000005
+observe a thread without either: 0xc000000d
+observe a thread that starts nowhere, suspended: 0
+observe a delay of 0: 0x40000024
+observe a delay from a bad place: raises 0xc0000005
+observe a delay without a time: raises 0xc0000005
+observe a stack: 0 for case 0: 0x100000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 1: 0x10000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 2: 0x20000 bytes, 0x3000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 3: 0x100000 bytes, 0x20000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0xc000000d for case 4
+observe a stack: 0xc000000d for case 5
+observe a stack: 0 for case 6: 0x10000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 7: 0x100000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 8: 0x20000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 9: 0x10000 bytes, 0x2000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 10: 0x10000 bytes, 0x2000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 11: 0x20000 bytes, 0x2000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0 for case 12: 0x11000 bytes, 0x1000 above the limit, old 1 1, below the limit state 0x1000, protection 0x104, 0x1000 bytes
+observe it is freed: 0
+observe it is freed again: 0xc00000a0
+observe a stack: 0xc000000d for case 13
+observe a stack: 0xc000000d for case 14
+observe a stack: 0xc000000d for case 15
+observe a stack for a bad place: raises 0xc0000005
+observe no stack is freed: 0
+observe a process from a length of case 0 raises 0
+observe it: 0, length 104, process 1, thread 1, ids 1
+observe a process from a length of case 1 raises 0
+observe it: 0, length 104, process 1, thread 1, ids 1
+observe a process from a length of case 2 raises 0
+observe it: 0, length 104, process 1, thread 1, ids 1
+observe a process from extended parameters of case 0 raises 0
+observe it: 0xc000000d, length 104, process 0, thread 0, ids 0
+observe a process from extended parameters of case 1 raises 0
+observe it: 0, length 104, process 1, thread 1, ids 1
+observe a process from extended parameters of case 2 raises 0
+observe it: 0xc000000d, length 104, process 0, thread 0, ids 0
+observe a process from extended parameters of case 3 raises 0
+observe it: 0, length 104, process 1, thread 1, ids 1
+observe a process without an image: 0xc000000d
+observe a process without parameters: 0xc000000d
+observe a process for a bad place: raises 0xc0000005
+observe a process of no file: 0xc0000034
+observe a process of a text: 0xc000012f
+observe a provider for NULL: 0x57
+observe no provider: 0x57
+observe its place is as it was: 1
+observe a provider for a bad place: raises 0xc0000005
+observe a provider at a bad place: raises 0xc0000005
+observe a provider: 0
+observe the same again: 0
+observe it is another handle: 1
+observe a write: 0
+observe a write without a descriptor: 0x57
+observe a write with a bad descriptor: raises 0xc0000005
+observe a write with 1 datum that is none: 0
+observe a write with 1000 data that are none: 0
+observe a write of no string: 0x57
+observe a write of a bad string: 0
+observe a write to 0: 0x6
+observe a write to 77: 0x6
+observe is it enabled: 0
+observe is 0 enabled: 0
+observe information: 0 of class 0, 0 bytes
+observe information: 0x57 of class 0, 4 bytes
+observe information: 0x57 of class 0, 8 bytes
+observe information: 0x32 of class 1, 0 bytes
+observe information: 0x32 of class 1, 4 bytes
+observe information: 0x32 of class 1, 8 bytes
+observe information: 0x57 of class 2, 0 bytes
+observe information: 0x570 of class 2, 4 bytes
+observe information: 0x570 of class 2, 8 bytes
+observe information: 0x57 of class 3, 0 bytes
+observe information: 0x57 of class 3, 4 bytes
+observe information: 0x57 of class 3, 8 bytes
+observe information: 0x32 of class 4, 0 bytes
+observe information: 0x32 of class 4, 4 bytes
+observe information: 0x32 of class 4, 8 bytes
+observe information: 0x32 of class 5, 0 bytes
+observe information: 0x32 of class 5, 4 bytes
+observe information: 0x32 of class 5, 8 bytes
+observe information: 0x32 of class 6, 0 bytes
+observe information: 0x32 of class 6, 4 bytes
+observe information: 0x32 of class 6, 8 bytes
+observe information: 0x32 of class 7, 0 bytes
+observe information: 0x32 of class 7, 4 bytes
+observe information: 0x32 of class 7, 8 bytes
+observe traits: 0x57 of case 0
+observe traits: 0x57 of case 1
+observe traits: 0x57 of case 2
+observe traits: 0 of case 3
+observe traits: 0 of case 4
+observe traits set again: 0x1f
+observe traits: 0x570 of case 5
+observe traits: 0x570 of case 6
+observe traits: 0x570 of case 7
+observe traits: 0 of case 8
+observe traits: 0 of case 9
+observe traits: 0 of case 10
+observe traits: 0x570 of case 11
+observe traits: 0x570 of case 12
+observe traits: 0x570 of case 13
+observe traits: 0x570 of case 14
+observe traits: 0 of case 15
+observe traits: 0x570 of case 16
+observe traits: 0 of case 17
+observe traits that are none: 0x57
+observe traits at a bad place: 0x3e6
+observe information of no provider: 0x6
+observe its end: 0
+observe its end again: 0x6
+observe a write after it: 0x6
+observe the end of 0: 0x6
+observe one more is refused after 2031: 0xe
+observe an activity: 0x57 of code 0: as it was, the thread's 0
+observe an activity: 0 of code 1: 0, the thread's 0
+observe an activity: 0 of code 2: as it was, the thread's is this one
+observe an activity: 0 of code 3: another, the thread's is this one
+observe an activity: 0 of code 4: as it was, the thread's is this one
+observe an activity: 0 of code 5: as it was, the thread's another
+observe an activity: 0x57 of code 6: as it was, the thread's another
+observe an activity: 0x57 of code 7: as it was, the thread's another
+observe an activity at NULL: 0x57
+observe an activity at a bad place: raises 0xc0000005
+observe an activity set from a bad place: raises 0xc0000005
+observe BeingDebugged 0
+observe DbgPrint: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "b1", ends in 0x31 0
+observe DbgPrintReturnControlC: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "c1", ends in 0x31 0
+observe DbgPrintEx, component 0, level 0: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "d1", ends in 0x31 0
+observe DbgPrintEx, component 101, level 0: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "e1", ends in 0x31 0
+observe DbgPrintEx, component -1, level 9: 0
+observe DbgPrintEx, component 77777: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0x78 0
+observe DbgPrintEx, 511 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 511, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0x78 0
+observe DbgPrintEx, 510 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0xa 0
+observe DbgPrintEx, 599 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 1, "", ends in 0 0
+observe DbgPrintEx, no characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 7, "(null)", ends in 0x29 0
+observe DbgPrintEx, a NULL string: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "Ð÷ýÁ§", ends in 0xa 0
+observe DbgPrintEx, no format: 0
+observe DbgPrint, no format: 0
+observe DbgPrintEx, a bad format: 0xc0000005
+observe BeingDebugged 1
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "a1", ends in 0x31 0
+observe DbgPrint: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "b1", ends in 0x31 0
+observe DbgPrintReturnControlC: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "c1", ends in 0x31 0
+observe DbgPrintEx, component 0, level 0: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "d1", ends in 0x31 0
+observe DbgPrintEx, component 101, level 0: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 3, "e1", ends in 0x31 0
+observe DbgPrintEx, component -1, level 9: 0
+observe DbgPrintEx, component 77777: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0x78 0
+observe DbgPrintEx, 511 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 511, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0x78 0
+observe DbgPrintEx, 510 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "xxxxxxxxxxxxxxxxxxxxxxxx", ends in 0xa 0
+observe DbgPrintEx, 599 characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 1, "", ends in 0 0
+observe DbgPrintEx, no characters: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 7, "(null)", ends in 0x29 0
+observe DbgPrintEx, a NULL string: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "Ð÷ýÁ§", ends in 0xa 0
+observe DbgPrintEx, no format: 0
+observe exception 0x40010006, flags 0x80, 2 parameters, length 512, "Ð÷ýÁ§", ends in 0xa 0
+observe DbgPrint, no format: 0
+observe DbgPrintEx, a bad format: 0xc0000005
+done failures=3

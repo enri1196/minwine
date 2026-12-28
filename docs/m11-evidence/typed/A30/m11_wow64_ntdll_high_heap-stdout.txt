@@ -1,0 +1,14 @@
+refused below 2 GB: 0, the last with error 0
+a region of 256 KB is left below 2 GB: no
+check heap.high yes
+check heap.high-fixed yes
+check heap.alloc yes
+check heap.realloc yes
+check heap.validate yes
+check heap.information yes
+check heap.walk yes
+check heap.listed yes
+check heap.free yes
+check heap.destroy yes
+check heap.not-listed yes
+done failures=0

@@ -2881,3 +2881,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - JPEG files as Automation's standard picture (oleaut32; D1490), in both widths: `OleLoadPicture` and its relatives read
   baseline and progressive files in colour and grey, with the pixels of Windows, and write them back as they were. A
   damaged file is refused or shown as far as it goes. Cases `m11_typed_jpeg` and `m11_wow64_typed_jpeg`.
+- ntdll's heaps, environment, paths and process state (D1426), in both widths: the current directory, the
+  environment and the process parameters stay whole when threads change them at once, and a bad pointer in a call
+  for them leaves nothing locked; any number of heaps; a 32-bit program whose address space is full gets memory
+  from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
+  `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
+  `m11_wow64_ntdll_full_heap`.

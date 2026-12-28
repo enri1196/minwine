@@ -33,6 +33,7 @@ mmdevapi 31 83
 mpr 0 0
 msi 1 39
 ncrypt 0 0
+ntdll 533 5270
 ntdsapi 2 9
 ole32 30 98
 oleaut32 110 509

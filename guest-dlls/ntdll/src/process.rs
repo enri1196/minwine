@@ -6,14 +6,14 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::PebLdrData;
-use nt_types::abi::{KuserSharedData, OsVersionInfoExW, Peb, RtlBitmap, RtlCriticalSection, Teb};
+use nt_types::abi::{KuserSharedData, OsVersionInfoExW, Peb, ProcessorNumber, RtlBitmap, RtlCriticalSection, Teb};
 use nt_types::layout::KUSER_SHARED_DATA;
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb};
 use crate::stubs;
 use nt_types::Ptr;
 
@@ -78,6 +78,15 @@ pub extern "system" fn RtlReleasePebLock() {
     }
 }
 
+/// The PEB lock, held until the value drops. Nothing of the program's memory is
+/// read or written meanwhile, for a fault there would keep the lock for ever, no
+/// heap is used, whose lock another thread may have that waits for this one, and
+/// no NT call is made (D1426).
+#[must_use = "the lock is released when the guard drops"]
+pub(crate) fn hold_peb() -> Option<critsec::Entered> {
+    peb_lock().map(critsec::Entered::new)
+}
+
 /// `LOGICAL RtlTryAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
@@ -92,27 +101,29 @@ pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
 /// its owner ended or suspended by another thread, the process ends without
 /// the detach calls (D1106, [`crate::exit`]).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
+pub extern "system" fn RtlExitUserProcess(status: NtStatus) -> ! {
     // Before anything is locked or detached, so the stack is the caller's
     // (D853).
-    if crate::except::exit_stack_wanted(status) {
-        crate::except::log_exit_stack(status);
+    if crate::except::exit_stack_wanted(status.0) {
+        crate::except::log_exit_stack(status.0);
     }
+    // Of `NtTerminateProcess`, NULL is every thread but the caller's.
+    let terminate = |process: Handle| stubs::NtTerminateProcess(nt_types::narrow(process.0), status.0);
     if !crate::exit::take_locks() {
-        stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
-        stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
+        terminate(Handle::NULL);
+        terminate(Handle::CURRENT_PROCESS);
         guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
     }
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
+    terminate(Handle::NULL);
     crate::exit::others_ended(status);
     crate::sync::discard_terminated_waiters();
-    crate::heap::RtlUnlockHeap(nt_types::narrow(crate::heap::process_heap()));
+    crate::heap::RtlUnlockHeap(crate::heap::process_heap());
     RtlReleasePebLock();
     // Before the DLLs' detach notifications, whose destructors may free a
     // block twice (D1079).
     crate::heap::begin_exit();
     stubs::LdrShutdownProcess();
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
+    terminate(Handle::CURRENT_PROCESS);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
@@ -175,15 +186,13 @@ pub extern "system" fn RtlDecodePointer(ptr: Ptr) -> u64 {
 /// `KUSER_SHARED_DATA.Cookie`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEncodeSystemPointer(ptr: Ptr) -> u64 {
-    let ptr = nt_types::wide(ptr);
-    ptr ^ field!(kusd(), KuserSharedData.cookie).read() as u64
+    nt_types::wide(ptr) ^ u64::from(field!(kusd(), KuserSharedData.cookie).read())
 }
 
 /// `PVOID RtlDecodeSystemPointer(PVOID Ptr)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDecodeSystemPointer(ptr: Ptr) -> u64 {
-    let ptr = nt_types::wide(ptr);
-    RtlEncodeSystemPointer(nt_types::narrow(ptr))
+    RtlEncodeSystemPointer(ptr)
 }
 
 // ------------------------------------------------------------ version
@@ -210,11 +219,10 @@ const OSVERSIONINFOW_SIZE: u32 = offset_of!(OsVersionInfoExW, service_pack_major
 /// `sizeof(OSVERSIONINFOEXW)`.
 const OSVERSIONINFOEXW_SIZE: u32 = size_of::<OsVersionInfoExW>() as u32;
 
-/// Fill an `OSVERSIONINFO(EX)W` at `info` (its size field says which) with
+/// Fill an `OSVERSIONINFO(EX)W` at `i` (its size field says which) with
 /// `v`. False for any other size. Field by field, up to the size the
 /// caller gave (D688 rule 10).
-pub(crate) fn fill_version(info: u64, v: &Version) -> bool {
-    let i = GuestPtr::<OsVersionInfoExW>::new(info);
+fn fill_version(i: GuestPtr<OsVersionInfoExW>, v: &Version) -> bool {
     let size = field!(i, OsVersionInfoExW.os_version_info_size).read();
     if size != OSVERSIONINFOW_SIZE && size != OSVERSIONINFOEXW_SIZE {
         return false;
@@ -236,8 +244,7 @@ pub(crate) fn fill_version(info: u64, v: &Version) -> bool {
 
 /// Read the fields of an `OSVERSIONINFOEXW` for comparison: these only,
 /// not the string or the reserved byte.
-pub(crate) fn read_version(info: u64) -> Version {
-    let i = GuestPtr::<OsVersionInfoExW>::new(info);
+fn read_version(i: GuestPtr<OsVersionInfoExW>) -> Version {
     Version {
         major: field!(i, OsVersionInfoExW.major_version).read(),
         minor: field!(i, OsVersionInfoExW.minor_version).read(),
@@ -252,38 +259,30 @@ pub(crate) fn read_version(info: u64) -> Version {
 
 /// `NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetVersion(info: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    if fill_version(info, &VERSION) { NtStatus::SUCCESS.to_raw() } else { NtStatus::INVALID_PARAMETER.to_raw() }
+pub extern "system" fn RtlGetVersion(info: GuestPtr<OsVersionInfoExW>) -> NtStatus {
+    if fill_version(info, &VERSION) { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER }
 }
 
 /// `VOID RtlGetNtVersionNumbers(PULONG Major, PULONG Minor, PULONG Build)`:
 /// the build has the free-build marker 0xF in its top nibble.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNtVersionNumbers(major: Ptr, minor: Ptr, build: Ptr) {
-    let major = nt_types::wide(major);
-    let minor = nt_types::wide(minor);
-    let build = nt_types::wide(build);
-    if major != 0 {
-        write_u32(major, VERSION.major);
-    }
-    if minor != 0 {
-        write_u32(minor, VERSION.minor);
-    }
-    if build != 0 {
-        write_u32(build, VERSION.build | 0xF000_0000);
+pub extern "system" fn RtlGetNtVersionNumbers(major: GuestPtr<u32>, minor: GuestPtr<u32>, build: GuestPtr<u32>) {
+    for (out, v) in [(major, VERSION.major), (minor, VERSION.minor), (build, VERSION.build | 0xF000_0000)] {
+        if !out.is_null() {
+            out.write(v);
+        }
     }
 }
 
 /// `NTSTATUS RtlVerifyVersionInfo(PRTL_OSVERSIONINFOEXW VersionInfo, ULONG TypeMask,
 /// ULONGLONG ConditionMask)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlVerifyVersionInfo(info: Ptr, type_mask: u32, conditions: u64) -> u32 {
-    let info = nt_types::wide(info);
-    match version::verify(&VERSION, &read_version(info), type_mask, conditions) {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
-        Err(s) => s.to_raw(),
-    }
+pub extern "system" fn RtlVerifyVersionInfo(
+    info: GuestPtr<OsVersionInfoExW>,
+    type_mask: u32,
+    conditions: u64,
+) -> NtStatus {
+    version::verify(&VERSION, &read_version(info), type_mask, conditions).err().unwrap_or(NtStatus::SUCCESS)
 }
 
 /// `ULONGLONG VerSetConditionMask(ULONGLONG ConditionMask, ULONG TypeMask, UCHAR Condition)`
@@ -294,10 +293,9 @@ pub extern "system" fn VerSetConditionMask(mask: u64, type_mask: u32, condition:
 
 /// `BOOLEAN RtlGetNtProductType(PNT_PRODUCT_TYPE NtProductType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNtProductType(product: Ptr) -> u8 {
-    let product = nt_types::wide(product);
-    if product != 0 {
-        write_u32(product, VERSION.product_type as u32);
+pub extern "system" fn RtlGetNtProductType(product: GuestPtr<u32>) -> u8 {
+    if !product.is_null() {
+        product.write(VERSION.product_type.into());
     }
     1
 }
@@ -323,10 +321,10 @@ pub extern "system" fn RtlGetCurrentProcessorNumber() -> u32 {
 
 /// `VOID RtlGetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcessorNumber)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: Ptr) {
-    let number = nt_types::wide(number);
-    if number != 0 {
-        write_u32(number, 0);
+pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: GuestPtr<ProcessorNumber>) {
+    if !number.is_null() {
+        // Number 0 of group 0: the structure is four bytes.
+        number.cast::<u32>().write(0);
     }
 }
 
@@ -346,24 +344,26 @@ pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
 /// `RTL_ERRORMODE_*` bits (`FAILCRITICALERRORS` 0x10, `NOGPFAULTERRORBOX`
 /// 0x20, `NOOPENFILEERRORBOX` 0x40); kernelbase converts the `SEM_*` ones.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: Ptr) -> u32 {
-    let old = nt_types::wide(old);
+pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: GuestPtr<u32>) -> NtStatus {
     if mode & !0x70 != 0 {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+        return NtStatus::INVALID_PARAMETER_1;
     }
     let at = field!(ptr::this_teb(), Teb.hard_error_mode);
-    if old != 0 {
-        write_u32(old, at.read());
+    if !old.is_null() {
+        old.write(at.read());
     }
     at.write(mode);
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlGetNativeSystemInformation(...)`: x64 is native, so the
 /// same as `NtQuerySystemInformation`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetNativeSystemInformation(class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    stubs::NtQuerySystemInformation(class, nt_types::narrow(info), length, nt_types::narrow(ret))
+pub extern "system" fn RtlGetNativeSystemInformation(
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    NtStatus(stubs::NtQuerySystemInformation(class, info.arg(), length, ret.arg()))
 }

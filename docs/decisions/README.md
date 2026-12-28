@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1351 entries: 1338 active, 13 superseded.
+1352 entries: 1339 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -72,7 +72,7 @@ is in `claude.md`, section "Decisions".
 | D45 | File I/O, information classes and copy-out (M3) | active | M3 | D597 | — | [D45-file-io-information-classes-and-copy-out-m3.md](D45-file-io-information-classes-and-copy-out-m3.md) |
 | D46 | Loading DLLs in M3 | active | — | — | — | [D46-loading-dlls-in-m3.md](D46-loading-dlls-in-m3.md) |
 | D47 | `Ldr*` and `NtOpenFile` in the syscall table (M3) | active | M3 | D596 | — | [D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md](D47-ldr-and-ntopenfile-in-the-syscall-table-m3.md) |
-| D48 | ntdll v0 (M3) | active | M3 | D314, D826, D1079 | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
+| D48 | ntdll v0 (M3) | active | M3 | D314, D826, D1079, D1426 | — | [D48-ntdll-v0-m3.md](D48-ntdll-v0-m3.md) |
 | D49 | Self-checking cases for what the oracle lacks (M3) | active | M3 | — | — | [D49-self-checking-cases-for-what-the-oracle-lacks-m3.md](D49-self-checking-cases-for-what-the-oracle-lacks-m3.md) |
 | D50 | The `minwine run` work directory (M3) | active | M3 | D76 | — | [D50-the-minwine-run-work-directory-m3.md](D50-the-minwine-run-work-directory-m3.md) |
 | D51 | The decoder fuzz target (M3) | active | M3 | — | — | [D51-the-decoder-fuzz-target-m3.md](D51-the-decoder-fuzz-target-m3.md) |
@@ -80,7 +80,7 @@ is in `claude.md`, section "Decisions".
 | D53 | The live `KUSER_SHARED_DATA` page and time (M4) | active | M4 | — | — | [D53-the-live-kuser_shared_data-page-and-time-m4.md](D53-the-live-kuser_shared_data-page-and-time-m4.md) |
 | D54 | Fail-closed thunks and synthesized modules (M4) | active | M4 | — | — | [D54-fail-closed-thunks-and-synthesized-modules-m4.md](D54-fail-closed-thunks-and-synthesized-modules-m4.md) |
 | D55 | The loader, complete for M4 (M4) | active | M4 | D1077, D1078 | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
-| D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
+| D56 | DOS paths follow Windows 10 (M4) | active | M4 | D1426 | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
 | D57 | No console object (M4) | active | M4 | D665 | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
 | D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302, D303 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
 | D59 | The version a program sees (M4) | active | M4 | D314, D595, D799 | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
@@ -920,7 +920,7 @@ is in `claude.md`, section "Decisions".
 | D905 | M11: Clair Obscur's user32, gdi32, dwmapi and imm32 gaps | active | M11 | D1092, D1201, D1208, D1314, D1317, D1404 | — | [D905-m11-clair-obscur-s-user32-gdi32-dwmapi-and-imm32-gaps.md](D905-m11-clair-obscur-s-user32-gdi32-dwmapi-and-imm32-gaps.md) |
 | D906 | M11: Clair Obscur's msvcp140 gaps: wide streams, exception_ptr, locale building and the istream extractors | active | M11 | D911, D1177 | — | [D906-m11-clair-obscur-s-msvcp140-gaps-wide-streams-exception-ptr-locale-building-and-istream-extractors.md](D906-m11-clair-obscur-s-msvcp140-gaps-wide-streams-exception-ptr-locale-building-and-istream-extractors.md) |
 | D907 | M11: Clair Obscur's kernel32, setupapi, iphlpapi, ole32, shell32, ws2_32 and vcruntime140 gaps | active | M11 | D1138, D1359, D1440, D1441, D1442, D1487 | — | [D907-m11-clair-obscur-s-kernel32-setupapi-iphlpapi-ole32-shell32-ws2-32-and-vcruntime140-gaps.md](D907-m11-clair-obscur-s-kernel32-setupapi-iphlpapi-ole32-shell32-ws2-32-and-vcruntime140-gaps.md) |
-| D908 | M11: SetDllDirectory, a DLL directory in ntdll searched after the application directory | active | M11 | D912, D1210 | — | [D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md](D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md) |
+| D908 | M11: SetDllDirectory, a DLL directory in ntdll searched after the application directory | active | M11 | D912, D1210, D1426 | — | [D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md](D908-m11-setdlldirectory-a-dll-directory-in-ntdll-searched-after-the-application-directory.md) |
 | D909 | M11: Clair Obscur's second Win32 gaps: thread tokens and AccessCheck, processor counts, PathMatchSpecA, compartments, setupapi device lists (amends D798) | active | M11 | D1282, D1300, D1401, D1442 | — | [D909-m11-clair-obscur-s-second-win32-gaps.md](D909-m11-clair-obscur-s-second-win32-gaps.md) |
 | D910 | M11: crypt32 chains, writable memory stores and ncrypt for msquic (amends D904) | active | M11 | — | — | [D910-m11-crypt32-chains-writable-memory-stores-and-ncrypt-for-msquic.md](D910-m11-crypt32-chains-writable-memory-stores-and-ncrypt-for-msquic.md) |
 | D911 | M11: Clair Obscur's second msvcp140 gaps: the Concurrency task helpers, math helpers and stream members | active | M11 | — | — | [D911-m11-clair-obscur-s-second-msvcp140-gaps-the-concurrency-task-helpers-math-helpers-and-stream-members.md](D911-m11-clair-obscur-s-second-msvcp140-gaps-the-concurrency-task-helpers-math-helpers-and-stream-members.md) |
@@ -1262,7 +1262,7 @@ is in `claude.md`, section "Decisions".
 | D1274 | ntdll's security functions: reviewed rules and sources | active | M11 | D1300, D1401, D1417 | — | [D1274-ntdll-security-functions-reviewed-rules-and-sources.md](D1274-ntdll-security-functions-reviewed-rules-and-sources.md) |
 | D1275 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1276, D1400, D1416, D1425 | — | [D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
 | D1276 | ntdll's containers and compression: reviewed rules and sources | active | M11 | D1400, D1416 | — | [D1276-m11-ntdll-containers-reviewed-rules-and-sources.md](D1276-m11-ntdll-containers-reviewed-rules-and-sources.md) |
-| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
+| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425, D1426 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
 | D1278 | The thread pool counts the workers on their way against the queue | active | M11 | — | — | [D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md](D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md) |
 | D1279 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1280, D1404, D1418 | — | [D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
 | D1280 | The user's locale changes in formats and in oleaut32 | active | M11 | D1320, D1404, D1418 | — | [D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
@@ -1342,7 +1342,7 @@ is in `claude.md`, section "Decisions".
 | D1413 | M11: review of volumes, DOS devices, LZ files and backup streams | active | M11 | D1416 | — | [D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md](D1413-m11-review-of-volumes-dos-devices-lz-files-and-backup-streams.md) |
 | D1414 | Metafiles in ole32 | active | M11 | D1419, D1484 | — | [D1414-metafiles-in-ole32.md](D1414-metafiles-in-ole32.md) |
 | D1415 | A call without an OVERLAPPED lasts until its request is over (amends D258, D260, D1412) | active | M11 | — | — | [D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md](D1415-a-call-without-an-overlapped-lasts-until-its-request-is-over.md) |
-| D1416 | ntdll and kernel32 corrected by the second native run | active | M11 | — | — | [D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md](D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md) |
+| D1416 | ntdll and kernel32 corrected by the second native run | active | M11 | D1426 | — | [D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md](D1416-ntdll-and-kernel32-corrected-by-the-second-native-run.md) |
 | D1417 | Debugging, security, crypto, services and the typed DLLs corrected by the second native run | active | M11 | D1421 | — | [D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md](D1417-debugging-security-crypto-services-and-installers-corrected-by-the-second-native-run.md) |
 | D1418 | What the second native run changed in the C runtimes, text, shell functions and drawing | active | M11 | D1462, D1463 | — | [D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md](D1418-what-the-second-native-run-changed-in-the-c-runtimes-text-shells-and-drawing.md) |
 | D1419 | What the second native run changed in ole32, user32 and the typed DLLs | active | M11 | — | — | [D1419-what-the-second-native-run-changed-in-ole32-and-user32.md](D1419-what-the-second-native-run-changed-in-ole32-and-user32.md) |
@@ -1352,6 +1352,7 @@ is in `claude.md`, section "Decisions".
 | D1423 | M11: what Windows answered about the first small DLLs | active | M11 | — | — | [D1423-m11-what-windows-answered-about-the-first-small-dlls.md](D1423-m11-what-windows-answered-about-the-first-small-dlls.md) |
 | D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
+| D1426 | M11: ntdll's heaps and process state hold under threads and bad pointers | active | M11 | — | — | [D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md](D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md) |
 | D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
 | D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | D1435 | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
 | D1435 | M11: a bad pointer leaves no object and no copy in bcrypt's heap | active | M11 | — | — | [D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md](D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md) |

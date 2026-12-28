@@ -1,0 +1,462 @@
+observe a query of class 1: 0, value 1, length 4
+observe the same once it is set: 0, value 1
+observe a query of class 1: 0, value 1, length 4
+observe the same once it is set: 0, value 1
+observe a routine that answers its number, 0 once: 0x2 for 0, 2 calls
+observe a routine that answers 0x103 once: 0 for 0, 2 calls
+observe a routine that answers its number, 0 once: 0x2 for 1, 2 calls
+observe a routine that answers 0x103 once: 0 for 1, 2 calls
+observe a routine that answers its number, 0 once: 0 for 2, 2 calls
+observe a routine that answers 0x103 once: 0x103 for 2, 2 calls
+observe a routine that answers its number, 0 once: 0x2 for 3, 2 calls
+observe a routine that answers 0x103 once: 0 for 3, 2 calls
+observe a routine that answers its number, 0 once: 0x2 for 4, 2 calls
+observe a routine that answers 0x103 once: 0 for 4, 2 calls
+observe a routine that answers its number, 0 once: 0x2 for 5, 2 calls
+observe a routine that answers 0x103 once: 0 for 5, 2 calls
+observe a routine that knows the process's heap: 0x200, 2 calls
+observe the same with a heap more: 0x200, 3 calls
+observe a usage of length 0: raises 0xc0000005, 0, set:
+observe a usage of length 0x4: raises 0xc0000005, 0, set:
+observe a usage of length 0x8: raises 0xc0000005, 0, set:
+observe a usage of length 0xc: raises 0xc0000005, 0, set:
+observe a usage of length 0x10: raises 0xc0000005, 0, set:
+observe a usage of length 0x14: raises 0xc0000005, 0, set:
+observe a usage of length 0x18: raises 0xc0000005, 0, set:
+observe a usage of length 0x1c: raises 0xc0000005, 0, set:
+observe a usage of length 0x20: raises 0xc0000005, 0, set:
+observe a usage of length 0x24: raises 0xc0000005, 0, set:
+observe a usage of length 0x28: raises 0xc0000005, 0, set:
+observe a usage of length 0x2c: raises 0xc0000005, 0, set:
+observe a usage of length 0x30: raises 0xc0000005, 0, set:
+observe a usage of length 0x34: raises 0xc0000005, 0, set:
+observe a usage of length 0x38: raises 0xc0000005, 0, set:
+observe a usage of length 0x3c: raises 0xc0000005, 0, set:
+observe a usage of length 0x40: raises 0xc0000005, 0, set:
+observe a usage of length 0x44: raises 0xc0000005, 0, set:
+observe a usage of length 0x48: raises 0xc0000005, 0, set:
+observe a usage of length 0x4c: raises 0xc0000005, 0, set:
+observe a usage of length 0x50: raises 0xc0000005, 0, set:
+observe a usage of length 0x54: raises 0xc0000005, 0, set:
+observe a usage of length 0x58: raises 0xc0000005, 0, set:
+observe a usage of length 0x5c: raises 0xc0000005, 0, set:
+observe a usage of length 0x60: raises 0xc0000005, 0, set:
+observe a usage of length 0x64: raises 0xc0000005, 0, set:
+observe a usage of length 0x68: raises 0xc0000005, 0, set:
+observe a usage of length 0x6c: raises 0xc0000005, 0, set:
+observe a usage of length 0x70: raises 0xc0000005, 0, set:
+observe a usage of length 0x74: raises 0xc0000005, 0, set:
+observe a usage of length 0x78: raises 0xc0000005, 0, set:
+observe a usage of length 0x7c: raises 0xc0000005, 0, set:
+observe a usage of length 0x80: raises 0xc0000005, 0, set:
+observe an entry of a walk: 0
+observe an entry of a walk: 0
+observe an entry of a walk: 0
+observe an entry of a walk: 0
+observe a walk from what is no entry: raises 0xc0000005
+observe the free memory of a heap set to 0: 0
+observe a tag for a heap: 0
+observe the largest free block: raises 0, more than a page
+observe the DLL directory: 0xc0000023 for 0, length 2 "####"
+observe the DLL directory: 0 for 2, length 0 ""
+observe the DLL directory: 0 for 20, length 0 ""
+observe the DLL directory: 0 for 21, length 0 ""
+observe the DLL directory: 0 for 22, length 0 ""
+observe the DLL directory: 0 for 60, length 0 ""
+observe a NULL DLL directory: raises 0xc0000005
+observe the DLL directory: 0xc0000023 for 0, length 2 "####"
+observe the DLL directory: 0 for 2, length 0 ""
+observe the DLL directory: 0 for 20, length 0 ""
+observe the DLL directory: 0 for 21, length 0 ""
+observe the DLL directory: 0 for 22, length 0 ""
+observe the DLL directory: 0 for 60, length 0 ""
+observe a DLL directory without a buffer: 0x1
+observe the DLL directory: 0xc0000023 for 0, length 2 "####"
+observe the DLL directory: 0 for 2, length 0 ""
+observe the DLL directory: 0 for 20, length 0 ""
+observe the DLL directory: 0 for 21, length 0 ""
+observe the DLL directory: 0 for 22, length 0 ""
+observe the DLL directory: 0 for 60, length 0 ""
+observe a DLL directory set: 0x1 to "C:\Windows"
+observe the DLL directory: 0xc0000023 for 0, length 22 "####"
+observe the DLL directory: 0xc0000023 for 2, length 22 ""
+observe the DLL directory: 0xc0000023 for 20, length 22 ""
+observe the DLL directory: 0xc0000023 for 21, length 22 ""
+observe the DLL directory: 0 for 22, length 20 "C:\Windows"
+observe the DLL directory: 0 for 60, length 20 "C:\Windows"
+observe a DLL directory set: 0x1 to "sub"
+observe the DLL directory: 0xc0000023 for 0, length 8 "####"
+observe the DLL directory: 0xc0000023 for 2, length 8 ""
+observe the DLL directory: 0 for 20, length 6 "sub"
+observe the DLL directory: 0 for 21, length 6 "sub"
+observe the DLL directory: 0 for 22, length 6 "sub"
+observe the DLL directory: 0 for 60, length 6 "sub"
+observe a DLL directory set: 0x1 to "C:\Windows\"
+observe the DLL directory: 0xc0000023 for 0, length 24 "####"
+observe the DLL directory: 0xc0000023 for 2, length 24 ""
+observe the DLL directory: 0xc0000023 for 20, length 24 ""
+observe the DLL directory: 0xc0000023 for 21, length 24 ""
+observe the DLL directory: 0xc0000023 for 22, length 24 ""
+observe the DLL directory: 0 for 60, length 22 "C:\Windows\"
+observe a DLL directory set: 0xc000000d to "C:\Windows;C:\"
+observe the DLL directory: 0xc0000023 for 0, length 24 "####"
+observe the DLL directory: 0xc0000023 for 2, length 24 ""
+observe the DLL directory: 0xc0000023 for 20, length 24 ""
+observe the DLL directory: 0xc0000023 for 21, length 24 ""
+observe the DLL directory: 0xc0000023 for 22, length 24 ""
+observe the DLL directory: 0 for 60, length 22 "C:\Windows\"
+observe a DLL directory set: 0x1 to "C:\m11-not-there"
+observe the DLL directory: 0xc0000023 for 0, length 34 "####"
+observe the DLL directory: 0xc0000023 for 2, length 34 ""
+observe the DLL directory: 0xc0000023 for 20, length 34 ""
+observe the DLL directory: 0xc0000023 for 21, length 34 ""
+observe the DLL directory: 0xc0000023 for 22, length 34 ""
+observe the DLL directory: 0 for 60, length 32 "C:\m11-not-there"
+observe a DLL directory set: 0x1 to ""
+observe the DLL directory: 0xc0000023 for 0, length 2 "####"
+observe the DLL directory: 0 for 2, length 0 ""
+observe the DLL directory: 0 for 20, length 0 ""
+observe the DLL directory: 0 for 21, length 0 ""
+observe the DLL directory: 0 for 22, length 0 ""
+observe the DLL directory: 0 for 60, length 0 ""
+observe none by SetDllDirectoryW: 0x1
+observe the DLL directory: 0xc0000023 for 0, length 2 "####"
+observe the DLL directory: 0 for 2, length 0 ""
+observe the DLL directory: 0 for 20, length 0 ""
+observe the DLL directory: 0 for 21, length 0 ""
+observe the DLL directory: 0 for 22, length 0 ""
+observe the DLL directory: 0 for 60, length 0 ""
+observe a directory added: 0 for "C:\Windows", cookie new
+observe a directory added: 0 for "C:\Windows", cookie new
+observe a directory added: 0 for "C:\", cookie new
+observe a directory added: 0xc000000d for "sub", cookie none
+observe a directory added: 0xc0000034 for "\Windows", cookie none
+observe a directory added: 0xc000000d for "C:sub", cookie none
+observe a directory added: 0xc0000034 for "C:\m11-not-there", cookie none
+observe a directory added: 0xc000000d for "", cookie none
+observe a directory added: 0 for "C:\Windows\win.ini", cookie new
+observe a directory added: 0 for "\\?\C:\Windows", cookie new
+observe a directory added: 0 for "C:/Windows", cookie new
+observe a directory added: 0 for "\\.\C:\Windows", cookie new
+observe a directory added: 0 for "C:\Windows\..\Windows", cookie new
+observe one removed: 0
+observe a directory added: 0
+observe it is removed: 0part directory-remove-twice: exit code 0xc0000409
+observe NULL removed: raises 0xc0000005
+observe default directories: 0xc000000d for 0
+observe default directories: 0xc000000d for 0x100
+observe default directories: 0 for 0x200
+observe default directories: 0 for 0x400
+observe default directories: 0 for 0x800
+observe default directories: 0 for 0x1000
+observe default directories: 0 for 0x1800
+observe default directories: 0 for 0x2000
+observe default directories: 0xc000000d for 0x8
+observe default directories: 0xc000000d for 0x1008
+observe a value with an end inside:
+observe it by its characters: 0xc000000d, then 0 characters, error 203
+observe it counted: 0xc000000d, then 0 characters, error 203
+observe it with an odd length: 0xc000000d, then 0 characters, error 203
+observe a value with its end counted:
+observe it by its characters: 0xc000000d, then 0 characters, error 203
+observe it counted: 0xc000000d, then 0 characters, error 203
+observe it with an odd length: 0xc000000d, then 0 characters, error 203
+observe a value of an end alone:
+observe it by its characters: 0xc000000d, then 0 characters, error 203
+observe it counted: 0xc000000d, then 0 characters, error 203
+observe it with an odd length: 0xc000000d, then 0 characters, error 203
+observe a value without one:
+observe it by its characters: 0, then 2 characters, error 0
+observe it counted: 0, then 2 characters, error 0
+observe it with an odd length: 0, then 2 characters, error 0
+observe a value of nothing:
+observe it by its characters: 0, then 0 characters, error 0
+observe it counted: 0, then 0 characters, error 0
+observe it with an odd length: 0, then 0 characters, error 0
+observe a counted name with its end: 0xc000000d, then 0 characters, error 203
+observe a name with an = inside: 0xc000000d
+observe a name that is =: 0
+observe a name that starts with =: 0, then 1 characters, error 0
+observe "ab%m11v%cd" expanded for 1: 0xc0000023, 10, ""
+observe "ab%m11v%cd" expanded for 2: 0xc0000023, 10, "a"
+observe "ab%m11v%cd" expanded for 3: 0xc0000023, 10, "ab"
+observe "ab%m11v%cd" expanded for 4: 0xc0000023, 10, "ab"
+observe "ab%m11v%cd" expanded for 5: 0xc0000023, 10, "ab"
+observe "ab%m11v%cd" expanded for 6: 0xc0000023, 10, "ab"
+observe "ab%m11v%cd" expanded for 7: 0xc0000023, 10, "ab"
+observe "ab%m11v%cd" expanded for 8: 0xc0000023, 10, "ab01234"
+observe "ab%m11v%cd" expanded for 9: 0xc0000023, 10, "ab01234c#######"
+observe "ab%m11v%cd" expanded for 10: 0, 10, "ab01234cd"
+observe "%m11v%%m11w%" expanded for 1: 0xc0000023, 7, ""
+observe "%m11v%%m11w%" expanded for 2: 0xc0000023, 7, "w"
+observe "%m11v%%m11w%" expanded for 3: 0xc0000023, 7, "w"
+observe "%m11v%%m11w%" expanded for 4: 0xc0000023, 7, "w"
+observe "%m11v%%m11w%" expanded for 5: 0xc0000023, 7, "w"
+observe "%m11v%%m11w%" expanded for 6: 0xc0000023, 7, "01234"
+observe "%m11v%%m11w%" expanded for 7: 0, 7, "01234w"
+observe "abcdef" expanded for 1: 0xc0000023, 7, "###############"
+observe "abcdef" expanded for 2: 0xc0000023, 7, "a##############"
+observe "abcdef" expanded for 3: 0xc0000023, 7, "ab#############"
+observe "abcdef" expanded for 4: 0xc0000023, 7, "abc############"
+observe "abcdef" expanded for 5: 0xc0000023, 7, "abcd###########"
+observe "abcdef" expanded for 6: 0xc0000023, 7, "abcde##########"
+observe "abcdef" expanded for 7: 0, 7, "abcdef"
+observe "a%m11none%b" expanded for 1: 0xc0000023, 12, "###############"
+observe "a%m11none%b" expanded for 2: 0xc0000023, 12, "a##############"
+observe "a%m11none%b" expanded for 3: 0xc0000023, 12, "a%#############"
+observe "a%m11none%b" expanded for 4: 0xc0000023, 12, "a%m############"
+observe "a%m11none%b" expanded for 5: 0xc0000023, 12, "a%m1###########"
+observe "a%m11none%b" expanded for 6: 0xc0000023, 12, "a%m11##########"
+observe "a%m11none%b" expanded for 7: 0xc0000023, 12, "a%m11n#########"
+observe "a%m11none%b" expanded for 8: 0xc0000023, 12, "a%m11no########"
+observe "a%m11none%b" expanded for 9: 0xc0000023, 12, "a%m11non#######"
+observe "a%m11none%b" expanded for 10: 0xc0000023, 12, "a%m11none######"
+observe "a%m11none%b" expanded for 11: 0xc0000023, 12, "a%m11none%#####"
+observe "a%m11none%b" expanded for 12: 0, 12, "a%m11none%b"
+observe "a%b" expanded for 1: 0xc0000023, 4, "###############"
+observe "a%b" expanded for 2: 0xc0000023, 4, "a##############"
+observe "a%b" expanded for 3: 0xc0000023, 4, "a%#############"
+observe "a%b" expanded for 4: 0, 4, "a%b"
+observe an end inside expanded: 0, 4, second 0, third 0x62
+observe an environment made: 0 from the process's with 0, made
+observe an environment made: 0 from a source with 0, made
+observe an environment made: 0xc0000030 from the process's with 1, none
+observe an environment made: 0 from a source with 1, made
+observe an environment made: 0xc00000f1 from the process's with 2, none
+observe an environment made: 0xc00000f1 from a source with 2, none
+observe an environment made: 0xc0000030 from the process's with 3, none
+observe an environment made: 0 from a source with 3, made
+observe an environment made: 0 from the process's with 4, empty
+observe an environment made: 0xc0000030 from a source with 4, none
+observe an environment made: 0xc00000f1 from the process's with 5, none
+observe an environment made: 0xc00000f1 from a source with 5, none
+observe an environment made: 0xc00000f1 from the process's with 6, none
+observe an environment made: 0xc00000f1 from a source with 6, none
+observe an environment made: 0xc00000f1 from the process's with 7, none
+observe an environment made: 0xc00000f1 from a source with 7, none
+observe an environment made: 0xc00000f1 from the process's with 8, none
+observe an environment made: 0xc00000f1 from a source with 8, none
+observe an environment made: 0xc00000f1 from the process's with 9, none
+observe an environment made: 0xc00000f1 from a source with 9, none
+observe an environment made: 0xc00000f1 from the process's with 10, none
+observe an environment made: 0xc00000f1 from a source with 10, none
+observe an environment made: 0xc00000f1 from the process's with 11, none
+observe an environment made: 0xc00000f1 from a source with 11, none
+observe an environment made: 0xc00000f1 from the process's with 12, none
+observe an environment made: 0xc00000f1 from a source with 12, none
+observe an environment made: 0xc00000f1 from the process's with 13, none
+observe an environment made: 0xc00000f1 from a source with 13, none
+observe an environment made: 0xc00000f1 from the process's with 14, none
+observe an environment made: 0xc00000f1 from a source with 14, none
+observe an environment made: 0xc00000f1 from the process's with 15, none
+observe an environment made: 0xc00000f1 from a source with 15, none
+observe an environment made: 0xc00000f1 from the process's with 16, none
+observe an environment made: 0xc00000f1 from a source with 16, none
+observe an environment made: 0xc00000f1 from the process's with 17, none
+observe an environment made: 0xc00000f1 from a source with 17, none
+observe the empty name: 0, part at -1; ex 3221225523, type 0; counted 0xc0000033, length 77, prefix 0, invalid 0, type 0; NT 0xc0000033, length 0; device 0; Win32 0, error 123; attributes none, error 3
+observe the name 0020: 0, part at -1; ex 3221225523, type 0; counted 0xc0000033, length 77, prefix 0, invalid 0, type 0; NT 0xc0000033, length 0; device 0; Win32 0, error 123; attributes none, error 3
+observe the name 0020 0020 0020: 0, part at -1; ex 3221225523, type 0; counted 0xc0000033, length 77, prefix 0, invalid 0, type 0; NT 0xc0000033, length 0; device 0; Win32 0, error 123; attributes none, error 3
+observe the name 0009: 24, part at 11; ex 0, type 24; counted 0, length 24, prefix 11, invalid 0, type 5; NT 0, length 32; device 0; Win32 12, error 0; attributes none, error 123
+observe the name 0020 0078: 26, part at 11; ex 0, type 26; counted 0, length 26, prefix 11, invalid 0, type 5; NT 0, length 34; device 0; Win32 13, error 0; attributes none, error 2
+observe the name 0078 0020: 24, part at 11; ex 0, type 24; counted 0, length 24, prefix 11, invalid 0, type 5; NT 0, length 32; device 0; Win32 12, error 0; attributes none, error 2
+observe the name 002e 0020: 22, part at -1; ex 0, type 22; counted 0, length 22, prefix 0, invalid 0, type 5; NT 0, length 30; device 0; Win32 11, error 0; attributes some, error 0
+observe the name 002e: 20, part at 3; ex 0, type 20; counted 0, length 20, prefix 3, invalid 0, type 5; NT 0, length 28; device 0; Win32 10, error 0; attributes some, error 0
+observe the name 002e 002e: 6, part at -1; ex 0, type 6; counted 0, length 6, prefix 0, invalid 0, type 5; NT 0, length 14; device 0; Win32 3, error 0; attributes some, error 0
+observe the name 002e 002e 002e: 22, part at -1; ex 0, type 22; counted 0, length 22, prefix 0, invalid 0, type 5; NT 0, length 30; device 0; Win32 11, error 0; attributes some, error 0
+observe the name 0020 002e: 22, part at -1; ex 0, type 22; counted 0, length 22, prefix 0, invalid 0, type 5; NT 0, length 30; device 0; Win32 11, error 0; attributes some, error 0
+observe the name 0043 003a: 20, part at 3; ex 0, type 20; counted 0, length 20, prefix 3, invalid 0, type 3; NT 0, length 28; device 0; Win32 10, error 0; attributes some, error 0
+observe the name 0043 003a 0020: 22, part at -1; ex 0, type 22; counted 0, length 22, prefix 0, invalid 0, type 3; NT 0, length 30; device 0; Win32 11, error 0; attributes some, error 0
+observe the name 0043 003a 005c 0020: 6, part at -1; ex 0, type 6; counted 0, length 6, prefix 0, invalid 0, type 2; NT 0, length 14; device 0; Win32 3, error 0; attributes some, error 0
+observe the name 005c 0020: 6, part at -1; ex 0, type 6; counted 0, length 6, prefix 0, invalid 0, type 4; NT 0, length 14; device 0; Win32 3, error 0; attributes some, error 0
+observe the name 005c 005c: 4, part at -1; ex 0, type 4; counted 0, length 4, prefix 0, invalid 0, type 1; NT 0, length 16; device 0; Win32 2, error 0; attributes none, error 123
+observe the name 005c 005c 0020: 4, part at -1; ex 0, type 4; counted 0, length 4, prefix 0, invalid 0, type 1; NT 0, length 16; device 0; Win32 2, error 0; attributes none, error 123
+observe the name 006e 0075 006c: 14, part at -1; ex 0, type 14; counted 0, length 14, prefix 0, invalid 0, type 0; NT 0, length 14; device 0x6; Win32 7, error 0; attributes some, error 0
+observe the name 006e 0075 006c 003a: 14, part at -1; ex 0, type 14; counted 0, length 14, prefix 0, invalid 0, type 0; NT 0, length 14; device 0x6; Win32 7, error 0; attributes some, error 0
+observe the name 0043 003a 005c 0078 005c 006e 0075 006c: 14, part at -1; ex 0, type 14; counted 0xc0000033, length 77, prefix 0, invalid 1, type 0; NT 0xc0000033, length 0; device 0xa0006; Win32 7, error 0; attributes none, error 3
+observe the name 0043 003a 006e 0075 006c: 14, part at -1; ex 0, type 14; counted 0, length 14, prefix 0, invalid 0, type 0; NT 0, length 14; device 0x40006; Win32 7, error 0; attributes some, error 0
+observe the name 005c 005c 002e 005c 006e 0075 006c: 14, part at 4; ex 0, type 14; counted 0, length 14, prefix 4, invalid 0, type 6; NT 0, length 14; device 0; Win32 7, error 0; attributes none, error 87
+observe the name 0063 006f 006d 0031: 16, part at -1; ex 0, type 16; counted 0, length 16, prefix 0, invalid 0, type 0; NT 0, length 16; device 0x8; Win32 8, error 0; attributes some, error 0
+observe the name 0043 004f 004d 00b2: 16, part at -1; ex 0, type 16; counted 0, length 16, prefix 0, invalid 0, type 0; NT 0, length 16; device 0x8; Win32 8, error 0; attributes some, error 0
+observe the name 0043 004f 004d 00b2 002e 0074 0078 0074: 38, part at 11; ex 0, type 38; counted 0, length 38, prefix 11, invalid 0, type 5; NT 0, length 46; device 0; Win32 19, error 0; attributes none, error 2
+observe the name 0043 003a 005c 0043 004f 004d 00b2: 14, part at 3; ex 0, type 14; counted 0, length 14, prefix 3, invalid 0, type 2; NT 0, length 22; device 0; Win32 7, error 0; attributes none, error 2
+observe the name 0063 006f 006d 0031 003a 0078: 34, part at 11; ex 0, type 34; counted 0, length 34, prefix 11, invalid 0, type 5; NT 0, length 42; device 0; Win32 17, error 0; attributes none, error 2
+observe the name 0043 003a 005c 0061 003c 0062: 12, part at 3; ex 0, type 12; counted 0, length 12, prefix 3, invalid 0, type 2; NT 0, length 20; device 0; Win32 6, error 0; attributes none, error 123
+observe the name 0061 007c 0062: 28, part at 11; ex 0, type 28; counted 0, length 28, prefix 11, invalid 0, type 5; NT 0, length 36; device 0; Win32 14, error 0; attributes none, error 123
+observe the name 0043 003a 005c 0061 0009 0062: 12, part at 3; ex 0, type 12; counted 0, length 12, prefix 3, invalid 0, type 2; NT 0, length 20; device 0; Win32 6, error 0; attributes none, error 123
+observe the name 0063 006f 006e: 14, part at -1; ex 0, type 14; counted 0, length 14, prefix 0, invalid 0, type 0; NT 0, length 14; device 0x6; Win32 7, error 0; attributes some, error 0
+observe the name 0043 003a 005c 0063 006f 006e: 12, part at 3; ex 0, type 12; counted 0, length 12, prefix 3, invalid 0, type 2; NT 0, length 20; device 0; Win32 6, error 0; attributes none, error 2
+observe a relative name of 255: 0, length 532, prefix 211, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 534; uncounted 532
+observe a relative name of 256: 0, length 534, prefix 211, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 536; uncounted 534
+observe a relative name of 300: 0, length 622, prefix 211, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 624; uncounted 622
+observe a relative name of 32740: 0, length 65502, prefix 32711, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 65504; uncounted 65502
+observe a relative name of 32754: 0, length 65530, prefix 32711, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 65532; uncounted 65530
+observe a relative name of 32755: 0, length 65532, prefix 32711, invalid 0, type 5, needs 0; without a string 0xc0000023, needs 65534; uncounted 65532
+observe a relative name of 32756: 0xc0000033, length 77, prefix 0, invalid 0, type 5, needs 0; without a string 0xc0000033, needs 0; uncounted 0
+observe a relative name of 32757: 0xc0000033, length 77, prefix 0, invalid 0, type 5, needs 0; without a string 0xc0000033, needs 0; uncounted 0
+observe a relative name of 32758: 0xc0000033, length 77, prefix 0, invalid 0, type 5, needs 0; without a string 0xc0000033, needs 0; uncounted 0
+observe a relative name of 32766: 0xc0000033, length 77, prefix 0, invalid 0, type 5, needs 0; without a string 0xc0000033, needs 0; uncounted 0
+observe a search for "win.ini" in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win" in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for ".\win" in ";C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in ";C:\": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".." in ";C:\": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in ";C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in ";C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in ";C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in ";C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "sub\..\win.ini" in ";C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "C:\;": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".." in "C:\;": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "C:\;": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "C:\;": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "C:\;": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "C:\;": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in "C:\;": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win" in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for ".\win" in "C:\;;C:\m11": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "C:\;;C:\m11": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".." in "C:\;;C:\m11": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in "C:\;;C:\m11": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "C:\;;C:\m11": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "C:\;;C:\m11": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "C:\;;C:\m11": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "sub\..\win.ini" in "C:\;;C:\m11": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini" in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win" in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for ".\win" in ";": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in ";": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".." in ";": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in ";": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in ";": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in ";": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in ";": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "sub\..\win.ini" in ";": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in " ": 22 "C:\Windows\"; counted 0: 0 0 0 "C:\Windows\" 2: 0 0 0 "C:\Windows\" 4: 0 0 0 "C:\Windows\" 6: 0 0 0 "C:\Windows\"
+observe a search for ".." in " ": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".win" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in " ": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in " ": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in " ": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in " ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win" in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for ".\win" in ".": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in ".": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".." in ".": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in ".": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in ".": 0 ""; counted 0: 0xc0000023 0 64 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc0000023 0 64 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in ".": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in ".": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "sub\..\win.ini" in ".": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".." in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".win" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in ""C:\Windows"": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in ""C:\Windows"": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in ""C:\Windows"": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in ""C:\Windows"": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".." in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".win" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in " C:\Windows": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in " C:\Windows": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in " C:\Windows": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in " C:\Windows": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "C:\Windows ": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".." in "C:\Windows ": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "C:\Windows ": 0 ""; counted 0: 0xc0000023 0 62 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc0000023 0 62 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "C:\Windows ": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "C:\Windows ": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "C:\Windows ": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in "C:\Windows ": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win" in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for ".\win" in "C:/Windows/": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "C:/Windows/": 20 "C:\Windows"; counted 0: 0 3 0 "C:\Windows" 2: 0 3 0 "C:\Windows" 4: 0 3 0 "C:\Windows" 6: 0 3 0 "C:\Windows"
+observe a search for ".." in "C:/Windows/": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in "C:/Windows/": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "C:/Windows/": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "C:/Windows/": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "C:/Windows/": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "sub\..\win.ini" in "C:/Windows/": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "C:\": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".." in "C:\": 6 "C:\"; counted 0: 0 0 0 "C:\" 2: 0 0 0 "C:\" 4: 0 0 0 "C:\" 6: 0 0 0 "C:\"
+observe a search for ".win" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "C:\": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "C:\": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in "C:\": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win.ini" in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "win" in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".\win" in "": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "./win.ini" in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "." in "": 20 "C:\Windows"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".." in "": 6 "C:\"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for ".win" in "": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "..\Windows\win" in "": 0 ""; counted 0: 0xc000000f 0 0 "" 2: 0 11 0 "C:\Windows\win.ini" 4: 0xc000000f 0 0 "" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win.ini" in "": 36 "C:\Windows\win.ini"; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "C:win" in "": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "\Windows\win" in "": 0 ""; counted 0: 0 11 0 "C:\Windows\win.ini" 2: 0 11 0 "C:\Windows\win.ini" 4: 0 11 0 "C:\Windows\win.ini" 6: 0 11 0 "C:\Windows\win.ini"
+observe a search for "win.ini " in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a search for "sub\..\win.ini" in "": 36 "C:\Windows\win.ini"; counted 0: 0xc000000f 0 0 "" 2: 0xc000000f 0 0 "" 4: 0xc000000f 0 0 "" 6: 0xc000000f 0 0 ""
+observe a found file without a string: 0xc0000023, used none, prefix 0, needs 36
+observe a found file for a new string: 0, used the new one, prefix 11, needs 0, length 36 of 40
+observe a found file for a new string without `used`: 0xc000000d
+observe a search without a path: 0xc000000d
+observe a search without a name: 0xc000000d
+observe a found file for 8 bytes: 0x26, first 0, part none
+observe a file that is not there: 0, first 0, part as it was
+done failures=1

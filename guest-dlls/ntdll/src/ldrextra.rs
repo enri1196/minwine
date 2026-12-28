@@ -9,12 +9,12 @@ use nt_types::{NtStatus, Ptr, SPtr, narrow, wide, wide_s};
 
 use crate::image::{self, RtlImageDirectoryEntryToData, RtlImageNtHeader, RtlImageRvaToVa, entries};
 use crate::mem::Guest;
-use crate::path::{Scratch, copy_in, scratch};
 use crate::ptr::{self, GuestPtr, addr_of, call2, fast_fail, write_ptr, write_u16, write_u32};
 use crate::resource::map_whole;
 use crate::shared_list::SharedList;
-use crate::strings::{RtlEqualUnicodeString, units};
+use crate::strings::RtlEqualUnicodeString;
 use crate::stubs;
+use crate::text::{self, Text};
 
 const CURRENT_PROCESS: SPtr = SPtr::MAX;
 
@@ -137,13 +137,12 @@ pub extern "system" fn LdrQueryModuleServiceTags(module: Ptr, _tags: Ptr, count:
 pub extern "system" fn LdrGetKnownDllSectionHandle(name: Ptr, wow64: u8, section: Ptr) -> u32 {
     /// `SECTION_QUERY`, `_MAP_WRITE`, `_MAP_READ`, `_MAP_EXECUTE`.
     const ACCESS: u32 = 0xF;
-    let name = wide(name);
     let dir = if wow64 != 0 { r"\KnownDlls32\" } else { r"\KnownDlls\" };
-    let n = ptr::wcslen(name);
-    let Some(mut path) = scratch(dir.len() + n) else { return NtStatus::NO_MEMORY.to_raw() };
-    for (o, u) in path.iter_mut().zip(dir.bytes().map(u16::from).chain(units(name, n))) {
-        *o = u;
-    }
+    let name = ptr::wide_str(GuestPtr::new(wide(name)));
+    let path = match text::collected(dir.encode_utf16().chain(name.iter())) {
+        Ok(path) => path,
+        Err(s) => return s.to_raw(),
+    };
     let mut path = UnicodeString::counted(BuffPtr::of(&path), path.len());
     let mut attributes = ObjectAttributes::new(addr_of(&mut path), OBJ_CASE_INSENSITIVE);
     stubs::NtOpenSection(section, ACCESS, narrow(addr_of(&mut attributes)))
@@ -377,7 +376,7 @@ pub extern "system" fn LdrVerifyImageMatchesChecksumEx(file: SPtr, info: Ptr) ->
 struct DataFile {
     handle: u64,
     /// NUL-terminated.
-    path: Scratch,
+    path: Text,
     size: u64,
 }
 
@@ -390,12 +389,11 @@ static DATA_FILES: SharedList<DataFile> = SharedList::new();
 /// gives them back. Five arguments on Windows (run r1, D1400).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrAddLoadAsDataTable(module: Ptr, path: Ptr, size: Ptr, _file: SPtr, _context: Ptr) -> u32 {
-    let path = wide(path);
-    let Some(mut copy) = copy_in(path, if path == 0 { 0 } else { ptr::wcslen(path) }) else {
-        return NtStatus::NO_MEMORY.to_raw();
+    let path = match text::copied(text::terminated(GuestPtr::new(wide(path)))).and_then(|p| text::joined([&p, &[0]])) {
+        Ok(path) => path,
+        Err(s) => return s.to_raw(),
     };
-    copy.push(0);
-    match DATA_FILES.add(DataFile { handle: wide(module), path: copy, size: wide(size) }) {
+    match DATA_FILES.add(DataFile { handle: wide(module), path, size: wide(size) }) {
         Some(_) => NtStatus::SUCCESS.to_raw(),
         None => NtStatus::NO_MEMORY.to_raw(),
     }

@@ -1,0 +1,7 @@
+# M11, D1426, 32-bit: a heap with a full address space gives what was freed in another size
+# (tests/guest-progs/m11_wow64_ntdll_full_heap.c). Self-checking, no golden.
+exe = m11_wow64_ntdll_full_heap.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

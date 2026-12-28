@@ -10,28 +10,44 @@
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::Ptr;
 use nt_types::abi::{Plain, RtlUserProcessParameters, UnicodeString};
-use rtl::procparams::{self, Inputs, NORMALIZED, Text};
+use rtl::procparams::{self, Inputs, NORMALIZED, Text as Part};
 
-use crate::env::block_units;
-use crate::heap::HeapBlock;
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, write_ptr};
+use crate::heap::{self, HeapBlock};
+use crate::process::hold_peb;
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{self, Text, copied, counted, gathered};
+use crate::{env, path};
 
-/// A caller's `UNICODE_STRING`: its `Length` bytes (an odd last byte left
-/// out) and `MaximumLength`.
-fn text<'a>(s: UnicodeString) -> Text<'a> {
-    Text { bytes: ptr::bytes(s.buffer.addr(), (s.length & !1) as usize), maximum_length: s.maximum_length }
+type ParamsPtr = GuestPtr<RtlUserProcessParameters>;
+
+/// `units` where they are: [`build`] reads each once.
+fn in_place<'a>(units: GuestSlice<u16>) -> &'a [u8] {
+    ptr::bytes(units.ptr().addr(), units.byte_len()) // raw-address: `ptr::bytes` has numbers
 }
 
-/// The string at `p`, or `default` for NULL.
-fn or<'a>(p: GuestPtr<UnicodeString>, default: Text<'a>) -> Text<'a> {
-    if p.is_null() { default } else { text(p.read()) }
+/// A string of the program's: its `Length` bytes (an odd last byte left out) and
+/// its `MaximumLength`.
+fn part<'a>(s: UnicodeString) -> Part<'a> {
+    Part { bytes: in_place(counted(s)), maximum_length: s.maximum_length }
 }
 
-/// The empty string the NULL title, desktop and shell arguments stand for.
-const EMPTY: Text<'static> = Text { bytes: &[], maximum_length: 0 };
+/// The string at `at`; the empty one for a NULL title, desktop or shell.
+fn part_at<'a>(at: GuestPtr<UnicodeString>) -> Part<'a> {
+    if at.is_null() { Part::default() } else { part(at.read()) }
+}
+
+/// The process's own `DllPath`, copied, and its `MaximumLength`.
+fn own_dll_path() -> Result<(Text, u16), NtStatus> {
+    let mut maximum_length = 0;
+    let text = gathered(|room| {
+        let _peb = hold_peb();
+        let s = field!(ptr::process_parameters(), RtlUserProcessParameters.dll_path).read();
+        maximum_length = s.maximum_length;
+        text::fit(counted(s), room)
+    })?;
+    Ok((text, maximum_length))
+}
 
 /// `NTSTATUS RtlCreateProcessParametersEx(PRTL_USER_PROCESS_PARAMETERS *pProcessParameters,
 /// PUNICODE_STRING ImagePathName, PUNICODE_STRING DllPath, PUNICODE_STRING CurrentDirectory,
@@ -45,60 +61,86 @@ const EMPTY: Text<'static> = Text { bytes: &[], maximum_length: 0 };
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateProcessParametersEx(
-    out: Ptr,
-    image_path_name: Ptr,
-    dll_path: Ptr,
-    current_directory: Ptr,
-    command_line: Ptr,
-    environment: Ptr,
-    window_title: Ptr,
-    desktop_info: Ptr,
-    shell_info: Ptr,
-    runtime_data: Ptr,
+    out: GuestPtr<ParamsPtr>,
+    image_path_name: GuestPtr<UnicodeString>,
+    dll_path: GuestPtr<UnicodeString>,
+    current_directory: GuestPtr<UnicodeString>,
+    command_line: GuestPtr<UnicodeString>,
+    environment: GuestPtr<u16>,
+    window_title: GuestPtr<UnicodeString>,
+    desktop_info: GuestPtr<UnicodeString>,
+    shell_info: GuestPtr<UnicodeString>,
+    runtime_data: GuestPtr<UnicodeString>,
     flags: u32,
-) -> u32 {
-    let out = nt_types::wide(out);
-    let image_path_name = GuestPtr::new(nt_types::wide(image_path_name));
-    let dll_path = GuestPtr::new(nt_types::wide(dll_path));
-    let current_directory = GuestPtr::new(nt_types::wide(current_directory));
-    let command_line = GuestPtr::new(nt_types::wide(command_line));
-    let environment = nt_types::wide(environment);
-    let window_title = GuestPtr::new(nt_types::wide(window_title));
-    let desktop_info = GuestPtr::new(nt_types::wide(desktop_info));
-    let shell_info = GuestPtr::new(nt_types::wide(shell_info));
-    let runtime_data = GuestPtr::new(nt_types::wide(runtime_data));
-    let image = text(image_path_name.read());
-    RtlAcquirePebLock();
+) -> NtStatus {
+    let image = part(image_path_name.read());
     let own = ptr::process_parameters();
-    let own_dir = field!(own, RtlUserProcessParameters.current_directory).read();
-    let env = if environment != 0 {
-        environment
-    } else {
-        nt_types::wide(field!(own, RtlUserProcessParameters.environment).read())
-    };
     let inputs = Inputs {
-        current_directory: or(current_directory, text(own_dir.dos_path)).bytes,
-        dll_path: or(dll_path, text(field!(own, RtlUserProcessParameters.dll_path).read())),
+        dll_path: part_at(dll_path),
         image_path_name: image,
-        command_line: or(command_line, image),
-        window_title: or(window_title, EMPTY),
-        desktop_info: or(desktop_info, EMPTY),
-        shell_info: or(shell_info, EMPTY),
-        runtime_data: (!runtime_data.is_null()).then(|| text(runtime_data.read())),
-        environment: if env == 0 { &[] } else { ptr::bytes(env, 2 * block_units(env)) },
-        current_directory_handle: nt_types::wide_s(own_dir.handle),
+        command_line: if command_line.is_null() { image } else { part_at(command_line) },
+        window_title: part_at(window_title),
+        desktop_info: part_at(desktop_info),
+        shell_info: part_at(shell_info),
+        runtime_data: (!runtime_data.is_null()).then(|| part_at(runtime_data)),
+        environment: if environment.is_null() { &[] } else { in_place(env::whole(environment)) },
         console_handle: nt_types::wide_s(field!(own, RtlUserProcessParameters.console_handle).read()),
         console_flags: field!(own, RtlUserProcessParameters.console_flags).read(),
+        ..Inputs::default()
     };
-    let made = build(&inputs, flags & NORMALIZED != 0);
-    RtlReleasePebLock();
+    let directory = (!current_directory.is_null()).then(|| counted(current_directory.read()));
+    let normalized = flags & NORMALIZED != 0;
+    let made = Copies::new(directory, dll_path.is_null(), environment.is_null())
+        .and_then(|copies| copies.build(&inputs, |inputs| build(inputs, normalized)));
     match made {
         Ok((block, _)) => {
-            // The caller's, for `RtlDestroyProcessParameters`.
-            write_ptr(out, block.into_raw());
-            NtStatus::SUCCESS.to_raw()
+            // For `RtlDestroyProcessParameters`.
+            heap::give(out, block);
+            NtStatus::SUCCESS
         }
-        Err(s) => s.to_raw(),
+        Err(s) => s,
+    }
+}
+
+/// What a block has that is not copied straight from the program's strings.
+struct Copies {
+    /// The program's directory, which is looked at twice, or the process's.
+    directory: Text,
+    directory_handle: u64,
+    /// The process's, for a NULL argument.
+    dll_path: Option<(Text, u16)>,
+    environment: Option<Text>,
+}
+
+impl Copies {
+    fn new(directory: Option<GuestSlice<u16>>, dll_path: bool, environment: bool) -> Result<Copies, NtStatus> {
+        // The program's memory first: a fault leaves nothing then.
+        let given = directory.map(copied).transpose()?;
+        let (own, handle) = path::directory()?;
+        Ok(Copies {
+            directory: given.unwrap_or(own),
+            directory_handle: handle.wide(),
+            dll_path: dll_path.then(own_dll_path).transpose()?,
+            environment: environment.then(env::of_process).transpose()?,
+        })
+    }
+
+    /// What `build` makes of `inputs` with these in their places.
+    fn build<R>(self, inputs: &Inputs, build: impl FnOnce(&Inputs) -> R) -> R {
+        let build = |copies: &mut Copies| {
+            let dll_path = copies.dll_path.as_ref();
+            build(&Inputs {
+                current_directory: text::bytes(&copies.directory),
+                current_directory_handle: copies.directory_handle,
+                dll_path: dll_path.map_or(inputs.dll_path, |(text, maximum_length)| Part {
+                    bytes: text::bytes(text),
+                    maximum_length: *maximum_length,
+                }),
+                environment: copies.environment.as_deref().map_or(inputs.environment, text::bytes),
+                ..*inputs
+            })
+        };
+        ptr::keeping(self, build).1
     }
 }
 
@@ -106,10 +148,19 @@ pub extern "system" fn RtlCreateProcessParametersEx(
 fn build(inputs: &Inputs, normalized: bool) -> Result<(HeapBlock, RtlUserProcessParameters), NtStatus> {
     let layout = procparams::layout(inputs).ok_or(NtStatus::NAME_TOO_LONG)?;
     let block = HeapBlock::new_zeroed(layout.total as u64).ok_or(NtStatus::NO_MEMORY)?;
-    let base = block.addr();
-    let put = |at: usize, b: &[u8]| ptr::write_bytes(GuestPtr::new(base + at as u64), b);
-    let params = procparams::write(inputs, base, normalized, put).ok_or(NtStatus::NAME_TOO_LONG)?;
-    Ok((block, params))
+    let write = |block: &mut HeapBlock| {
+        let at = block.start::<u8>();
+        let params = procparams::write(inputs, block.addr(), normalized, |to, bytes| {
+            ptr::write_bytes(at.add(to), bytes);
+        });
+        if !inputs.environment.is_empty() {
+            // Its two NULs, whatever became of the source meanwhile.
+            at.add(layout.total - 4).cast::<u32>().write(0);
+        }
+        params
+    };
+    let (block, params) = ptr::keeping(block, write);
+    Ok((block, params.ok_or(NtStatus::NAME_TOO_LONG)?))
 }
 
 /// `NTSTATUS RtlCreateProcessParametersWithTemplate(PRTL_USER_PROCESS_PARAMETERS
@@ -117,39 +168,49 @@ fn build(inputs: &Inputs, normalized: bool) -> Result<(HeapBlock, RtlUserProcess
 /// block with the template's strings, environment, handles and settings,
 /// normalized or not as `Flags` says, whichever the template is.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateProcessParametersWithTemplate(out: Ptr, template: Ptr, flags: u32) -> u32 {
-    let template = nt_types::wide(template);
-    let mut t = GuestPtr::<RtlUserProcessParameters>::new(template).read();
+pub extern "system" fn RtlCreateProcessParametersWithTemplate(
+    out: GuestPtr<ParamsPtr>,
+    template: ParamsPtr,
+    flags: u32,
+) -> NtStatus {
+    let mut t = template.read_once();
     if t.flags & NORMALIZED == 0 {
-        procparams::normalize(&mut t, template);
+        procparams::normalize(&mut t, template.addr()); // raw-address: `rtl` has numbers
     }
-    let environment = nt_types::wide(t.environment);
-    let inputs = Inputs {
-        current_directory: text(t.current_directory.dos_path).bytes,
-        dll_path: text(t.dll_path),
-        image_path_name: text(t.image_path_name),
-        command_line: text(t.command_line),
-        window_title: text(t.window_title),
-        desktop_info: text(t.desktop_info),
-        shell_info: text(t.shell_info),
-        runtime_data: (t.runtime_data.length != 0).then(|| text(t.runtime_data)),
-        environment: if environment == 0 { &[] } else { ptr::bytes(environment, 2 * block_units(environment)) },
-        current_directory_handle: nt_types::wide_s(t.current_directory.handle),
-        console_handle: nt_types::wide_s(t.console_handle),
-        console_flags: t.console_flags,
-    };
-    match build(&inputs, flags & NORMALIZED != 0) {
-        Ok((block, made)) => {
-            store(GuestPtr::new(block.addr()), &procparams::with_settings(made, &t));
-            write_ptr(nt_types::wide(out), block.into_raw());
-            NtStatus::SUCCESS.to_raw()
+    let environment = GuestPtr::<u16>::new(nt_types::wide(t.environment)); // raw-address: the structure has numbers
+    let made = copied(counted(t.current_directory.dos_path)).and_then(|directory| {
+        let make = |directory: &mut Text| {
+            let inputs = Inputs {
+                current_directory: text::bytes(directory),
+                dll_path: part(t.dll_path),
+                image_path_name: part(t.image_path_name),
+                command_line: part(t.command_line),
+                window_title: part(t.window_title),
+                desktop_info: part(t.desktop_info),
+                shell_info: part(t.shell_info),
+                runtime_data: (t.runtime_data.length != 0).then(|| part(t.runtime_data)),
+                environment: if environment.is_null() { &[] } else { in_place(env::whole(environment)) },
+                current_directory_handle: nt_types::wide_s(t.current_directory.handle),
+                console_handle: nt_types::wide_s(t.console_handle),
+                console_flags: t.console_flags,
+            };
+            build(&inputs, flags & NORMALIZED != 0)
+        };
+        ptr::keeping(directory, make).1
+    });
+    match made {
+        Ok((block, params)) => {
+            store(block.start(), &procparams::with_settings(params, &t));
+            // For `RtlDestroyProcessParameters`.
+            heap::give(out, block);
+            NtStatus::SUCCESS
         }
-        Err(s) => s.to_raw(),
+        Err(s) => s,
     }
 }
 
 /// Write the structure `params` at `at`.
-fn store(at: GuestPtr<RtlUserProcessParameters>, params: &RtlUserProcessParameters) {
+fn store(at: ParamsPtr, params: &RtlUserProcessParameters) {
     let mut head = [0u8; RtlUserProcessParameters::SIZE];
     params.write_to(&mut head);
     ptr::write_bytes(at.cast(), &head);
@@ -163,17 +224,17 @@ fn store(at: GuestPtr<RtlUserProcessParameters>, params: &RtlUserProcessParamete
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlCreateProcessParameters(
-    out: Ptr,
-    image_path_name: Ptr,
-    dll_path: Ptr,
-    current_directory: Ptr,
-    command_line: Ptr,
-    environment: Ptr,
-    window_title: Ptr,
-    desktop_info: Ptr,
-    shell_info: Ptr,
-    runtime_data: Ptr,
-) -> u32 {
+    out: GuestPtr<ParamsPtr>,
+    image_path_name: GuestPtr<UnicodeString>,
+    dll_path: GuestPtr<UnicodeString>,
+    current_directory: GuestPtr<UnicodeString>,
+    command_line: GuestPtr<UnicodeString>,
+    environment: GuestPtr<u16>,
+    window_title: GuestPtr<UnicodeString>,
+    desktop_info: GuestPtr<UnicodeString>,
+    shell_info: GuestPtr<UnicodeString>,
+    runtime_data: GuestPtr<UnicodeString>,
+) -> NtStatus {
     RtlCreateProcessParametersEx(
         out,
         image_path_name,
@@ -192,37 +253,32 @@ pub extern "system" fn RtlCreateProcessParameters(
 /// `NTSTATUS RtlDestroyProcessParameters(PRTL_USER_PROCESS_PARAMETERS ProcessParameters)`:
 /// frees a block of `RtlCreateProcessParametersEx`'s to the process heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyProcessParameters(params: Ptr) -> u32 {
-    let params = nt_types::wide(params);
-    drop(HeapBlock::from_raw(params));
-    NtStatus::SUCCESS.to_raw()
+pub extern "system" fn RtlDestroyProcessParameters(params: ParamsPtr) -> NtStatus {
+    drop(HeapBlock::from_raw(params.addr())); // raw-address: `HeapBlock` has numbers
+    NtStatus::SUCCESS
 }
 
-/// Read the block at `p`, change it with `f` and store it back; the
+/// Read the block at `at`, change it with `f` and store it back; the
 /// block, or NULL for NULL.
-fn convert(p: u64, f: fn(&mut RtlUserProcessParameters, u64)) -> u64 {
-    if p == 0 {
-        return 0;
+fn convert(at: ParamsPtr, f: fn(&mut RtlUserProcessParameters, u64)) -> ParamsPtr {
+    if !at.is_null() {
+        let mut params = at.read_once();
+        f(&mut params, at.addr()); // raw-address: `rtl` has numbers
+        store(at, &params);
     }
-    let at = GuestPtr::<RtlUserProcessParameters>::new(p);
-    let mut params = at.read();
-    f(&mut params, p);
-    store(at, &params);
-    p
+    at
 }
 
 /// `PRTL_USER_PROCESS_PARAMETERS RtlNormalizeProcessParams(PRTL_USER_PROCESS_PARAMETERS
 /// ProcessParameters)`: string offsets become addresses.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlNormalizeProcessParams(params: Ptr) -> u64 {
-    let params = nt_types::wide(params);
+pub extern "system" fn RtlNormalizeProcessParams(params: ParamsPtr) -> ParamsPtr {
     convert(params, procparams::normalize)
 }
 
 /// `PRTL_USER_PROCESS_PARAMETERS RtlDeNormalizeProcessParams(PRTL_USER_PROCESS_PARAMETERS
 /// ProcessParameters)`: string addresses become offsets.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeNormalizeProcessParams(params: Ptr) -> u64 {
-    let params = nt_types::wide(params);
+pub extern "system" fn RtlDeNormalizeProcessParams(params: ParamsPtr) -> ParamsPtr {
     convert(params, procparams::denormalize)
 }

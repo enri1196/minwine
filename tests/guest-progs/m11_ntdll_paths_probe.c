@@ -82,23 +82,6 @@ static void relative_names(void) {
 
 // ------------------------------------------------------- what a bad pointer leaves
 
-static int blocks(void) {
-    PROCESS_HEAP_ENTRY e = {0};
-    int n = 0;
-    HeapLock(GetProcessHeap());
-    while (HeapWalk(GetProcessHeap(), &e)) n += (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0;
-    HeapUnlock(GetProcessHeap());
-    return n;
-}
-
-/// The regions of private memory: an environment has one of its own.
-static int regions(void) {
-    MEMORY_BASIC_INFORMATION m;
-    int n = 0;
-    for (BYTE *at = NULL; VirtualQuery(at, &m, sizeof m); at = (BYTE *)m.BaseAddress + m.RegionSize) n += m.State != MEM_FREE && m.Type == MEM_PRIVATE;
-    return n;
-}
-
 #define LEAVES(what, call)                                                                              \
     do {                                                                                                \
         for (int i_ = 0; i_ < 8; i_++) GUARD(call);                                                     \
