@@ -236,7 +236,6 @@ type WorkerCallback = extern "system" fn(context: GuestPtr<c_void>);
 
 /// The simple callback of a work item: `Function(Context)`.
 extern "system" fn work_item(_: GuestPtr<CallbackInstance>, item: GuestPtr<c_void>) {
-    // raw-address: guest-common's owner takes a number
     let Some(block) = HeapBlock::from_raw(item.addr()) else { return };
     let WorkItem { function, context, .. } = block.start::<WorkItem>().read();
     drop(block);

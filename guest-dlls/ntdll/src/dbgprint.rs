@@ -64,7 +64,6 @@ fn print(prefix: Chars, component: u32, level: u32, format: Chars, args: Argumen
         }
         more => n + more as usize,
     };
-    // raw-address: what an exception's parameters are
     crate::debug::tell(PRINT_EXCEPTION, &[n as u64 + 1, text.addr()]);
     NtStatus::SUCCESS
 }
