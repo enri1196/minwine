@@ -9,7 +9,7 @@
 The first of seven parts of user32 has types (`docs/plans/typed-guest-dlls.md`): the windows, their classes, texts,
 styles and properties, the messages, the hooks, the WinEvents and the painting. What a window procedure, a hook, a
 callback or another thread of the program changes while a call runs is what the rest of the call works with. The rules
-follow native runs D35 to D38 (`docs/m11-evidence/typed/`). This amends D344, D366, D378, D442, D1139, D1201,
+follow native runs D35 to D38 (`docs/m11-evidence/typed/`), and run D39 passes the test in both widths. This amends D344, D366, D378, D442, D1139, D1201,
 D1316, D1410 and D1419.
 
 ## How it is built
@@ -58,7 +58,9 @@ D1316, D1410 and D1419.
 
 - A bad pointer of the program raises an exception, as before. Windows answers 0 for some: `SetWindowText`,
   `GetClassName`, `GetProp`.
-- `DefWindowProc` for a window that is gone sets the error 1400. Windows leaves it.
+- `DefWindowProc` for a window that went while its procedure ran sets the error 1400. Windows leaves what the program
+  had set. So `CreateWindowEx`, whose window goes in WM_SIZE, and `EnableWindow`, whose window goes in WM_ENABLE, end
+  with 1400 when the procedure hands the message on.
 - 32-bit Windows goes through the list of properties as it was at the start of `EnumProps`. Ours looks for the next one
   in both widths.
 - A child can be made with WS_EX_LAYERED. Windows wants a manifest for Windows 8 or later for it.

@@ -2,9 +2,10 @@
 //
 // M11, D1506: D3DReflect over shaders that Microsoft's compiler made. The other
 // tests assemble their containers with the layouts minwine infers; these are what games
-// have. `compile` (Windows only) compiles the sources below and prints each container and
-// all that its reflection says; without arguments the program reflects the containers of
-// m11_d3dreflect_shaders.h, which are that output (native run D40), and compares.
+// have. The program reflects the containers of m11_d3dreflect_shaders.h and compares what
+// the reflection says with what Windows' says; `all` prints each line that differs. Where
+// there is a compiler, on Windows, it then compiles the sources below and prints each
+// container and all that its reflection says: the header is that output.
 #define COBJMACROS
 #define D3D_COMPILER_VERSION 47
 #include <windows.h>
@@ -19,6 +20,8 @@ typedef HRESULT(WINAPI *Compile)(const void *, SIZE_T, const char *, const void 
 typedef HRESULT(WINAPI *Strip)(const void *, SIZE_T, UINT, ID3DBlob **);
 static const GUID iid_reflection = {0x8d536ca1, 0x0cca, 0x4956, {0xa8, 0x37, 0x78, 0x69, 0x63, 0x75, 0x55, 0x84}};
 static Reflect reflect;
+
+#include "m11_d3dreflect_shaders.h"
 
 static char text[1 << 18];
 static size_t used;
@@ -40,6 +43,10 @@ static void say_type(ID3D11ShaderReflectionType *t, const char *member, int dept
     ID3D11ShaderReflectionType *base = t->lpVtbl->GetBaseClass(t), *sub = t->lpVtbl->GetSubType(t);
     if (base && SUCCEEDED(base->lpVtbl->GetDesc(base, &of))) say("%*sbase %s\n", depth * 2, "", name_of(of.Name));
     if (sub && SUCCEEDED(sub->lpVtbl->GetDesc(sub, &of))) say("%*ssub %s\n", depth * 2, "", name_of(of.Name));
+    for (UINT i = 0; i < t->lpVtbl->GetNumInterfaces(t) + 1; i++) {
+        ID3D11ShaderReflectionType *one = t->lpVtbl->GetInterfaceByIndex(t, i);
+        if (one && SUCCEEDED(one->lpVtbl->GetDesc(one, &of))) say("%*sinterface %u %s\n", depth * 2, "", i, name_of(of.Name));
+    }
     if (depth < 6)
         for (UINT i = 0; i < d.Members; i++)
             say_type(t->lpVtbl->GetMemberTypeByIndex(t, i), name_of(t->lpVtbl->GetMemberTypeName(t, i)), depth + 1);
@@ -56,14 +63,41 @@ static void say_buffer(ID3D11ShaderReflectionConstantBuffer *b) {
             say(" variable fails\n");
             continue;
         }
-        say(" variable %s: at %u size %u flags %x texture %x %x sampler %x %x slot %x default", name_of(w.Name),
+        say(" variable %s: at %u size %u flags %x texture %x %x sampler %x %x slots %x %x %x default", name_of(w.Name),
             w.StartOffset, w.Size, w.uFlags, w.StartTexture, w.TextureSize, w.StartSampler, w.SamplerSize,
-            v->lpVtbl->GetInterfaceSlot(v, 0));
+            v->lpVtbl->GetInterfaceSlot(v, 0), v->lpVtbl->GetInterfaceSlot(v, 1), v->lpVtbl->GetInterfaceSlot(v, 2));
         if (!w.DefaultValue) say(" none");
         for (UINT k = 0; w.DefaultValue && k < w.Size; k++) say("%s%02x", k % 4 ? "" : " ", ((BYTE *)w.DefaultValue)[k]);
         say("\n");
         say_type(v->lpVtbl->GetType(v), "it", 1);
     }
+}
+/// How the types of the variables are to each other, for a shader with classes.
+static void say_relations(ID3D11ShaderReflection *r, UINT buffers) {
+    ID3D11ShaderReflectionType *types[12];
+    UINT n = 0;
+    for (UINT i = 0; i < buffers; i++) {
+        D3D11_SHADER_BUFFER_DESC d = {0};
+        ID3D11ShaderReflectionConstantBuffer *b = r->lpVtbl->GetConstantBufferByIndex(r, i);
+        b->lpVtbl->GetDesc(b, &d);
+        for (UINT k = 0; k < d.Variables && n < 10; k++) {
+            ID3D11ShaderReflectionVariable *v = b->lpVtbl->GetVariableByIndex(b, k);
+            types[n++] = v->lpVtbl->GetType(v);
+        }
+    }
+    if (n) types[n] = types[n - 1]->lpVtbl->GetMemberTypeByIndex(types[n - 1], 0), n++;
+    // The type of nothing.
+    types[n] = types[0]->lpVtbl->GetMemberTypeByIndex(types[0], 999), n++;
+    for (UINT i = 0; i < n; i++)
+        for (UINT k = 0; k < n; k++) {
+            ID3D11ShaderReflectionType *a = types[i], *b = types[k];
+            say("%s%x/%x/%x", k ? " " : "types", (unsigned)a->lpVtbl->IsEqual(a, b), (unsigned)a->lpVtbl->IsOfType(a, b),
+                (unsigned)a->lpVtbl->ImplementsInterface(a, b));
+            if (k + 1 == n) say("\n");
+        }
+    ID3D11ShaderReflectionType *a = types[0];
+    say("types and NULL: %x %x %x\n", (unsigned)a->lpVtbl->IsEqual(a, NULL), (unsigned)a->lpVtbl->IsOfType(a, NULL),
+        (unsigned)a->lpVtbl->ImplementsInterface(a, NULL));
 }
 typedef HRESULT(STDMETHODCALLTYPE *Parameter)(ID3D11ShaderReflection *, UINT, D3D11_SIGNATURE_PARAMETER_DESC *);
 static void say_parameters(ID3D11ShaderReflection *r, const char *which, Parameter get, UINT n) {
@@ -119,6 +153,7 @@ static void describe(const void *code, SIZE_T size) {
     say_parameters(r, "out", r->lpVtbl->GetOutputParameterDesc, d.OutputParameters);
     say_parameters(r, "patch", r->lpVtbl->GetPatchConstantParameterDesc, d.PatchConstantParameters);
     for (UINT i = 0; i < d.ConstantBuffers; i++) say_buffer(r->lpVtbl->GetConstantBufferByIndex(r, i));
+    if (r->lpVtbl->GetNumInterfaceSlots(r)) say_relations(r, d.ConstantBuffers);
     r->lpVtbl->Release(r);
 }
 
@@ -149,14 +184,15 @@ static const struct {
     {"ps_5_0 classes", "ps_5_0",
      "interface Base { float4 color(float2 t); }; class One : Base { float4 k; float4 color(float2 t) { return k * t.xyxy; } };\n"
      "class Two : One { float m; Texture2D tex; float4 color(float2 t) { return m + k; } };\n"
-     "cbuffer C { One one; Two two; }; Base what; Base more[2];\n"
-     "float4 main(float2 t : T) : SV_Target { return what.color(t) + more[1].color(t); }"},
+     "interface Other { float4 more(); }; class Three : Two, Other { float4 last; float4 more() { return last; } };\n"
+     "cbuffer C { One one; Two two; Three three; One another; float4 k4; }; Base what; Base more[2]; Other other;\n"
+     "float4 main(float2 t : T) : SV_Target { return what.color(t) + more[1].color(t) + other.more() + another.k + k4 + three.last; }"},
     {"cs_5_0", "cs_5_0",
      "struct S { float a; int b[3]; }; RWStructuredBuffer<S> rw; AppendStructuredBuffer<uint> app; ConsumeStructuredBuffer<uint> con;\n"
      "RWByteAddressBuffer raw : register(u5); groupshared uint shared_one[4]; RWStructuredBuffer<uint> counted;\n"
      "[numthreads(8, 4, 2)] void main(uint3 id : SV_DispatchThreadID, uint g : SV_GroupIndex) { uint was;\n"
      "  InterlockedAdd(shared_one[g & 3], 1); GroupMemoryBarrierWithGroupSync(); raw.InterlockedOr(4, id.x, was);\n"
-     "  rw[id.x].b[1] = was; app.Append(con.Consume()); counted[counted.IncrementCounter()] = 1; double d = id.x; rw[0].a = (float)(d * 2); }"},
+     "  rw[id.x].b[1] = was; app.Append(con.Consume()); counted[counted.IncrementCounter()] = 1; double d = id.x; rw[id.x].a = (float)(d * 2); }"},
     {"gs_5_0", "gs_5_0",
      "struct V { float4 p : SV_Position; uint l : SV_RenderTargetArrayIndex; };\n"
      "struct W { float2 u : EXTRA; }; [maxvertexcount(6)] [instance(3)]\n"
@@ -181,6 +217,24 @@ static const struct {
      "TextureCubeArray a; SamplerState s; float4 main(float4 t : T, uint n : SV_SampleIndex) : SV_Target { return a.Sample(s, t) * n; }"},
     {"vs_4_0_level_9_1", "vs_4_0_level_9_1",
      "float4x4 world; float4 main(float4 p : POSITION) : SV_Position { return mul(p, world); }"},
+    {"ps_5_0 outputs", "ps_5_0",
+     "float4 main(float4 p : SV_Position, uint c : SV_Coverage, out float d : SV_DepthGreaterEqual, out uint o : SV_Coverage,\n"
+     "  out float4 two : SV_Target3) : sv_target0 { d = p.z; o = c; two = 2; return p; }"},
+    {"ps_4_0 depth", "ps_4_0", "float main(float4 p : SV_Position) : SV_Depth { return p.z * 2; }"},
+    {"ps_5_0 less", "ps_5_0",
+     "RWBuffer<float> b : register(u1); [earlydepthstencil] void main(float4 p : SV_Position, out float d : SV_DepthLessEqual) {\n"
+     "  b[1] = p.x; d = p.z; }"},
+    {"vs_5_0 uav", "vs_5_0",
+     "RWTexture1D<float4> u : register(u9); float4 main(double2 d : D, out uint l : SV_ViewportArrayIndex) : SV_Position {\n"
+     "  u[3] = 1; l = 1; return float4((float2)(d / 3), 0, 1); }"},
+    {"cs_5_0 load", "cs_5_0",
+     "RWTexture2D<unorm float4> u; cbuffer Named { float3x4 m[2]; row_major float2x3 n; half h = 2; int2 i = {4, 5}; };\n"
+     "[numthreads(1, 1, 1)] void main(uint3 i : SV_GroupID) { uint s; u[i.xy] = u[i.yx + 1] * m[1][2] + n[1].xyzz + h; u.GetDimensions(s, s); }"},
+    {"vs_4_0_level_9_3", "vs_4_0_level_9_3", "float4 main(float4 p : POSITION) : SV_Position { return p; }"},
+    {"ps_4_0_level_9_1", "ps_4_0_level_9_1",
+     "Texture2D a; SamplerState s; float4 k; float4 main(float2 t : T) : SV_Target { return a.Sample(s, t) + k; }"},
+    {"ps_4_0_level_9_3", "ps_4_0_level_9_3",
+     "Texture2D a; SamplerState s; float4 main(float2 t : T) : SV_Target { return a.Sample(s, t); }"},
     {"vs_5_0 nothing", "vs_5_0", "float4 main(uint i : SV_VertexID) : SV_Position { return i; }"},
     {"vs_5_1", "vs_5_1",
      "struct K { float4 a; float3 b; }; cbuffer Five : register(b3, space2) { float4x4 world; K k; float4 end = 7; };\n"
@@ -201,13 +255,15 @@ static void one_shader(const char *name, const char *how, const BYTE *code, SIZE
     printf("== says\n%s", text);
     fflush(stdout);
 }
+/// D3DCOMPILE_ENABLE_UNBOUNDED_DESCRIPTOR_TABLES
+enum { UNBOUNDED = 1 << 20 };
 static int compile_all(HMODULE m) {
     Compile compile = (Compile)(void *)GetProcAddress(m, "D3DCompile");
     Strip strip = (Strip)(void *)GetProcAddress(m, "D3DStripShader");
-    if (!compile || !strip) return printf("no compiler\n"), 1;
+    if (!compile || !strip) return 0; // minwine's has none.
     for (size_t i = 0; i < sizeof sources / sizeof *sources; i++) {
         ID3DBlob *code = NULL, *errors = NULL, *bare = NULL;
-        const HRESULT hr = compile(sources[i].source, strlen(sources[i].source), NULL, NULL, NULL, "main", sources[i].target, 0,
+        const HRESULT hr = compile(sources[i].source, strlen(sources[i].source), NULL, NULL, NULL, "main", sources[i].target, UNBOUNDED,
                                    0, &code, &errors);
         if (FAILED(hr)) {
             printf("== fails %s %08lx\n%s\n", sources[i].name, (unsigned long)hr,
@@ -230,10 +286,32 @@ static int compile_all(HMODULE m) {
     return 0;
 }
 
+/// The lines of `got` that are not those of `want`: the first, or `all`.
+static void differs(const char *got, const char *want, int all) {
+    while (*got || *want) {
+        const size_t g = strcspn(got, "\n"), w = strcspn(want, "\n");
+        if (g != w || memcmp(got, want, g)) {
+            printf("  got    %.*s\n  wanted %.*s\n", (int)g, got, (int)w, want);
+            if (!all) return;
+        }
+        got += g + (got[g] != 0), want += w + (want[w] != 0);
+    }
+}
+
 int main(int argc, char **argv) {
-    (void)argc, (void)argv;
+    const int all = argc > 1 && !strcmp(argv[1], "all");
+    int failures = 0;
     HMODULE m = LoadLibraryA("d3dcompiler_47.dll");
     reflect = m ? (Reflect)(void *)GetProcAddress(m, "D3DReflect") : NULL;
     if (!reflect) return printf("FAIL no D3DReflect\n"), 1;
-    return compile_all(m);
+    for (size_t i = 0; i < sizeof shaders / sizeof *shaders; i++) {
+        describe(shaders[i].code, shaders[i].size);
+        const int ok = !strcmp(text, shaders[i].says);
+        printf("%s: %s\n", shaders[i].name, ok ? "ok" : "FAIL");
+        failures += !ok;
+        if (!ok) differs(text, shaders[i].says, all);
+    }
+    printf("d3dreflect shaders: %s\n", failures ? "fail" : "pass");
+    compile_all(m);
+    return failures != 0;
 }

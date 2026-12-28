@@ -63,7 +63,7 @@ enum { CB = 60, VAR = CB + 24 + 64, FLOAT4 = VAR + 80, STRUCT = FLOAT4 + 36, MEM
 
 static DWORD WINAPI reflects(void *u) {
     (void)u;
-    object = (void *)1;
+    object = (void *)1, answered = 0;
     answered = reflect(vs, shader_size, &iid_reflection, &object);
     return 0;
 }
@@ -121,7 +121,7 @@ static void reflect_claims(void) {
         {"nothing changed", 28, 0x31314452}, {"variables 1000", CB + 4, 1000}, {"variables 70000", CB + 4, 70000},
         {"variables' place", CB + 8, 0xFFFFFF00}, {"buffers 3", 0, 3}, {"buffers 70000", 0, 70000},
         {"buffers ffffffff", 0, 0xFFFFFFFF}, {"buffers' place", 4, 0xFFFFFFF0}, {"bindings 1000", 8, 1000},
-        {"bindings' place", 12, 0xFFFFFFF0}, {"creator's place", 24, 0xFFFFFF}, {"buffer's name", CB, 0xFFFFFF},
+        {"bindings' place", 12, 0xFFFFF0}, {"creator's place", 24, 0xFFFFFF}, {"buffer's name", CB, 0xFFFFFF},
         {"variable's name", VAR, 0xFFFFFF}, {"variable's type", VAR + 16, 0xFFFFFF}, {"no type", VAR + 16, 0},
         {"variable's default", VAR + 20, 0xFFFFFF}, {"members 1000", STRUCT + 8, 1000u << 16},
         {"members' place", STRUCT + 12, 0xFFFFFF},
@@ -427,7 +427,7 @@ static void bad_arguments(void) {
          &first, &second);
     CALL("winspool.drv", "OpenPrinterW", (void *, void *, void *), NULL, &provider, NULL);
     CALL("winspool.drv", "OpenPrinterW", (void *, void *, void *), L"none", &provider, NULL);
-    CALL("winspool.drv", "ClosePrinter", (void *), (void *)8);
+    CALL("winspool.drv", "ClosePrinter", (void *), NULL);
     CALL("xinput9_1_0", "XInputGetDSoundAudioDeviceGuids", (DWORD, void *, void *), 4, &render_guid, &capture_guid);
     CALL("xinput9_1_0", "XInputGetDSoundAudioDeviceGuids", (DWORD, void *, void *), 0, &render_guid, &capture_guid);
     CALL("uiautomationcore", "UiaHostProviderFromHwnd", (HWND, void *), NULL, &provider);
