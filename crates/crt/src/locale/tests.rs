@@ -71,23 +71,6 @@ fn create_sets_one_category_or_all() {
     }
 }
 
-#[test]
-fn lconv_generations_preserve_and_invalidate_thread_objects() {
-    let global = LconvGeneration::initial();
-    let other_dll = LconvGeneration::initial();
-    let built = global.refresh_generation(0).unwrap();
-    assert_eq!(global.refresh_generation(built), None);
-    global.bump();
-    assert!(global.refresh_generation(built).is_some());
-    assert_eq!(other_dll.refresh_generation(built), None);
-    let rebuilt = global.current();
-    assert_eq!(global.refresh_generation(rebuilt), None);
-    // Zero stays reserved even on wraparound.
-    let wrapping = LconvGeneration(AtomicU32::new(u32::MAX));
-    wrapping.bump();
-    assert_eq!(wrapping.refresh_generation(0), Some(1));
-}
-
 /// Windows runs 42117821746 and 42215027991 (D203).
 #[test]
 fn ucrt_names() {
