@@ -2839,7 +2839,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   objects; a thread can register, marshal, unmarshal or disconnect while others do; an apartment that ends
   answers the calls it still gets; the free-threaded marshaler's data holds the references Windows' does; a
   class object can be revoked only by its own apartment, and a thread's error object goes with its apartment.
+  `PropVariantCopy` and `PropVariantClear` answer as Windows' for each type (D1487).
   Cases `m11_typed_combase`, `m11_typed_object` and their 32-bit twins.
+- COM's storages, property sets, monikers, data cache, clipboard and embedded objects (ole32; D1482 to D1486), in both
+  widths: two threads can use one stream, set, table or cache; a program's own site, sink, stream or drop target may
+  call back and may wait for another thread; after a crash in the program's memory or code, which it catches, the
+  object goes on. Cases `m11_typed_ole32` and `m11_wow64_typed_ole32`.
 - Windows Sockets (ws2_32, wsock32; D1441), in both widths, answer as native runs B4 to B17 show: overlapped
   calls of a socket are served in the order they were made and end with their socket, their thread or the last
   `WSACleanup`; a new socket never loses data to a closed one's calls; ws2_32 can be unloaded with calls

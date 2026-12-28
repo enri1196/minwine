@@ -1,4 +1,5 @@
 # M11, D1481: m11_typed_combase in a 32-bit process.
+# The PROPVARIANT parts are native run D9 (52177297165; D1487).
 # Self-checking: it must exit 0 (D49).
 exe = m11_wow64_typed_combase.exe
 args = ours

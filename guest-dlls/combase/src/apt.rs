@@ -625,8 +625,8 @@ enum Started {
 }
 
 /// One for the classes that want an STA, and one that is the main STA of a
-/// process without one. The lock is held while the thread is created, so that
-/// there is one of each.
+/// process without one. Whoever puts one here starts its thread, with the lock
+/// let go of: that waits for the loader's, whose holder may want this one.
 static HOSTS: [RwLock<Option<Shared<Host>>>; 2] = [const { RwLock::new(None) }; 2];
 
 impl Host {
@@ -650,9 +650,13 @@ impl Host {
         }
     }
 
-    fn start() -> Option<Shared<Host>> {
-        let host = create(Host { started: Event::lasting()?, apt: SpinLock::new(Started::NotYet) }).ok()?;
-        call::start(host_main, host.clone().into_com()).then_some(host)
+    fn new() -> Option<Shared<Host>> {
+        create(Host { started: Event::lasting()?, apt: SpinLock::new(Started::NotYet) }).ok()
+    }
+
+    fn has_started(&self, how: Started) {
+        self.apt.with(|a| *a = how);
+        self.started.set();
     }
 }
 
@@ -663,8 +667,7 @@ extern "system" fn host_main(host: GuestPtr<IUnknown>) -> u32 {
     if let Some(a) = apt {
         enter(state, a);
     }
-    host.apt.with(|h| *h = apt.map_or(Started::Failed, Started::In));
-    host.started.set();
+    host.has_started(apt.map_or(Started::Failed, Started::In));
     // Serve calls for the life of the process.
     while apt.is_some() {
         call::serve(u32::MAX);
@@ -673,18 +676,30 @@ extern "system" fn host_main(host: GuestPtr<IUnknown>) -> u32 {
 }
 
 fn host(slot: &RwLock<Option<Shared<Host>>>) -> Option<Apt> {
-    let host = {
+    let there = {
+        let slot = slot.read();
+        slot.clone().filter(|host| host.is_good())
+    };
+    if let Some(host) = there {
+        return host.apt();
+    }
+    let new = Host::new()?;
+    let old = {
         let mut slot = slot.write();
-        match &*slot {
-            Some(host) if host.is_good() => host.clone(),
-            _ => {
-                let host = Host::start()?;
-                *slot = Some(host.clone());
-                host
-            }
+        // Another thread may have put one here since.
+        match slot.clone().filter(|host| host.is_good()) {
+            Some(theirs) => Err(theirs),
+            None => Ok(slot.replace(new.clone())),
         }
     };
-    host.apt()
+    match old {
+        Err(theirs) => return theirs.apt(),
+        Ok(old) => drop(old),
+    }
+    if !call::start(host_main, new.clone().into_com()) {
+        new.has_started(Started::Failed);
+    }
+    new.apt()
 }
 
 /// The host STA, started on first use.

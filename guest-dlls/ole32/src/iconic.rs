@@ -6,56 +6,65 @@
 //! of the screen's pixels.
 
 use com::hr;
-use guest_common::object::read_guid;
-use nt_types::abi::{Bitmap, IconInfo, MetafilePict};
-use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
+use guest_common::com::Guid;
+use nt_types::abi::{IconInfo, LogFontW, Size};
 use ole_core::picture;
 
-use crate::base::{HEAP, Vector, copied, last_error, push, text, to_bytes, with_nul};
-use crate::classes;
+use crate::base::{HEAP, Vector, Wide, copied, push, text, to_bytes, touch_text};
+use crate::handle::{HBitmap, HBrush, HDc, HFont, HGdiObj, HIcon, HMetafile, HModule, HPicture, Owned};
 use crate::imports as k;
-use crate::medium::{GMEM_MOVEABLE, Screen, free_gdi, made, need, new_global};
-use crate::ptr::{self, GuestPtr, addr_of};
-use crate::{parse, reg};
+use crate::medium::{GMEM_MOVEABLE, Screen, bitmap_info, picture_of};
+use crate::ptr::{GuestPtr, start_of, start_of_mut};
+use crate::{classes, gdi, metafile, parse, reg};
 
 /// A label's longest text: no more of it is shown (inferred).
 const MAX_LABEL: usize = 260;
 /// The pixels between the icon and the label (inferred).
 const GAP: u32 = 2;
 
-/// A gdi32 object, deleted on drop.
-struct Object(u64);
-
-impl Drop for Object {
-    fn drop(&mut self) {
-        free_gdi(b"DeleteObject\0", self.0);
-    }
+/// The size of the system's icons.
+fn system_size() -> [i32; 2] {
+    const SM_CXICON: i32 = 11;
+    const SM_CYICON: i32 = 12;
+    [SM_CXICON, SM_CYICON].map(k::GetSystemMetrics)
 }
 
 /// The size of an icon's image; of what is no icon that of the system's.
-fn size_of_icon(h: u64) -> Result<[u32; 2], u32> {
+fn size_of_icon(h: HIcon) -> Result<[u32; 2], u32> {
     let mut info = IconInfo::default();
-    if k::GetIconInfo(h, addr_of(&mut info)) == 0 {
-        const SM_CXICON: i32 = 11;
-        const SM_CYICON: i32 = 12;
-        return Ok([SM_CXICON, SM_CYICON].map(|m| k::GetSystemMetrics(m).unsigned_abs()));
+    if k::GetIconInfo(h, GuestPtr::of(&mut info)) == 0 {
+        return Ok(system_size().map(i32::unsigned_abs));
     }
-    let bitmaps = [info.mask, info.color].map(|h| (wide_s(h) != 0).then(|| Object(wide_s(h))));
-    let [mask, colour] = &bitmaps;
-    let which = colour.as_ref().or(mask.as_ref()).ok_or(hr::E_INVALIDARG)?;
-    let mut b = Bitmap::default();
-    if ptr::call3(need(b"GetObjectW\0")?, which.0, size_of::<Bitmap>() as u64, addr_of(&mut b)) as u32 == 0 {
-        return Err(hr::E_INVALIDARG);
-    }
+    let [mask, colour] = [info.mask, info.color].map(|h| Owned::new(HGdiObj::from(HBitmap::new(h))));
+    let shown = colour.as_ref().or(mask.as_ref()).ok_or(hr::E_INVALIDARG)?;
+    let b = bitmap_info(shown.get().into()).map_err(|e| if e == hr::DV_E_STGMEDIUM { hr::E_INVALIDARG } else { e })?;
     // A mask by itself is two images high.
     let [width, height] = [b.width, b.height].map(i32::unsigned_abs);
     Ok([width, if colour.is_some() { height } else { height / 2 }])
 }
 
+/// The font that a DC has for now; it gets back the one it had on drop.
+struct Selected {
+    dc: HDc,
+    old: HGdiObj,
+}
+
+impl Selected {
+    fn font(dc: HDc, font: &Owned<HFont>) -> Result<Selected, u32> {
+        Ok(Selected { dc, old: gdi::SelectObject(dc, font.get().into())? })
+    }
+}
+
+impl Drop for Selected {
+    fn drop(&mut self) {
+        let _ = gdi::SelectObject(self.dc, self.old);
+    }
+}
+
 /// The label's lines and their font, measured on the screen.
 struct Label<'a> {
     lines: Vector<&'a [u16]>,
-    font: Object,
+    font: Owned<HFont>,
     /// The widest line, and the height of each: the font's without a line.
     width: u32,
     height: u32,
@@ -65,106 +74,107 @@ impl<'a> Label<'a> {
     fn of(text: &'a [u16], screen: &Screen) -> Result<Label<'a>, u32> {
         const SPI_GETICONTITLELOGFONT: u32 = 0x1F;
         const SM_CXICONSPACING: i32 = 38;
-        // A LOGFONTW.
-        let mut log = [0u32; 23];
-        let n = size_of_val(&log) as u32;
-        k::SystemParametersInfoW(SPI_GETICONTITLELOGFONT, n, addr_of(&mut log), 0);
-        let font = Object(made(ptr::call1(need(b"CreateFontIndirectW\0")?, addr_of(&mut log)))?);
-        let (select, size) = (need(b"SelectObject\0")?, need(b"GetTextExtentPoint32W\0")?);
-        let old = ptr::call2(select, screen.0, font.0);
+        let mut log = LogFontW::default();
+        k::SystemParametersInfoW(
+            SPI_GETICONTITLELOGFONT,
+            size_of::<LogFontW>() as u32,
+            GuestPtr::of(&mut log).cast(),
+            0,
+        );
+        let font = Owned::made(gdi::CreateFontIndirectW(GuestPtr::of(&mut log))?)?;
+        let _selected = Selected::font(screen.dc(), &font)?;
         let measured = |s: &[u16]| {
-            let mut wh = [0u32; 2];
-            ptr::call4(size, screen.0, s.as_ptr() as u64, s.len() as u64, addr_of(&mut wh));
-            wh
+            let mut size = Size::default();
+            // What cannot be measured has no size.
+            let _ = gdi::GetTextExtentPoint32W(screen.dc(), start_of(s), s.len() as i32, GuestPtr::of(&mut size));
+            [size.cx, size.cy].map(i32::cast_unsigned)
         };
         let most = k::GetSystemMetrics(SM_CXICONSPACING).max(1).unsigned_abs();
-        let mut l = Label { lines: Vector::new_in(HEAP), font, width: 0, height: measured(&[0x20])[1] };
-        let broken = picture::lines(text, most, |s| measured(s)[0]).try_for_each(|line| {
+        let [mut width, mut height] = [0, measured(&[0x20])[1]];
+        let mut lines = Vector::new_in(HEAP);
+        picture::lines(text, most, |s| measured(s)[0]).try_for_each(|line| {
             let [w, h] = measured(line);
-            (l.width, l.height) = (l.width.max(w), l.height.max(h));
-            push(&mut l.lines, line)
-        });
-        ptr::call2(select, screen.0, old);
-        broken.map(|()| l)
+            (width, height) = (width.max(w), height.max(h));
+            push(&mut lines, line)
+        })?;
+        Ok(Label { lines, font, width, height })
     }
 
-    fn draw(&self, dc: u64, middle: u32, top: u32) -> Result<(), u32> {
-        const TA_CENTER: u64 = 6;
-        const TRANSPARENT: u64 = 1;
-        let out = need(b"TextOutW\0")?;
-        ptr::call2(need(b"SelectObject\0")?, dc, self.font.0);
-        ptr::call2(need(b"SetTextAlign\0")?, dc, TA_CENTER);
-        ptr::call2(need(b"SetBkMode\0")?, dc, TRANSPARENT);
-        for (i, line) in self.lines.iter().enumerate() {
-            let y = u64::from(top) + i as u64 * u64::from(self.height);
-            if ptr::call5(out, dc, middle.into(), y, line.as_ptr() as u64, line.len() as u64) as u32 == 0 {
+    fn draw(&self, r: &Recorder, middle: u32, top: u32) -> Result<(), u32> {
+        const TA_CENTER: u32 = 6;
+        const TRANSPARENT: i32 = 1;
+        gdi::SelectObject(r.dc, self.font.get().into())?;
+        gdi::SetTextAlign(r.dc, TA_CENTER)?;
+        gdi::SetBkMode(r.dc, TRANSPARENT)?;
+        let mut y = top;
+        for line in &self.lines {
+            if gdi::TextOutW(r.dc, middle.cast_signed(), y.cast_signed(), start_of(line), line.len() as i32)? == 0 {
                 return Err(hr::E_FAIL);
             }
+            y += self.height;
         }
         Ok(())
     }
 }
 
 /// The DC of a Windows metafile being made; not finished, it goes on drop.
-struct Recorder(u64);
+struct Recorder {
+    dc: HDc,
+}
 
 impl Recorder {
     fn new() -> Result<Recorder, u32> {
-        made(ptr::call1(need(b"CreateMetaFileW\0")?, 0)).map(Recorder)
+        let dc = gdi::CreateMetaFileW(GuestPtr::null())?;
+        if dc.is_null() { Err(hr::E_OUTOFMEMORY) } else { Ok(Recorder { dc }) }
     }
 
-    /// The metafile, or 0.
-    fn close(&mut self) -> u64 {
-        let dc = core::mem::take(&mut self.0);
-        if dc == 0 { 0 } else { need(b"CloseMetaFile\0").map_or(0, |f| ptr::call1(f, dc)) }
+    fn close(self) -> Result<Owned<HMetafile>, u32> {
+        let dc = self.dc;
+        core::mem::forget(self);
+        Owned::made(gdi::CloseMetaFile(dc)?)
     }
 
     /// A comment record: the text with its NUL.
     fn comment(&self, text: &[u8]) -> Result<(), u32> {
-        const MFCOMMENT: u64 = 15;
+        const MFCOMMENT: i32 = 15;
         let mut text = copied(text)?;
         push(&mut text, 0)?;
-        let n = text.len() as u64;
-        ptr::call5(need(b"Escape\0")?, self.0, MFCOMMENT, n, text.as_ptr() as u64, 0);
+        gdi::Escape(self.dc, MFCOMMENT, text.len() as i32, start_of(&text), GuestPtr::null())?;
         Ok(())
     }
 }
 
 impl Drop for Recorder {
     fn drop(&mut self) {
-        let mf = self.close();
-        if mf != 0 {
-            free_gdi(b"DeleteMetaFile\0", mf);
-        }
+        drop(gdi::CloseMetaFile(self.dc).map(Owned::new));
     }
 }
 
 /// Where an icon is from: the file, and the icon's index in it.
 type Source<'a> = (&'a [u16], u32);
 
-/// The global block with the `METAFILEPICT` of the icon `h` and its label.
-fn picture_of(h: u64, label: &[u16], source: Option<Source<'_>>) -> Result<u64, u32> {
-    const LOGPIXELSX: u64 = 88;
+/// The picture of the icon `h` and its label.
+fn icon_picture(h: HIcon, label: &[u16], source: Option<Source<'_>>) -> Result<Owned<HPicture>, u32> {
+    const LOGPIXELSX: i32 = 88;
+    const LOGPIXELSY: i32 = 90;
     const CP_ACP: u32 = 0;
+    const DI_NORMAL: u32 = 3;
     let [icon_width, icon_height] = size_of_icon(h)?;
     let screen = Screen::get()?;
-    let label = &label[..label.len().min(MAX_LABEL)];
-    let label = Label::of(label, &screen)?;
+    let label = Label::of(&label[..label.len().min(MAX_LABEL)], &screen)?;
     // An icon without a label is as high as one with a line of it (native run
     // r2).
     let below = GAP + label.height * label.lines.len().max(1) as u32;
-    let width = label.width.max(icon_width);
-    let size = [width, icon_height + below];
-    let mut r = Recorder::new()?;
-    ptr::call4(need(b"SetWindowOrgEx\0")?, r.0, 0, 0, 0);
-    ptr::call4(need(b"SetWindowExtEx\0")?, r.0, size[0].into(), size[1].into(), 0);
-    const DI_NORMAL: u32 = 3;
+    let (width, height) = (label.width.max(icon_width), icon_height + below);
+    let r = Recorder::new()?;
+    gdi::SetWindowOrgEx(r.dc, 0, 0, GuestPtr::null())?;
+    gdi::SetWindowExtEx(r.dc, width.cast_signed(), height.cast_signed(), GuestPtr::null())?;
     let x = ((width - icon_width) / 2).cast_signed();
     // What is no icon draws nothing, and has a picture all the same (native
     // run r2).
-    k::DrawIconEx(r.0, x, 0, h, 0, 0, 0, 0, DI_NORMAL);
+    k::DrawIconEx(r.dc, x, 0, h, 0, 0, 0, HBrush::NULL, DI_NORMAL);
     r.comment(b"IconOnly")?;
-    label.draw(r.0, width / 2, icon_height + GAP)?;
+    label.draw(&r, width / 2, icon_height + GAP)?;
     // Learn: only with a file and an index that is not 0.
     if let Some((file, index)) = source.filter(|s| s.1 != 0) {
         r.comment(&to_bytes(CP_ACP, file)?)?;
@@ -177,119 +187,115 @@ fn picture_of(h: u64, label: &[u16], source: Option<Source<'_>>) -> Result<u64, 
         }
         r.comment(&digits[at..])?;
     }
-    let dpi = [0, 1].map(|i| need(b"GetDeviceCaps\0").map(|f| ptr::call2(f, screen.0, LOGPIXELSX + 2 * i) as u32));
-    let himetric = |i: usize| Ok::<_, u32>((size[i] * 2540 / dpi[i]?.max(1)).cast_signed());
-    let (width, height) = (himetric(0)?, himetric(1)?);
-    let mf = made(r.close())?;
-    const MM_ANISOTROPIC: i32 = 8;
-    let pict = MetafilePict { mapping: MM_ANISOTROPIC, width, height, metafile: narrow(mf), ..Default::default() };
-    new_global(GMEM_MOVEABLE, size_of::<MetafilePict>() as u64, |p| GuestPtr::new(p).write(pict))
-        .inspect_err(|_| free_gdi(b"DeleteMetaFile\0", mf))
+    let himetric = |pixels: u32, inch: i32| {
+        gdi::GetDeviceCaps(screen.dc(), inch).map(|dpi| pixels * 2540 / dpi.cast_unsigned().max(1))
+    };
+    let size = [himetric(width, LOGPIXELSX)?, himetric(height, LOGPIXELSY)?];
+    picture_of(GMEM_MOVEABLE, metafile::stretching(size), Some(r.close()?))
 }
 
 /// NULL for an error, which is the thread's last one then.
-fn answer(r: Result<u64, u32>) -> u64 {
-    r.unwrap_or_else(|e| {
-        const NOT_ENOUGH_MEMORY: u32 = 8;
-        const INVALID_PARAMETER: u32 = 87;
-        if e == hr::E_OUTOFMEMORY && last_error() == 0 {
-            k::SetLastError(NOT_ENOUGH_MEMORY);
-        } else if e == hr::E_INVALIDARG {
-            k::SetLastError(INVALID_PARAMETER);
-        }
-        0
-    })
+fn answer(r: Result<Owned<HPicture>, u32>) -> HPicture {
+    let e = match r {
+        Ok(h) => return h.into_handle(),
+        Err(e) => e,
+    };
+    const NOT_ENOUGH_MEMORY: u32 = 8;
+    const INVALID_PARAMETER: u32 = 87;
+    if e == hr::E_OUTOFMEMORY && k::GetLastError() == 0 {
+        k::SetLastError(NOT_ENOUGH_MEMORY);
+    } else if e == hr::E_INVALIDARG {
+        k::SetLastError(INVALID_PARAMETER);
+    }
+    HPicture::NULL
+}
+
+/// The text at `p`, of which NULL is none.
+fn optional(p: GuestPtr<u16>) -> Result<Option<Vector<u16>>, u32> {
+    if p.is_null() { Ok(None) } else { text(p).map(Some) }
 }
 
 /// `HGLOBAL OleMetafilePictFromIconAndLabel(HICON hIcon, LPOLESTR lpszLabel,
 /// LPOLESTR lpszSourceFile, UINT iIconIndex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OleMetafilePictFromIconAndLabel(icon: SPtr, label: Ptr, file: Ptr, index: u32) -> u64 {
+pub extern "system" fn OleMetafilePictFromIconAndLabel(
+    icon: HIcon,
+    label: GuestPtr<u16>,
+    file: GuestPtr<u16>,
+    index: u32,
+) -> HPicture {
     let run = || {
-        if wide_s(icon) == 0 {
+        if icon.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let optional = |p: Ptr| if wide(p) == 0 { Ok(None) } else { text(wide(p)).map(Some) };
+        touch_text(file);
         let (label, file) = (optional(label)?, optional(file)?);
-        picture_of(wide_s(icon), label.as_deref().unwrap_or(&[]), file.as_deref().map(|f| (f, index)))
+        icon_picture(icon, label.as_deref().unwrap_or(&[]), file.as_deref().map(|f| (f, index)))
     };
     answer(run())
 }
 
-/// An icon and where it is from. The system's own is from nowhere, and is not
-/// to be destroyed.
-struct Found {
-    h: u64,
-    from: Option<(Vector<u16>, i32)>,
-}
-
-impl Drop for Found {
-    fn drop(&mut self) {
-        if self.from.is_some() {
-            k::DestroyIcon(self.h);
-        }
-    }
+/// An icon to draw.
+enum Found {
+    /// The system's one for a program, which nobody destroys.
+    System(HIcon),
+    /// One of a file's: it, its file and its index there.
+    File(Owned<HIcon>, Vector<u16>, i32),
 }
 
 /// The icon the registry has for the class at `path`, or the system's one for
 /// a program (inferred).
 fn icon_at(path: Option<&[u16]>) -> Result<Found, u32> {
-    const IDI_APPLICATION: u64 = 32512;
-    const SM_CXICON: i32 = 11;
-    const SM_CYICON: i32 = 12;
+    /// `IDI_APPLICATION`: a number in a name's place.
+    const IDI_APPLICATION: GuestPtr<u16> = GuestPtr::new(32512);
     let place = path.and_then(reg::Key::classes).and_then(|k| k.text(&[]));
     if let Some(place) = place {
         let place = expanded(&place)?;
         let (file, index) = picture::icon_place(&place);
-        let (name, mut h) = (with_nul(file)?, 0 as Ptr);
-        let [cx, cy] = [SM_CXICON, SM_CYICON].map(k::GetSystemMetrics);
-        k::PrivateExtractIconsW(name.as_ptr() as u64, index, cx, cy, addr_of(&mut h), 0, 1, 0);
-        if wide(h) != 0 {
-            return Ok(Found { h: wide(h), from: Some((copied(file)?, index)) });
+        let (name, mut h) = (Wide::of(file)?, HIcon::NULL);
+        let [cx, cy] = system_size();
+        k::PrivateExtractIconsW(name.ptr(), index, cx, cy, GuestPtr::of(&mut h), GuestPtr::null(), 1, 0);
+        if let Some(h) = Owned::new(h) {
+            return Ok(Found::File(h, copied(file)?, index));
         }
     }
-    match k::LoadIconW(0, IDI_APPLICATION) {
-        0 => Err(hr::E_FAIL),
-        h => Ok(Found { h, from: None }),
-    }
+    let h = k::LoadIconW(HModule::NULL, IDI_APPLICATION);
+    if h.is_null() { Err(hr::E_FAIL) } else { Ok(Found::System(h)) }
 }
 
 /// `s` with its `%variables%` as the environment has them.
 fn expanded(s: &[u16]) -> Result<Vector<u16>, u32> {
-    let s = with_nul(s)?;
+    let s = Wide::of(s)?;
     let mut out = [0u16; 1024];
-    let n = k::ExpandEnvironmentStringsW(s.as_ptr() as u64, addr_of(&mut out), out.len() as u32) as usize;
-    if (1..=out.len()).contains(&n) { copied(&out[..n - 1]) } else { copied(&s[..s.len() - 1]) }
+    let n = k::ExpandEnvironmentStringsW(s.ptr(), start_of_mut(&mut out), out.len() as u32) as usize;
+    if (1..=out.len()).contains(&n) { copied(&out[..n - 1]) } else { copied(s.units()) }
 }
 
-fn picture_at(path: Option<&[u16]>, label: &[u16]) -> Result<u64, u32> {
-    let icon = icon_at(path)?;
-    let from = icon.from.as_ref().map(|(file, index)| (&file[..], index.cast_unsigned()));
-    picture_of(icon.h, label, from)
+fn picture_at(path: Option<&[u16]>, label: &[u16]) -> Result<Owned<HPicture>, u32> {
+    match icon_at(path)? {
+        Found::System(h) => icon_picture(h, label, None),
+        Found::File(h, file, index) => icon_picture(h.get(), label, Some((&file, index.cast_unsigned()))),
+    }
 }
 
 /// `HGLOBAL OleGetIconOfClass(REFCLSID rclsid, LPOLESTR lpszLabel, BOOL
 /// fUseTypeAsLabel)`: a class without an icon, or that is not registered, has
 /// the system's one for a program (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn OleGetIconOfClass(clsid: Ptr, label: Ptr, use_type: u32) -> u64 {
+pub extern "system" fn OleGetIconOfClass(clsid: GuestPtr<Guid>, label: GuestPtr<u16>, use_type: u32) -> HPicture {
     let run = || {
-        if wide(clsid) == 0 {
+        if clsid.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let clsid = read_guid(wide(clsid));
-        let label = match wide(label) {
-            _ if use_type != 0 => type_of(&clsid)?,
-            0 => Vector::new_in(HEAP),
-            p => text(p)?,
-        };
+        let clsid = clsid.read();
+        let label = if use_type != 0 { type_of(&clsid)? } else { optional(label)?.unwrap_or(Vector::new_in(HEAP)) };
         picture_at(Some(&reg::class_path(&clsid, "DefaultIcon")?), &label)
     };
     answer(run())
 }
 
 /// The class's user type; "Document" for one that has none.
-fn type_of(clsid: &[u8; 16]) -> Result<Vector<u16>, u32> {
+fn type_of(clsid: &Guid) -> Result<Vector<u16>, u32> {
     const FULL: u32 = 1;
     match classes::user_type(clsid, FULL) {
         Err(e) if e != hr::E_OUTOFMEMORY => reg::ascii("Document"),
@@ -301,12 +307,12 @@ fn type_of(clsid: &[u8; 16]) -> Result<Vector<u16>, u32> {
 /// the file's name, or its class's user type, as the label. A file without a
 /// class has the icon its extension has.
 #[unsafe(no_mangle)]
-pub extern "system" fn OleGetIconOfFile(path: Ptr, use_file: u32) -> u64 {
+pub extern "system" fn OleGetIconOfFile(path: GuestPtr<u16>, use_file: u32) -> HPicture {
     let run = || {
-        if wide(path) == 0 {
+        if path.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        let path = text(wide(path))?;
+        let path = text(path)?;
         let name = path.rsplit(|c| matches!(c, 0x5C | 0x2F | 0x3A)).next().unwrap_or(&[]);
         let clsid = parse::class_of_file(&path);
         let label = match &clsid {

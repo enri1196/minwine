@@ -2,9 +2,10 @@
 
 use com::guid::of;
 use com::hr;
+use guest_common::com::{IConnectionPoint, IEnumConnectionPoints, IEnumConnections};
 use guest_common::interface;
 use guest_common::object::{self, Class, Com, Item, OK, Shared, create, write_guid};
-use guest_common::ptr::{GuestPtr, write_ptr, write_u32};
+use guest_common::ptr::{GuestPtr, write_u32};
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 use nt_types::abi::{ConnectData, IConnectionPointVtbl};
@@ -14,8 +15,6 @@ use crate::imports::ProcessHeap;
 
 pub const IID_ICONNECTIONPOINTCONTAINER: [u8; 16] = in_ocidl(0xB196_B284);
 const IID_ICONNECTIONPOINT: [u8; 16] = in_ocidl(0xB196_B286);
-const IID_IENUMCONNECTIONPOINTS: [u8; 16] = in_ocidl(0xB196_B285);
-const IID_IENUMCONNECTIONS: [u8; 16] = in_ocidl(0xB196_B287);
 
 const fn in_ocidl(d1: u32) -> [u8; 16] {
     of(d1, 0xBAB4, 0x101A, [0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07])
@@ -182,34 +181,27 @@ interface! {
     }
 }
 
-#[derive(Clone)]
 struct OnePoint(Com);
 impl Item for OnePoint {
-    const IID: [u8; 16] = IID_IENUMCONNECTIONPOINTS;
-    const SIZE: usize = size_of::<Ptr>();
+    type Enumerates = IEnumConnectionPoints;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
-        self.0.clone().give(at);
-        Ok(())
+    fn give(&self) -> Result<GuestPtr<IConnectionPoint>, u32> {
+        Ok(GuestPtr::new(self.0.clone().into_raw()))
     }
-    fn undo(at: u64) {
-        drop(Com::from_raw(guest_common::ptr::read_ptr(at)));
-        write_ptr(at, 0);
+    fn undo(point: GuestPtr<IConnectionPoint>) {
+        drop(Com::from_raw(point.addr()));
     }
 }
 
-#[derive(Clone)]
 struct Connection(u32, Com);
 impl Item for Connection {
-    const IID: [u8; 16] = IID_IENUMCONNECTIONS;
-    const SIZE: usize = size_of::<ConnectData>();
+    type Enumerates = IEnumConnections;
     type Heap = ProcessHeap;
-    fn give(&self, at: u64) -> Result<(), u32> {
+    fn give(&self) -> Result<ConnectData, u32> {
         let sink = nt_types::narrow(self.1.clone().into_raw());
-        GuestPtr::<ConnectData>::new(at).write(ConnectData { sink, cookie: self.0, ..Default::default() });
-        Ok(())
+        Ok(ConnectData { sink, cookie: self.0, ..Default::default() })
     }
-    fn undo(at: u64) {
-        drop(Com::from_raw(nt_types::wide(GuestPtr::<ConnectData>::new(at).read().sink)));
+    fn undo(c: ConnectData) {
+        drop(Com::from_raw(nt_types::wide(c.sink)));
     }
 }
