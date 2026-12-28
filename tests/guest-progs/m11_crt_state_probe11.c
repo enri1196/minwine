@@ -161,9 +161,11 @@ static void with_two(void) {
 }
 static void without_a_list(void) { spawn_with(0); }
 
+#ifndef TWELFTH_ROUND
 void entry(void) {
     be_the_child();
     static const PART parts[] = {three_pages,        sizes_of_a_search, with_the_system_root, with_the_system_root_last,
                                  with_an_empty_list, with_two,          without_a_list};
     in_children(parts, 7, 9);
 }
+#endif
