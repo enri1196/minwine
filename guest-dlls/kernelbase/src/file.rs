@@ -80,12 +80,6 @@ fn lookup(flags: u32) -> u32 {
     if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE }
 }
 
-/// Does `name`, which is not empty, end in a backslash?
-fn ends_in_backslash<T: Char>(name: GuestPtr<T>) -> bool {
-    let last = GuestSlice::new(name.add(T::length(name) - 1), 1);
-    T::read(last).is_ok_and(|last| last[..] == [0x5C])
-}
-
 /// The file that `CreateFile` opens. The last error of a success says whether
 /// `CREATE_ALWAYS` and `OPEN_ALWAYS` found the file there.
 pub(crate) fn open<T: Char>(
@@ -109,11 +103,17 @@ pub(crate) fn open<T: Char>(
         disposition: creation.disposition(),
         options,
     };
-    let made = create.file(&mut T::path(name)?.attributes(lookup));
+    // The program's text, read once: another thread may change it.
+    let name = Text::optional(name)?;
+    let mut path = u16::path(ptr_of(&name))?;
+    let made = create.file(&mut path.attributes(lookup));
     let (file, was_there) = made.map_err(|status| match status {
         NtStatus::OBJECT_NAME_COLLISION if creation == Creation::New => FILE_EXISTS,
-        // As a file's name, one that ends in a separator leads nowhere (run B31).
-        NtStatus::FILE_IS_A_DIRECTORY if ends_in_backslash(name) => Win32::PATH_NOT_FOUND,
+        // What the program wrote decides, and only a backslash: "there/" and "C:" stand for
+        // the same folders as "there\" and "C:\", but are refused (run B36).
+        NtStatus::FILE_IS_A_DIRECTORY if name.is_some_and(|name| name.units().last() == Some(&0x5C)) => {
+            Win32::PATH_NOT_FOUND
+        }
         status => of_status(status),
     })?;
     let says = matches!(creation, Creation::Always | Creation::OpenAlways);

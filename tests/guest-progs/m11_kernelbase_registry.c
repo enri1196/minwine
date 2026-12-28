@@ -24,6 +24,11 @@
 //   check K-count     a list of values that is said to be longer than memory
 //   check L-registry  what stays open or allocated when a pointer is bad
 //   check U-close     an HUSKEY that two threads close
+//   check U-stale     a closed HUSKEY whose memory the program has got since
+//   check U-used      an HUSKEY that one thread closes while another reads a value by it
+//   check U-written   a key that a write through an HUSKEY makes is read and closed with it
+//   check U-read      what shlwapi is told of an HUSKEY, also of a closed one
+//   check U-adopt     two threads give an HUSKEY the same key, or one while the other closes it
 //   check L-uskey     what the functions of HUSKEYs leave when a pointer is bad
 #include "edges.h"
 #include <shlwapi.h>
@@ -1058,6 +1063,299 @@ static void u_close(void) {
     check(HeapValidate(GetProcessHeap(), 0, NULL), "U-close the heap is well");
     gone();
 }
+// What every block of kernelbase's starts with while its handle is open.
+#define OPEN_MARK 0x4B535548
+static void u_stale(void) {
+    HUSKEY k;
+    fresh();
+    check(!SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE), "U-stale a key");
+    check(!SHRegCloseUSKey(k), "U-stale it is closed");
+    // The heap gives the same memory again to somebody who asks for as much.
+    DWORD *found = NULL;
+    HANDLE heap = GetProcessHeap();
+    static void *others[4000];
+    int n = 0;
+    for (SIZE_T size = 8; size <= 64 && !found; size += 8)
+        for (int i = 0; i < 400 && !found && n < 4000; i++) {
+            void *p = HeapAlloc(heap, HEAP_ZERO_MEMORY, size);
+            if (p == (void *)k)
+                found = p;
+            else
+                others[n++] = p;
+        }
+    printf("  the memory came back: %s\n", found ? "yes" : "no");
+    if (found) {
+        found[0] = OPEN_MARK;
+        DWORD size = 0;
+        LSTATUS query = SHRegQueryUSValueW(k, L"v", NULL, NULL, &size, FALSE, NULL, 0);
+        DWORD index = 0;
+        WCHAR name[8];
+        DWORD room = 8;
+        LSTATUS next = SHRegEnumUSKeyW(k, index, name, &room, SHREGENUM_DEFAULT);
+        LSTATUS deleted = SHRegDeleteUSValueW(k, L"v", SHREGDEL_HKCU);
+        HUSKEY below = NULL;
+        LSTATUS opened = SHRegOpenUSKeyW(L"x", KEY_READ, k, &below, FALSE);
+        LSTATUS closed = SHRegCloseUSKey(k);
+        printf("  query %ld, enumerate %ld, delete %ld, open below %ld, close %ld\n", query, next, deleted, opened, closed);
+        check(query == 6 && next == 6 && deleted == 6 && opened == 6 && closed == 6, "U-stale a closed handle is refused");
+        check(found[0] == OPEN_MARK, "U-stale the program's memory is left alone");
+        // It is the program's still: nobody else is given it.
+        int again = 0;
+        for (SIZE_T size = 8; size <= 64; size += 8)
+            for (int i = 0; i < 40 && n < 4000; i++) {
+                void *p = HeapAlloc(heap, 0, size);
+                again |= p == (void *)found;
+                others[n++] = p;
+            }
+        check(!again, "U-stale the program's memory is not freed");
+    }
+    check(HeapValidate(heap, 0, NULL), "U-stale the heap is well");
+    gone();
+}
+
+// The value "v" of the key is 1, that of every other key is 2.
+static volatile LONG good, refused, wrong, first_wrong;
+static DWORD WINAPI reads(void *p) {
+    (void)p;
+    while (!stop) {
+        HUSKEY k = user_key;
+        if (!k)
+            continue;
+        DWORD v = 0, size = sizeof v;
+        LSTATUS r = SHRegQueryUSValueW(k, L"v", NULL, &v, &size, FALSE, NULL, 0);
+        if (!r && v == 1)
+            good++;
+        else if (r == ERROR_INVALID_HANDLE && user_key != k)
+            refused++;
+        else if (!wrong++)
+            first_wrong = r ? r : -(LONG)v;
+    }
+    return 0;
+}
+static void u_used(void) {
+    int rounds = 0;
+    DWORD one = 1, two = 2;
+    HKEY other;
+    fresh();
+    RegSetValueExW(key, L"v", 0, REG_DWORD, (BYTE *)&one, 4);
+    RegCreateKeyExW(key, L"other", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &other, NULL);
+    RegSetValueExW(other, L"v", 0, REG_DWORD, (BYTE *)&two, 4);
+    HANDLE t = run(reads, NULL);
+    for (DWORD end = GetTickCount() + 4000; GetTickCount() < end; rounds++) {
+        HUSKEY k;
+        HKEY others[4];
+        if (SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE)) {
+            check(0, "U-used a key");
+            break;
+        }
+        user_key = k;
+        for (volatile int i = rounds % 3000; i > 0; i--)
+            ;
+        user_key = NULL;
+        SHRegCloseUSKey(k);
+        // These get the numbers of the handles that were closed.
+        for (int i = 0; i < 4; i++)
+            RegOpenKeyExW(key, L"other", 0, KEY_READ, &others[i]);
+        for (int i = 0; i < 4; i++)
+            RegCloseKey(others[i]);
+    }
+    stop = 1;
+    join(t);
+    printf("  %s, first %ld\n", wrong ? "a wrong answer" : "no wrong answer", first_wrong);
+    check(good > 0 && !wrong, "U-used a read by a key in use is of that key");
+    check(HeapValidate(GetProcessHeap(), 0, NULL), "U-used the heap is well");
+    RegCloseKey(other);
+    gone();
+}
+
+// shlwapi puts the key that a write has made into the handle of kernelbase's.
+static void u_written(void) {
+    static const WCHAR ours[] = L"user", theirs[] = L"machine";
+    HKEY machine;
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, PATH);
+    check(!RegCreateKeyExW(HKEY_LOCAL_MACHINE, PATH, 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &machine, NULL), "U-written a key");
+    RegSetValueExW(machine, L"v", 0, REG_SZ, (BYTE *)theirs, sizeof theirs);
+    int read = 0, enumerated = 0, closed = 0;
+    DWORD before = 0, after = 0;
+    for (int i = 0; i < 40; i++) {
+        HUSKEY k;
+        WCHAR text[16] = L"";
+        DWORD size = sizeof text, n = 0;
+        // The first ones may open keys that stay open.
+        if (i == 8)
+            GetProcessHandleCount(GetCurrentProcess(), &before);
+        RegDeleteTreeW(HKEY_CURRENT_USER, PATH);
+        if (SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE))
+            break;
+        SHRegWriteUSValueW(k, L"v", REG_SZ, ours, sizeof ours, SHREGSET_FORCE_HKCU);
+        read += !SHRegQueryUSValueW(k, L"v", NULL, text, &size, FALSE, NULL, 0) && !wcscmp(text, ours);
+        enumerated += !SHRegQueryInfoUSKeyW(k, NULL, NULL, &n, NULL, SHREGENUM_HKCU) && n == 1;
+        closed += !SHRegCloseUSKey(k);
+    }
+    GetProcessHandleCount(GetCurrentProcess(), &after);
+    printf("  %d read, %d asked, %d closed, %ld handles more\n", read, enumerated, closed, (long)(after - before));
+    check(read == 40 && enumerated == 40, "U-written the key is seen by both DLLs");
+    check(closed == 40 && after == before, "U-written the key is closed");
+    RegCloseKey(machine);
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, PATH);
+    RegDeleteTreeW(HKEY_CURRENT_USER, PATH);
+}
+
+// What shlwapi asks kernelbase for (D1449), by functions that only minwine has.
+static LSTATUS(WINAPI *uskey_read)(HUSKEY, HKEY[2], WCHAR *, DWORD *);
+static LSTATUS(WINAPI *uskey_adopt)(HUSKEY, HKEY, HKEY);
+static int private_functions(void) {
+    HMODULE base = GetModuleHandleW(L"kernelbase.dll");
+    uskey_read = (void *)GetProcAddress(base, "minwine_uskey_read");
+    uskey_adopt = (void *)GetProcAddress(base, "minwine_uskey_adopt");
+    check(uskey_read && uskey_adopt, "U the private functions");
+    return uskey_read && uskey_adopt;
+}
+static void u_read(void) {
+    static WCHAR path[600], room[600];
+    HUSKEY k;
+    HKEY keys[2] = {0};
+    DWORD n, v = 0, size = 4, one = 1;
+    if (!private_functions())
+        return;
+    // A path of more than 260 characters.
+    wcscpy(path, PATH);
+    for (int i = 0; i < 5; i++) {
+        size_t end = wcslen(path);
+        path[end] = L'\\';
+        wmemset(path + end + 1, L'a' + i, 90), path[end + 91] = 0;
+    }
+    DWORD whole = wcslen(path) + 1;
+    HKEY deep;
+    fresh();
+    check(!RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &deep, NULL), "U-read a long path");
+    RegSetValueExW(deep, L"v", 0, REG_DWORD, (BYTE *)&one, 4);
+    RegCloseKey(deep);
+    check(!SHRegOpenUSKeyW(path, KEY_READ, NULL, &k, FALSE), "U-read a key");
+    DWORD before = handles();
+    n = 7;
+    check(!uskey_read(k, NULL, NULL, &n) && n == whole, "U-read the length, by a NULL path");
+    n = whole - 1, room[0] = L'!';
+    check(uskey_read(k, keys, room, &n) == ERROR_MORE_DATA && n == whole && room[0] == L'!', "U-read a room that is too small");
+    check(!keys[0] && !keys[1] && handles() == before, "U-read no key is given with an error");
+    n = whole;
+    check(!uskey_read(k, keys, room, &n) && n == whole && !wcscmp(room, path), "U-read the path");
+    check(keys[0] && !keys[1] && handles() == before + 1, "U-read the user's key and no machine's");
+    RegCloseKey(keys[0]);
+    check(!uskey_read(k, keys, NULL, NULL) && keys[0], "U-read the keys alone");
+    check(!uskey_read(k, NULL, NULL, NULL), "U-read nothing");
+    // The key is the caller's own.
+    check(!SHRegCloseUSKey(k), "U-read it is closed");
+    check(!RegQueryValueExW(keys[0], L"v", NULL, NULL, (BYTE *)&v, &size) && v == 1, "U-read the key outlives the handle");
+    check(!RegCloseKey(keys[0]), "U-read the caller closes it");
+    // A closed handle, no handle and a predefined key.
+    HKEY kept[2] = {(HKEY)1, (HKEY)2};
+    n = 77, room[0] = L'!';
+    check(uskey_read(k, kept, room, &n) == ERROR_INVALID_HANDLE, "U-read a closed handle");
+    check(kept[0] == (HKEY)1 && kept[1] == (HKEY)2 && n == 77 && room[0] == L'!', "U-read nothing is given for it");
+    check(uskey_read(NULL, kept, NULL, NULL) == ERROR_INVALID_HANDLE, "U-read no handle");
+    check(uskey_adopt(k, HKEY_CURRENT_USER, key) == ERROR_INVALID_HANDLE, "U-read a closed handle adopts nothing");
+    check(uskey_adopt(NULL, HKEY_CURRENT_USER, key) == ERROR_INVALID_HANDLE, "U-read no handle adopts nothing");
+    n = 600;
+    check(!uskey_read((HUSKEY)HKEY_CURRENT_USER, kept, room, &n) && n == 1 && !room[0], "U-read a predefined key has no path");
+    check(kept[0] == HKEY_CURRENT_USER && kept[1] == HKEY_CURRENT_USER, "U-read it is both keys");
+    check(uskey_adopt((HUSKEY)HKEY_CURRENT_USER, HKEY_CURRENT_USER, key) == ERROR_ALREADY_EXISTS, "U-read it adopts nothing");
+    gone();
+}
+
+// Two threads offer a key for the same root, or one offers it while the other closes the handle.
+static HKEY volatile offered;
+static volatile int closing;
+static LSTATUS offer(HUSKEY k, HKEY mine) {
+    LSTATUS r = uskey_adopt(k, HKEY_LOCAL_MACHINE, mine);
+    if (r)
+        RegCloseKey(mine);
+    return r;
+}
+static DWORD WINAPI offers(void *p) {
+    (void)p;
+    for (LONG seen = 0;; seen++) {
+        while (turn == seen)
+            YieldProcessor();
+        if (stop)
+            return 0;
+        theirs = closing ? SHRegCloseUSKey(user_key) : offer(user_key, offered);
+        InterlockedIncrement(&told);
+    }
+}
+static void u_adopt(void) {
+    HKEY machine, mine, yours, keys[2];
+    HUSKEY k;
+    if (!private_functions())
+        return;
+    fresh();
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, PATH);
+    check(!SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE), "U-adopt a key of the user's only");
+    check(!RegCreateKeyExW(HKEY_LOCAL_MACHINE, PATH, 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &machine, NULL), "U-adopt the machine's");
+    check(uskey_adopt(k, HKEY_CLASSES_ROOT, machine) == ERROR_INVALID_PARAMETER, "U-adopt another root");
+    check(uskey_adopt(k, machine, machine) == ERROR_INVALID_PARAMETER, "U-adopt no root");
+    check(uskey_adopt(k, HKEY_LOCAL_MACHINE, NULL) == ERROR_INVALID_PARAMETER, "U-adopt no key");
+    check(uskey_adopt(k, HKEY_CURRENT_USER, machine) == ERROR_ALREADY_EXISTS, "U-adopt a root that has one");
+    check(!uskey_read(k, keys, NULL, NULL) && !keys[1], "U-adopt none was taken");
+    RegCloseKey(keys[0]);
+    SHRegCloseUSKey(k);
+    HANDLE t = run(offers, NULL);
+    for (int kind = 0; kind < 2; kind++) {
+        int rounds = 0, one = 0, seen = 0, closed = 0, own_taken = 0, odd = 0;
+        DWORD before = 0;
+        closing = kind;
+        for (DWORD end = GetTickCount() + 3000; GetTickCount() < end; rounds++) {
+            if (rounds == 8)
+                before = handles();
+            // A handle that has the user's key only.
+            RegCloseKey(machine);
+            RegDeleteTreeW(HKEY_LOCAL_MACHINE, PATH);
+            if (SHRegOpenUSKeyW(PATH, KEY_READ, NULL, &k, FALSE))
+                break;
+            RegCreateKeyExW(HKEY_LOCAL_MACHINE, PATH, 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &machine, NULL);
+            RegOpenKeyExW(HKEY_LOCAL_MACHINE, PATH, 0, KEY_READ, &mine);
+            yours = NULL;
+            if (!kind)
+                RegOpenKeyExW(HKEY_LOCAL_MACHINE, PATH, 0, KEY_READ, &yours);
+            user_key = k, offered = yours;
+            LONG was = told;
+            InterlockedIncrement(&turn);
+            for (volatile int i = rounds % 300; i > 0; i--)
+                ;
+            LSTATUS own = offer(k, mine);
+            while (told == was)
+                YieldProcessor();
+            own_taken += !own;
+            if (kind) {
+                // Taken and closed with the handle, or refused.
+                closed += !theirs;
+                odd += own && own != ERROR_INVALID_HANDLE;
+                continue;
+            }
+            one += !own != !theirs;
+            odd += (own && own != ERROR_ALREADY_EXISTS) || (theirs && theirs != ERROR_ALREADY_EXISTS);
+            if (!uskey_read(k, keys, NULL, NULL)) {
+                seen += keys[0] && keys[1];
+                RegCloseKey(keys[0]), RegCloseKey(keys[1]);
+            }
+            closed += !SHRegCloseUSKey(k);
+        }
+        long more = (long)(handles() - before);
+        printf("  %s: %s rounds, %s, %ld handles more\n", kind ? "offered while it is closed" : "offered twice", rounds > 50 ? "many" : "few",
+               own_taken == rounds ? "always the first" : own_taken ? "the one or the other" : "always the second", more);
+        check(rounds > 50 && !odd && closed == rounds, "U-adopt every round ends");
+        check(kind || (one == rounds && seen == rounds), "U-adopt one of two is taken");
+        check(!more, "U-adopt no key is lost");
+    }
+    stop = 1;
+    InterlockedIncrement(&turn);
+    join(t);
+    check(HeapValidate(GetProcessHeap(), 0, NULL), "U-adopt the heap is well");
+    RegCloseKey(machine);
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, PATH);
+    gone();
+}
+
 static void bad_us_call(int which) {
     DWORD n = 100;
     BYTE d[100];
@@ -1087,6 +1385,8 @@ static const struct part parts[] = {
     {"K-grow", k_grow, ASKED},         {"K-self", k_self, ASKED},       {"K-answers", k_answers, ASKED},   {"K-more", k_more, ASKED},
     {"K-classes", k_classes, ASKED},   {"K-link", k_link, ASKED},       {"K-user", k_user, ASKED},
     {"K-user-child", k_user_child, INNER}, {"K-ask", k_ask, ASKED},     {"K-tree", k_tree, ASKED},     {"U-close", u_close, OWN},     {"L-uskey", l_uskey, OWN},
+    {"U-stale", u_stale, OWN},         {"U-used", u_used, OWN},           {"U-written", u_written, OWN},
+    {"U-read", u_read, OWN},           {"U-adopt", u_adopt, OWN},
     {"K-override", k_override, OWN},   {"K-count", k_count, OWN},       {"L-registry", l_registry, OWN},
 };
 EDGES("m11_kernelbase_registry", parts)
