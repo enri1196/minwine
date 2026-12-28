@@ -397,7 +397,8 @@ static void ask_pages(void) {
     N(WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 0, NULL, NULL));
     N(WideCharToMultiByte(1252, 0, w_out, 4, (char *)w_out, 6, NULL, NULL));
     N(IsValidCodePage(12345));
-    N(GetACP()), N(GetOEMCP());
+    N(GetACP());
+    N(GetOEMCP());
     CPINFOEXA tail;
     memset(&tail, 0xEE, sizeof tail);
     GetCPInfoExA(1252, 0, &tail);
