@@ -92,6 +92,29 @@ enum To {
 /// Held while a link is made: two threads could close a circle together.
 static LINKING: RwLock<()> = RwLock::new(());
 
+/// For which pointers a library describes its types (native run D27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sizes {
+    Narrow,
+    Wide,
+    /// Those that its file has.
+    File,
+}
+
+impl Sizes {
+    /// This process'.
+    pub const HERE: Sizes = if size_of::<Ptr>() == 8 { Sizes::Wide } else { Sizes::Narrow };
+
+    /// The bytes of a pointer in the descriptions of `l`.
+    fn word(self, l: &Library) -> u32 {
+        match self {
+            Sizes::Narrow => 4,
+            Sizes::Wide => 8,
+            Sizes::File => l.pointer(),
+        }
+    }
+}
+
 /// `ITypeLib2`, its `ITypeComp`, and `ICreateTypeLib2`.
 ///
 /// Its locks are taken in this order: `LINKING`, `links`, `body`; the list of the
@@ -104,6 +127,7 @@ pub struct Lib {
     links: RwLock<Vector<Link>>,
     /// The full name of its file, or nothing.
     path: Vector<u16>,
+    sizes: Sizes,
     /// Its number among those that are loaded, or 0.
     listed: AtomicU32,
 }
@@ -112,6 +136,8 @@ pub struct Lib {
 pub struct Open<'a> {
     l: &'a Library,
     keys: Option<&'a [u32]>,
+    /// The bytes of a pointer in its descriptions.
+    word: u32,
 }
 
 impl Deref for Open<'_> {
@@ -125,6 +151,16 @@ impl Open<'_> {
     /// The number of the type at `i`.
     pub fn key(&self, i: usize) -> u32 {
         self.keys.map_or(i as u32, |k| k.get(i).copied().unwrap_or(0))
+    }
+
+    /// The bytes of a pointer in its descriptions.
+    pub fn word(&self) -> u32 {
+        self.word
+    }
+
+    /// Whether its records and unions, of which `t` is one, are as in this process.
+    pub fn is_here(&self, t: &Type) -> bool {
+        self.word as usize == size_of::<Ptr>() && !t.other_width
     }
 
     /// Where the type with a number is.
@@ -146,27 +182,27 @@ impl Open<'_> {
 }
 
 impl Lib {
-    pub fn fixed(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
-        Lib::with(Body::Fixed(l), path)
+    pub fn fixed(l: Library, path: Vector<u16>, sizes: Sizes) -> Result<Shared<Lib>, u32> {
+        Lib::with(Body::Fixed(l), path, sizes)
     }
 
     /// An empty library, to be made.
     pub fn made(l: Library, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
-        Lib::with(Body::Made(RwLock::new(Made { l, keys: Vector::new_in(HEAP), last: 0, gone: 0 })), path)
+        Lib::with(Body::Made(RwLock::new(Made { l, keys: Vector::new_in(HEAP), last: 0, gone: 0 })), path, Sizes::HERE)
     }
 
-    fn with(body: Body, path: Vector<u16>) -> Result<Shared<Lib>, u32> {
-        new(Lib { body, links: RwLock::new(Vector::new_in(HEAP)), path, listed: AtomicU32::new(0) })
+    fn with(body: Body, path: Vector<u16>, sizes: Sizes) -> Result<Shared<Lib>, u32> {
+        new(Lib { body, links: RwLock::new(Vector::new_in(HEAP)), path, sizes, listed: AtomicU32::new(0) })
     }
 
     /// Look at what it says. `f` calls nothing of the program's, touches none of
     /// its memory and asks no library: one that is being made is locked meanwhile.
     pub fn read<R>(&self, f: impl FnOnce(&Open) -> R) -> R {
         match &self.body {
-            Body::Fixed(l) => f(&Open { l, keys: None }),
+            Body::Fixed(l) => f(&Open { l, keys: None, word: self.sizes.word(l) }),
             Body::Made(m) => {
                 let m = m.read();
-                f(&Open { l: &m.l, keys: Some(&m.keys) })
+                f(&Open { l: &m.l, keys: Some(&m.keys), word: self.sizes.word(&m.l) })
             }
         }
     }
@@ -208,7 +244,7 @@ impl Lib {
             let i = l.imports.get(n).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?;
             Ok::<_, u32>((i.library, i.version, i.lcid, i.pick, copied(&i.file)?))
         })?;
-        let lib = load::imported(&guid, version, lcid, &file, &self.path)?;
+        let lib = load::imported(&guid, version, lcid, &file, &self.path, self.sizes)?;
         let info = find_type(&lib, |l| match pick {
             _ if l.guid == standard::GUID => standard::find(l, pick),
             Pick::Guid(g) => l.types.iter().position(|t| t.guid == g),
@@ -364,7 +400,7 @@ pub fn info(lib: &Shared<Lib>, i: usize) -> Result<Shared<Info>, u32> {
 
 /// `IDispatch` of the standard library.
 pub fn dispatch() -> Result<Shared<Info>, u32> {
-    let i = find_type(&load::standard()?, |l| l.types.iter().position(|t| t.guid == standard::DISPATCH))?;
+    let i = find_type(&load::standard(Sizes::HERE)?, |l| l.types.iter().position(|t| t.guid == standard::DISPATCH))?;
     i.ok_or(hr::TYPE_E_ELEMENTNOTFOUND)
 }
 

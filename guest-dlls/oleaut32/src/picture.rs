@@ -23,7 +23,7 @@ use nt_types::abi::{Bitmap, BitmapInfoHeader, IconInfo, PictDesc, Point, Rect, V
 use nt_types::{Ptr, wide};
 use ole_core::picture as metafile;
 
-use crate::base::{self, HEAP, Vector, append, cleared, read_part, read_text, there, touch, write_all, zeroed};
+use crate::base::{self, HEAP, Vector, append, cleared, push, read_part, read_text, there, touch, write_all, zeroed};
 use crate::connect::{self, Listeners, Owner, container};
 use crate::font::screen_dpi;
 use crate::handle::{
@@ -127,21 +127,29 @@ impl Shown {
     }
 }
 
-/// A handle that a picture shows, and the palette that came with it. Whoever draws
-/// it has a reference, so that what the picture owns is destroyed after its last
-/// use.
+/// A handle that a picture shows. Whoever draws it has a reference, so that what the
+/// picture owns is destroyed after its last use.
 struct Kept {
     shown: Shown,
-    palette: HPalette,
-    /// Both are the picture's (native run D25).
+    /// It is the picture's, and so are the palettes (native run D25).
     own: AtomicBool,
+    /// Every palette that it had: they all go at the end, and none before (native run
+    /// D27).
+    palettes: RwLock<Vector<HPalette>>,
+}
+
+impl Kept {
+    fn had(&self, palette: HPalette) -> Result<(), u32> {
+        let mut all = self.palettes.write();
+        if palette.is_null() || all.contains(&palette) { Ok(()) } else { push(&mut all, palette) }
+    }
 }
 
 class! { Kept in ProcessHeap { IUnknown }
     fn end(&self) {
         if self.own.load(Ordering::Acquire) {
             self.shown.destroy();
-            drop(Owned::new(self.palette));
+            self.palettes.read().iter().for_each(|&p| drop(Owned::new(p)));
         }
     }
 }
@@ -195,7 +203,10 @@ struct Image {
 
 impl Image {
     fn new(shown: Shown, palette: HPalette, own: bool, extents: Extents) -> Result<Image, u32> {
-        let kept = create(Kept { shown, palette, own: AtomicBool::new(own) })?;
+        let palettes = RwLock::new(Vector::new_in(HEAP));
+        let kept = create(Kept { shown, own: AtomicBool::new(false), palettes })?;
+        kept.had(palette)?;
+        kept.own.store(own, Ordering::Release);
         Ok(Image { kept, extents, palette })
     }
 
@@ -271,10 +282,21 @@ struct Bytes(Vector<u8>);
 
 class! { Bytes in ProcessHeap { IUnknown } }
 
+/// Whether the file of a picture is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keep {
+    /// That of the next load is.
+    Next,
+    /// The program asked for it when there was nothing yet: it hears that it is
+    /// (native run D27).
+    Asked,
+    /// None is any more.
+    Never,
+}
+
 struct State {
     image: Image,
-    /// A load keeps its file.
-    keep: bool,
+    keep: Keep,
     /// The file it was loaded from, while it is kept.
     file: Option<Shared<Bytes>>,
 }
@@ -357,7 +379,7 @@ impl Implements<IConnectionPointContainer> for Picture {
     const PLACE: usize = 3;
 }
 
-fn make(image: Image, keep: bool) -> Result<Shared<Picture>, u32> {
+fn make(image: Image, keep: Keep) -> Result<Shared<Picture>, u32> {
     gdi32::ready();
     let points = [Listeners::of(connect::Kind::Properties, Owner::Picture(Weak::new()))?];
     let state = SpinLock::new(State { image, keep, file: None });
@@ -372,7 +394,7 @@ fn make(image: Image, keep: bool) -> Result<Shared<Picture>, u32> {
 
 /// A picture that shows nothing yet.
 pub fn blank() -> Result<Com<IUnknown>, u32> {
-    Ok(make(Image::blank(Shown::Uninitialized)?, true)?.into_com::<IPicture>().into_base())
+    Ok(make(Image::blank(Shown::Uninitialized)?, Keep::Next)?.into_com::<IPicture>().into_base())
 }
 
 /// `IPicture::Render`'s rectangles, each its left, its top, its width and its
@@ -472,7 +494,7 @@ impl Picture {
             if let Some(new) = &mut new {
                 core::mem::swap(&mut s.image, new);
             }
-            if !s.keep {
+            if s.keep == Keep::Never {
                 file = None;
             }
             core::mem::swap(&mut s.file, &mut file);
@@ -501,16 +523,20 @@ impl Picture {
         Ok((was.map_or(HDc::NULL, |s| s.dc), before))
     }
 
-    /// The palette stays the program's: nobody destroys it, and nobody hears of it
-    /// (native run D24).
+    /// Nobody hears of it (native run D24).
     fn put_palette(&self, palette: u32) -> Answer {
+        let (image, palette) = (self.image(), HPalette::from_wide(palette.into()));
+        if !matches!(image.shown(), Shown::Bitmap(_)) {
+            return Err(hr::E_FAIL);
+        }
+        image.kept.had(palette)?;
         self.state.with(|s| {
-            if !matches!(s.image.shown(), Shown::Bitmap(_)) {
-                return Err(hr::E_FAIL);
+            // A picture that was loaded meanwhile has none of the old one's.
+            if s.image.is_same(&image) {
+                s.image.palette = palette;
             }
-            s.image.palette = HPalette::from_wide(palette.into());
-            OK
-        })
+        });
+        OK
     }
 
     fn render(&self, dc: HDc, how: Drawing) -> Answer {
@@ -555,7 +581,12 @@ impl Picture {
 
     /// Nobody hears of a new picture (native run D24).
     fn load(&self, file: Vector<u8>, want: &Want) -> Answer {
-        let image = if file.is_empty() { Image::blank(Shown::None)? } else { decode(&file, want)? };
+        let image = if file.is_empty() {
+            // The size stays that of the old one (native run D27).
+            Image { extents: self.image().extents, ..Image::blank(Shown::None)? }
+        } else {
+            decode(&file, want)?
+        };
         self.show(image, file)?;
         OK
     }
@@ -961,17 +992,24 @@ implement! {
             OK
         }
         fn get_keep_original_format(s: Uncounted, out: GuestPtr<u32>) {
-            there(out)?.write(s.state.with(|s| s.file.is_some()).into());
+            there(out)?.write(s.state.with(|s| s.file.is_some() || s.keep == Keep::Asked).into());
             OK
         }
         /// A file that is gone, or was never there, does not come back (native run
         /// D26).
         fn put_keep_original_format(s: Uncounted, keep: u32) {
             if keep != 0 {
-                return if s.state.with(|s| s.file.is_some()) { OK } else { Err(hr::E_FAIL) };
+                return s.state.with(|s| match s.keep {
+                    _ if s.file.is_some() => OK,
+                    Keep::Next | Keep::Asked if s.image.shown() == Shown::Uninitialized => {
+                        s.keep = Keep::Asked;
+                        OK
+                    }
+                    _ => Err(hr::E_FAIL),
+                });
             }
             let gone = s.state.with(|s| {
-                s.keep = false;
+                s.keep = Keep::Never;
                 s.file.take()
             });
             drop(gone);
@@ -987,8 +1025,8 @@ implement! {
             }
             // The stream is the program's code: from here on the picture stays.
             let s = s.shared();
-            // Nothing is written then, nor said (native run D26).
-            if s.shown() == Shown::Uninitialized {
+            // Nothing is written then, nor said (native runs D26 and D27).
+            if matches!(s.shown(), Shown::Uninitialized | Shown::None) {
                 return OK;
             }
             // Without the file that was loaded there is nothing to save, if the program
@@ -1138,13 +1176,13 @@ pub extern "system" fn OleCreatePictureIndirect(
         // An own handle goes with the picture, also when that has no such interface.
         // There is no file to keep (native run D25).
         let image = Image::new(shown, palette, own != 0, extents)?;
-        make(image, false)?.as_ptr::<IPicture>().query_as(&iid)?.give(out);
+        make(image, Keep::Never)?.as_ptr::<IPicture>().query_as(&iid)?.give(out);
         OK
     })())
 }
 
 fn load(file: Vector<u8>, want: &Want, run_mode: bool, iid: &Guid) -> Result<Com<IUnknown>, u32> {
-    let p = make(Image::blank(Shown::Uninitialized)?, !run_mode)?;
+    let p = make(Image::blank(Shown::Uninitialized)?, if run_mode { Keep::Never } else { Keep::Next })?;
     p.load(file, want)?;
     p.as_ptr::<IPicture>().query_as(iid)
 }

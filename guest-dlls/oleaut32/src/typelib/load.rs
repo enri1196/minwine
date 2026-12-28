@@ -13,7 +13,7 @@ use guest_common::ptr::{GuestPtr, GuestSlice, start_of, start_of_mut};
 use guest_common::sync::SpinLock;
 use nt_types::Ptr;
 
-use super::{Lib, Library, Page, lib_com, own_lib, same_file, text, there, wanted};
+use super::{Lib, Library, Page, Sizes, lib_com, own_lib, same_file, text, there, wanted};
 use crate::base::{HEAP, Vector, append, copied, copied_in, push, text_len, with_nul};
 use crate::bstr::Bstr;
 use crate::class;
@@ -35,6 +35,8 @@ struct Loaded {
     /// `None` for one that only has a number: it is not found by what it says.
     guid: Option<Guid>,
     version: [u16; 2],
+    /// One file is as many libraries as there are of these.
+    sizes: Sizes,
     lib: Weak<Lib>,
 }
 
@@ -63,14 +65,16 @@ impl List {
 
 /// No other lock of this DLL's is taken while it is held.
 static LOADED: RwLock<List> = RwLock::new(List { last: 0, all: None });
-static STANDARD: SpinLock<Option<Shared<Lib>>> = SpinLock::new(None);
+/// By their [`Sizes`].
+static STANDARD: SpinLock<[Option<Shared<Lib>>; 3]> = SpinLock::new([const { None }; 3]);
 
 /// The number of a library, by which [`listed`] finds it while it is there.
 pub fn number(lib: &Shared<Lib>) -> Result<u32, u32> {
     let mut loaded = LOADED.write();
     match lib.listed.load(Ordering::Relaxed) {
         0 => {
-            loaded.add(lib, Loaded { id: 0, path: Vector::new_in(HEAP), guid: None, version: [0; 2], lib: Weak::new() })
+            let path = Vector::new_in(HEAP);
+            loaded.add(lib, Loaded { id: 0, path, guid: None, version: [0; 2], sizes: Sizes::HERE, lib: Weak::new() })
         }
         n => Ok(n),
     }
@@ -92,14 +96,16 @@ pub fn forget(lib: &Lib) {
 }
 
 /// The library that is not in a file: "stdole".
-pub fn standard() -> Result<Shared<Lib>, u32> {
-    const SYSTEM: u8 = if size_of::<Ptr>() == 8 { WIN64 } else { 1 };
-    if let Some(l) = STANDARD.with(|s| s.clone()) {
+pub fn standard(sizes: Sizes) -> Result<Shared<Lib>, u32> {
+    let at = sizes as usize;
+    if let Some(l) = STANDARD.with(|s| s[at].clone()) {
         return Ok(l);
     }
-    let new = Lib::fixed(standard::library(&HEAP, SYSTEM)?, Vector::new_in(HEAP))?;
+    // Windows' file is one for 32-bit systems.
+    let system = if sizes == Sizes::Wide { WIN64 } else { WIN32 };
+    let new = Lib::fixed(standard::library(&HEAP, system)?, Vector::new_in(HEAP), sizes)?;
     // Another thread may have been first; the new one is dropped outside.
-    Ok(STANDARD.with(|s| s.get_or_insert_with(|| new.clone()).clone()))
+    Ok(STANDARD.with(|s| s[at].get_or_insert_with(|| new.clone()).clone()))
 }
 
 // ------------------------------------------------------------ files
@@ -191,35 +197,43 @@ fn resource(path: &[u16], id: Option<u16>) -> Result<Vector<u8>, u32> {
 /// `LIBFLAG_FHASDISKIMAGE`: "The type library exists in a persisted form on
 /// disk."
 const HAS_DISK_IMAGE: u16 = 8;
+/// `SYSKIND`s.
+const WIN16: u8 = 0;
+const WIN32: u8 = 1;
 
-/// The library in `b`, with the sizes that its records have in this process.
-fn parse(b: &[u8]) -> Result<Library, u32> {
+/// The library in `b`, with those sizes. One for 16-bit systems is taken for one
+/// for 32-bit ones (D27).
+fn parse(b: &[u8], sizes: Sizes) -> Result<Library, u32> {
     let mut l = msft::read(&HEAP, &Page, b)?;
     l.flags |= HAS_DISK_IMAGE;
-    if l.pointer() != POINTER {
+    if l.system == WIN16 {
+        l.system = WIN32;
+    }
+    let word = sizes.word(&l);
+    if l.pointer() != word {
         let mut known = Vector::new_in(HEAP);
         for i in &l.imports {
-            push(&mut known, imported_size(i.library, i.kind, i.pick)?)?;
+            push(&mut known, imported_size(i.library, i.kind, i.pick, sizes, word)?)?;
         }
-        adapt(&HEAP, &mut l, if POINTER == 8 { WIN64 } else { 1 }, &known)?;
+        adapt(&HEAP, &mut l, if word == 8 { WIN64 } else { WIN32 }, &known)?;
     }
     Ok(l)
 }
 
-const POINTER: u32 = size_of::<Ptr>() as u32;
-
-/// What is known of a value of an imported type in this process, without its
+/// What is known of a value of an imported type with those sizes, without its
 /// library: that of a record in another file than the standard library's is not
 /// looked for, as files can import each other.
-fn imported_size(library: Guid, k: u8, pick: Pick) -> Result<Known<'static>, u32> {
+fn imported_size(library: Guid, k: u8, pick: Pick, sizes: Sizes, word: u32) -> Result<Known<'static>, u32> {
     let sized = |size, align| Ok(Known { size, align, ..Known::default() });
     match k {
         kind::ENUM => sized(4, 4),
-        kind::INTERFACE | kind::DISPATCH | kind::COCLASS => sized(POINTER, POINTER as u16),
-        _ if library == standard::GUID => standard()?.read(|l| match standard::find(l, pick).map(|i| &l.types[i]) {
-            Some(t) => sized(t.size, t.align),
-            None => sized(0, 0),
-        }),
+        kind::INTERFACE | kind::DISPATCH | kind::COCLASS => sized(word, word as u16),
+        _ if library == standard::GUID => {
+            standard(sizes)?.read(|l| match standard::find(l, pick).map(|i| &l.types[i]) {
+                Some(t) => sized(t.size, t.align),
+                None => sized(0, 0),
+            })
+        }
         _ => sized(0, 0),
     }
 }
@@ -271,8 +285,8 @@ impl Got {
     }
 }
 
-fn load(name: &[u16]) -> Result<Got, u32> {
-    match own(name)? {
+fn load(name: &[u16], sizes: Sizes) -> Result<Got, u32> {
+    match own(name, sizes)? {
         Some(l) => Ok(Got::Own(l)),
         None => foreign(name).map(Got::Foreign).map_err(|_| hr::TYPE_E_CANTLOADLIBRARY),
     }
@@ -280,7 +294,7 @@ fn load(name: &[u16]) -> Result<Got, u32> {
 
 /// The library in the file of that name; `None` when there is none that is a
 /// library.
-fn own(name: &[u16]) -> Result<Option<Shared<Lib>>, u32> {
+fn own(name: &[u16], sizes: Sizes) -> Result<Option<Shared<Lib>>, u32> {
     let mut number = None;
     let mut path = found(name)?;
     if path.is_none()
@@ -292,14 +306,14 @@ fn own(name: &[u16]) -> Result<Option<Shared<Lib>>, u32> {
     let Some(path) = path else {
         let from = name.iter().rposition(|&c| c == BACKSLASH).map_or(0, |i| i + 1);
         let known = same_file(&name[from..], &class::text(standard::FILE)?);
-        return known.then(standard).transpose();
+        return known.then(|| standard(sizes)).transpose();
     };
     let mut key = copied(&path)?;
     if let Some(n) = number {
         push(&mut key, BACKSLASH)?;
         append(&mut key, &decimal(n)?)?;
     }
-    if let Some(l) = LOADED.read().find(|e| same_file(&e.path, &key)) {
+    if let Some(l) = LOADED.read().find(|e| e.sizes == sizes && same_file(&e.path, &key)) {
         return Ok(Some(l));
     }
     let bytes = match read_file(&path)? {
@@ -307,14 +321,14 @@ fn own(name: &[u16]) -> Result<Option<Shared<Lib>>, u32> {
         Some(b) if msft::is_library(&b) => b,
         Some(_) => return Ok(None),
     };
-    let l = parse(&bytes)?;
+    let l = parse(&bytes, sizes)?;
     let (guid, version) = (Some(l.guid), l.version);
-    let entry = Loaded { id: 0, path: copied(&key)?, guid, version, lib: Weak::new() };
-    let lib = Lib::fixed(l, key)?;
+    let entry = Loaded { id: 0, path: copied(&key)?, guid, version, sizes, lib: Weak::new() };
+    let lib = Lib::fixed(l, key, sizes)?;
     // Another thread may have been first: two would be two libraries. The new one
     // goes after the lock.
     let mut loaded = LOADED.write();
-    if let Some(l) = loaded.find(|e| same_file(&e.path, &entry.path)) {
+    if let Some(l) = loaded.find(|e| e.sizes == sizes && same_file(&e.path, &entry.path)) {
         return Ok(Some(l));
     }
     loaded.add(&lib, entry)?;
@@ -335,16 +349,24 @@ fn decimal(mut n: u16) -> Result<Vector<u16>, u32> {
 }
 
 /// The library that an import of a library in `from` names. No moniker is asked:
-/// only this DLL's own can be it.
-pub fn imported(guid: &Guid, version: [u16; 2], lcid: u32, file: &[u16], from: &[u16]) -> Result<Shared<Lib>, u32> {
+/// only this DLL's own can be it. That it has the sizes of the one that names it is
+/// inferred.
+pub fn imported(
+    guid: &Guid,
+    version: [u16; 2],
+    lcid: u32,
+    file: &[u16],
+    from: &[u16],
+    sizes: Sizes,
+) -> Result<Shared<Lib>, u32> {
     if *guid == standard::GUID {
-        return standard();
+        return standard(sizes);
     }
-    if let Some(l) = LOADED.read().find(|e| e.guid == Some(*guid) && e.version == version) {
+    if let Some(l) = LOADED.read().find(|e| e.sizes == sizes && e.guid == Some(*guid) && e.version == version) {
         return Ok(l);
     }
     let own = |name: &[u16]| {
-        let l = own(name)?.filter(|l| l.read(|l| l.guid == *guid));
+        let l = own(name, sizes)?.filter(|l| l.read(|l| l.guid == *guid));
         l.ok_or(hr::TYPE_E_CANTLOADLIBRARY)
     };
     if let Ok(l) = registered(guid, version, lcid).and_then(|p| own(&p)) {
@@ -363,15 +385,23 @@ pub extern "system" fn LoadTypeLibEx(file: GuestPtr<u16>, how: u32, out: GuestPt
     const REGKIND_DEFAULT: u32 = 0;
     const REGKIND_REGISTER: u32 = 1;
     const REGKIND_NONE: u32 = 2;
+    const LOAD_TLB_AS_32BIT: u32 = 0x20;
+    const LOAD_TLB_AS_64BIT: u32 = 0x40;
+    const AS_THE_FILE: u32 = LOAD_TLB_AS_32BIT | LOAD_TLB_AS_64BIT;
     code((|| {
         wanted(out)?;
-        // The two flags that ask for the sizes of the other kind of process
-        // are not known here.
+        let sizes = match how & AS_THE_FILE {
+            0 => Sizes::HERE,
+            LOAD_TLB_AS_32BIT => Sizes::Narrow,
+            LOAD_TLB_AS_64BIT => Sizes::Wide,
+            _ => Sizes::File,
+        };
+        let how = how & !AS_THE_FILE;
         if how > REGKIND_NONE {
             return Err(hr::E_INVALIDARG);
         }
         let name = text(file)?;
-        let got = load(&name)?;
+        let got = load(&name, sizes)?;
         if let Got::Own(l) = &got
             && (how == REGKIND_REGISTER || how == REGKIND_DEFAULT && !has_path(&name))
             // The standard library has no file to name.
@@ -492,8 +522,8 @@ fn is_standard(guid: &Guid, version: [u16; 2]) -> bool {
 
 fn from_registry(guid: &Guid, version: [u16; 2], lcid: u32) -> Result<Got, u32> {
     match registered(guid, version, lcid) {
-        Ok(path) => load(&path),
-        Err(_) if is_standard(guid, version) => standard().map(Got::Own),
+        Ok(path) => load(&path, Sizes::HERE),
+        Err(_) if is_standard(guid, version) => standard(Sizes::HERE).map(Got::Own),
         Err(e) => Err(e),
     }
 }
@@ -649,7 +679,7 @@ fn unregister(root: HKey, guid: &Guid, version: [u16; 2], lcid: u32, system: u32
     let file = whole(&locale, &class::text(platform)?)?;
     // The interfaces are in the library's file, which may be gone already.
     let path = Key::open(root, &file).ok_or(none)?.value();
-    let interfaces = path.and_then(|p| self::own(&p).ok().flatten());
+    let interfaces = path.and_then(|p| self::own(&p, Sizes::HERE).ok().flatten());
     remove(root, &file)?;
     let empty = |key: &[u16]| Key::open(root, key).is_none_or(|k| k.child(0).is_none());
     if empty(&locale) {

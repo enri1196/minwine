@@ -12,7 +12,7 @@ use nt_types::abi::{DispParams, ExcepInfo, InterfaceData, MethodData, ParamData,
 use nt_types::{Ptr, wide};
 
 use super::invoke::{DispGetIDsOfNames, DispInvoke};
-use super::{Lib, Library, as_com, info, real, text, there, wanted};
+use super::{Lib, Library, Sizes, as_com, info, real, text, there, wanted};
 use crate::base::{HEAP, Vector, push, text_len};
 use crate::imports::{self as k, ProcessHeap};
 
@@ -104,7 +104,7 @@ pub extern "system" fn CreateDispTypeInfo(
             push(&mut t.funcs, f)?;
         }
         push(&mut lib.types, t)?;
-        as_com(info(&Lib::fixed(lib, Vector::new_in(HEAP))?, 0)?).give(out);
+        as_com(info(&Lib::fixed(lib, Vector::new_in(HEAP), Sizes::HERE)?, 0)?).give(out);
         OK
     })())
 }

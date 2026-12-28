@@ -274,10 +274,18 @@ fn deep_copy(v: &PropVariant, plan: Plan, depth: u32) -> Result<Copied, u32> {
             pointer::<IUnknown>(v).add_ref();
             with(*v)
         }
-        Plan::Record if v.data == 0 => return Err(hr::STG_E_INVALIDPARAMETER),
+        // Without its description a record cannot be copied, and one that is not there
+        // can (native run D27).
         Plan::Record => {
-            let value = if v.value == 0 { 0 } else { record_copy(pointer(v), description(v))? };
-            description(v).add_ref();
+            let info = description(v);
+            let value = match (v.value, info.is_null()) {
+                (0, _) => 0,
+                (_, true) => return Err(hr::E_INVALIDARG),
+                (_, false) => record_copy(pointer(v), info)?,
+            };
+            if !info.is_null() {
+                info.add_ref();
+            }
             with_value(value)
         }
         Plan::ClipData => {

@@ -840,7 +840,8 @@ static BLOB bytes_of(const char *text) {
     BLOB b = {4, CoTaskMemAlloc(4)};
     return memcpy(b.pBlobData, text, 4), b;
 }
-/// The types that D1487 had left (native run D12, 52181547404).
+/// The types that D1487 had left (native runs D12, 52181547404, and D27,
+/// 52317025655).
 static void variant_more(void) {
     PROPVARIANT d, v = {.vt = VT_RECORD};
     int kept, *r = CoTaskMemAlloc(4);
@@ -850,6 +851,12 @@ static void variant_more(void) {
     *asked = 0;
     result("record-cleared", PropVariantClear(&d), S_OK);
     expect("cleared-and-let-go", !strcmp(asked, "clear(3) release(1) ") && described.count == 1 && d.vt == VT_EMPTY && !d.pvarVal);
+    // Without a description a record is copied when it has no value.
+    v = (PROPVARIANT){.vt = VT_RECORD}, v.pvarVal = (PROPVARIANT *)CoTaskMemAlloc(4);
+    result("undescribed", copy_over(&d, v, &kept), E_INVALIDARG), expect("  it-stays", kept);
+    result("undescribed-cleared", PropVariantClear(&v), S_OK);
+    v = (PROPVARIANT){.vt = VT_RECORD};
+    result("nothing-at-all", copy_over(&d, v, &kept), S_OK), expect("  a-record", d.vt == VT_RECORD && !d.pvarVal);
     v = (PROPVARIANT){.vt = VT_BSTR_BLOB, .blob = bytes_of("abc")};
     result("bytes", copy_over(&d, v, &kept), S_OK);
     expect("other-bytes", d.vt == VT_BSTR_BLOB && d.blob.pBlobData != v.blob.pBlobData && !memcmp(d.blob.pBlobData, "abc", 4));

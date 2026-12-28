@@ -40,7 +40,7 @@ impl Kind {
         match self {
             Kind::Value(t) => size_of_value(*t).ok_or(hr::DISP_E_BADVARTYPE),
             Kind::Object(..) => Ok(size_of::<Ptr>() as u32),
-            Kind::Record(i) => i.read(|_, t| if t.other_width { Err(hr::TYPE_E_UNSUPFORMAT) } else { Ok(t.size) }),
+            Kind::Record(i) => i.read(|l, t| if l.is_here(t) { Ok(t.size) } else { Err(hr::TYPE_E_UNSUPFORMAT) }),
         }
     }
 }

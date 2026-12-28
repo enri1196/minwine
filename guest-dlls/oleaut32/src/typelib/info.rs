@@ -6,7 +6,6 @@ use guest_common::com::{BStr, Guid, ITypeComp, ITypeInfo, ITypeInfo2, ITypeLib, 
 use guest_common::implement;
 use guest_common::object::{Answer, OK, Shared, check};
 use guest_common::ptr::{GuestPtr, GuestSlice, start_of};
-use nt_types::Ptr;
 use nt_types::abi::{self, CustData, DispParams, ExcepInfo, FuncDesc, TypeAttr, VarDesc, Variant};
 
 use super::desc::Described;
@@ -70,7 +69,7 @@ impl Info {
         let funcs = u16::try_from(view.count()?).map_err(|_| hr::TYPE_E_SIZETOOBIG)?;
         self.read(|l, t| {
             let kind = self.kind_of(t);
-            let word = size_of::<Ptr>() as u16;
+            let word = l.word() as u16;
             let slots = match kind {
                 // Its own table is `IDispatch`'s.
                 kind::DISPATCH => 7,
@@ -88,7 +87,7 @@ impl Info {
                 constructor: NIL,
                 destructor: NIL,
                 instance_size: match kind {
-                    // A pointer of this process.
+                    // A pointer.
                     kind::INTERFACE | kind::DISPATCH | kind::COCLASS => word.into(),
                     _ => t.size,
                 },

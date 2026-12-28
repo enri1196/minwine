@@ -5,14 +5,19 @@
 // with two property pages of the program's own, which write down what the frame
 // calls and press its buttons themselves. What is expected is what Windows did in
 // native runs D24 (52278536349, m11_typed_frame_probe), D25 (52299831369,
-// m11_typed_frame2_probe) and D26 (52313319036, m11_typed_frame3_probe). With an argument it also checks what is minwine's own:
-// Windows shows a frame without a page when the first one fails (in 64 bits), and
-// activates a page twice that turns the frame again meanwhile; its "Help" does
-// nothing.
-#include "m11_b_p15_check.h"
+// m11_typed_frame2_probe) and D26 (52313319036, m11_typed_frame3_probe). Each frame
+// has a process of its own: in run D27 (52317025655) the second one of a process
+// ended it. `ours` is minwine's own: Windows shows a frame without a page when the
+// first one fails (in 64 bits), and activates a page twice that turns the frame
+// again meanwhile; its "Help" does nothing.
+#include "m11_typed.h"
 
 #include <commctrl.h>
 #include <ocidl.h>
+#include <oleauto.h>
+#include <olectl.h>
+#undef GUID_NULL
+#define GUID_NULL zero_guid
 
 #define STEP (WM_APP + 1)
 
@@ -37,7 +42,7 @@ static void note(const char *form, int a, int b) {
     snprintf(calls + n, sizeof calls - n, form, a, b);
 }
 
-static void expect(const char *what, const char *want) {
+static void called(const char *what, const char *want) {
     if (strcmp(calls, want)) printf("%s: \"%s\"\n", what, calls);
     check(what, !strcmp(calls, want));
     calls[0] = 0;
@@ -212,7 +217,7 @@ static void press_tab(HWND frame, int i) {
 }
 static int can_apply(HWND frame) { return IsWindowEnabled(button(frame, L"&Apply")); }
 
-static int step, own;
+static int step;
 #define OPENED(i) "site0(1) info0(1) site1(1) info1(1) objects0(" #i ") objects1(" #i ") "
 
 static void whole(PageObject *p) {
@@ -223,7 +228,7 @@ static void whole(PageObject *p) {
     IUnknown *u = (IUnknown *)1;
     switch (step++) {
     case 0:
-        expect("before the first page is seen", OPENED(1) "activate0(1) show0(5) ");
+        called("before the first page is seen", OPENED(1) "activate0(1) show0(5) ");
         GetWindowTextW(frame, s, 32);
         check("the caption", !wcscmp(s, L"Things Properties"));
         check("the owner takes no input", GetWindow(frame, GW_OWNER) == owner && !IsWindowEnabled(owner));
@@ -235,9 +240,9 @@ static void whole(PageObject *p) {
         GetClientRect(holder, &r);
         check("a window for the page", holder != frame && GetParent(holder) == frame && !placed.left && !placed.top && EqualRect(&r, &placed));
         check("  with room for the largest", placed.right >= 440 && placed.bottom >= 120);
-        check_hr("the site's locale", IPropertyPageSite_GetLocaleID(p->site, &lcid), S_OK);
+        result("the site's locale", IPropertyPageSite_GetLocaleID(p->site, &lcid), S_OK);
         check("  is the frame's", lcid == 0x410);
-        check_hr("the site's container", IPropertyPageSite_GetPageContainer(p->site, &u), E_NOTIMPL);
+        result("the site's container", IPropertyPageSite_GetPageContainer(p->site, &u), E_NOTIMPL);
         check("  is not written", u == (IUnknown *)1);
         POINT at = {0, 0};
         ClientToScreen(owner, &at);
@@ -246,52 +251,52 @@ static void whole(PageObject *p) {
         if (r.left != at.x || r.top != at.y) printf("    [%ld, %ld from it]\n", r.left - at.x, r.top - at.y);
 
         check("nothing to apply", !can_apply(frame));
-        check_hr("a change", IPropertyPageSite_OnStatusChange(p->site, PROPPAGESTATUS_DIRTY), S_OK);
+        result("a change", IPropertyPageSite_OnStatusChange(p->site, PROPPAGESTATUS_DIRTY), S_OK);
         check("  can be applied, whatever the page says", can_apply(frame));
-        check_hr("no change", IPropertyPageSite_OnStatusChange(p->site, 4), S_OK);
+        result("no change", IPropertyPageSite_OnStatusChange(p->site, 4), S_OK);
         check("  cannot", !can_apply(frame));
-        check_hr("an unknown status", IPropertyPageSite_OnStatusChange(p->site, 8), S_OK);
+        result("an unknown status", IPropertyPageSite_OnStatusChange(p->site, 8), S_OK);
         check("  is a change", can_apply(frame));
-        check_hr("a change to apply now", IPropertyPageSite_OnStatusChange(p->site, PROPPAGESTATUS_DIRTY | PROPPAGESTATUS_VALIDATE), S_OK);
-        expect("  is not applied", "");
+        result("a change to apply now", IPropertyPageSite_OnStatusChange(p->site, PROPPAGESTATUS_DIRTY | PROPPAGESTATUS_VALIDATE), S_OK);
+        called("  is not applied", "");
         press(frame, L"&Apply");
-        expect("Apply", "apply0 apply0 ");
+        called("Apply", "apply0 apply0 ");
         check("  once", !can_apply(frame));
         check("no help", !IsWindowVisible(button(frame, L"Help")));
-        if (own) press(frame, L"Help"), expect("  but the page's, for who presses it", "help0(1) ");
+        press(frame, L"Help"), ours("  but the page's, for who presses it", !strcmp(calls, "help0(1) ")), calls[0] = 0;
         // The page has a key first which goes to a control of it.
         HWND edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 50, 20, p->window, NULL, NULL, NULL);
         SetFocus(edit);
         PostMessageW(edit, WM_KEYDOWN, VK_F5, 0);
         break;
     case 1:
-        expect("a key", "key0(116) ");
+        called("a key", "key0(116) ");
         PostMessageW(button(frame, L"OK"), WM_KEYDOWN, VK_F5, 0);
         press_tab(frame, 1);
         break;
     case 2:
-        expect("the second tab, and no key of the frame's", "apply0 activate1(1) show1(5) ");
+        called("the second tab, and no key of the frame's", "apply0 activate1(1) show1(5) ");
         check("  one page is seen", p == &pages[1] && IsWindowVisible(p->window) && !IsWindowVisible(pages[0].window));
         press_tab(frame, 0);
-        expect("the first again", "apply1 ");
+        called("the first again", "apply1 ");
         check("  is seen", !IsWindowVisible(p->window) && IsWindowVisible(pages[0].window));
         press_tab(frame, 1);
-        expect("the second again", "apply0 ");
+        called("the second again", "apply0 ");
         press(frame, L"&Apply");
-        expect("nothing to apply, and the button is off", "");
+        called("nothing to apply, and the button is off", "");
         IPropertyPageSite_OnStatusChange(pages[0].site, PROPPAGESTATUS_DIRTY);
         press(frame, L"&Apply");
-        expect("Apply", "apply1 apply0 apply1 ");
+        called("Apply", "apply1 apply0 apply1 ");
         apply_answer = E_UNEXPECTED;
         press(frame, L"OK");
-        expect("a page that fails", "apply1 ");
+        called("a page that fails", "apply1 ");
         check("  keeps the frame", IsWindow(frame) != 0);
         press_tab(frame, 0);
-        expect("  and is not left", "apply1 ");
+        called("  and is not left", "apply1 ");
         check("  nor hidden", IsWindowVisible(p->window) && SendMessageW(tabs, TCM_GETCURSEL, 0, 0) == 1);
         apply_answer = S_OK;
         press(frame, L"OK");
-        expect("OK", "apply1 apply0 apply1 ");
+        called("OK", "apply1 apply0 apply1 ");
         break;
     default:
         check("no more", 0);
@@ -300,7 +305,7 @@ static void whole(PageObject *p) {
 
 static const char *before_it;
 static void cancel(PageObject *p) {
-    expect("before the page is seen", before_it);
+    called("before the page is seen", before_it);
     IPropertyPageSite_OnStatusChange(p->site, PROPPAGESTATUS_DIRTY);
     press(frame_of(p), L"Cancel");
 }
@@ -308,8 +313,8 @@ static void cancel(PageObject *p) {
 static void cancelled(const char *what, HRESULT (*make)(OCPFIPARAMS *), OCPFIPARAMS p, const char *before, const char *end) {
     printf("-- %s\n", what);
     script = cancel, before_it = before;
-    check_hr("  it is made", make(&p), S_OK);
-    expect("  Cancel applies nothing", end);
+    result("  it is made", make(&p), S_OK);
+    called("  Cancel applies nothing", end);
 }
 static HRESULT by_structure(OCPFIPARAMS *p) { return OleCreatePropertyFrameIndirect(p); }
 static HRESULT by_function(OCPFIPARAMS *p) {
@@ -322,10 +327,10 @@ static void stay(PageObject *p) {
     HWND frame = frame_of(p);
     calls[0] = 0;
     press_tab(frame, 1);
-    expect("a second page that cannot be shown", "apply0 activate1(1) ");
+    called("a second page that cannot be shown", "apply0 activate1(1) ");
     const int seen = IsWindowVisible(pages[0].window) != 0, at = (int)SendMessageW(tabs_of(frame), TCM_GETCURSEL, 0, 0);
     printf("  the first page is %s, tab %d\n", seen ? "seen" : "hidden", at);
-    check("  leaves the first", p == &pages[0] && seen && !at);
+    ours("  leaves the first", p == &pages[0] && seen && !at);
     press(frame, L"Cancel");
 }
 
@@ -366,90 +371,111 @@ static void turn_once(PageObject *p) {
         press_tab(frame_of(p), 1);
         return;
     }
-    expect("a turn within a turn", "apply0 activate1(1) show1(5) ");
+    called("a turn within a turn", "apply0 activate1(1) show1(5) ");
     press(frame_of(p), L"Cancel");
 }
 
-int main(int argc, char **argv) {
-    (void)argv;
-    own = argc > 1;
-    // A run that ends early says how far it came.
-    setvbuf(stdout, NULL, _IONBF, 0);
-    CoInitialize(NULL);
-    DWORD cookies[2];
+// ---- the frames
+
+static IUnknown *known[] = {(IUnknown *)&object};
+static OCPFIPARAMS usual;
+static void set_up(void) {
+    DWORD cookie;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     for (int i = 0; i < 2; i++) {
-        pages[i].i.lpVtbl = &page_vtbl;
-        pages[i].n = i;
-        check_hr("a page's class", CoRegisterClassObject(&CLASSES[i], (IUnknown *)&factories[i], CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookies[i]), S_OK);
+        pages[i].i.lpVtbl = &page_vtbl, pages[i].n = i;
+        result("a page's class", CoRegisterClassObject(&CLASSES[i], (IUnknown *)&factories[i], CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie), S_OK);
     }
     owner = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 10, 20, 300, 200, NULL, NULL, NULL, NULL);
-    IUnknown *objects[] = {(IUnknown *)&object};
+    usual = (OCPFIPARAMS){sizeof usual, owner, 0, 0, L"Things", 1, known, 2, (CLSID *)CLASSES, 0x409, DISPID_UNKNOWN};
+}
+static void no_reference_left(void) { check("no reference is left", !pages[0].refs && !pages[1].refs); }
 
-    script = whole;
-    check_hr("OleCreatePropertyFrame", OleCreatePropertyFrame(owner, 5, 6, L"Things", 1, objects, 2, (CLSID *)CLASSES, 0x410, 0, NULL), S_OK);
-    expect("the end", "deactivate1(1) deactivate0(1) ");
+static void frame_used(void) {
+    set_up(), script = whole;
+    result("OleCreatePropertyFrame", OleCreatePropertyFrame(owner, 5, 6, L"Things", 1, known, 2, (CLSID *)CLASSES, 0x410, 0, NULL), S_OK);
+    called("the end", "deactivate1(1) deactivate0(1) ");
     check("  every step", step == 3);
     check("  the owner takes input again", IsWindowEnabled(owner));
-    check("  no reference is left", !pages[0].refs && !pages[1].refs);
-
-    const OCPFIPARAMS usual = {sizeof usual, owner, 0, 0, L"Things", 1, objects, 2, (CLSID *)CLASSES, 0x409, DISPID_UNKNOWN};
-    OCPFIPARAMS p = usual;
-    p.dispidInitialProperty = 7;
-    cancelled("the page of a property", by_structure, p, OPENED(1) "activate1(1) show1(5) edit1(7) ", "deactivate1(1) ");
-    p.dispidInitialProperty = 8;
-    cancelled("a property of no page", by_structure, p, FIRST, "deactivate0(1) ");
-
-    p = usual, p.hWndOwner = NULL, script = close_it;
-    check_hr("without an owner", OleCreatePropertyFrameIndirect(&p), S_OK);
-    expect("  closed", "deactivate0(1) ");
-    script = quit;
-    check_hr("the program ends meanwhile", OleCreatePropertyFrameIndirect(&p), S_OK);
-    MSG m;
-    check("  its own loop hears of it", PeekMessageW(&m, NULL, 0, 0, PM_REMOVE) && m.message == WM_QUIT && m.wParam == 42);
-    calls[0] = 0;
-
-    p = usual, pages[1].helps = 1, script = helps_there;
-    check_hr("a page with help", OleCreatePropertyFrameIndirect(&p), S_OK);
-    pages[1].helps = 0, calls[0] = 0;
-
-    p = usual, activate_answer[1] = E_ACCESSDENIED, script = stay;
-    check_hr("the frame stays", OleCreatePropertyFrameIndirect(&p), S_OK);
-    expect("  until it is closed", "deactivate0(1) ");
-    activate_answer[1] = S_OK;
-    if (own) {
-        activate_answer[0] = E_ACCESSDENIED;
-        cancelled("a first page that cannot be shown", by_structure, usual, OPENED(1) "activate0(1) activate1(1) show1(5) ", "deactivate1(1) ");
-        activate_answer[1] = E_ACCESSDENIED;
-        check_hr("none can be shown", OleCreatePropertyFrameIndirect(&p), S_OK);
-        expect("  and it ends", OPENED(1) "activate0(1) activate1(1) ");
-        activate_answer[0] = activate_answer[1] = S_OK;
-        page_vtbl.Activate = turns_it, script = turn_once;
-        check_hr("a page that turns the frame", OleCreatePropertyFrameIndirect(&p), S_OK);
-        expect("  its window goes once", "deactivate1(1) deactivate0(1) ");
-        page_vtbl.Activate = activate;
-    }
-
-    objects_answer = E_NOINTERFACE;
-    cancelled("a page that does not know the object", by_structure, usual, FIRST, "deactivate0(1) ");
-    objects_answer = S_OK;
-    p = usual, p.cPages = 3;
-    cancelled("a page that is no class", by_structure, p, FIRST, "deactivate0(1) ");
-    p = usual, p.lpszCaption = NULL;
-    cancelled("no caption, and what must be 0", by_function, p, FIRST, "deactivate0(1) ");
-    p = usual, p.cObjects = 0;
-    cancelled("no object", by_function, p, OPENED(0) "activate0(1) show0(5) ", "deactivate0(1) ");
-    p = usual, p.cbStructSize = 4;
-    cancelled("another size", by_structure, p, FIRST, "deactivate0(1) ");
-    check("no reference is left", !pages[0].refs && !pages[1].refs);
-
-    check_hr("no objects", OleCreatePropertyFrame(owner, 0, 0, L"", 1, NULL, 2, (CLSID *)CLASSES, 0, 0, NULL), E_INVALIDARG);
-    check_hr("no pages", OleCreatePropertyFrame(owner, 0, 0, L"", 1, objects, 2, NULL, 0, 0, NULL), E_INVALIDARG);
-    check_hr("none of them", OleCreatePropertyFrame(owner, 0, 0, L"", 1, objects, 0, (CLSID *)CLASSES, 0, 0, NULL), E_FAIL);
-    check_hr("no structure", OleCreatePropertyFrameIndirect(NULL), E_POINTER);
-    expect("nothing was called", "");
-
-    DestroyWindow(owner);
-    for (int i = 0; i < 2; i++) CoRevokeClassObject(cookies[i]);
-    CoUninitialize();
-    return finish();
+    no_reference_left();
 }
+static void frame_of_a_property(void) {
+    set_up(), usual.dispidInitialProperty = 7;
+    cancelled("the page of a property", by_structure, usual, OPENED(1) "activate1(1) show1(5) edit1(7) ", "deactivate1(1) ");
+    no_reference_left();
+}
+static void frame_of_no_page(void) {
+    set_up(), usual.dispidInitialProperty = 8;
+    cancelled("a property of no page", by_structure, usual, FIRST, "deactivate0(1) ");
+}
+static void frame_closed(void) {
+    set_up(), usual.hWndOwner = NULL, script = close_it;
+    result("without an owner", OleCreatePropertyFrameIndirect(&usual), S_OK);
+    called("  closed", "deactivate0(1) ");
+}
+static void frame_quits_it(void) {
+    MSG m;
+    set_up(), usual.hWndOwner = NULL, script = quit;
+    result("the program ends meanwhile", OleCreatePropertyFrameIndirect(&usual), S_OK);
+    check("  its own loop hears of it", PeekMessageW(&m, NULL, 0, 0, PM_REMOVE) && m.message == WM_QUIT && m.wParam == 42);
+}
+static void frame_has_help(void) {
+    set_up(), pages[1].helps = 1, script = helps_there;
+    result("a page with help", OleCreatePropertyFrameIndirect(&usual), S_OK);
+}
+static void frame_stays(void) {
+    set_up(), activate_answer[1] = E_ACCESSDENIED, script = stay;
+    result("the frame stays", OleCreatePropertyFrameIndirect(&usual), S_OK);
+    called("  until it is closed", "deactivate0(1) ");
+}
+static void frame_no_first(void) {
+    set_up(), activate_answer[0] = E_ACCESSDENIED;
+    cancelled("a first page that cannot be shown", by_structure, usual, OPENED(1) "activate0(1) activate1(1) show1(5) ", "deactivate1(1) ");
+}
+static void frame_no_page(void) {
+    set_up(), activate_answer[0] = activate_answer[1] = E_ACCESSDENIED;
+    result("none can be shown", OleCreatePropertyFrameIndirect(&usual), S_OK);
+    called("  and it ends", OPENED(1) "activate0(1) activate1(1) ");
+}
+static void frame_turns_again(void) {
+    set_up(), page_vtbl.Activate = turns_it, script = turn_once;
+    result("a page that turns the frame", OleCreatePropertyFrameIndirect(&usual), S_OK);
+    called("  its window goes once", "deactivate1(1) deactivate0(1) ");
+}
+static void frame_not_its_object(void) {
+    set_up(), objects_answer = E_NOINTERFACE;
+    cancelled("a page that does not know the object", by_structure, usual, FIRST, "deactivate0(1) ");
+}
+static void frame_no_class(void) {
+    set_up(), usual.cPages = 3;
+    cancelled("a page that is no class", by_structure, usual, FIRST, "deactivate0(1) ");
+}
+static void frame_no_caption(void) {
+    set_up(), usual.lpszCaption = NULL;
+    cancelled("no caption, and what must be 0", by_function, usual, FIRST, "deactivate0(1) ");
+}
+static void frame_no_object(void) {
+    set_up(), usual.cObjects = 0;
+    cancelled("no object", by_function, usual, OPENED(0) "activate0(1) show0(5) ", "deactivate0(1) ");
+}
+static void frame_other_size(void) {
+    set_up(), usual.cbStructSize = 4;
+    cancelled("another size", by_structure, usual, FIRST, "deactivate0(1) ");
+    no_reference_left();
+}
+static void frame_refused_ones(void) {
+    set_up();
+    result("no objects", OleCreatePropertyFrame(owner, 0, 0, L"", 1, NULL, 2, (CLSID *)CLASSES, 0, 0, NULL), E_INVALIDARG);
+    result("no pages", OleCreatePropertyFrame(owner, 0, 0, L"", 1, known, 2, NULL, 0, 0, NULL), E_INVALIDARG);
+    result("none of them", OleCreatePropertyFrame(owner, 0, 0, L"", 1, known, 0, (CLSID *)CLASSES, 0, 0, NULL), E_FAIL);
+    result("no structure", OleCreatePropertyFrameIndirect(NULL), E_POINTER);
+    called("nothing was called", "");
+}
+
+static const Part frames[] = {
+    {"used", frame_used, 0}, {"of-a-property", frame_of_a_property, 0}, {"of-no-page", frame_of_no_page, 0}, {"closed", frame_closed, 0},
+    {"quits", frame_quits_it, 0}, {"has-help", frame_has_help, 0}, {"stays", frame_stays, 0}, {"no-first", frame_no_first, 1}, {"no-page", frame_no_page, 1},
+    {"turns", frame_turns_again, 1}, {"not-its-object", frame_not_its_object, 0}, {"no-class", frame_no_class, 0}, {"no-caption", frame_no_caption, 0},
+    {"no-object", frame_no_object, 0}, {"other-size", frame_other_size, 0}, {"refused", frame_refused_ones, 0},
+};
+int main(int argc, char **argv) { return run_parts(frames, sizeof frames / sizeof *frames, argc, argv); }

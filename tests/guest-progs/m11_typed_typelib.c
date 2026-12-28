@@ -4,8 +4,8 @@
 // M11, D1493: what the typing of oleaut32's type libraries found. Each part
 // runs in a process of its own, which has twenty seconds (m11_typed.h).
 //
-// The answers of Windows are those of native runs D12 (52181547404) and D26
-// (52313319036). `ours` is what we do and Windows does not, or has not shown.
+// The answers of Windows are those of native runs D12 (52181547404), D26
+// (52313319036) and D27 (52317025655). `ours` is what we do and Windows does not, or has not shown.
 #include "m11_typed_typelib.h"
 
 static void *const nowhere = (void *)16;
@@ -13,23 +13,24 @@ static void *const nowhere = (void *)16;
 // ------------------------------------------------------------ libraries
 
 /// The names of two files that differ in a letter's width are two files, and the
-/// case of a name makes no other one. Windows does not load the one with the
-/// wide letter (native run D26: 80029c4a).
+/// case of a name makes no other one. Windows saves to the ANSI name that is most
+/// like the one it got, and loads every one (native run D27).
 static void wide_names(void) {
     WCHAR other[MAX_PATH];
-    const WCHAR *a = temp_name(L"minwine typed A.tlb"), *b = temp_name(L"minwine typed \xFF21.tlb");
-    ICreateTypeLib2 *la = new_library(a, L"Narrow", NULL), *lb = new_library(b, L"Wide", NULL);
+    const WCHAR *a = temp_name(L"minwine typed A.tlb"), *plain = temp_name(L"minwine typed other.tlb"), *b = temp_name(L"minwine typed \xFF21.tlb");
+    ICreateTypeLib2 *la = new_library(a, L"Narrow", NULL), *lb = new_library(plain, L"Wide", NULL);
     result("save-one", ICreateTypeLib2_SaveAllChanges(la), S_OK);
     result("save-other", ICreateTypeLib2_SaveAllChanges(lb), S_OK);
     DROP(la);
     DROP(lb);
+    CopyFileW(plain, b, FALSE);
     ITypeLib *x = load(a), *y = load(b), *z;
     BSTR n = NULL, w = NULL;
     ITypeLib_GetDocumentation(x, -1, &n, NULL, NULL, NULL);
     if (y) ITypeLib_GetDocumentation(y, -1, &w, NULL, NULL, NULL);
     expect("the-first-file", n && !wcscmp(n, L"Narrow"));
     expect("not-the-first-file", y != x);
-    ours("the-other-file", w && !wcscmp(w, L"Wide"));
+    expect("the-other-file", w && !wcscmp(w, L"Wide"));
     wcscpy(other, a);
     CharUpperW(other);
     z = load(other);
@@ -37,7 +38,42 @@ static void wide_names(void) {
     DROP(x);
     DROP(y);
     DROP(z);
-    DeleteFileW(a), DeleteFileW(b);
+    DeleteFileW(a), DeleteFileW(b), DeleteFileW(plain);
+}
+/// One file as 32-bit and 64-bit programs see it, and as it is itself.
+static void as_others_see_it(void) {
+    enum { HERE, AS_32, AS_64, AS_IT_IS };
+    static const struct { const char *name; UINT how; ULONG word, record; } all[] = {
+        {"here", 0, sizeof(void *), sizeof(Mixed)}, {"as-32", 0x20, 4, 40}, {"as-64", 0x40, 8, 64}, {"as-it-is", 0x60, sizeof(void *), sizeof(Mixed)}};
+    const int same = sizeof(void *) == 8 ? AS_64 : AS_32, foreign = AS_32 + AS_64 - same;
+    const WCHAR *file = save_library(L"minwine typed widths.tlb");
+    ITypeLib *l[4] = {NULL}, *again = NULL;
+    for (int i = 0; i < 4; i++) {
+        TLIBATTR *la = NULL;
+        TYPEATTR *ta = NULL;
+        FUNCDESC *f = NULL;
+        printf("%s:\n", all[i].name);
+        result("  load", LoadTypeLibEx(file, (REGKIND)(REGKIND_NONE | all[i].how), &l[i]), S_OK);
+        if (!l[i]) continue;
+        LoadTypeLibEx(file, (REGKIND)(REGKIND_NONE | all[i].how), &again), expect("  the-same-again", again == l[i]);
+        DROP(again);
+        ITypeLib_GetLibAttr(l[i], &la);
+        expect("  the-file's-system", la->syskind == (sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32));
+        expect("  a-file", la->wLibFlags & LIBFLAG_FHASDISKIMAGE);
+        ITypeInfo *r = type_of(l[i], &GUID_Mixed), *d = type_of(l[i], &GUID_Thing);
+        ITypeInfo_GetTypeAttr(r, &ta), expect("  the-record", ta->cbSizeInstance == all[i].record);
+        ITypeInfo_GetTypeAttr(d, &ta), expect("  the-interface", ta->cbSizeInstance == all[i].word && ta->cbSizeVft == 7 * all[i].word);
+        ITypeInfo_GetFuncDesc(d, 0, &f);
+        IRecordInfo *info = NULL;
+        const HRESULT hr = GetRecordInfoFromTypeInfo(r, &info);
+        if (i == foreign) ours("  no-record-here", hr == TYPE_E_UNSUPFORMAT);
+        else result("  a-record-here", hr, S_OK);
+    }
+    expect("this-width-is-the-usual-one", l[same] == l[HERE]);
+    expect("the-others-are-their-own", l[foreign] != l[HERE] && l[AS_IT_IS] != l[HERE] && l[AS_IT_IS] != l[foreign]);
+    static const UINT wrong[] = {3, 0x10, 0x23, 0x80};
+    for (int i = 0; i < 4; i++) result("no-such-flag", LoadTypeLibEx(file, (REGKIND)wrong[i], &again), E_INVALIDARG);
+    result("the-standard-one", LoadTypeLibEx(L"stdole2.tlb", (REGKIND)(REGKIND_NONE | all[foreign].how), &again), S_OK);
 }
 
 static const WCHAR *library_file;
@@ -326,12 +362,29 @@ static void refers(void) {
     }
 }
 
-// A record with a pointer and an array of objects, and an interface that fails.
+/// What is put as it is into a text or an object is what a reference refers to, of
+/// that type and no other.
+static void puts_references(void) {
+    open_record();
+    BSTR text = SysAllocString(L"theirs");
+    IUnknown *p = UNK(two);
+    LONG n = 42;
+    VARIANT v = var(VT_BYREF | VT_BSTR, &text);
+    result("a-text", IRecordInfo_PutFieldNoCopy(mixed_info, INVOKE_PROPERTYPUT, mixed, L"text", &v), S_OK);
+    expect("that-one", mixed->text == text);
+    two.count = 1, v = var(VT_BYREF | VT_UNKNOWN, &p);
+    result("an-object", IRecordInfo_PutFieldNoCopy(mixed_info, INVOKE_PROPERTYPUT, mixed, L"object", &v), S_OK);
+    expect("that-object", mixed->object == UNK(two) && two.count == 1);
+    v = var(VT_BYREF | VT_I4, &n);
+    result("a-number", IRecordInfo_PutFieldNoCopy(mixed_info, INVOKE_PROPERTYPUT, mixed, L"text", &v), DISP_E_TYPEMISMATCH);
+}
+
+// A record with a pointer, one with an array of objects, and an interface that fails.
 typedef struct {
-    VARIANT *far_one;
     SAFEARRAY *objects;
     LONG n;
 } Odd;
+DEFINE_GUID(GUID_Far, 0x5a1c0def, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 DEFINE_GUID(GUID_Odd, 0x5a1c0ded, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 DEFINE_GUID(GUID_Fails, 0x5a1c0dee, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 static ITypeLib *odd_library(void) {
@@ -344,9 +397,11 @@ static ITypeLib *odd_library(void) {
     HRESULT hr = CreateTypeLib2(sizeof(void *) == 8 ? SYS_WIN64 : SYS_WIN32, file, &l);
     if (hr == S_OK) hr = new_type(l, L"Odd", TKIND_RECORD, &GUID_Odd, &r);
     if (hr == S_OK) hr = ICreateTypeInfo_SetAlignment(r, 8);
+    if (hr == S_OK) hr = add_field(r, 0, L"objects", objects);
+    if (hr == S_OK) hr = add_field(r, 1, L"n", of_vt(VT_I4));
+    if (hr == S_OK) hr = ICreateTypeInfo_LayOut(r);
+    if (hr == S_OK) hr = new_type(l, L"Far", TKIND_RECORD, &GUID_Far, &r);
     if (hr == S_OK) hr = add_field(r, 0, L"far_one", far_one);
-    if (hr == S_OK) hr = add_field(r, 1, L"objects", objects);
-    if (hr == S_OK) hr = add_field(r, 2, L"n", of_vt(VT_I4));
     if (hr == S_OK) hr = ICreateTypeInfo_LayOut(r);
     if (hr == S_OK) hr = new_type(l, L"Fails", TKIND_INTERFACE, &GUID_Fails, &t);
     // The first three stand for IUnknown's.
@@ -367,19 +422,16 @@ static ITypeLib *odd_library(void) {
     DROP(l);
     return load(file);
 }
-/// The address of a VARIANT is not the VARIANT, and an array of objects is none.
+/// A record with an address has no description, and an array of objects is none.
 static void odd_fields(void) {
     IRecordInfo *r = NULL;
     ULONG size = 0;
-    VARIANT there = var(VT_I4, (void *)43), v = var(VT_BYREF | VT_VARIANT, &there);
+    VARIANT v;
+    result("an-address", GetRecordInfoFromTypeInfo(type_of(odd_library(), &GUID_Far), &r), TYPE_E_UNSUPFORMAT);
     result("describe", GetRecordInfoFromTypeInfo(type_of(odd_library(), &GUID_Odd), &r), S_OK);
     IRecordInfo_GetSize(r, &size), expect("size", size == sizeof(Odd));
     Odd *odd = IRecordInfo_RecordCreate(r);
     odd->n = 7;
-    const HRESULT hr = IRecordInfo_PutFieldNoCopy(r, INVOKE_PROPERTYPUT, odd, L"far_one", &v);
-    printf("put-an-address: %08lx, it is %s\n", (unsigned long)hr, odd->far_one == &there ? "there" : odd->far_one ? "another" : "NULL");
-    expect("nothing-beside-it", !odd->objects && odd->n == 7);
-    odd->far_one = NULL, odd->objects = NULL;
     for (int i = 0; i < 2; i++) {
         SAFEARRAY *a = SafeArrayCreateVector(VT_DISPATCH, 0, 1);
         v = var(VT_ARRAY | VT_DISPATCH, a);
@@ -387,6 +439,7 @@ static void odd_fields(void) {
         expect("a-copy", odd->objects && odd->objects != a);
         SafeArrayDestroy(a);
     }
+    expect("nothing-beside-it", odd->n == 7);
     result("destroy", IRecordInfo_RecordDestroy(r, odd), S_OK);
 }
 static HRESULT fail_answer;
@@ -440,6 +493,7 @@ static void no_texts(void) {
 
 static const Part parts[] = {
     {"wide-names", wide_names, 0},
+    {"widths", as_others_see_it, 0},
     {"load-race", load_race, 0},
     {"function-race", function_race, 1},
     {"crash-in-ids", crash_in_ids, 1},
@@ -451,6 +505,7 @@ static const Part parts[] = {
     {"text-twice", text_twice, 0},
     {"put-objects", put_objects, 0},
     {"references", refers, 0},
+    {"puts-references", puts_references, 0},
     {"odd-fields", odd_fields, 0},
     {"failed-invoke", failed_invoke, 0},
     {"no-texts", no_texts, 0},

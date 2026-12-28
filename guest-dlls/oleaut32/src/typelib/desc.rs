@@ -19,7 +19,6 @@ use crate::bstr::Bstr;
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::variant::{Held, VariantClear};
 
-const POINTER: usize = size_of::<Ptr>();
 /// `STDCALL`.
 const STDCALL: u32 = 4;
 
@@ -209,7 +208,7 @@ pub fn func(l: &Open, f: &Func, depth: usize, dispatch: bool) -> Result<Describe
             call_conv: if dispatch { STDCALL } else { f.conv.into() },
             param_count: i16::try_from(count).map_err(|_| hr::TYPE_E_SIZETOOBIG)?,
             optional: f.optional,
-            vtable_offset: (usize::from(f.slot) * POINTER) as i16,
+            vtable_offset: (u32::from(f.slot) * l.word()) as i16,
             result: ElemDesc { tdesc: result, ..Default::default() },
             flags: f.flags,
             ..Default::default()

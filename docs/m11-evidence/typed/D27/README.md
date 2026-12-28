@@ -17,7 +17,8 @@ does with a record that lacks something, and whether the changed tests hold on W
   loaded leaves the size that was there, and `SaveAsFile` of it is S_OK and writes no size.
 - **`LoadTypeLibEx`** (`m11_typed_widths_probe`): 0x20 and 0x40 give the sizes of 32 and 64 bits, both together those
   that the file has. The one with the process' own sizes is the library without a flag, the others are libraries of
-  their own. `LIBFLAG_FHASDISKIMAGE` is set where the sizes are not the file's, and always with both flags.
+  their own. `LIBFLAG_FHASDISKIMAGE` is not set in the library with the sizes of the file, whose maker the probe had
+  not let go; run 52106714478 has it in a library that was only loaded. Run D28 asks whether that is the maker's own.
 - **Records**: `GetRecordInfoFromTypeInfo` refuses one with a pointer (80028019). `PutFieldNoCopy` follows a reference,
   and stores the text or object it finds as it is.
 - **Names of files**: `SaveAllChanges` writes to the ANSI name that is most like the one it got, and fails when there is

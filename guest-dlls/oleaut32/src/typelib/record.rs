@@ -61,12 +61,8 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
         return Err(hr::TYPE_E_CIRCULARTYPE);
     }
     let (guid, name, size, vars) = i.read(|l, t| {
-        match t.kind {
-            kind::RECORD => {}
-            _ => return Err(hr::TYPE_E_UNSUPFORMAT),
-        }
-        // Its offsets are not those that a record has here.
-        if t.other_width {
+        // The offsets of another width are not those that a record has here.
+        if t.kind != kind::RECORD || !l.is_here(t) {
             return Err(hr::TYPE_E_UNSUPFORMAT);
         }
         let mut vars = Vector::new_in(HEAP);
@@ -82,13 +78,17 @@ fn described(i: &Shared<Info>, depth: u32, left: &mut u32) -> Result<Shared<Rec>
         // What no VARIANT holds cannot be in a record of automation's.
         let real =
             real::real(i, shown).map_err(|e| if e == hr::DISP_E_BADVARTYPE { hr::TYPE_E_UNSUPFORMAT } else { e })?;
+        // Nor a pointer to a value (native run D27).
+        if real.byref {
+            return Err(hr::TYPE_E_UNSUPFORMAT);
+        }
         let inner = match &real.kind {
-            Kind::Record(r) if !real.byref && !real.array => Some(described(r, depth + 1, left)?),
+            Kind::Record(r) if !real.array => Some(described(r, depth + 1, left)?),
             _ => None,
         };
         let one = match &inner {
             Some(r) => r.size,
-            None if real.byref || real.array => size_of::<Ptr>() as u32,
+            None if real.array => size_of::<Ptr>() as u32,
             None => real.kind.size()?,
         };
         let end = one.checked_mul(real.times).and_then(|n| n.checked_add(offset));
@@ -134,19 +134,12 @@ impl Field {
         (0..self.real.times as usize).map(move |i| at.add(i * size))
     }
 
-    /// Whether the field owns something: a pointer to a value is not known to.
     fn owns(&self) -> bool {
-        !self.real.byref
-            && (self.real.array || !matches!(self.real.kind, Kind::Value(t) if !matches!(t, vt::BSTR | vt::VARIANT)))
-    }
-
-    /// Whether the value is in the record: no array's or value's address.
-    fn is_itself(&self) -> bool {
-        !self.real.byref && !self.real.array
+        self.real.array || !matches!(self.real.kind, Kind::Value(t) if !matches!(t, vt::BSTR | vt::VARIANT))
     }
 
     fn is_variant(&self) -> bool {
-        self.is_itself() && matches!(self.real.kind, Kind::Value(vt::VARIANT))
+        !self.real.array && matches!(self.real.kind, Kind::Value(vt::VARIANT))
     }
 
     /// Take what one element has out of it: the element is empty before anything is
@@ -208,7 +201,6 @@ impl Field {
             // It has no reference of its own: Learn says that the caller frees
             // nothing.
             Some(r) => Held::record_reference(at.cast(), r.as_ptr()),
-            None if self.real.byref => Held::bits(self.real.vartype(), at.cast::<GuestPtr<u8>>().read_once().addr()),
             None => Held::bits(self.real.vartype() | vt::BYREF, at.addr()),
         }
     }
@@ -222,10 +214,10 @@ impl Field {
         if self.is_variant() {
             return Held::copy_element(at.cast());
         }
-        // A pointer that is NULL, and a text that is none (native run D11).
+        // A text that is none (native run D11).
         let text = matches!(self.real.kind, Kind::Value(vt::BSTR)) && !self.real.array;
-        if (self.real.byref || text) && at.cast::<GuestPtr<u8>>().read_once().is_null() {
-            return Ok(if self.real.byref { Held::new() } else { Held::bits(vt::BSTR, 0) });
+        if text && at.cast::<GuestPtr<u8>>().read_once().is_null() {
+            return Ok(Held::bits(vt::BSTR, 0));
         }
         Held::copy_value(*self.refer(at).value())
     }
@@ -241,13 +233,14 @@ impl Field {
         }
     }
 
-    /// What a program gives instead of a copy: of a reference in a VARIANT it is what
-    /// that refers to, as it is there (native run D26).
+    /// What a program gives instead of a copy: of a reference it is what that refers
+    /// to, as it is there (native runs D26 and D27).
     fn given(&self, v: Variant) -> Result<Variant, u32> {
-        if self.is_variant() {
-            return followed(v);
+        if !self.is_variant() && self.fits(&v)? {
+            return Ok(v);
         }
-        if self.fits(&v)? { Ok(v) } else { Err(hr::DISP_E_TYPEMISMATCH) }
+        let v = followed(v)?;
+        if self.is_variant() || self.fits(&v)? { Ok(v) } else { Err(hr::DISP_E_TYPEMISMATCH) }
     }
 
     /// The program's value `v` as the field's type.
@@ -257,7 +250,7 @@ impl Field {
         if t == vt::VARIANT {
             return Ok(held);
         }
-        if self.real.byref || self.real.array || self.inner.is_some() || held.vt() & vt::ARRAY != 0 {
+        if self.real.array || self.inner.is_some() || held.vt() & vt::ARRAY != 0 {
             return if self.fits(held.value())? { Ok(held) } else { Err(hr::DISP_E_TYPEMISMATCH) };
         }
         if let Kind::Object(to, iid) = &self.real.kind {
@@ -281,7 +274,7 @@ impl Field {
             push(&mut b, SafeArrayBound { elements, lbound })?;
         }
         let t = self.real.vartype();
-        if self.real.byref || self.real.array {
+        if self.real.array {
             return Err(hr::DISP_E_BADVARTYPE);
         }
         let description = self.inner.as_ref().map_or(GuestPtr::null(), |r| r.as_ptr::<IRecordInfo>());
@@ -429,7 +422,7 @@ impl Rec {
             // The value goes to the default property of the object there. One that has
             // no such thing is put as by reference (native run D26).
             if let Kind::Object(vt::DISPATCH, _) = f.real.kind
-                && f.is_itself()
+                && !f.real.array
             {
                 // Its code may put another object in the field.
                 let object = Com::of(at.cast::<GuestPtr<IDispatch>>().read_once());

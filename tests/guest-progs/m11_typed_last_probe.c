@@ -227,8 +227,10 @@ static void loaded_twice(void) {
 
 static const Part last_parts[] = {{"each-step", each_step, 0}, {"sums", sums, 0}, {"no-palettes", no_palettes, 0}, {"keeps", keeps, 0}, {"bolds", bolds, 0},
                              {"italics", italics, 0}, {"changes", changes, 0}, {"loaded-twice", loaded_twice, 0}};
+#ifndef ANOTHER_LAST_PROBE
 int main(int argc, char **argv) {
     (void)parts, (void)controls_parts, (void)controls_main;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(last_parts, COUNT(last_parts), argc, argv);
 }
+#endif

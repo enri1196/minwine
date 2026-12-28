@@ -12,14 +12,8 @@
 #include <olectl.h>
 #undef GUID_NULL
 #define GUID_NULL zero_guid
-#define check own_check
-#define expect own_expect
-#define finish own_finish
 #define main own_main
 #include "m11_b_p15_frame.c"
-#undef check
-#undef expect
-#undef finish
 #undef main
 
 static void flush_calls(const char *when) {

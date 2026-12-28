@@ -316,7 +316,12 @@ impl Font {
 
     fn put_name(&self, name: GuestPtr<u16>) -> Answer {
         let face = Face::read(name)?;
-        self.set(Property::Name, |l| l.face = face)
+        // The same name in other letters is no change (native run D27).
+        self.set(Property::Name, |l| {
+            if !face.is(&l.face) {
+                l.face = face;
+            }
+        })
     }
 
     fn put_size(&self, size: i64) -> Answer {
@@ -335,11 +340,16 @@ impl Font {
     }
 
     /// Another weight that is bold already is the usual one then (native run D25).
-    /// The listeners hear of "bold" although it was that before (native run r2), and
-    /// not of "not bold" (native run D26).
     fn put_bold(&self, bold: bool) -> Answer {
-        if self.become_one(|l| l.weight = weight_of(bold)) || bold {
-            self.tell(Property::Bold);
+        self.set(Property::Bold, |l| l.weight = weight_of(bold))
+    }
+
+    /// The flag of a `BOOL`, whose lowest bit says it (native run D25). The listeners
+    /// hear of every value but 0 and 1, which it may have been already (native run
+    /// D27).
+    fn put_flag(&self, what: Property, value: u32, flag: impl FnOnce(&mut Look) -> &mut bool) -> Answer {
+        if self.become_one(|l| *flag(l) = value & 1 != 0) || value > 1 {
+            self.tell(what);
         }
         OK
     }
@@ -376,17 +386,17 @@ implement! {
             there(out)?.write(s.seen().italic.into());
             OK
         }
-        fn put_italic(s, italic: u32) { s.set(Property::Italic, |l| l.italic = low_bit(italic)) }
+        fn put_italic(s, italic: u32) { s.put_flag(Property::Italic, italic, |l| &mut l.italic) }
         fn get_underline(s: Uncounted, out: GuestPtr<u32>) {
             there(out)?.write(s.seen().underline.into());
             OK
         }
-        fn put_underline(s, underline: u32) { s.set(Property::Underline, |l| l.underline = low_bit(underline)) }
+        fn put_underline(s, underline: u32) { s.put_flag(Property::Underline, underline, |l| &mut l.underline) }
         fn get_strikethrough(s: Uncounted, out: GuestPtr<u32>) {
             there(out)?.write(s.seen().strike.into());
             OK
         }
-        fn put_strikethrough(s, strike: u32) { s.set(Property::Strikethrough, |l| l.strike = low_bit(strike)) }
+        fn put_strikethrough(s, strike: u32) { s.put_flag(Property::Strikethrough, strike, |l| &mut l.strike) }
         fn get_weight(s: Uncounted, out: GuestPtr<i16>) {
             there(out)?.write(s.seen().weight);
             OK
@@ -470,12 +480,6 @@ const fn property(name: &'static str, id: Property, t: u16) -> Member<Property> 
 
 const fn bool_of(b: bool) -> Val {
     Val::Bool(if b { -1 } else { 0 })
-}
-
-/// The flag of a `BOOL` that is neither 0 nor 1: the lowest bit says it, but for
-/// `put_Bold` (native run D25).
-const fn low_bit(b: u32) -> bool {
-    b & 1 != 0
 }
 
 /// The flag that `v`, a `VT_BOOL`, has.

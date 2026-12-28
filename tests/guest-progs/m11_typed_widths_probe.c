@@ -171,32 +171,30 @@ static void file_names(void) {
 // ------------------------------------------------------------ fields
 
 typedef struct { const char *what; VARTYPE t; const void *at; } Given;
+/// In run D27 the record had a pointer too, and no description.
 static void odd_puts(void) {
     IRecordInfo *r = NULL;
     static LONG n = 42;
     static VARIANT there;
     static IDispatch *object = (IDispatch *)&valued;
-    static VARIANT *to_there = &there;
     there = var(VT_I4, (void *)43);
     SAFEARRAY *a = SafeArrayCreateVector(VT_DISPATCH, 0, 1), *numbers = SafeArrayCreateVector(VT_I4, 0, 1);
-    const Given far_ones[] = {{"a VARIANT by reference", VT_BYREF | VT_VARIANT, &there}, {"a number", VT_I4, (void *)5}, {"a number by reference", VT_BYREF | VT_I4, &n},
-                              {"nothing", VT_EMPTY, NULL}, {"an address", sizeof(void *) == 8 ? VT_I8 : VT_I4, &there}, {"a pointer by reference", VT_BYREF | (sizeof(void *) == 8 ? VT_I8 : VT_I4), &to_there}};
     const Given objects_ones[] = {{"an array of objects", VT_ARRAY | VT_DISPATCH, a}, {"an array of numbers", VT_ARRAY | VT_I4, numbers}, {"an array by reference", VT_ARRAY | VT_BYREF | VT_DISPATCH, &a},
                                   {"an object", VT_DISPATCH, &valued}, {"nothing", VT_EMPTY, NULL}};
     const Given n_ones[] = {{"a number", VT_I4, (void *)5}, {"a number by reference", VT_BYREF | VT_I4, &n}, {"a VARIANT by reference", VT_BYREF | VT_VARIANT, &there},
                             {"a short", VT_I2, (void *)5}, {"a text", VT_BSTR, SysAllocString(L"6")}, {"an object by reference", VT_BYREF | VT_DISPATCH, &object}, {"an UINT", VT_UI4, (void *)5}, {"an INT", VT_INT, (void *)5}};
-    const struct { const WCHAR *name; const Given *all; size_t n; } fields[] = {{L"far_one", far_ones, COUNT(far_ones)}, {L"objects", objects_ones, COUNT(objects_ones)}, {L"n", n_ones, COUNT(n_ones)}};
+    const struct { const WCHAR *name; const Given *all; size_t n; } fields[] = {{L"objects", objects_ones, COUNT(objects_ones)}, {L"n", n_ones, COUNT(n_ones)}};
     printf("described: %08lx\n", HR(GetRecordInfoFromTypeInfo(type_of(odd_library(), &GUID_Odd), &r)));
     for (size_t f = 0; f < COUNT(fields); f++)
         for (size_t i = 0; i < fields[f].n; i++)
             for (int how = 0; how < 4; how++) {
                 const Given *g = &fields[f].all[i];
-                Odd odd = {NULL, NULL, 7};
+                Odd odd = {NULL, 7};
                 VARIANT v = var(g->t, g->at);
                 const ULONG flag = how & 2 ? INVOKE_PROPERTYPUTREF : INVOKE_PROPERTYPUT;
                 HRESULT hr = how & 1 ? IRecordInfo_PutFieldNoCopy(r, flag, &odd, fields[f].name, &v) : IRecordInfo_PutField(r, flag, &odd, fields[f].name, &v);
-                printf("%ls, %s, %s%s: %08lx, now %s, %s, %ld; the VARIANT %s\n", fields[f].name, g->what, how & 2 ? "by reference" : "a value", how & 1 ? ", itself" : "", HR(hr),
-                       !odd.far_one ? "NULL" : odd.far_one == &there ? "that address" : "something", !odd.objects ? "NULL" : odd.objects == a ? "that array" : odd.objects == numbers ? "that of numbers" : "another array",
+                printf("%ls, %s, %s%s: %08lx, now %s, %ld; the VARIANT %s\n", fields[f].name, g->what, how & 2 ? "by reference" : "a value", how & 1 ? ", itself" : "", HR(hr),
+                       !odd.objects ? "NULL" : odd.objects == a ? "that array" : odd.objects == numbers ? "that of numbers" : "another array",
                        odd.n, v.vt == g->t && v.byref == g->at ? "as it was" : "another");
                 fflush(stdout);
             }
@@ -273,8 +271,10 @@ static void bare_records(void) {
 }
 
 static const Part width_parts[] = {{"other-widths", other_widths, 0}, {"file-names", file_names, 0}, {"odd-puts", odd_puts, 0}, {"typed-references", typed_references, 0}, {"other-errors", other_errors, 0}, {"bare-records", bare_records, 0}};
+#ifndef ANOTHER_WIDTHS_PROBE
 int main(int argc, char **argv) {
     (void)parts, (void)own_parts, (void)own_main;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     return run_parts(width_parts, COUNT(width_parts), argc, argv);
 }
+#endif

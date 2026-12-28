@@ -6,9 +6,10 @@
 //
 // The answers of Windows are those of native runs D24 (52278536349,
 // m11_typed_font_probe and m11_typed_picture_probe), D25 (52299831369, this
-// program and m11_typed_controls_probe) and D26 (52313319036, this program and
-// m11_typed_rest_probe). `ours` is what we do and Windows does
-// not, or has not shown.
+// program and m11_typed_controls_probe) , D26 (52313319036, this program and
+// m11_typed_rest_probe) and D27 (52317025655, this program and
+// m11_typed_last_probe). `ours` is what we do and Windows does not, or has not
+// shown.
 #include "m11_typed.h"
 #include <ocidl.h>
 #include <oleauto.h>
@@ -146,10 +147,17 @@ static void told(void) {
     IFont_put_Name(font, (BSTR)L"Courier New"), called("a-name", "n1:0 n2:0 e1:9Name");
     IFont_put_Name(font, (BSTR)L"Courier New"), called("the-same-name", "");
     IFont_put_Italic(font, FALSE), called("the-same-flag", "");
-    // Of "bold" they hear when it is TRUE (runs r2, 52106714478, and D26).
+    // Of what is neither 0 nor 1 they hear always.
+    IFont_put_Italic(font, 2), called("an-odd-flag", "n1:4 n2:4 e1:9Italic");
+    IFont_put_Italic(font, TRUE), called("a-flag", "n1:4 n2:4 e1:9Italic");
+    IFont_put_Italic(font, TRUE), called("the-same-flag-again", "");
+    IFont_put_Italic(font, -1), called("the-same-as-minus-1", "n1:4 n2:4 e1:9Italic");
+    IFont_put_Underline(font, 2), called("an-odd-line", "n1:5 n2:5 e1:9Underline");
+    IFont_put_Strikethrough(font, 2), called("another", "n1:6 n2:6 e1:9Strikethrough");
+    IFont_put_Name(font, (BSTR)L"COURIER NEW"), called("in-capitals", "");
     IFont_put_Bold(font, FALSE), called("not-bold-as-before", "");
     IFont_put_Bold(font, TRUE), called("bold", "n1:3 n2:3 e1:9Bold");
-    IFont_put_Bold(font, TRUE), called("bold-as-before", "n1:3 n2:3 e1:9Bold");
+    IFont_put_Bold(font, TRUE), called("bold-as-before", "");
     IFont_put_Bold(font, FALSE), called("not-bold", "n1:3 n2:3 e1:9Bold");
     IFont_put_Weight(font, 401), called("a-weight", "n1:7 n2:7 e1:9Weight");
     IFont_put_Size(font, (CY){.int64 = 120001}), called("a-size", "n1:2 n2:2 e1:9Size");
@@ -262,19 +270,17 @@ static void values(void) {
     // Of the others the lowest bit counts.
     BOOL is = 9;
     IFont_put_Italic(font, 2), IFont_get_Italic(font, &is), expect("italic-of-2", !is && !logfont(font).lfItalic);
-    // Not of -1 in 64-bit Windows (D26).
+    // After a 2, 64-bit Windows does not say so of -1 (D26, D27); after a 0 it does.
     IFont_put_Italic(font, -1), IFont_get_Italic(font, &is), printf("italic: %d, %d\n", is, logfont(font).lfItalic);
     ours("italic-of--1", is && logfont(font).lfItalic);
 }
-/// A font's name is that of the font which GDI has for it. Where there is no Arial
-/// it stays what the program said.
+/// A font's name is that of the font which GDI has for it, or what the program said,
+/// and the same in other letters is no other one.
 static void realized(void) {
-    WCHAR face[LF_FACESIZE] = L"";
-    HDC dc = CreateCompatibleDC(NULL);
-    SelectObject(dc, CreateFontW(-16, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, L"ARIAL")), GetTextFaceW(dc, LF_FACESIZE, face);
     a_font();
+    expect("its-name", named(font, L"Arial"));    a_font();
     expect("its-name", named(font, L"Arial"));
-    IFont_put_Name(font, (BSTR)L"ARIAL"), expect("in-capitals", named(font, lstrcmpiW(face, L"Arial") ? L"ARIAL" : face));
+    IFont_put_Name(font, (BSTR)L"ARIAL"), expect("in-capitals", named(font, L"Arial"));
     IFont *g = make(L"arial", 120000);
     result("equal", IFont_IsEqual(font, g), S_OK);
     IFont_SetRatio(g, 1440, 2540), result("another-ratio", IFont_IsEqual(font, g), S_FALSE);
@@ -651,6 +657,13 @@ static void nothing_yet(void) {
         OleCreatePictureIndirect(NULL, &IID_IPicture, FALSE, (void **)&pic);
         result("as-a-file", IPicture_SaveAsFile(pic, s, copy, &size), S_OK), expect("says-no-size", size == 77);
     }
+    result("a-file-to-come", IPicture_put_KeepOriginalFormat(pic, TRUE), S_OK);
+    result("none-to-come", IPicture_put_KeepOriginalFormat(pic, FALSE), S_OK);
+    result("nor-later", IPicture_put_KeepOriginalFormat(pic, TRUE), E_FAIL);
+    // An empty one that is loaded leaves the size that was there.
+    LONG w = 0;
+    a_picture(), result("loaded-into-a-picture", load_into(saver, empty, sizeof empty), S_OK);
+    IPicture_get_Type(pic, &type), IPicture_get_Width(pic, &w), expect("keeps-its-size", type == PICTYPE_NONE && w == 79);
     result("changed", IPicture_PictureChanged(pic), S_OK);
 }
 static HRESULT picture_of(const WCHAR *path) {
@@ -717,7 +730,17 @@ static void palettes(void) {
     WORD entries = 0;
     result("none-again", IPicture_set_hPal(pic, 0), S_OK), expect("it-is-the-program's", GetObjectW(a, sizeof entries, &entries) && entries == 1);
     IPicture_set_hPal(pic, (OLE_HANDLE)(ULONG_PTR)a), IPersistStream_Release(saver), IPicture_Release(pic);
-    ours("after-the-picture-too", GetObjectW(a, sizeof entries, &entries) != 0);
+    // A picture that was loaded owns every palette it had, until its end.
+    expect("it-went-with-the-picture", !GetObjectW(a, sizeof entries, &entries));
+    for (int owned = 0; owned < 2; owned++) {
+        HPALETTE b[2] = {CreatePalette(&l), CreatePalette(&l)};
+        PICTDESC d = {sizeof d, PICTYPE_BITMAP, {.bmp = {CreateBitmap(8, 8, 1, 1, NULL), NULL}}};
+        OleCreatePictureIndirect(&d, &IID_IPicture, owned, (void **)&pic);
+        for (int i = 0; i < 2; i++) IPicture_set_hPal(pic, (OLE_HANDLE)(ULONG_PTR)b[i]);
+        expect("both-are-there", GetObjectW(b[0], sizeof entries, &entries) && GetObjectW(b[1], sizeof entries, &entries));
+        IPicture_Release(pic);
+        expect(owned ? "both-are-gone" : "both-stay", (GetObjectW(b[0], sizeof entries, &entries) == 0) == owned && (GetObjectW(b[1], sizeof entries, &entries) == 0) == owned);
+    }
 }
 /// A picture's listeners hear that it changed, and nothing else.
 static void picture_told(void) {
