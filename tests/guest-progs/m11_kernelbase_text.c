@@ -13,6 +13,7 @@
 //   check T-fold      a text that grows while FoldStringW normalizes it
 //   check T-long      lstrcmpA and lstrcmpiA of long texts
 //   check T-lstr, T-pages, T-types, T-map, T-sort, T-locale, T-formats
+//   check T-items, T-names, T-marks, T-page
 //                     what the functions say of odd arguments, and what they write
 //   check T-units     what becomes of each unit, and of each byte of a code page
 // minwine's own:
@@ -744,6 +745,140 @@ static void ask_formats(void) {
     N(GetGeoInfoEx(NOWHERE_W, GEO_ISO3, w_out, 8));
 }
 
+// Every item of a locale, as the W form gives it.
+static void ask_items(void) {
+    static const LCID locales[] = {EN, LOCALE_INVARIANT, 9};
+    for (int l = 0; l < 3; l++)
+        for (DWORD item = 1; item < 0x1020; item = item == 0x7F ? 0x1000 : item + 1) {
+            WCHAR text[300] = {0};
+            // LOCALE_FONTSIGNATURE is no text.
+            if (item == 0x58)
+                continue;
+            SetLastError(777);
+            int n = GetLocaleInfoW(locales[l], item, text, 300);
+            printf("%lX, %lX: %d, ", locales[l], item, n);
+            if (!n)
+                printf("error %lu", GetLastError());
+            for (int i = 0; i + 1 < n; i++)
+                printf(text[i] >= 0x20 && text[i] < 0x7F ? "%c" : "<%X>", text[i]);
+            printf("\n");
+        }
+}
+
+// Which names and numbers each function takes for a locale.
+static void ask_names(void) {
+    static const WCHAR *const names[] = {
+        L"en-US", L"EN-us", L"en_US", L"en", L"eng", L"", L"!x-sys-default-locale", L"de-DE", L"de", L"tr-TR", L"xx", L"xx-YY", L"xx-YYYY", L"zz-ZZ-zz",
+        L"x", L"1", L"a-b", L"en-", L"-en", L"en--US", L"en-US-", L"en-US-x-minwine", L"x-IV", L"i-klingon", L"no locale", L"en-US ", L"abcdefgh",
+        L"abcdefghi", L"abcdefgh-ijklmnop", L"en-US_phoneb", L"de-DE_phoneb", L"\xE9n"};
+    SYSTEMTIME st = {2024, 2, 4, 1, 13, 2, 3, 4};
+    for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) {
+        const WCHAR *name = names[i];
+        printf("name %d: valid %d", i, IsValidLocaleName(name));
+#define TOLD(what, call)                                                          \
+    do {                                                                          \
+        memset(w_out, 0, sizeof w_out), SetLastError(777);                        \
+        int n = (int)(call);                                                      \
+        printf(", " what " %d", n);                                               \
+        if (GetLastError() != 777)                                                \
+            printf(" (%lu)", GetLastError());                                     \
+        for (int k = 0; w_out[k]; k++)                                            \
+            printf(w_out[k] >= 0x20 && w_out[k] < 0x7F ? "%s%c" : "%s<%X>", k ? "" : " ", w_out[k]); \
+    } while (0)
+        TOLD("lcid", LocaleNameToLCID(name, 0));
+        TOLD("neutral", LocaleNameToLCID(name, LOCALE_ALLOW_NEUTRAL_NAMES));
+        TOLD("resolved", ResolveLocaleName(name, w_out, 60));
+        TOLD("name", GetLocaleInfoEx(name, LOCALE_SNAME, w_out, 60));
+        TOLD("mapped", LCMapStringEx(name, LCMAP_UPPERCASE, L"i", 1, w_out, 1, NULL, NULL, 0));
+        TOLD("linguistic", LCMapStringEx(name, LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING, L"i", 1, w_out, 1, NULL, NULL, 0));
+        TOLD("compared", CompareStringEx(name, 0, L"a", 1, L"B", 1, NULL, NULL, 0));
+        TOLD("found", FindNLSStringEx(name, FIND_FROMSTART, L"ab", 2, L"b", 1, NULL, NULL, NULL, 0));
+        TOLD("date", GetDateFormatEx(name, 0, &st, L"d/M MMMM", w_out, 60, NULL));
+        TOLD("time", GetTimeFormatEx(name, 0, &st, L"h:mm tt", w_out, 60));
+        TOLD("number", GetNumberFormatEx(name, 0, L"1234.5", NULL, w_out, 60));
+        printf("\n");
+    }
+    // The numbers, as ranges.
+    for (int what = 0; what < 4; what++) {
+        static const char *const whats[] = {"IsValidLocale", "LCMapStringW", "LCMapStringW gives a dotted capital", "GetLocaleInfoW"};
+        printf("%s:", whats[what]);
+        int from = -1;
+        for (int lcid = 0; lcid <= 0x10000; lcid++) {
+            WCHAR to = 0;
+            BOOL yes = FALSE;
+            if (lcid < 0x10000)
+                switch (what) {
+                case 0: yes = IsValidLocale(lcid, LCID_INSTALLED); break;
+                case 1: yes = LCMapStringW(lcid, LCMAP_UPPERCASE, L"i", 1, &to, 1); break;
+                case 2: yes = LCMapStringW(lcid, LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING, L"i", 1, &to, 1) && to == 0x130; break;
+                case 3: yes = GetLocaleInfoW(lcid, LOCALE_SNAME, NULL, 0) != 0; break;
+                }
+            if (yes && from < 0)
+                from = lcid;
+            if (!yes && from >= 0) {
+                printf(from == lcid - 1 ? " %X" : " %X-%X", from, lcid - 1);
+                from = -1;
+            }
+        }
+        printf("\n");
+    }
+    for (int i = 0; i < 6; i++) {
+        static const LCID lcids[] = {9, 0x7, 0xC00, 0x1000, 0x1400, 0x10407};
+        printf("%lX:", lcids[i]);
+        TOLD("name", LCIDToLocaleName(lcids[i], w_out, 60, 0));
+        TOLD("neutral name", LCIDToLocaleName(lcids[i], w_out, 60, LOCALE_ALLOW_NEUTRAL_NAMES));
+        TOLD("SNAME", GetLocaleInfoW(lcids[i], LOCALE_SNAME, w_out, 60));
+        TOLD("compared", CompareStringW(lcids[i], 0, L"a", 1, L"B", 1));
+        TOLD("date", GetDateFormatW(lcids[i], 0, &st, NULL, w_out, 60));
+        printf("\n");
+    }
+}
+
+// The A forms where the process' code page is UTF-8, and room that ends inside a character.
+static void t_page_child(void) {
+    SYSTEMTIME st = {2024, 2, 4, 1, 13, 2, 3, 4};
+    static const DWORD pages[] = {0, LOCALE_USE_CP_ACP};
+    check(GetACP() == CP_UTF8, "the code page");
+    for (int p = 0; p < 2; p++)
+        for (int room = 0; room < 6; room++) {
+            printf("flags %lX, room %d: ", pages[p], room);
+            A(8, GetDateFormatA(EN, pages[p], &st, "'a\xC3\xA9'd", a_out, room));
+            printf("flags %lX, room %d: ", pages[p], room);
+            A(8, GetTimeFormatA(EN, pages[p], &st, "'a\xC3\xA9'H", a_out, room));
+            printf("flags %lX, room %d: ", pages[p], room);
+            A(8, LCMapStringA(EN, pages[p] | LCMAP_UPPERCASE, "a\xC3\xA9z", 4, a_out, room));
+        }
+    for (int room = 0; room < 6; room++) {
+        A(8, FoldStringA(MAP_FOLDDIGITS, "a\xC3\xA9z", 4, a_out, room));
+        A(8, FoldStringA(MAP_COMPOSITE, "\xC3\xA9z", 3, a_out, room));
+    }
+    W(8, GetStringTypeA(EN, CT_CTYPE1, "a\xC3\xA9z", 4, w_out));
+    W(8, GetStringTypeA(LOCALE_INVARIANT, CT_CTYPE1, "a\xC3\xA9z", 4, w_out));
+    W(8, GetStringTypeA(EN, CT_CTYPE1, "a\xC3\xA9z", -1, w_out));
+    N(CompareStringA(EN, 0, "\xC3\xA9", 2, "\xC3\x89", 2));
+    N(CompareStringA(EN, LOCALE_USE_CP_ACP | NORM_IGNORECASE, "\xC3\xA9", 2, "\xC3\x89", 2));
+    N(CompareStringA(EN, NORM_IGNORECASE, "\xC3\xA9", 2, "\xC3\x89", 2));
+    N(lstrcmpiA("\xC3\xA9", "\xC3\x89"));
+    A(8, lstrcpynA(a_out, "a\xC3\xA9z", 3) != 0);
+}
+static void t_page(void) { in_utf8("T-page-child", "T-page"); }
+
+// Reading marks and layouts.
+static void ask_marks(void) {
+    SYSTEMTIME st = {2024, 2, 4, 1, 13, 2, 3, 4};
+    static const DWORD marks[] = {DATE_LTRREADING, DATE_RTLREADING, 0x40, DATE_LTRREADING | DATE_RTLREADING, DATE_LTRREADING | 0x40};
+    static const DWORD kinds[] = {0, DATE_SHORTDATE, DATE_LONGDATE, DATE_YEARMONTH, 0x80, DATE_USE_ALT_CALENDAR};
+    static const WCHAR *const pictures[] = {NULL, L"dd'd'MMM gg y", L"'only text'"};
+    static const LCID locales[] = {EN, LOCALE_INVARIANT};
+    for (int l = 0; l < 2; l++)
+        for (int m = 0; m < 5; m++)
+            for (int k = 0; k < 6; k++)
+                for (int i = 0; i < 3; i++) {
+                    printf("%lX, %lX, %lX, %d: ", locales[l], marks[m], kinds[k], i);
+                    W(40, GetDateFormatW(locales[l], marks[m] | kinds[k], &st, pictures[i], w_out, 60));
+                }
+}
+
 // What a part says goes out in large pieces: it is much.
 #define ANSWERS(part, ask) \
     static void part(void) { setvbuf(stdout, NULL, _IOFBF, 1 << 16), ask(); }
@@ -755,6 +890,9 @@ ANSWERS(t_sort, ask_sort)
 ANSWERS(t_locale, ask_locale)
 ANSWERS(t_formats, ask_formats)
 ANSWERS(t_units, ask_units)
+ANSWERS(t_items, ask_items)
+ANSWERS(t_names, ask_names)
+ANSWERS(t_marks, ask_marks)
 
 // ------------------------------------------------------------ bad pointers
 
@@ -803,6 +941,8 @@ static const struct part parts[] = {
     {"T-picture", t_picture, ASKED}, {"T-twice", t_twice, ASKED}, {"T-utf8", t_utf8, ASKED},       {"T-utf8-child", t_utf8_child, INNER},
     {"T-fold", t_fold, ASKED},       {"T-long", t_long, ASKED},   {"T-lstr", t_lstr, ASKED},     {"T-pages", t_pages, ASKED},
     {"T-types", t_types, ASKED},     {"T-map", t_map, ASKED},     {"T-sort", t_sort, ASKED},       {"T-locale", t_locale, ASKED},
-    {"T-formats", t_formats, ASKED}, {"T-units", t_units, ASKED}, {"L-text", l_text, OWN},
+    {"T-formats", t_formats, ASKED}, {"T-units", t_units, ASKED}, {"T-items", t_items, ASKED},   {"T-names", t_names, ASKED},
+    {"T-marks", t_marks, ASKED},     {"T-page", t_page, ASKED},   {"T-page-child", t_page_child, INNER},
+    {"L-text", l_text, OWN},
 };
 EDGES("m11_kernelbase_text", parts)
