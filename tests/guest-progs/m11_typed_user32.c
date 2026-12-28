@@ -83,7 +83,7 @@ static void made_error(void) {
         {WS_OVERLAPPED, 0}, {WS_CAPTION, 0}, {WS_OVERLAPPEDWINDOW, 0}, {WS_POPUP, 5},
         {WS_POPUP | WS_BORDER, 5}, {WS_POPUP | WS_DLGFRAME, 5}, {WS_POPUP | WS_THICKFRAME, 5}, {WS_POPUP | WS_CAPTION, 0},
         {WS_POPUP | WS_CAPTION | WS_SYSMENU, 0}, {WS_POPUP | WS_VSCROLL, 0}, {WS_POPUP | WS_HSCROLL, 0}, {WS_CHILD, 5},
-        {WS_CHILD | WS_THICKFRAME, 5}, {WS_CHILD | WS_VSCROLL, 5}, {WS_CHILD | WS_HSCROLL, 5},
+        {WS_CHILD | WS_THICKFRAME, 5}, {WS_CHILD | WS_VSCROLL, 0}, {WS_CHILD | WS_HSCROLL, 0},
     };
     main_one = make(NULL, WS_POPUP);
     for (size_t i = 0; i < COUNT(all); i++) {

@@ -30,7 +30,7 @@ D1316, D1410 and D1419.
 |---|---|---|
 | `CreateWindowEx` gave the handle of a window that was destroyed in WM_SIZE, WM_MOVE or WM_SHOWWINDOW, or by its parent in WM_PARENTNOTIFY. | NULL. | `creating` |
 | What a program wrote into its CREATESTRUCT changed the window's style and size. | Each of WM_NCCREATE and WM_CREATE gets a copy. | `creating` |
-| Making and destroying a window set the last error to 0 (D344). | Making one does for a top-level window with a caption or a scroll bar, destroying one for a top-level window, and showing one always. Else the error stays. A window that a hook keeps leaves 0. | `made-error`, `creating` |
+| Making and destroying a window set the last error to 0 (D344). | Making one does for a window with a scroll bar and for a top-level one with a caption, destroying one for a top-level window, and showing one always. Else the error stays. A window that a hook keeps leaves 0. | `made-error`, `creating` |
 | `DestroyWindow` in the window's own WM_DESTROY or WM_NCDESTROY failed. | It runs the whole sequence, 31 levels deep at most. The outer one answers TRUE with the error 1400. A child can be destroyed there first. | `destroying` |
 | A window could be shown while it was destroyed, and moved to another parent in its WM_NCDESTROY. | FALSE and 87. | `destroying` |
 | A message number above 0x1FFFF reached a window, and one of the numbers that user32 and the runtime use between them did what it does there. | Refused with 87; `SendMessageTimeout` answers 0 and leaves the error. Only `CallWindowProc` calls. | `message-numbers` |
@@ -77,5 +77,4 @@ D1316, D1410 and D1419.
   `SendNotifyMessage` and `SendMessageCallback` have a smaller set on Windows; for the rest it is the pointer that
   counts. The numbers are in run D37's `m11_typed_user_probe3-stdout.txt`, the program is the test of ours.
 
-**Inferred.** That WS_HSCROLL counts for the last error as WS_VSCROLL does. That WM_GETTEXT in a process whose code page
-is UTF-8 answers the count of the converted text.
+**Inferred.** That WM_GETTEXT in a process whose code page is UTF-8 answers the count of the converted text.

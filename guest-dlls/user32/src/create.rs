@@ -64,7 +64,7 @@ fn shown_to_hook(hwnd: Hwnd, cs: &mut CreateStructW) -> bool {
 /// meanwhile.
 ///
 /// The last error of a window that is made is what its procedure left, or the caller's, or 0
-/// ([`clears_error`]; native runs D36 and D37).
+/// ([`clears_error`]; native run D36).
 pub(crate) fn create(mut cs: CreateStructW) -> Hwnd {
     let hwnd: Hwnd = ask(op::CREATE, (GuestPtr::of(&mut cs),)).told();
     if hwnd.is_null() {
@@ -122,13 +122,12 @@ pub(crate) fn create(mut cs: CreateStructW) -> Hwnd {
     if made(hwnd, cs.style as u32) { hwnd } else { Hwnd::NULL }
 }
 
-/// Does making a window of `style`, seen or not, leave the last error 0? One with a caption,
-/// as every overlapped window has, or with a scroll bar does; another popup or a child does
-/// not touch it (native run D37 and r2 of m9_wnd_state_probe; WS_HSCROLL is inferred from
-/// WS_VSCROLL).
+/// Does making a window of `style`, seen or not, leave the last error 0? One with a scroll bar
+/// does, and a top-level one with a caption, as every overlapped window has; another one does
+/// not touch it (native runs D37 and D38, and r2 of m9_wnd_state_probe).
 fn clears_error(style: u32) -> bool {
     let captioned = style & ws::POPUP == 0 || style & ws::CAPTION == ws::CAPTION;
-    style & ws::CHILD == 0 && (captioned || style & (ws::VSCROLL | ws::HSCROLL) != 0)
+    style & (ws::VSCROLL | ws::HSCROLL) != 0 || style & ws::CHILD == 0 && captioned
 }
 
 /// What follows WM_CREATE. False when the program destroyed the window meanwhile: the

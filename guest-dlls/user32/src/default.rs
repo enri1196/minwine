@@ -50,7 +50,6 @@ pub(crate) fn default_proc(m: Message, from: Charset) -> LResult {
     // The handlers of the other files still take numbers.
     let (hwnd, wp, lp) = (m.hwnd.wide(), m.wp.wide(), m.lp.wide());
     let or_none = |answer: Option<u64>| LResult::number(answer.unwrap_or(0));
-    let hosts = || ask(op::DEFAULT, (m.hwnd, m.id, m.wp, m.lp)).told();
     match m.id {
         // The window text (M9 Task 04 follow-up, D344): CREATESTRUCT's name.
         wm::NCCREATE => {
@@ -76,6 +75,7 @@ pub(crate) fn default_proc(m: Message, from: Charset) -> LResult {
             }
             NONE
         }
+        wm::ERASEBKGND => ask(op::DEFAULT, (m.hwnd, m.id, m.wp, m.lp)).told(),
         // WM_CLOSE's default destroys only that window (D235).
         wm::CLOSE => {
             crate::create::DestroyWindow(m.hwnd);
@@ -113,7 +113,7 @@ pub(crate) fn default_proc(m: Message, from: Charset) -> LResult {
         }
         // WH_CBT's HCBT_SYSCOMMAND first: a veto skips the command (D442).
         wm::SYSCOMMAND if hooks::installed(hooks::WH_CBT) && hooks::cbt(hooks::HCBT_SYSCOMMAND, m.wp, m.lp) => NONE,
-        wm::SYSCOMMAND => keyboard::default_syscommand(hwnd, wp, lp).map_or_else(hosts, LResult::number),
+        wm::SYSCOMMAND => or_none(keyboard::default_syscommand(hwnd, wp, lp)),
         // Cursors and window icons (M9 Task 26, D369).
         wm::SETCURSOR => LResult::number(cursor::default_setcursor(hwnd, lp)),
         wm::SETICON => LResult::number(cursor::default_icon(hwnd, wp, true, lp)),
@@ -178,7 +178,7 @@ pub(crate) fn default_proc(m: Message, from: Charset) -> LResult {
             menu::EndMenu();
             NONE
         }
-        _ => hosts(),
+        _ => NONE,
     }
 }
 
