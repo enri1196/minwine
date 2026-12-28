@@ -83,7 +83,7 @@ pub fn hls_to_colorref(h: u16, l: u16, s: u16) -> u32 {
     const MAX: u32 = HLSMAX as u32;
     let (light, full) = (u32::from(l), u32::from(s));
     if s == 0 {
-        let grey = if i32::from(h) == UNDEFINED { light * RGBMAX as u32 / MAX & 0xFF } else { 0 };
+        let grey = if i32::from(h) == UNDEFINED { (light * RGBMAX as u32 / MAX) & 0xFF } else { 0 };
         return grey | grey << 8 | grey << 16;
     }
     let half = MAX / 2;
@@ -103,7 +103,7 @@ pub fn hls_to_colorref(h: u16, l: u16, s: u16) -> u32 {
             120..160 => part(HLSMAX * 2 / 3 - hue),
             _ => i32::from(lower),
         } as u16;
-        u32::from(value.wrapping_mul(RGBMAX as u16).wrapping_add(half as u16)) / MAX & 0xFF
+        (u32::from(value.wrapping_mul(RGBMAX as u16).wrapping_add(half as u16)) / MAX) & 0xFF
     };
     let third = HLSMAX as u16 / 3;
     channel(h.wrapping_add(third)) | channel(h) << 8 | channel(h.wrapping_sub(third)) << 16
