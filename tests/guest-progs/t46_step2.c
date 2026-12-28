@@ -404,11 +404,14 @@ static void colours(void) {
     ColorRGBToHLS(RGB(128, 128, 128), &h, &l, &s);
     expect("hls-grey", h * 1000000 + l * 1000 + s, 160 * 1000000 + 120 * 1000 + 0);
     expect("rgb-green", ColorHLSToRGB(80, 120, 240), RGB(0, 255, 0));
-    expect("rgb-white", ColorHLSToRGB(0, 240, 0), RGB(255, 255, 255));
+    // Runs C41 and C43 (docs/m11-evidence/typed, D1467): a grey has the hue 160, any other
+    // hue without a saturation is black; the scale goes to 241, one past the range.
+    expect("rgb-grey", ColorHLSToRGB(160, 60, 0), RGB(63, 63, 63));
+    expect("rgb-no-saturation", ColorHLSToRGB(0, 240, 0), 0);
     expect("luma-unchanged", ColorAdjustLuma(RGB(1, 2, 3), 0, TRUE), RGB(1, 2, 3));
-    expect("luma-up", ColorAdjustLuma(RGB(255, 0, 0), 1000, TRUE), RGB(255, 255, 255));
+    expect("luma-up", ColorAdjustLuma(RGB(255, 0, 0), 1000, TRUE), RGB(255, 1, 1));
     expect("luma-down", ColorAdjustLuma(RGB(255, 0, 0), -1000, TRUE), 0);
-    expect("luma-absolute", ColorAdjustLuma(RGB(255, 0, 0), 500, FALSE), RGB(255, 0, 0));
+    expect("luma-absolute", ColorAdjustLuma(RGB(255, 0, 0), 100, FALSE), RGB(255, 51, 51));
 }
 
 // ------------------------------------------------------------ msvcrt
