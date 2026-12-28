@@ -9,8 +9,13 @@ pub enum Kind {
     Cursor,
     Gif,
     Jpeg,
-    /// Known, and not read: PNG and metafiles.
-    Other,
+    /// Which is not read, as on Windows.
+    Png,
+    /// A Windows metafile after the header that says how large its picture is.
+    Placeable,
+    /// One without that header, of which nobody knows that.
+    Metafile,
+    Enhanced,
 }
 
 pub fn kind(b: &[u8]) -> Option<Kind> {
@@ -21,9 +26,10 @@ pub fn kind(b: &[u8]) -> Option<Kind> {
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Kind::Gif,
         // One whose next byte is not that of a marker is one too (native run D24).
         [0xFF, 0xD8, ..] => Kind::Jpeg,
-        [0x89, b'P', b'N', b'G', ..] => Kind::Other,
-        // A placeable metafile, one without its header, an enhanced one.
-        [0xD7, 0xCD, 0xC6, 0x9A, ..] | [1 | 2, 0, 9, 0, ..] | [1, 0, 0, 0, ..] => Kind::Other,
+        [0x89, b'P', b'N', b'G', ..] => Kind::Png,
+        [0xD7, 0xCD, 0xC6, 0x9A, ..] => Kind::Placeable,
+        [1 | 2, 0, 9, 0, ..] => Kind::Metafile,
+        [1, 0, 0, 0, rest @ ..] if rest.get(36..40) == Some(b" EMF") => Kind::Enhanced,
         _ => return None,
     })
 }
@@ -357,6 +363,17 @@ mod tests {
         g.dib(&mut out);
         let rows = out[DIB_HEAD..].chunks(g.stride()).rev();
         rows.map(|r| r[..g.width as usize].to_vec()).collect()
+    }
+
+    #[test]
+    fn metafiles_are_told_apart() {
+        let mut emf = [0; 44];
+        emf[0] = 1;
+        emf[40..].copy_from_slice(b" EMF");
+        assert_eq!(kind(&emf), Some(Kind::Enhanced));
+        assert_eq!([kind(&emf[..43]), kind(&[1, 0, 0, 0])], [None; 2]);
+        assert_eq!(kind(&[0xD7, 0xCD, 0xC6, 0x9A]), Some(Kind::Placeable));
+        assert_eq!([kind(&[1, 0, 9, 0, 0]), kind(&[2, 0, 9, 0])], [Some(Kind::Metafile); 2]);
     }
 
     #[test]

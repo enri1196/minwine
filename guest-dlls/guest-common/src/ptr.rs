@@ -1468,6 +1468,12 @@ unsafe impl Pod for crate::hwnd::Hwnd {}
 // SAFETY: a `#[repr(transparent)]` `Ptr`.
 unsafe impl Pod for crate::handle::HModule {}
 
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HDc {}
+
+// SAFETY: a `#[repr(transparent)]` `Ptr`: no padding, and any bits are a value.
+unsafe impl Pod for crate::com::HFont {}
+
 /// The address of a `T` in guest memory, with the type it points to. It is
 /// pointer-sized, 8 bytes or 4, so an export or a method takes it as an
 /// argument directly (D1332); [`addr`](Self::addr) gives the `u64` that the

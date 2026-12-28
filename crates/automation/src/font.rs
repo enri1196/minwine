@@ -73,11 +73,24 @@ pub fn logical(points: i64, logical: i32, himetric: i32) -> i32 {
     rounded(n, d).clamp(-i64::from(i32::MAX), i32::MAX.into()) as i32
 }
 
-/// The size a font of `points` really has on a screen of `dpi` pixels per
-/// inch: that of whole pixels, as 8 points are 8.25.
-pub fn on_screen(points: i64, dpi: i32) -> i64 {
-    let pixels = logical(points, dpi, HIMETRIC);
-    if pixels == 0 { points } else { rounded(i128::from(pixels) * i128::from(POINTS_PER_INCH * UNITS), dpi.into()) }
+/// The height in logical units of a font of `points`, which is never 0 (native
+/// run D24).
+pub fn height(points: i64, by_logical: i32, by_himetric: i32) -> i32 {
+    match logical(points, by_logical, by_himetric) {
+        0 => 1,
+        n => n,
+    }
+}
+
+/// The size that a font of `points` really has: that of whole units, as 8 points
+/// are 8.25 on a screen. A height of 1 says that it is of 2 (native run D24).
+pub fn realized(points: i64, by_logical: i32, by_himetric: i32) -> i64 {
+    let n = match height(points, by_logical, by_himetric) {
+        n @ (-1 | 1) => 2 * n,
+        n => n,
+    };
+    let units = i128::from(n) * i128::from(POINTS_PER_INCH * UNITS) * i128::from(by_himetric);
+    rounded(units, i128::from(HIMETRIC) * i128::from(by_logical))
 }
 
 /// Pixels as `HIMETRIC` units, at `dpi`.
@@ -104,9 +117,11 @@ mod tests {
     fn sizes_are_whole_pixels() {
         assert_eq!(logical(120_000, 96, HIMETRIC), 16);
         assert_eq!(logical(80_000, 96, HIMETRIC), 11);
-        assert_eq!(on_screen(80_000, 96), 82_500);
-        assert_eq!(on_screen(120_000, 96), 120_000);
-        assert_eq!(on_screen(0, 96), 0);
+        let on_screen = |points| (height(points, 96, HIMETRIC), realized(points, 96, HIMETRIC));
+        assert_eq!([80_000, 120_000, 10_000_000].map(on_screen), [(11, 82_500), (16, 120_000), (1333, 9_997_500)]);
+        // Native run D24: a pixel is the least, and is shown as two.
+        assert_eq!([0, 1, 5000, 7501].map(on_screen), [(1, 15_000); 4]);
+        assert_eq!([realized(75_300, 1440, HIMETRIC), realized(120_000, -96, HIMETRIC)], [75_500, 120_000]);
         assert_eq!(logical(120_000, 1440, HIMETRIC), 240);
         assert_eq!(logical(-120_000, 96, HIMETRIC), -16);
         assert_eq!(logical(120_000, -96, HIMETRIC), -16);
