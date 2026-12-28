@@ -18,7 +18,7 @@ use crate::handle::{FileHandle, Handle};
 use crate::imports::ProcessHeap;
 use crate::io::{self, overlapped, waited};
 use crate::nt::{
-    self, Basic, Completion, Creation, IoApc, IoContext, OBJ_CASE_INSENSITIVE, Standard, imports as ntdll,
+    self, Basic, Completion, Creation, IoApc, IoContext, NtPath, OBJ_CASE_INSENSITIVE, Standard, imports as ntdll,
 };
 use crate::owned::{File, query, set};
 use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, Pod};
@@ -80,10 +80,10 @@ fn lookup(flags: u32) -> u32 {
     if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE }
 }
 
-/// Does `name`, which is not empty, end in a backslash?
-fn ends_in_backslash<T: Char>(name: GuestPtr<T>) -> bool {
-    let last = GuestSlice::new(name.add(T::length(name) - 1), 1);
-    T::read(last).is_ok_and(|last| last[..] == [0x5C])
+/// Does `path` end in a separator? The path is asked and not the program's text, which may
+/// be another one by now.
+fn ends_in_separator(path: &NtPath) -> bool {
+    path.text().iter().last() == Some(0x5C)
 }
 
 /// The file that `CreateFile` opens. The last error of a success says whether
@@ -109,11 +109,12 @@ pub(crate) fn open<T: Char>(
         disposition: creation.disposition(),
         options,
     };
-    let made = create.file(&mut T::path(name)?.attributes(lookup));
+    let mut path = T::path(name)?;
+    let made = create.file(&mut path.attributes(lookup));
     let (file, was_there) = made.map_err(|status| match status {
         NtStatus::OBJECT_NAME_COLLISION if creation == Creation::New => FILE_EXISTS,
         // As a file's name, one that ends in a separator leads nowhere (run B31).
-        NtStatus::FILE_IS_A_DIRECTORY if ends_in_backslash(name) => Win32::PATH_NOT_FOUND,
+        NtStatus::FILE_IS_A_DIRECTORY if ends_in_separator(&path) => Win32::PATH_NOT_FOUND,
         status => of_status(status),
     })?;
     let says = matches!(creation, Creation::Always | Creation::OpenAlways);

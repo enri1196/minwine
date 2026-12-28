@@ -39,6 +39,8 @@
 //   check L-files     what stays open or allocated when a pointer is bad
 // Fails until minwine's NT layer keeps these attributes (runs C38 and C40):
 //   check F-kept      files that are made hidden, for the system or temporary
+// Asked of Windows, not compared yet:
+//   check F-ends      a folder and a drive whose names end in different ways
 #include "edges.h"
 
 typedef BOOL(WINAPI *Next)(HANDLE, void *);
@@ -1010,6 +1012,34 @@ static void f_kept(void) {
     RemoveDirectoryW(L"there");
 }
 
+static void f_ends(void) {
+    static const WCHAR *const FOUND[] = {L"\\\\?\\C:", L"\\\\.\\C:", L"\\\\?\\C:\\", L"\\\\.\\C:\\", L"C:", L"C:\\",
+                                         L"\\\\?\\Q:", L"\\\\?\\C", L"\\\\?\\nothing", L"\\\\.\\nothing", L"\\\\?\\nul", L"\\\\?\\",
+                                         L"\\\\.\\", L"\\\\?\\C:*", L"//?/C:", L"\\??\\C:"};
+    for (size_t i = 0; i < sizeof FOUND / sizeof *FOUND; i++) {
+        SetLastError(0);
+        BOOL found = finds(FOUND[i]);
+        printf("F-ends: FindFirstFileW(%ls): %s %lu\n", FOUND[i], found ? "found" : "error", found ? 0 : GetLastError());
+    }
+    static const WCHAR *const OPENED[] = {L"there", L"there\\", L"there/", L"there\\\\", L"there\\ ", L"there\\.", L"there\\. ", L"there ",
+                                          L"there\\..", L"there\\..\\", L".", L".\\", L"C:", L"C:\\", L"C:/", L"C:\\.", L"C:\\ ",
+                                          L"\\\\?\\C:\\", L"\\\\?\\C:", L"\\"};
+    CreateDirectoryW(L"there", NULL);
+    WCHAR here[300];
+    GetCurrentDirectoryW(300, here);
+    for (int root = 0; root < 2; root++) {
+        for (size_t i = 0; i < sizeof OPENED / sizeof *OPENED; i++) {
+            SetLastError(0);
+            BOOL opened = opens(OPENED[i]);
+            printf("F-ends: CreateFileW(%ls)%s: %s %lu\n", OPENED[i], root ? " in the root" : "", opened ? "ok" : "error",
+                   opened ? 0 : GetLastError());
+        }
+        SetCurrentDirectoryW(L"C:\\");
+    }
+    SetCurrentDirectoryW(here);
+    RemoveDirectoryW(L"there");
+}
+
 static const struct part PARTS[] = {
     {"F-next", f_next, ASKED},   {"F-long", f_long, ASKED},   {"C-cancel", c_cancel, ASKED}, {"R-length", r_length, ASKED},
     {"A-paths", a_paths, ASKED}, {"A-sizes", a_sizes, ASKED}, {"A-volumes", a_volumes, ASKED}, {"A-names", a_names, ASKED}, {"A-long", a_long, ASKED},
@@ -1019,5 +1049,6 @@ static const struct part PARTS[] = {
     {"T-place", t_place, ASKED}, {"E-heap", e_heap, OWN},
     {"L-files", l_files, OWN},   {"utf8-child", utf8_child, INNER}, {"grow-child", grow_child, INNER},
     {"U-line", u_line, ASKED},   {"line-child", line_child, INNER}, {"F-kept", f_kept, OPEN},
+    {"F-ends", f_ends, OPEN},
 };
 EDGES("m11_kernelbase_files", PARTS)

@@ -224,6 +224,18 @@ impl OpenKey {
         Err(Win32::FILE_NOT_FOUND)
     }
 
+    /// Another handle of the key `key`, with the same rights. A predefined one is itself.
+    pub fn duplicate(key: HKey) -> R<OpenKey> {
+        const SAME_ACCESS: u32 = 2;
+        if Predefined::of(key).is_some() {
+            return Ok(OpenKey(key));
+        }
+        let mut own = Handle::NULL;
+        let to = GuestPtr::of(&mut own);
+        check(ntdll::NtDuplicateObject(CURRENT_PROCESS, key.object(), CURRENT_PROCESS, to, 0, 0, SAME_ACCESS))?;
+        Ok(OpenKey(HKey::from_wide(own.wide())))
+    }
+
     pub fn handle(&self) -> HKey {
         self.0
     }

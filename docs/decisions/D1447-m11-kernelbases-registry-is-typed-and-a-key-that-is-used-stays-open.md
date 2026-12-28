@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1449
 - **Superseded by:** —
 
 **Decision.** The fourth area of kernelbase.dll is converted as D1444 to D1446 did the first three: the registry, the computer's names, the time zones and shlwapi's user-specific keys. The registry functions answer as native runs B30 to B34 show Windows', and rules of D307 go with that. The runs are in `docs/m11-evidence/typed/`. It amends D307, D1305, D1324 and D1444.

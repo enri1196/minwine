@@ -92,3 +92,5 @@ unsafe impl Pod for crate::security::PrivilegeSet {}
 unsafe impl Pod for crate::tokens::QualityOfService {}
 // SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
 unsafe impl Pod for crate::tokens::SidAndAttributes {}
+// SAFETY: `#[repr(C)]`: two handles, and no padding between or behind them.
+unsafe impl Pod for crate::shl_reg::Keys {}
