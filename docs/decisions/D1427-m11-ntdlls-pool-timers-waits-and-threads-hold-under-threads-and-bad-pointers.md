@@ -66,4 +66,4 @@
 
 The measurements of D1426, old to new: allocate and free 32 bytes 8.4 to 7.9 | 13.8 to 13.7, 3000 bytes 20.8 to 20.5 | 29.2 to 28.9; `RtlSizeHeap` 9.4 to 9.5 | 13.3 to 13.0; an absolute full path 107 to 91 | 146 to 119, a relative one 104 to 130 | 151 to 155; an environment query that finds 457 to 562 | 554 to 739, one that does not 509 to 606 | 602 to 778; the current directory 10 to 55 | 11 to 56; an expansion 559 to 573 | 603 to 747. Loading, opening and attributes: 0.98 to 1.02 of the time before.
 
-**Tests.** `m11_ntdll_pool`, `m11_ntdll_threads`, their `m11_wow64_` forms and `m11_ntdll_pool own`. `m11_ntdll_threads_probe`, `m11_ntdll_threads_follow_probe` and `m11_ntdll_instance_probe` asked for the rest.
+**Tests.** `m11_ntdll_pool`, `m11_ntdll_threads`, their `m11_wow64_` forms and `m11_ntdll_pool own`. Windows passes them (run A34), but for `own`. `m11_ntdll_threads_probe`, `m11_ntdll_threads_follow_probe` and `m11_ntdll_instance_probe` asked for the rest.

@@ -1,7 +1,7 @@
 # M11, D1427: ntdll's thread pool, timer queues and registered waits, when a pool is closed
 # before its objects are, when threads use one object at once and when a thread holds the
 # process heap (tests/guest-progs/m11_ntdll_pool.c). Self-checking, no golden: Windows
-# passes the same checks (docs/m11-evidence/typed/A33).
+# passes the same checks (docs/m11-evidence/typed/A34).
 exe = m11_ntdll_pool.exe
 since = M11
 oracle = no
