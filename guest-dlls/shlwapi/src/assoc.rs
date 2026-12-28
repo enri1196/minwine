@@ -220,7 +220,7 @@ fn version_text(program: &Text, what: &str) -> Answer<Option<Text>> {
 }
 
 /// Learn, "Application Registration": `FriendlyAppName`, else the version information's
-/// `FileDescription`, else the file's name.
+/// `FileDescription`, else the file's name without its extension (run C47).
 fn app_name(program: &Text) -> Answer<Text> {
     let file = assoc::file_name(program.units());
     if let Some(key) = class("Applications\\", file)?
@@ -230,8 +230,22 @@ fn app_name(program: &Text) -> Answer<Text> {
     }
     match version_text(program, "FileDescription")? {
         Some(name) => Ok(name),
-        None => Ok(joined(&[Units(file)])?),
+        None => Ok(joined(&[Units(assoc::stem(file))])?),
     }
+}
+
+/// The program that `command` starts, a file that is there. With `as_it_is` a name in quotes is
+/// the answer, there or not.
+fn started(command: &Text, as_it_is: bool) -> Answer<Text> {
+    let program = assoc::program(command.units());
+    let name = joined(&[Units(&command.units()[program.name.clone()])])?;
+    if name.is_empty() {
+        return Err(program.error());
+    }
+    if as_it_is && program.quoted {
+        return Ok(name);
+    }
+    found_program(&name)?.ok_or(program.error())
 }
 
 /// `answer`, with `error` for any but the one of the memory.
@@ -380,19 +394,66 @@ impl Found {
         }
     }
 
-    /// The program that the verb starts, a file that is there. With `as_it_is` a name in
-    /// quotes is the answer, there or not.
+    /// The program that the verb starts, as [`started`] has it.
     fn program(&self, extra: Option<&Text>, as_it_is: bool) -> Answer<Text> {
-        let command = self.of_verb(extra, "\\command", "")?;
-        let program = assoc::program(command.units());
-        let name = joined(&[Units(&command.units()[program.name.clone()])])?;
-        if name.is_empty() {
-            return Err(program.error());
+        started(&self.of_verb(extra, "\\command", "")?, as_it_is)
+    }
+
+    /// Whether the class `Unknown` would answer a query without a verb. Windows' own opens every
+    /// file; a prefix need not have it, and what it answers is told all the same.
+    fn unknown_opens(&self, extra: Option<&Text>) -> bool {
+        let looked_at = self.flags & assoc::ASSOCF_INIT_IGNOREUNKNOWN == 0;
+        self.kind == Kind::Extension && self.class.is_none() && extra.is_none() && looked_at
+    }
+
+    /// The icon of a class: its own, or the program of its verb `open`, whatever the verb asked
+    /// for, its default one and what the program's own key says (runs C45 and C47). An ID has
+    /// only the first kind, and a program none.
+    fn icon(&self) -> Answer<Text> {
+        if self.kind == Kind::Executable {
+            return Err(assoc::NO_ASSOCIATION);
         }
-        if as_it_is && program.quoted {
-            return Ok(name);
-        }
-        found_program(&name)?.ok_or(program.error())
+        self.first(|key| {
+            let own = filled(key, &[Ascii("DefaultIcon")], "")?;
+            if own.is_some() || self.kind == Kind::Clsid {
+                return Ok(own);
+            }
+            match filled(key, &[Ascii("shell\\open\\command")], "")?.map(|command| started(&command, false)) {
+                Some(Err(hr::E_OUTOFMEMORY)) => Err(hr::E_OUTOFMEMORY),
+                Some(program) => Ok(program.ok()),
+                None => Ok(None),
+            }
+        })
+    }
+
+    /// `ASSOCSTR_SUPPORTED_URI_PROTOCOLS`: of what has a command `file:`, `*:` for a file that
+    /// only `Unknown` opens, and the name of a protocol with its colon (runs C43, C46 and C47).
+    fn protocols(&self, extra: Option<&Text>) -> Answer<Text> {
+        let command = self.of_verb(extra, "\\command", "");
+        let answer = match (self.kind, &self.class) {
+            (Kind::Extension, None) if self.unknown_opens(extra) => {
+                let own = self.ext.as_ref().map(|key| verb_value(key.get(), extra, "\\command", "")).transpose()?;
+                if own.flatten().is_some() { "file:" } else { "*:" }
+            }
+            (Kind::Extension | Kind::Executable, _) => command.map(|_| "file:")?,
+            (Kind::Clsid, _) | (_, None) => return Err(assoc::NO_ASSOCIATION),
+            (Kind::Class | Kind::Key, Some(key)) => {
+                command?;
+                value(key.get(), &[], "URL Protocol")?.ok_or(assoc::NO_FILE)?;
+                // That a key without a name gives none is inferred.
+                if self.name.is_empty() {
+                    return Err(assoc::NO_FILE);
+                }
+                return Ok(joined(&[Units(self.name.units()), Ascii(":")])?);
+            }
+        };
+        Ok(joined(&[Ascii(answer)])?)
+    }
+
+    /// A value of the class, whose lack says what the class is.
+    fn of_class(&self, name: &str) -> Answer<Text> {
+        self.first(|key| filled(key, &[], name))
+            .map_err(|e| if e == assoc::NO_ASSOCIATION { self.missing() } else { e })
     }
 
     /// `ASSOCSTR_FRIENDLYAPPNAME`.
@@ -407,7 +468,8 @@ impl Found {
         match self.program(extra, false) {
             Err(hr::E_OUTOFMEMORY) => Err(hr::E_OUTOFMEMORY),
             Err(_) if k::GetFileAttributesW(self.name.ptr()) == crate::paths::INVALID_FILE_ATTRIBUTES => {
-                Err(assoc::NOT_FOUND)
+                // One that has a key says so (runs C43 and C47).
+                Err(if self.class.is_some() { assoc::NOT_FOUND } else { assoc::NO_ASSOCIATION })
             }
             Err(_) => app_name(&self.name),
             Ok(program) => app_name(&program),
@@ -456,7 +518,6 @@ impl Found {
 
     /// The string at `place`.
     fn string(&self, place: Place, extra: Option<&Text>) -> Answer<Text> {
-        let is_file = self.kind == Kind::Extension;
         match place {
             Place::Command => self.of_verb(extra, "\\command", ""),
             Place::Executable => self.program(extra, false),
@@ -464,35 +525,23 @@ impl Found {
             Place::AppName => self.app_name(extra),
             Place::Publisher => {
                 let program = or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?;
-                version_text(&program, "CompanyName")?.ok_or(assoc::NO_ASSOCIATION)
+                version_text(&program, "CompanyName")?.ok_or(assoc::NOT_FOUND)
             }
             Place::DocName => self.doc_name(),
             Place::Name => self.class_name(),
-            Place::Verbless(_) | Place::Tip(_) if extra.is_some() => Err(assoc::NO_ASSOCIATION),
-            Place::Value(name) | Place::Verbless(name) => self.first(|key| filled(key, &[], name)),
-            Place::Tip(name) => match self.first(|key| filled(key, &[], name)) {
-                Err(assoc::NO_ASSOCIATION) if is_file => Ok(joined(&[Ascii(assoc::TIP)])?),
-                Err(assoc::NO_ASSOCIATION) => Err(self.missing()),
+            Place::Verbless(_) | Place::Tip(_) if extra.is_some() => Err(self.missing()),
+            Place::Value(name) | Place::Verbless(name) => self.of_class(name),
+            Place::Tip(name) => match self.of_class(name) {
+                Err(assoc::NO_ASSOCIATION) if self.kind == Kind::Extension => Ok(joined(&[Ascii(assoc::TIP)])?),
                 tip => tip,
             },
             Place::OfExtension(name) => {
                 let value = self.ext.as_ref().map(|key| filled(key.get(), &[], name)).transpose()?.flatten();
                 value.ok_or(self.missing())
             }
-            Place::DefaultIcon => match self.first(|key| filled(key, &[Ascii("DefaultIcon")], "")) {
-                Err(assoc::NO_ASSOCIATION) => {
-                    let program = or_error(self.program(extra, false), assoc::NO_ASSOCIATION)?;
-                    // That a registered program's own icon is asked for is inferred: one
-                    // without has none (run C45).
-                    match class("Applications\\", assoc::file_name(program.units()))? {
-                        Some(key) => filled(key.get(), &[Ascii("DefaultIcon")], "")?.ok_or(assoc::NO_ASSOCIATION),
-                        None => Ok(program),
-                    }
-                }
-                own => own,
-            },
+            Place::DefaultIcon => self.icon(),
             Place::ExtraSubkey(sub) => {
-                let extra = extra.filter(|extra| !extra.is_empty()).ok_or(assoc::NO_ASSOCIATION)?;
+                let extra = extra.filter(|extra| !extra.is_empty()).ok_or(self.missing())?;
                 self.first(|key| filled(key, &[Ascii(sub), Ascii("\\"), Units(extra.units())], ""))
             }
             Place::Verb(sub, name) => {
@@ -508,30 +557,15 @@ impl Found {
             },
             Place::DdeTopic => match self.of_verb(extra, "\\ddeexec\\topic", "") {
                 Err(assoc::NO_ASSOCIATION) => {
-                    // It takes a command. A file of no class has the one of `Unknown`, which a
-                    // prefix need not have.
-                    if !is_file || self.class.is_some() || extra.is_some() {
+                    // It takes a command.
+                    if !self.unknown_opens(extra) {
                         self.of_verb(extra, "\\command", "")?;
                     }
                     Ok(joined(&[Ascii("System")])?)
                 }
                 own => own,
             },
-            Place::Protocol => match (self.kind, &self.class) {
-                (Kind::Extension, class) => {
-                    let own = match (class, &self.ext) {
-                        (None, Some(ext)) => verb_value(ext.get(), extra, "\\command", "")?.is_some(),
-                        (class, _) => class.is_some(),
-                    };
-                    Ok(joined(&[Ascii(if own { "file:" } else { "*:" })])?)
-                }
-                (Kind::Class, Some(key)) => {
-                    self.of_verb(extra, "\\command", "")?;
-                    value(key.get(), &[], "URL Protocol")?.ok_or(assoc::NO_FILE)?;
-                    Ok(joined(&[Units(self.name.units()), Ascii(":")])?)
-                }
-                _ => Err(assoc::NO_ASSOCIATION),
-            },
+            Place::Protocol => self.protocols(extra),
             Place::Gone => Err(hr::E_INVALIDARG),
         }
     }
@@ -554,7 +588,7 @@ impl Found {
             }
             // ASSOCKEY_CLASS: the first there is.
             3 => self.first(|key| reopened(key).map(Some)).map_err(|e| match (e, self.kind) {
-                (assoc::NO_ASSOCIATION, Kind::Class) => assoc::NOT_FOUND,
+                (assoc::NO_ASSOCIATION, Kind::Class | Kind::Clsid | Kind::Executable) => assoc::NOT_FOUND,
                 _ => e,
             }),
             // ASSOCKEY_BASECLASS: that of every file, which each Windows has. A prefix of

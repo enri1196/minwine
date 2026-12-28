@@ -145,7 +145,7 @@ pub enum Place {
     /// without a class.
     DocName,
     /// The name of that program: the verb's `FriendlyAppName`, the application's, the
-    /// description in the file, or the file's name.
+    /// description in the file, or the file's name without its extension.
     AppName,
     /// The company in the program's file.
     Publisher,
@@ -157,7 +157,7 @@ pub enum Place {
     Tip(&'static str),
     /// A value of the extension's own key.
     OfExtension(&'static str),
-    /// The class's icon, or the program's.
+    /// The class's icon, or the program of its verb `open`.
     DefaultIcon,
     /// The default value of the subkey `pszExtra` of a subkey of the class.
     ExtraSubkey(&'static str),

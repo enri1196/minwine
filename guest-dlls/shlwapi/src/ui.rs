@@ -273,7 +273,8 @@ enum Named<S> {
 
 /// Both widths of `ShellMessageBox`. `rest` is where the title stands, with the style and
 /// the variable arguments in the slots after it. A string that the module does not have is
-/// an empty text, and no text is no box (run C45).
+/// an empty text, and no text is no box (run C45). The program's name stands for a title that
+/// is not given or empty, and never the owner's, as Learn has it (run C47).
 fn shell_message_box<T: Unit>(
     format_message: FormatMessage<T>,
     module: HModule,
@@ -305,13 +306,12 @@ fn shell_message_box<T: Unit>(
                 keeping(own, |own| formatted(format_message, start_of_mut(own), inserts)).1?
             }
         };
-        // Learn: the owner's title is the box's, unless one is given (inferred for a text).
         let title = match title {
             Some(Named::Text(title)) => T::copied(title)?,
             Some(Named::Resource(id)) => resource(module, id)?,
-            None if owner.is_null() => program_name()?,
-            None => Text::filled(256, |to| late::GetWindowTextW(owner, to.ptr(), to.len() as i32).max(0) as usize)?,
+            None => Text::new(),
         };
+        let title = if title.is_empty() { program_name()? } else { title };
         Ok::<_, NoMemory>((text, title))
     };
     made().map_or(0, |(text, title)| late::MessageBoxW(owner, text.ptr(), title.ptr(), style))
@@ -342,6 +342,7 @@ pub extern "system" fn shell_message_box_w(
 
 // ------------------------------------------------------ SHMessageBoxCheck
 
+const IDOK: u16 = 1;
 const IDCANCEL: u16 = 2;
 const TEXT: u16 = 100;
 const ICON: u16 = 101;
@@ -353,8 +354,8 @@ const SUPPRESSED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer
 /// The buttons of a type: Learn lists three, and Windows shows each of `MessageBox` (run C46).
 fn buttons(style: u32) -> Option<&'static [(&'static str, u16)]> {
     Some(match style & 0xF {
-        0 => &[("OK", 1)],
-        1 => &[("OK", 1), ("Cancel", IDCANCEL)],
+        0 => &[("OK", IDOK)],
+        1 => &[("OK", IDOK), ("Cancel", IDCANCEL)],
         2 => &[("&Abort", 3), ("&Retry", 4), ("&Ignore", 5)],
         3 => &[("&Yes", 6), ("&No", 7), ("Cancel", IDCANCEL)],
         4 => &[("&Yes", 6), ("&No", 7)],
@@ -508,7 +509,8 @@ fn arrange(dialog: Hwnd, asked: Asked) {
 }
 
 /// The dialog's procedure: it ends with the button, and with the check box in
-/// the upper half.
+/// the upper half. Closing it is `Cancel`, or `OK` where that is the only button; a box with
+/// neither stays (run C47).
 extern "system" fn box_proc(dialog: Hwnd, message: u32, w: WParam, l: LParam) -> LResult {
     const WM_INITDIALOG: u32 = 0x110;
     const WM_COMMAND: u32 = 0x111;
@@ -519,10 +521,12 @@ extern "system" fn box_proc(dialog: Hwnd, message: u32, w: WParam, l: LParam) ->
             LResult::TRUE
         }
         WM_COMMAND => {
-            let id = w.low();
-            if !matches!(id, 1..=7 | 10 | 11) {
-                return LResult::ZERO;
-            }
+            let has = |id: u16| !late::GetDlgItem(dialog, i32::from(id)).is_null();
+            let id = match w.low() {
+                IDCANCEL if !has(IDCANCEL) && has(IDOK) => IDOK,
+                id @ (1..=7 | 10 | 11) if has(id) => id,
+                _ => return LResult::ZERO,
+            };
             let checked = late::IsDlgButtonChecked(dialog, i32::from(CHECK)) == BST_CHECKED;
             late::EndDialog(dialog, LResult::number(u64::from(id) | u64::from(checked) << 16));
             LResult::TRUE
@@ -532,13 +536,13 @@ extern "system" fn box_proc(dialog: Hwnd, message: u32, w: WParam, l: LParam) ->
 }
 
 /// The box: its button, and whether it is to be the last one. A type that is none has no box
-/// and the answer 0 (run C46). `None` for a dialog that does not come.
+/// and the answer 0 (run C46), an icon that is none just does not show (run C47). `None` for a
+/// dialog that does not come.
 fn checked_box(owner: Hwnd, text: &Text, title: &Text, style: u32) -> Result<Option<(i32, bool)>, NoMemory> {
     let icon = match style & 0xF0 {
-        0 => HIcon::NULL,
         // MB_ICONHAND to MB_ICONINFORMATION: IDI_HAND to IDI_ASTERISK.
         s @ (0x10 | 0x20 | 0x30 | 0x40) => late::LoadIconW(HModule::NULL, IconId(32512 + (s >> 4) as Ptr)),
-        _ => return Ok(None),
+        _ => HIcon::NULL,
     };
     let Some(list) = buttons(style) else {
         k::SetLastError(Win32::INVALID_PARAMETER);

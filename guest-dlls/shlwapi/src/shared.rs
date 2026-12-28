@@ -186,8 +186,7 @@ pub extern "system" fn IStream_WritePidl(stream: GuestPtr<IStream>, list: List) 
 pub extern "system" fn IStream_ReadPidl(stream: GuestPtr<IStream>, out: GuestPtr<List>) -> u32 {
     /// The end alone.
     const SMALLEST: u32 = 2;
-    /// A list of 49,154 bytes is read, and one of 65,538 refused before it is (run C46); that
-    /// the limit is that of 16 bits is inferred.
+    /// A list of so many bytes is read, and one of one more refused before it is (run C47).
     const LARGEST: u32 = 0xFFFF;
     out.write(GuestPtr::null());
     let mut size = 0u32;
