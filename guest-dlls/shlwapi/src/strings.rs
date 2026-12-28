@@ -450,18 +450,11 @@ widths! {
     }
 }
 
-/// `src` with its NUL at `dst`.
-fn copy_text(dst: GuestPtr<u16>, src: GuestPtr<u16>) {
-    let src = wide_str(src);
-    ptr::put(dst, src);
-    dst.add(src.len()).write(0);
-}
-
 /// `PWSTR StrCpyW(PWSTR psz1, PCWSTR psz2)`
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCpyW(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
     if !dst.is_null() && !src.is_null() {
-        copy_text(dst, src);
+        strs::copy_n(&mut InPlace(dst), &InPlace(src), usize::MAX);
     }
     dst
 }
@@ -470,7 +463,7 @@ pub extern "system" fn StrCpyW(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestP
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCatW(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
     if !dst.is_null() && !src.is_null() {
-        copy_text(dst.add(wide_str(dst).len()), src);
+        strs::cat_n(&mut InPlace(dst), &InPlace(src), usize::MAX);
     }
     dst
 }
