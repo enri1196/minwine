@@ -4,7 +4,8 @@
 - **Asked by the user (2026-12-28):** move FAudio into the program, keep minwine's own sound output,
   then add xWMA and custom effects. FAudio's C code is not edited. XACT is dropped for now. The XNA
   player is not wanted.
-- **Status:** plan only. No code is changed, and the decision in section 6 is **proposed, not recorded**.
+- **Status:** in progress. The decision is recorded as D1421
+  (`docs/decisions/D1421-faudio-runs-inside-the-program-in-xaudio2-9-dll.md`).
 
 ## 1. Goal
 
@@ -63,13 +64,13 @@ The DLL was not run.
 
 ## 4. Steps
 
-Each step is its own pull request and leaves minwine working.
+All three steps go into pull request 38 (the user, 2026-12-28). Each one leaves minwine working.
 
 ### Step 1: FAudio in `xaudio2_9.dll`, same features
 
 1. **Build.** `cargo xtask guest-dlls` compiles the 14 sources for both widths with
-   `FAUDIO_WIN32_PLATFORM` and `FAUDIO_DISABLE_DEBUGCONFIGURATION`, removes `.drectve` and gives the
-   archive to `guest-build`. This is the first C code in one of our own guest DLLs.
+   `FAUDIO_WIN32_PLATFORM` and `FAUDIO_DISABLE_DEBUGCONFIGURATION`, i686 also with SSE2 mathematics
+   (`-msse2 -mfpmath=sse`) and a realigned stack, removes `.drectve` and links the archive. This is the first C code in one of our own guest DLLs.
 2. **Platform functions.** The ten that `crates/sys/src/faudio/platform.rs` has, and `FAudio_Log`, move
    to the DLL. The mutex becomes a critical section, which is recursive as FAudio needs. rustc exports
    every `#[no_mangle]` item of a cdylib (D11), so their names are given as `intrinsics.rs` gives its own.
@@ -118,24 +119,13 @@ should, in both widths, the order of its calls is the one native run r1 shows (`
 | | |
 |---|---|
 | **Rounding** | Mathematics comes from our ucrtbase and the compiler is clang. Step 1's comparison decides whether a difference matters. |
-| **Speed** | The mixer uses SSE2 in both builds. The pass is measured, not assumed. |
+| **Speed** | The mixer uses SSE2 in both builds. The pass is measured, not assumed, for 32-bit programs too: they had a 64-bit mixer until now. |
 | **Faults** | A program that frees a queued buffer faults in guest code now, on the engine thread. The `_freed` cases must still end as D551 has it. |
 | **Thread exit in a callback** | FAudio's frames are then on the guest's stack. The stress cases cover it. |
 | **WMA Pro test sound** | FFmpeg has no WMA Pro encoder. A sample must come from a Windows run. |
 | **Native evidence** | r1 shows that Windows accepts xWMA voices, not how they play. A probe run is needed, with the user's yes. |
 | **Games** | No game on our list is known to be blocked by xWMA or custom effects. Some ship Microsoft's XAudio2 and use none of this. |
 
-## 6. Proposed decision (not recorded)
+## 6. Decision
 
-> **FAudio runs inside the program, in `xaudio2_9.dll`.** FAudio 26.11's core is compiled unmodified as
-> Windows code for both widths and linked into `xaudio2_9.dll`. minwine supplies its platform layer, so
-> the engine thread, WASAPI output, default following and loss reports of D550, D557 and D562 stay.
-> Window-bridge operation 115 is retired. FAudio no longer uses SDL.
->
-> **Rules out:** editing FAudio's sources, using its WASAPI output, linking XACT or the XNA player, and
-> a second FAudio in the runtime.
-
-It would amend D221 (native library), D549 (items 4 and 5, with steps 2 and 3), D550 (host core and
-operation 115), D551 (item 3, where a fault lands), D553 (the platform functions' place), D755 (where the
-SIMD choice is made) and D1185, which rules out a 32-bit FAudio. Step 2 would also amend D1004 for the
-FFmpeg decoder.
+D1421, with the decisions it amends. Step 2 also amends D1004, for the FFmpeg decoder.

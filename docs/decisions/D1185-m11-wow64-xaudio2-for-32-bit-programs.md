@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1421
 - **Superseded by:** —
 
 **Decision.** `xaudio2_9.dll` joins the 32-bit set at `0x76C0_0000`, from the
