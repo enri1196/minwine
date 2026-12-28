@@ -436,23 +436,53 @@ impl Operand {
     /// The value of the program's VARIANT: what a reference refers to, and an
     /// object's default property.
     pub fn read(v: GuestPtr<Variant>) -> Result<Operand, u32> {
-        if v.is_null() {
-            return Err(hr::E_INVALIDARG);
-        }
-        Operand::of(&followed(v)?, MAX_OBJECTS)
+        Side::read(v)?.value(hr::DISP_E_TYPEMISMATCH)
     }
 
-    /// The value of `v`, which is no reference. The object that is asked is not
-    /// held for it (native run D16).
-    fn of(v: &Variant, ask: u32) -> Result<Operand, u32> {
+    /// The value of `v`, which is no reference; `unknown` is the answer to a
+    /// `VT_UNKNOWN`. The object that is asked is not held for it (native run D16).
+    fn of(v: &Variant, unknown: u32, ask: u32) -> Result<Operand, u32> {
         match v.vt {
             vt::BSTR => Bstr::copy(v.pointer()).map(Operand::Text),
             vt::DISPATCH if ask > 0 => {
-                Operand::of(&property(v.pointer(), LOCALE_USER_DEFAULT, dispatch::own_answer)?.0, ask - 1)
+                Operand::of(&property(v.pointer(), LOCALE_USER_DEFAULT, dispatch::own_answer)?.0, unknown, ask - 1)
             }
-            vt::DISPATCH | vt::UNKNOWN | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
+            vt::UNKNOWN => Err(unknown),
+            vt::DISPATCH | vt::RECORD => Err(hr::DISP_E_TYPEMISMATCH),
             t if t & vt::ARRAY != 0 => Err(hr::DISP_E_TYPEMISMATCH),
             _ => scalar(v).map(Operand::Val),
+        }
+    }
+}
+
+/// One of two operands, before its value is taken: no object is asked yet.
+#[derive(Debug)]
+pub struct Side(Variant);
+
+impl Side {
+    pub fn read(v: GuestPtr<Variant>) -> Result<Side, u32> {
+        if v.is_null() { Err(hr::E_INVALIDARG) } else { followed(v).map(Side) }
+    }
+
+    pub fn vt(&self) -> u16 {
+        self.0.vt
+    }
+
+    /// Its value; `unknown` is the answer to a `VT_UNKNOWN`.
+    pub fn value(&self, unknown: u32) -> Result<Operand, u32> {
+        Operand::of(&self.0, unknown, MAX_OBJECTS)
+    }
+
+    /// Whether `self` and `other` can be added or compared, by their types alone:
+    /// what is refused here is refused before an object is asked (native run D19).
+    pub fn beside(&self, other: &Side) -> Result<(), u32> {
+        let either = |f: fn(u16) -> bool| f(self.vt()) || f(other.vt());
+        if either(|t| t & vt::ARRAY != 0 || t == vt::RECORD) {
+            Err(hr::DISP_E_TYPEMISMATCH)
+        } else if either(|t| t == vt::UNKNOWN) {
+            Err(hr::DISP_E_BADVARTYPE)
+        } else {
+            Ok(())
         }
     }
 }

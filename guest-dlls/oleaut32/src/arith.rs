@@ -16,7 +16,7 @@ use crate::base::touch;
 use crate::bstr::{self, Bstr};
 use crate::convert::{self, How, read_dec, write_dec};
 use crate::locale::LOCALE_USER_DEFAULT;
-use crate::variant::{Held, Operand};
+use crate::variant::{Held, Operand, Side};
 
 fn pow(x: f64, y: f64) -> f64 {
     use crt::math::{Format, Function};
@@ -62,6 +62,27 @@ fn number(v: &Operand, beside: &Operand) -> Result<Val, u32> {
     }
 }
 
+/// The values of the operands of `op`, or none when the result is Null whatever
+/// they are. Which one is asked, and in what order, is native run D19's.
+fn operands(op: Op, l: &Side, r: &Side) -> Result<Option<(Operand, Operand)>, u32> {
+    let sum = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div);
+    if sum {
+        l.beside(r)?;
+        // Null beside an object, which is not asked, or in a sum beside a string.
+        let hidden = |t: u16| t == vt::DISPATCH || op == Op::Add && t == vt::BSTR;
+        if l.vt() == vt::NULL && hidden(r.vt()) || r.vt() == vt::NULL && hidden(l.vt()) {
+            return Ok(None);
+        }
+    }
+    let unknown = if sum { hr::DISP_E_BADVARTYPE } else { hr::DISP_E_TYPEMISMATCH };
+    let left = l.value(unknown)?;
+    // The left one is a number before the right object is asked.
+    if op != Op::Add && r.vt() == vt::DISPATCH {
+        number(&left, &left)?;
+    }
+    Ok(Some((left, r.value(unknown)?)))
+}
+
 /// `HRESULT Var<Op>(LPVARIANT pvarLeft, LPVARIANT pvarRight, LPVARIANT
 /// pvarResult)`
 pub extern "system" fn binary<const OP: u8>(l: GuestPtr<Variant>, r: GuestPtr<Variant>, out: GuestPtr<Variant>) -> u32 {
@@ -69,7 +90,9 @@ pub extern "system" fn binary<const OP: u8>(l: GuestPtr<Variant>, r: GuestPtr<Va
         [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Idiv, Op::Mod, Op::Pow, Op::And, Op::Or, Op::Xor, Op::Eqv, Op::Imp];
     let op = OPS[usize::from(OP)];
     result(out, || {
-        let (l, r) = (Operand::read(l)?, Operand::read(r)?);
+        let Some((l, r)) = operands(op, &Side::read(l)?, &Side::read(r)?)? else {
+            return Ok(Held::of(Val::Null));
+        };
         if let (Op::Add, Operand::Text(a), Operand::Text(b)) = (op, &l, &r) {
             return Ok(Held::of_text(Bstr::joined(a.ptr(), b.ptr())?));
         }
@@ -134,7 +157,9 @@ fn order(o: Ordering) -> u32 {
 /// 5.6.9.5 has those two apart).
 pub extern "system" fn VarCmp(l: GuestPtr<Variant>, r: GuestPtr<Variant>, lcid: u32, flags: u32) -> u32 {
     let f = || -> Answer {
-        let (l, r) = (Operand::read(l)?, Operand::read(r)?);
+        let (l, r) = (Side::read(l)?, Side::read(r)?);
+        l.beside(&r)?;
+        let (l, r) = (l.value(hr::DISP_E_BADVARTYPE)?, r.value(hr::DISP_E_BADVARTYPE)?);
         // Refuses what cannot be compared.
         let above = |v: Val| arith::compare(v, Val::Empty).map(|_| Ordering::Greater);
         let strings = |l: GuestPtr<BStr>, r: GuestPtr<BStr>| match bstr::VarBstrCmp(l, r, lcid, flags) {

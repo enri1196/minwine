@@ -406,7 +406,11 @@ impl Rec {
             }
             let mut held = Held::copy_of(v)?;
             if f.real.vartype() == vt::VARIANT && vt_of(held.addr()) == vt::DISPATCH {
-                let value = crate::dispatch::default_value(GuestPtr::new(ptr_value(held.addr())), USER_LOCALE, crate::dispatch::mismatch)?;
+                let value = crate::dispatch::default_value(
+                    GuestPtr::new(ptr_value(held.addr())),
+                    USER_LOCALE,
+                    crate::dispatch::mismatch,
+                )?;
                 return f.fill(at, value);
             }
         }

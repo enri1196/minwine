@@ -333,6 +333,10 @@ static int number_property;
 static HRESULT STDMETHODCALLTYPE obj_invoke(Obj *o, DISPID id UNUSED, REFIID iid UNUSED, LCID lcid UNUSED, WORD flags UNUSED, DISPPARAMS *p UNUSED, VARIANT *result, EXCEPINFO *x UNUSED, UINT *arg UNUSED) {
     says(o, "?");
     *result = number_property ? var(VT_I4, (void *)5) : var(VT_UNKNOWN, &two);
+    if (number_property == 2) {
+        const DECIMAL five = {.Lo32 = 5};
+        result->decVal = five, result->vt = VT_DECIMAL;
+    }
     return answer;
 }
 static const void *const asked_vtbl[] = {obj_qi, obj_addref, obj_release, obj_no, obj_no, obj_no, obj_invoke};
@@ -383,60 +387,157 @@ static void more_invokes(void) {
     result("compare-none", VarCmp(&none, &n, 0x409, 0), DISP_E_TYPEMISMATCH);
     result("number-none", VarI4FromDisp(NULL, 0x409, &l), DISP_E_TYPEMISMATCH);
 }
-/// What each function answers to a value that is none for it.
+/// What each function answers to a value that is none for it, on either side of
+/// 0, Null, Empty and "x", by native run D18: a digit is the end of a DISP_E.
 static void operands(void) {
     typedef HRESULT(STDAPICALLTYPE * Two)(LPVARIANT, LPVARIANT, LPVARIANT);
     typedef HRESULT(STDAPICALLTYPE * One)(LPVARIANT, LPVARIANT);
     static const Two joins[] = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarMod, VarPow, VarAnd, VarOr, VarXor, VarEqv, VarImp, VarCat};
     static const One changes[] = {VarAbs, VarFix, VarInt, VarNeg, VarNot};
-    static const char *const names[] = {"an object", "an array", "a record", "a property that is an object", "no object", "an array by reference"};
+    static const struct {
+        const char *name, *want[8];
+    } cases[] = {
+        {"an object",
+         {"88885555555558", "88885555555558", "88885555555558", "88885555555558", "88885555555558", "88885555555558", "88885555555558",
+         "88885555555558"}},
+        {"an array",
+         {"55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555",
+         "55555555555555"}},
+        {"a record",
+         {"55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555",
+         "55555555555555"}},
+        {"a property that is an object",
+         {"88885555555558", "88885555555558", "00005555555558", "00005555555558", "88885555555558", "88885555555558", "88885555555558",
+         "85555555555558"}},
+        {"no object",
+         {"55555555555555", "55555555555555", "00005555555555", "00005555555555", "55555555555555", "55555555555555", "55555555555555",
+         "55555555555555"}},
+        {"an array by reference",
+         {"55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555", "55555555555555",
+         "55555555555555"}},
+    };
     SAFEARRAY *a = of_type(VT_I4, 1);
     VARIANT v[] = {var(VT_UNKNOWN, &two), var(VT_ARRAY | VT_I4, a), var(VT_RECORD, NULL), var(VT_DISPATCH, &asks), var(VT_DISPATCH, NULL), var(VT_ARRAY | VT_BYREF | VT_I4, &a)};
     VARIANT others[] = {var(VT_I4, NULL), var(VT_NULL, NULL), var(VT_EMPTY, NULL), var(VT_BSTR, SysAllocString(L"x"))}, d;
     answer = S_OK;
     for (size_t i = 0; i < COUNT(v); i++) {
         BSTR b = NULL;
-        printf("%s:", names[i]);
-        for (size_t k = 0; k < COUNT(changes); k++) printf(" %04lx", changes[k](&v[i], &d) & 0xFFFF);
-        printf(" %04lx %04lx\n", VarRound(&v[i], 1, &d) & 0xFFFF, VarFormat(&v[i], NULL, 0, 0, 0, &b) & 0xFFFF);
-        for (size_t o = 0; o < COUNT(others); o++) {
-            for (int turn = 0; turn < 2; turn++) {
-                VARIANT *l = turn ? &others[o] : &v[i], *r = turn ? &v[i] : &others[o];
-                printf("  %s %d:", turn ? "right of" : "left of", others[o].vt);
-                for (size_t k = 0; k < COUNT(joins); k++) printf(" %04lx", joins[k](l, r, &d) & 0xFFFF);
-                printf(" %04lx\n", VarCmp(l, r, 0x409, 0) & 0xFFFF);
+        int same = 1;
+        for (size_t k = 0; k < COUNT(changes); k++) same &= changes[k](&v[i], &d) == DISP_E_TYPEMISMATCH;
+        same &= VarRound(&v[i], 1, &d) == DISP_E_TYPEMISMATCH && VarFormat(&v[i], NULL, 0, 0, 0, &b) == DISP_E_TYPEMISMATCH;
+        for (int o = 0; o < 8; o++) {
+            VARIANT *l = o % 2 ? &others[o / 2] : &v[i], *r = o % 2 ? &v[i] : &others[o / 2];
+            for (size_t k = 0; k <= COUNT(joins); k++) {
+                HRESULT hr = k < COUNT(joins) ? joins[k](l, r, &d) : VarCmp(l, r, 0x409, 0);
+                int digit = cases[i].want[o][k] - '0';
+                if (hr == (digit ? DISP_E_UNKNOWNINTERFACE - 1 + digit : S_OK)) continue;
+                printf("  function %d, other %d: %08lx, not %d\n", (int)k, o, hr, digit), same = 0;
             }
         }
+        expect(cases[i].name, same);
     }
     *calls = 0;
 }
 
-/// Two values beside each other: what is asked, and in what order.
+/// Two values beside each other: what is asked, and in what order. An outcome is
+/// the HRESULT, the type of the result and the calls, by native run D19. Windows
+/// loses the object that a property is in VarCat; ours releases it.
 static void pairs(void) {
     static Obj other = {asked_vtbl, "other", 1, NULL};
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    static const char *const outcomes[] = {
+        "0000 3 asks? asks?", "0000 3 asks? other?", "0000 1 ", "0000 3 asks?", "0005 0 asks?", "0000 5 asks?", "0008 0 ", "0005 0 ",
+        "0000 3 other? asks?", "0000 3 other? other?", "0000 3 other?", "0005 0 other?", "0000 5 other?", "0000 2 ", "0000 8 ", "0000 3 ", "0000 5 ",
+        "0000 1 asks?", "0012 0 asks?", "0000 1 other?", "0012 0 other?", "0012 0 ", "0000 8 asks? asks?", "0000 8 asks? other?", "0000 8 asks?",
+        "0000 8 other? asks?", "0000 8 other? other?", "0000 8 other?", "00000001 asks? asks?", "00000001 asks? other?", "00000003 asks?",
+        "00000002 asks?", "00000000 asks?", "80020008 ", "80020005 ", "80020005 asks?", "00000001 other? asks?", "00000001 other? other?",
+        "00000003 other?", "00000002 other?", "00000000 other?", "80020005 other?", "00000003 ", "00000001 ", "00000000 ", "00000002 ",
+        "0008 0 asks? two-", "0008 0 other? two-", "0005 0 asks? two-", "0005 0 other? two-", "80020008 asks? two-", "80020008 other? two-",
+        "0003 0 asks?", "0003 0 other?", "80020003 asks?", "80020003 other?",
+    };
+    static const char *const how[] = {"5", "object", "failure"};
     static const char *const names[] = {"asks", "other", "null", "empty", "x", "3", "object", "array", "record", "number", "none"};
+    static const char *const ops[] = {"+", "-", "\\", "and", "&", "cmp"};
+    static const char *const want[COUNT(how)][COUNT(ops)] = {
+        {
+            "abcdefghhdeijcklmghhklccccccghhccdkcnooghhphelcoooghhhhfmcoooghhqhggggggghhgghhhhhhhhhhhhhhhhhhhhhhdkcphqghhphhhchhhghhhh",
+            "abcdefghhdeijcklmghhklcccchcghhccdkcnhqghhphhhhhhhghhhhfmcqhqghhqhggggggghhgghhhhhhhhhhhhhhhhhhhhhhdkcphqghhphhhchhhghhhh",
+            "abrsedeeedeijtulklllklrtcchchhhchdkcvhphhhphhhhhhhhhhhhdkcvhphhhphhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhdkcvhphhhphhhhhhhhhhhh",
+            "abrdedeeedeijtklklllklrtcnhchhhchdknnhphhhphhhhhhhhhhhhdkcphphhhphhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhdkcphphhhphhhhhhhhhhhh",
+            "wxyyyyeeeyezABBBBlllBlyBcooohhhohyBoooohhhohyBoooohhhohyBoooohhhohhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhyBoooohhhohhhhhhhhhhhh",
+            "CDEFGGHIIGJKLMNOOHIIOPEMQQQQHIIQIGOQRSSHIISIFNQTRTHIITIFNQTSRHIITIHHHHHHHIIHHIIIIIIIIIIIIIIIIIIIIIIFNQTSSHIIRIIIIIIIHIIII",
+        },
+        {
+            "UUcUUUghhUUVVcVVVghhVVccUVUVUVgghhhhUVhh",
+            "UUcUUUghhUUVVcVVVghhVVccUVhhUVgghhhhUVhh",
+            "WWWWWWWWWWWXXXXXXXXXXXWXWXhhWXhhhhhhWXhh",
+            "WWWWWWWWWWWXXXXXXXXXXXWXWXhhWXhhhhhhWXhh",
+            "eeeeeeeeeeelllllllllllelelelelhhhhhhelhh",
+            "YYYYYYHIIYYZZZZZZHIIZZYZYZYZYZHHIIIIYZII",
+        },
+        {
+            "00c000ghh0011c111ghh11cc010101gghhhh01hh",
+            "00c000ghh0011c111ghh11cc01hh01gghhhh01hh",
+            "00000000000111111111110101hh01hhhhhh01hh",
+            "00000000000111111111110101hh01hhhhhh01hh",
+            "000000000001111111111101010101hhhhhh01hh",
+            "222222HII22333333HII3323232323HHIIII23II",
+        },
+    };
+    HRESULT(STDAPICALLTYPE *const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarIdiv, VarAnd, VarCat};
     SAFEARRAY *a = of_type(VT_I4, 1);
     VARIANT v[] = {var(VT_DISPATCH, &asks), var(VT_DISPATCH, &other), var(VT_NULL, NULL), var(VT_EMPTY, NULL), var(VT_BSTR, SysAllocString(L"x")), var(VT_BSTR, SysAllocString(L"3")),
                    var(VT_UNKNOWN, &two), var(VT_ARRAY | VT_I4, a), var(VT_RECORD, NULL), var(VT_I4, (void *)7), var(VT_DISPATCH, NULL)};
-    for (int how = 0; how < 3; how++) {
-        number_property = how == 0, answer = how == 2 ? DISP_E_MEMBERNOTFOUND : S_OK;
-        printf("the property %s\n", how == 0 ? "is 5" : how == 1 ? "is an object" : "fails");
-        for (size_t l = 0; l < COUNT(v); l++) {
-            for (size_t r = 0; r < COUNT(v); r++) {
-                if (how && l > 1 && r > 1) continue;
-                HRESULT (STDAPICALLTYPE * const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarIdiv, VarAnd, VarCat};
-                static const char *const ops[] = {"+", "-", "\\", "and", "&"};
-                for (size_t k = 0; k < COUNT(f); k++) {
+    for (size_t h = 0; h < COUNT(how); h++) {
+        number_property = h == 0, answer = h == 2 ? DISP_E_MEMBERNOTFOUND : S_OK;
+        for (size_t k = 0; k < COUNT(ops); k++) {
+            const char *at = want[h][k];
+            int same = 1;
+            for (size_t l = 0; l < COUNT(v); l++) {
+                for (size_t r = 0; r < COUNT(v); r++) {
+                    // Without an object there is no property.
+                    if (h && l > 1 && r > 1) continue;
                     VARIANT d = var(VT_EMPTY, NULL);
-                    HRESULT hr = f[k](&v[l], &v[r], &d);
-                    printf("  %s %s %s: %04lx %d %s\n", names[l], ops[k], names[r], hr & 0xFFFF, d.vt, calls), *calls = 0;
+                    char got[700];
+                    *calls = 0;
+                    if (k < COUNT(f)) {
+                        HRESULT hr = f[k](&v[l], &v[r], &d);
+                        char *lost = k == 4 ? strstr(calls, " two-") : NULL;
+                        if (lost) *lost = 0;
+                        snprintf(got, sizeof got, "%04lx %d %s", hr & 0xFFFF, d.vt, calls);
+                    } else {
+                        HRESULT hr = VarCmp(&v[l], &v[r], 0x409, 0);
+                        snprintf(got, sizeof got, "%08lx %s", hr, calls);
+                    }
+                    const char *wanted = outcomes[strchr(letters, *at++) - letters];
+                    if (strcmp(got, wanted)) printf("  %s %s %s: %s, not %s\n", names[l], ops[k], names[r], got, wanted), same = 0;
+                    if (d.vt == VT_BSTR) VariantClear(&d);
                 }
-                HRESULT hr = VarCmp(&v[l], &v[r], 0x409, 0);
-                printf("  %s cmp %s: %08lx %s\n", names[l], names[r], hr, calls), *calls = 0;
             }
+            char what[40];
+            snprintf(what, sizeof what, "%s-%s", how[h], ops[k]);
+            expect(what, same && !*at);
         }
     }
-    fflush(stdout);
+    number_property = 0, *calls = 0;
+}
+
+/// Values that are none for some functions beside an object whose property is the
+/// DECIMAL 5: whether it is asked, and what type the result has.
+static void beside_decimal(void) {
+    HRESULT(STDAPICALLTYPE *const f[])(LPVARIANT, LPVARIANT, LPVARIANT) = {VarAdd, VarSub, VarMul, VarDiv, VarIdiv, VarPow, VarAnd, VarCat};
+    static const char *const names[] = {"object", "3.5", "an error", "an I1", "a UI4", "null", "a date"};
+    VARIANT v[] = {var(VT_DISPATCH, &asks), var(VT_BSTR, SysAllocString(L"3.5")), var(VT_ERROR, (void *)5), var(VT_I1, (void *)5), var(VT_UI4, (void *)5), var(VT_NULL, NULL), var(VT_DATE, NULL)};
+    number_property = 2, answer = S_OK;
+    for (size_t o = 0; o < 2 * COUNT(v); o++) {
+        for (size_t k = 0; k <= COUNT(f); k++) {
+            VARIANT d = var(VT_EMPTY, NULL), *l = &v[o % 2 ? 0 : o / 2], *r = &v[o % 2 ? o / 2 : 0];
+            *calls = 0;
+            HRESULT hr = k < COUNT(f) ? f[k](l, r, &d) : VarCmp(l, r, 0x409, 0);
+            printf("  %s, %s, %d: %08lx %d %s\n", names[o % 2 ? 0 : o / 2], names[o % 2 ? o / 2 : 0], (int)k, hr, d.vt, calls);
+        }
+    }
+    number_property = 0, *calls = 0;
 }
 
 static BSTR *read_only;
@@ -501,6 +602,7 @@ static const Part parts[] = {
     {"failed-invoke", failed_invoke, 0},
     {"more-invokes", more_invokes, 0},
     {"operands", operands, 0},
+    {"beside-decimal", beside_decimal, 0},
     {"pairs", pairs, 0},
     {"bad-places", bad_places, 0},
     {"old-text", old_text, 1},
