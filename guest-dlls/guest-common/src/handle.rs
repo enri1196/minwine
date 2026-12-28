@@ -1,6 +1,6 @@
 //! [`Handle`]: a kernel object's handle as a type of its own (D1336), and
 //! [`HModule`], a loaded module's (D1339); [`FileHandle`], a file's, and [`Socket`]
-//! (D1440); [`HKey`], a registry key's (D1421).
+//! (D1440); [`HKey`], a registry key's (D1421); [`HHeap`], a heap's (D1426).
 //! [`handle_types!`](crate::handle_types) declares a DLL's own handles
 //! (D1340).
 
@@ -197,6 +197,12 @@ impl HKey {
 
 #[cfg(target_arch = "x86")]
 impl crate::ptr::Arg32 for HKey {}
+
+crate::handle_types! {
+    /// A heap's handle: the address of its header, so it widens as an address
+    /// does. A heap of a 32-bit program may be above 2 GB.
+    HHeap;
+}
 
 /// `handle_types! { /// doc  HName; … }`: a type for each kind of handle a
 /// DLL hands out or passes on that is not a kernel object's: pointer-sized,
