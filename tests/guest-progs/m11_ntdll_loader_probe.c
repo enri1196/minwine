@@ -309,8 +309,7 @@ static void full_names(void) {
     LINE("name for a bad buffer", LdrGetDllFullName(n, &s));
 }
 static void handles(void) {
-    GET(LdrGetDllHandleEx); GET(LdrGetDllHandleByName); GET(LdrGetDllHandleByMapping); GET(LdrAddRefDll); GET(LdrQueryModuleServiceTags);
-    GET(LdrGetKnownDllSectionHandle);
+    GET(LdrGetDllHandleEx); GET(LdrGetDllHandleByName);
     STRING16 name, other;
     void *bad = no_page(), *out;
     HMODULE k = GetModuleHandleA("kernel32.dll");
@@ -334,49 +333,211 @@ static void handles(void) {
     set(&other, L"KERNEL32");
     LINE("without .dll", LdrGetDllHandleEx(1, NULL, NULL, &other, &out));
     LINE("by a name without .dll", LdrGetDllHandleByName(&other, NULL, &out));
-    out = (void *)1;
-    SEE("by no name", LdrGetDllHandleByName(NULL, NULL, &out)), printf(" %s\n", !out ? "NULL" : "untouched");
-    LINE("by name, no place", LdrGetDllHandleByName(&name, NULL, NULL));
     set(&other, L"m11nosuch.dll"), out = (void *)1;
     SEE("by a name that is none", LdrGetDllHandleByName(&other, NULL, &out)), printf(" %s\n", !out ? "NULL" : "untouched");
-    SEE("by both names, one wrong", LdrGetDllHandleByName(&name, &other, &out)), printf("\n");
-    out = (void *)1;
-    SEE("by a mapping that is none", LdrGetDllHandleByMapping(bad, &out)), printf(" %s\n", !out ? "NULL" : "untouched");
-    SEE("by a mapping of NULL", LdrGetDllHandleByMapping(NULL, &out)), printf("\n");
+    SEE("by both names, the second wrong", LdrGetDllHandleByName(&name, &other, &out)), printf(" %d\n", out == k);
+    SEE("by both names, the first wrong", LdrGetDllHandleByName(&other, &name, &out)), printf(" %d\n", out == k);
+    STRING16 full;
+    WCHAR path[MAX_PATH];
+    GetModuleFileNameW(k, path, MAX_PATH), set(&full, path), out = NULL;
+    SEE("by the full name alone", LdrGetDllHandleByName(NULL, &full, &out)), printf(" %d\n", out == k);
+    SEE("by the full name as the first", LdrGetDllHandleByName(&full, NULL, &out)), printf(" %d\n", out == k);
+    SEE("by both names", LdrGetDllHandleByName(&name, &full, &out)), printf(" %d\n", out == k);
+}
+// Each of these may end the process.
+static void by_no_name(void) {
+    void *out = (void *)1;
+    GET(LdrGetDllHandleByName);
+    SEE("by no name", LdrGetDllHandleByName(NULL, NULL, &out)), printf(" %s\n", !out ? "NULL" : "untouched");
+}
+static void by_name_no_place(void) {
+    GET(LdrGetDllHandleByName);
+    STRING16 name;
+    set(&name, L"kernel32.dll");
+    LINE("by name, no place", LdrGetDllHandleByName(&name, NULL, NULL));
+}
+static void by_name_bad_place(void) {
+    GET(LdrGetDllHandleByName);
+    STRING16 name;
+    set(&name, L"kernel32.dll");
+    LINE("by name, bad place", LdrGetDllHandleByName(&name, NULL, no_page()));
+}
+static void by_no_mapping(void) {
+    GET(LdrGetDllHandleByMapping);
+    void *out = (void *)1;
+    SEE("by a mapping of NULL", LdrGetDllHandleByMapping(NULL, &out)), printf(" %s\n", !out ? "NULL" : "untouched");
+}
+static void by_bad_mapping(void) {
+    GET(LdrGetDllHandleByMapping);
+    void *out = (void *)1;
+    SEE("by a mapping that is none", LdrGetDllHandleByMapping(no_page(), &out)), printf(" %s\n", !out ? "NULL" : "untouched");
+}
+static void by_mapping_no_place(void) {
+    GET(LdrGetDllHandleByMapping);
+    LINE("by mapping, no place", LdrGetDllHandleByMapping(GetModuleHandleA("kernel32.dll"), NULL));
+}
+static void by_mappings(void) {
+    GET(LdrGetDllHandleByMapping);
+    HMODULE k = GetModuleHandleA("kernel32.dll");
+    void *out = NULL;
     SEE("by mapping", LdrGetDllHandleByMapping(k, &out)), printf(" %d\n", out == k);
     HMODULE data = LoadLibraryExA("version.dll", NULL, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     out = (void *)1;
     SEE("by a mapping of a DLL not loaded", LdrGetDllHandleByMapping(data, &out)), printf(" %s\n", !out ? "NULL" : out == (void *)1 ? "untouched" : "found");
     HMODULE v = LoadLibraryA("version.dll");
     SEE("by a mapping of a loaded DLL", LdrGetDllHandleByMapping(data, &out)), printf(" %d\n", out == v);
+    SEE("by that mapping without its bits", LdrGetDllHandleByMapping((void *)((ULONG_PTR)data & ~(ULONG_PTR)3), &out)), printf(" %d\n", out == v);
     data = LoadLibraryExA("version.dll", NULL, LOAD_LIBRARY_AS_DATAFILE), out = (void *)1;
     SEE("by a flat mapping of a loaded DLL", LdrGetDllHandleByMapping(data, &out)), printf(" %d\n", out == v);
-    for (ULONG flags = 0; flags < 5; flags++) SEE("reference, flags", LdrAddRefDll(flags, v)), printf(" %lu\n", flags);
-    LINE("reference to nothing", LdrAddRefDll(0, bad));
+}
+static void references(void) {
+    GET(LdrAddRefDll);
+    HMODULE v = LoadLibraryA("version.dll"), k = GetModuleHandleA("kernel32.dll");
+    static const ULONG all[] = {0, 1, 2, 3, 4, 5, 8, 0x80000000};
+    for (int i = 0; i < (int)ARRAYSIZE(all); i++) SEE("reference, flags", LdrAddRefDll(all[i], v)), printf(" %#lx\n", all[i]);
+    LINE("reference to nothing", LdrAddRefDll(0, no_page()));
+    LINE("reference to NULL", LdrAddRefDll(0, NULL));
     LINE("reference to a place in a module", LdrAddRefDll(0, (BYTE *)k + 0x1000));
+}
+static void service_tags(void) {
+    GET(LdrQueryModuleServiceTags);
+    HMODULE k = GetModuleHandleA("kernel32.dll");
     ULONG tags[4] = {7, 7, 7, 7}, n = 4;
     SEE("service tags", LdrQueryModuleServiceTags(k, tags, &n)), printf(" %lu, %lu\n", n, tags[0]);
     n = 0;
     SEE("service tags, size 0", LdrQueryModuleServiceTags(k, NULL, &n)), printf(" %lu\n", n);
-    LINE("service tags, no size", LdrQueryModuleServiceTags(k, tags, NULL));
     n = 4;
-    SEE("service tags of nothing", LdrQueryModuleServiceTags(bad, tags, &n)), printf(" %lu\n", n);
+    SEE("service tags of nothing", LdrQueryModuleServiceTags(no_page(), tags, &n)), printf(" %lu\n", n);
+    LINE("service tags, no size", LdrQueryModuleServiceTags(k, tags, NULL));
+}
+static void known_dlls(void) {
+    GET(LdrGetKnownDllSectionHandle);
     HANDLE h = NULL;
     SEE("known DLL", LdrGetKnownDllSectionHandle(L"kernel32.dll", FALSE, &h)), printf(" %d\n", h != NULL);
     if (h) {
         for (DWORD access = 1; access <= 0x20; access *= 2) printf("observe its section may be mapped with %#lx: %d\n", access, MapViewOfFile(h, access, 0, 0, 0) != NULL);
         CloseHandle(h), h = NULL;
     }
-    SEE("no known DLL", LdrGetKnownDllSectionHandle(L"m11nosuch.dll", FALSE, &h)), printf(" %d\n", h != NULL);
+    h = NULL, SEE("known DLL of the 32-bit ones", LdrGetKnownDllSectionHandle(L"kernel32.dll", TRUE, &h)), printf(" %d\n", h != NULL);
+    h = NULL, SEE("no known DLL", LdrGetKnownDllSectionHandle(L"m11nosuch.dll", FALSE, &h)), printf(" %d\n", h != NULL);
     LINE("known DLL, empty name", LdrGetKnownDllSectionHandle(L"", FALSE, &h));
-    LINE("known DLL, no name", LdrGetKnownDllSectionHandle(NULL, FALSE, &h));
-    LINE("known DLL, no place", LdrGetKnownDllSectionHandle(L"kernel32.dll", FALSE, NULL));
     WCHAR *longest = calloc(70000, 2);
     for (int i = 0; i < 69000; i++) longest[i] = 'x';
-    // 65536 units and the name of a known DLL, for a length that is cut to 16 bits.
-    LINE("known DLL, 69000 units", LdrGetKnownDllSectionHandle(longest, FALSE, &h));
-    longest[32700] = 0;
-    LINE("known DLL, 32700 units", LdrGetKnownDllSectionHandle(longest, FALSE, &h));
+    static const int units[] = {200, 32700, 32766, 32767, 32768, 65535, 65536, 69000};
+    for (int i = (int)ARRAYSIZE(units) - 1; i >= 0; i--) longest[units[i]] = 0, SEE("known DLL, long name", LdrGetKnownDllSectionHandle(longest, FALSE, &h)), printf(" %d units\n", units[i]);
+}
+static void known_dll_no_name(void) {
+    GET(LdrGetKnownDllSectionHandle);
+    HANDLE h;
+    LINE("known DLL, no name", LdrGetKnownDllSectionHandle(NULL, FALSE, &h));
+}
+static void known_dll_no_place(void) {
+    GET(LdrGetKnownDllSectionHandle);
+    LINE("known DLL, no place", LdrGetKnownDllSectionHandle(L"kernel32.dll", FALSE, NULL));
+}
+
+// What a DLL that is being unloaded answers. A copy of version.dll gets this program's
+// function in the place of its own entry point.
+static HMODULE leaving;
+static WCHAR leaving_name[40];
+static HANDLE go_on, asked_all;
+static LdrAddRefDll_t add_ref;
+static LdrGetDllHandleEx_t get_handle;
+static LdrFindEntryForAddress_t find_entry;
+static void ask_all(const char *who) {
+    STRING16 name;
+    void *out = NULL, *e = NULL;
+    HMODULE m = NULL;
+    set(&name, leaving_name);
+    printf("observe %s: GetModuleHandle %d\n", who, GetModuleHandleW(leaving_name) == leaving);
+    printf("observe %s: LdrFindEntryForAddress %#lx\n", who, find_entry(leaving, &e));
+    LONG status = get_handle(1, NULL, NULL, &name, &out);
+    printf("observe %s: LdrGetDllHandleEx 1 %#lx %d\n", who, status, out == leaving);
+    BOOL ok = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (void *)leaving, &m);
+    printf("observe %s: GetModuleHandleEx by address %d %d\n", who, ok, m == leaving);
+    out = NULL, status = get_handle(0, NULL, NULL, &name, &out);
+    printf("observe %s: LdrGetDllHandleEx 0 %#lx %d\n", who, status, out == leaving);
+    printf("observe %s: LdrAddRefDll %#lx\n", who, add_ref(0, leaving));
+    m = NULL, ok = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (void *)leaving, &m);
+    printf("observe %s: GetModuleHandleEx with a reference %d %d\n", who, ok, m == leaving);
+    fflush(stdout);
+}
+static DWORD WINAPI asks_all(void *p) {
+    (void)p, WaitForSingleObject(go_on, INFINITE), ask_all("another thread in the detach"), SetEvent(asked_all);
+    return 0;
+}
+static BOOL WINAPI entry_of_mine(HINSTANCE m, DWORD reason, void *reserved) {
+    (void)m;
+    if (reason != DLL_PROCESS_DETACH) return TRUE;
+    printf("observe detach: reserved %d\n", reserved != NULL), fflush(stdout);
+    SetEvent(go_on);
+    printf("observe another thread is done: %d\n", WaitForSingleObject(asked_all, 3000) == WAIT_OBJECT_0);
+    ask_all("in the detach");
+    return TRUE;
+}
+static void CALLBACK leaves(ULONG reason, const void *n, void *context) {
+    (void)n, (void)context;
+    if (reason == 2) ask_all("in the notice");
+}
+static void in_detach(void) {
+    GET(LdrRegisterDllNotification);
+    add_ref = (LdrAddRefDll_t)nt("LdrAddRefDll"), get_handle = (LdrGetDllHandleEx_t)nt("LdrGetDllHandleEx"), find_entry = (LdrFindEntryForAddress_t)nt("LdrFindEntryForAddress");
+    WCHAR from[MAX_PATH], to[MAX_PATH];
+    void *cookie;
+    swprintf(leaving_name, 40, L"m11ldrp%lud.dll", GetCurrentProcessId());
+    GetSystemDirectoryW(from, MAX_PATH - 20), wcscat(from, L"\\version.dll");
+    GetTempPathW(MAX_PATH - 40, to), wcscat(to, leaving_name);
+    go_on = event(FALSE), asked_all = event(FALSE);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    HANDLE t = start(asks_all, NULL);
+    printf("observe my copy: %d\n", CopyFileW(from, to, FALSE) && (leaving = LoadLibraryW(to)));
+    if (!leaving) return;
+    IMAGE_NT_HEADERS *h = (void *)((BYTE *)leaving + ((IMAGE_DOS_HEADER *)leaving)->e_lfanew);
+    BYTE *entry = (BYTE *)leaving + h->OptionalHeader.AddressOfEntryPoint;
+    DWORD old;
+    VirtualProtect(entry, 16, PAGE_EXECUTE_READWRITE, &old);
+#ifdef _WIN64
+    entry[0] = 0x48, entry[1] = 0xB8, *(void **)(entry + 2) = (void *)entry_of_mine, entry[10] = 0xFF, entry[11] = 0xE0;
+#else
+    entry[0] = 0xB8, *(void **)(entry + 1) = (void *)entry_of_mine, entry[5] = 0xFF, entry[6] = 0xE0;
+#endif
+    FlushInstructionCache(GetCurrentProcess(), entry, 16), VirtualProtect(entry, 16, old, &old);
+    LdrRegisterDllNotification(0, leaves, NULL, &cookie);
+    printf("observe FreeLibrary: %d\n", FreeLibrary(leaving)), ends(t, 5000);
+    MEMORY_BASIC_INFORMATION m;
+    VirtualQuery(leaving, &m, sizeof m);
+    printf("observe it is there after that: %d, mapped %d\n", GetModuleHandleW(leaving_name) != NULL, m.State != MEM_FREE), fflush(stdout);
+    DeleteFileW(to);
+}
+
+// A delay-loaded function whose descriptor the image's directory names, and one it does not.
+extern IMAGE_DOS_HEADER __ImageBase;
+NT(void *, LdrResolveDelayLoadedAPI, void *, const void *, void *, void *, void *, ULONG);
+static IMAGE_THUNK_DATA delay_slots[4], delay_names[4];
+static HMODULE delayed;
+static struct { WORD hint; char name[22]; } by_import = {0, "GetCurrentProcessId"};
+static char delay_dll[] = "kernel32.dll";
+static IMAGE_DELAYLOAD_DESCRIPTOR delay[2];
+static void delay_loaded(void) {
+#define RVA(p) ((DWORD)((BYTE *)(p) - (BYTE *)&__ImageBase))
+    GET(LdrResolveDelayLoadedAPI);
+    IMAGE_NT_HEADERS *h = (void *)((BYTE *)&__ImageBase + __ImageBase.e_lfanew);
+    void *right = GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetCurrentProcessId");
+    delay[0].Attributes.AllAttributes = 1, delay[0].DllNameRVA = RVA(delay_dll), delay[0].ModuleHandleRVA = RVA(&delayed);
+    delay[0].ImportAddressTableRVA = RVA(delay_slots), delay[0].ImportNameTableRVA = RVA(delay_names);
+    for (int i = 0; i < 3; i++) delay_names[i].u1.AddressOfData = RVA(&by_import);
+    for (int listed = 0; listed < 2; listed++) {
+        DWORD old;
+        IMAGE_DATA_DIRECTORY *d = &h->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+        VirtualProtect(d, sizeof *d, PAGE_READWRITE, &old);
+        if (listed) d->VirtualAddress = RVA(delay), d->Size = sizeof delay;
+        for (int i = 0; i < 2; i++) {
+            void *volatile at = (void *)1;
+            GUARD(at = LdrResolveDelayLoadedAPI(&__ImageBase, delay, NULL, NULL, &delay_slots[i], 0));
+            printf("observe delay-loaded, listed %d: raises %#lx, %s, slot %d, module %d\n", listed, raised, at == right ? "right" : !at ? "NULL" : at == (void *)1 ? "-" : "another place",
+                   delay_slots[i].u1.Function == (ULONG_PTR)right, delayed == GetModuleHandleA("kernel32.dll"));
+        }
+    }
 }
 
 // ------------------------------------------------------- notices and the unload trace
@@ -464,6 +625,18 @@ static void data_table(void) {
     SEE("and again", LdrRemoveLoadAsDataTable(view + 1, NULL, NULL, 0)), printf("\n");
     LINE("added without a name", LdrAddLoadAsDataTable(view + 2, NULL, 0x1234, NULL, NULL));
     LINE("removed without places", LdrRemoveLoadAsDataTable(view + 2, NULL, NULL, 0));
+    base = (void *)1, size = 77;
+    LINE("added, a third", LdrAddLoadAsDataTable(view + 1, L"C:\\m11\\third.dll", 0x3456, NULL, NULL));
+    SEE("removed, with places", LdrRemoveLoadAsDataTable(view + 1, &base, &size, 0)), printf(" base %d size %#x\n", base == view ? 2 : base == view + 1 ? 1 : 0, (int)size);
+    for (ULONG flags = 1; flags < 9; flags *= 2) {
+        base = (void *)1, size = 77, LdrAddLoadAsDataTable(view + 1, L"C:\\m11\\third.dll", 0x3456, NULL, NULL);
+        SEE("removed, flags", LdrRemoveLoadAsDataTable(view + 1, &base, &size, flags)), printf(" %lu: base %d size %#x\n", flags, base == view ? 2 : base == view + 1 ? 1 : 0, (int)size);
+        LdrRemoveLoadAsDataTable(view + 1, NULL, NULL, 0);
+    }
+    LdrAddLoadAsDataTable(view + 1, L"C:\\m11\\one.dll", 0x1111, NULL, NULL), LdrAddLoadAsDataTable(view + 1, L"C:\\m11\\two.dll", 0x2222, NULL, NULL);
+    SEE("one of two", LdrGetFileNameFromLoadAsDataTable(view + 1, &name)), printf(" %ls\n", !raised && name && name != (void *)1 ? name : L"-");
+    SEE("removed, one of two", LdrRemoveLoadAsDataTable(view + 1, &base, &size, 0)), printf(" size %#x\n", (int)size);
+    name = (void *)1, SEE("the other", LdrGetFileNameFromLoadAsDataTable(view + 1, &name)), printf(" %ls\n", !raised && name && name != (void *)1 ? name : L"-");
     HMODULE v = LoadLibraryExA("version.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
     SEE("name of a data file", LdrGetFileNameFromLoadAsDataTable(v, &name)), printf(" %d\n", !raised && name && name != (void *)1 && wcsstr(name, L"ersion.dll") != NULL);
     FreeLibrary(v);
@@ -525,7 +698,27 @@ static void checksums(void) {
     f = changed(path, dir, 0x7FFFFFF0, TRUE), SEE("imports outside the file", LdrVerifyImageMatchesChecksum(f, import, NULL, &c)), printf(" imports %d\n", imports), CloseHandle(f);
     f = changed(path, 8, 0x12345678, FALSE), SEE("another stamp, the old sum", LdrVerifyImageMatchesChecksum(f, import, NULL, &c)), printf("\n"), CloseHandle(f);
     f = changed(path, 0x58, 0, FALSE), SEE("sum 0", LdrVerifyImageMatchesChecksum(f, import, NULL, &c)), printf("\n"), CloseHandle(f);
-    f = changed(path, 0, 0, TRUE), CloseHandle(f);
+    f = changed(path, 0x58, 0x1234, FALSE), SEE("a wrong sum", LdrVerifyImageMatchesChecksum(f, import, NULL, &c)), printf("\n");
+    // Sections of a file with a wrong sum, then with a right one.
+    static const ULONG access[] = {SECTION_QUERY, SECTION_MAP_READ | SECTION_QUERY, SECTION_MAP_READ | SECTION_MAP_EXECUTE | SECTION_QUERY, SECTION_ALL_ACCESS};
+    static const ULONG protection[] = {PAGE_READONLY, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_READWRITE};
+    static const ULONG allocation[] = {SEC_COMMIT, SEC_IMAGE, SEC_IMAGE_NO_EXECUTE, 0};
+    for (int right = 0; right < 2; right++) {
+        if (right) CloseHandle(f), f = changed(path, 0, 0, TRUE);
+        for (int k = 0; k < 64; k++) {
+            memset(&i, 0, sizeof i), imports = 0;
+            i.Size = sizeof i, i.Flags = 2, i.Callback = import, i.Section.Section = (HANDLE)1;
+            i.Section.Access = access[k & 3], i.Section.Protection = protection[k >> 2 & 3], i.Section.Allocation = allocation[k >> 4];
+            if (!right && k > 3) break;
+            SEE("Ex, section", LdrVerifyImageMatchesChecksumEx(f, &i));
+            printf(" sum %d access %d protection %d allocation %d: %s, imports %d\n", right, k & 3, k >> 2 & 3, k >> 4, i.Section.Section == (HANDLE)1 ? "untouched" : !i.Section.Section ? "NULL" : "a section", imports > 0);
+            if (!raised && i.Section.Section != (HANDLE)1 && i.Section.Section) CloseHandle(i.Section.Section);
+        }
+    }
+    memset(&i, 0, sizeof i), imports = 0, i.Size = sizeof i, i.Flags = 3, i.Callback = import_raises, i.Section.Section = (HANDLE)1;
+    i.Section.Access = SECTION_MAP_READ | SECTION_QUERY, i.Section.Protection = PAGE_READONLY, i.Section.Allocation = SEC_IMAGE;
+    SEE("Ex, a callback that raises", LdrVerifyImageMatchesChecksumEx(f, &i)), printf(" called %d, %s\n", imports, i.Section.Section == (HANDLE)1 ? "untouched" : !i.Section.Section ? "NULL" : "a section");
+    CloseHandle(f);
     f = CreateFileA(path, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, 0, NULL);
     DWORD n;
     WriteFile(f, "MZ, but no image", 16, &n, NULL), CloseHandle(f);
@@ -689,19 +882,24 @@ NT(LONG, RtlGetActiveActivationContext, HANDLE *);
 NT(LONG, RtlActivateActivationContextEx, ULONG, void *, HANDLE, ULONG_PTR *);
 NT(LONG, RtlQueryInformationActivationContext, ULONG, HANDLE, void *, ULONG, void *, SIZE_T, SIZE_T *);
 NT(LONG, RtlFindActivationContextSectionString, ULONG, const GUID *, ULONG, const STRING16 *, void *);
+NT(LONG, RtlFindActivationContextSectionGuid, ULONG, const GUID *, ULONG, const GUID *, void *);
 NT(LONG, RtlQueryActivationContextApplicationSettings, ULONG, HANDLE, const WCHAR *, const WCHAR *, WCHAR *, SIZE_T, SIZE_T *);
 NT(LONG, RtlAllocateActivationContextStack, void **);
 NT(BOOLEAN, RtlIsActivationContextActive, HANDLE);
 NT(LONG, RtlZombifyActivationContext, HANDLE);
 
-static HANDLE context(void) {
-    static const char text[] = "<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><assemblyIdentity type='win32' name='m11.probe' version='1.0.0.0'/>"
-                               "<file name='m11ldrx.dll'/></assembly>";
+#define FILES "<file name='m11ldrx.dll'/>"
+#define SETTINGS                                                                                                                       \
+    "<application xmlns='urn:schemas-microsoft-com:asm.v3'><windowsSettings>"                                                          \
+    "<longPathAware xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>true</longPathAware></windowsSettings></application>"
+static HANDLE context_of(const char *what) {
+    char text[1000];
+    sprintf(text, "<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><assemblyIdentity type='win32' name='m11.probe' version='1.0.0.0'/>%s</assembly>", what);
     char path[MAX_PATH];
     DWORD n;
     GetTempPathA(sizeof path - 32, path), sprintf(path + strlen(path), "m11ldrp%lu.manifest", GetCurrentProcessId());
     HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-    WriteFile(f, text, sizeof text - 1, &n, NULL), CloseHandle(f);
+    WriteFile(f, text, (DWORD)strlen(text), &n, NULL), CloseHandle(f);
     ACTCTXA a = {.cbSize = sizeof a, .lpSource = path};
     HANDLE h = CreateActCtxA(&a);
     DeleteFileA(path);
@@ -713,7 +911,7 @@ static void contexts(void) {
     GET(RtlZombifyActivationContext);
     activate_t activate = (activate_t)nt("RtlActivateActivationContextUnsafeFast");
     deactivate_t deactivate = (deactivate_t)nt("RtlDeactivateActivationContextUnsafeFast");
-    HANDLE h = context(), active = NULL;
+    HANDLE h = context_of(FILES), active = NULL;
     void *bad = no_page();
     printf("observe context: %d\n", h != INVALID_HANDLE_VALUE);
     // The frame of a caller's own, whose words are looked at one by one.
@@ -725,13 +923,24 @@ static void contexts(void) {
     printf("observe fast: active %d, answers %d bytes in", active == h, frame ? (int)((BYTE *)frame - (BYTE *)words) : -1);
     for (int i = 0; i < 12; i++) {
         ULONG_PTR w = (ULONG_PTR)words[i];
+        if (i > 4 && w > 0x1000 && w != (ULONG_PTR)frame && (ULONG)w != 0x77777777) {
+            void **stack = *(void ***)((BYTE *)NtCurrentTeb() + (sizeof(void *) == 8 ? 0x2C8 : 0x1A8));
+            HMODULE in = NULL;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (void *)w, &in);
+            printf(", %s", w == (ULONG_PTR)NtCurrentTeb() ? "teb" : w == (ULONG_PTR)stack ? "stack" : w == (ULONG_PTR)&words[i] ? "its place" : w == ~(ULONG_PTR)frame ? "not the frame"
+                   : w == ~(ULONG_PTR)h ? "not the context" : w == ~(ULONG_PTR)words[2] ? "not the frame below" : in == GetModuleHandleA("ntdll.dll") ? "in ntdll" : in ? "in another module"
+                   : w > (ULONG_PTR)words - 0x4000 && w < (ULONG_PTR)words + 0x4000 ? "in the stack" : "unknown");
+            continue;
+        }
         printf(", %s", w == (ULONG_PTR)h ? "context" : w == (ULONG_PTR)0x7777777777777777ULL ? "-" : w == (ULONG_PTR)words ? "itself" : w < 0x1000 ? (w ? "small" : "0") : (ULONG)w == 0x77777777 ? "-" : "other");
         if (w && w < 0x1000) printf(" %#x", (int)w);
     }
     printf("\n");
     LINE("is active", RtlIsActivationContextActive(h));
     void *back = deactivate(words);
-    printf("observe fast, off: answers %s\n", !back ? "NULL" : back == frame ? "the frame" : "something else");
+    printf("observe fast, off: answers %s\n", !back ? "NULL" : back == frame ? "the frame" : back == (void *)words ? "the words" : back == words[2] ? "the frame below"
+           : back == *(void **)((BYTE *)NtCurrentTeb() + (sizeof(void *) == 8 ? 0x2C8 : 0x1A8)) ? "the stack" : back == h ? "the context" : back == NtCurrentTeb() ? "the TEB"
+           : (ULONG_PTR)back < 0x1000 ? "small" : (BYTE *)back > (BYTE *)words - 0x4000 && (BYTE *)back < (BYTE *)words + 0x4000 ? "in the stack" : "something else");
     LINE("is active then", RtlIsActivationContextActive(h));
     LINE("NULL is active", RtlIsActivationContextActive(NULL));
     if (active) ReleaseActCtx(active);
@@ -765,9 +974,39 @@ static void contexts(void) {
         SEE("  a bad size", RtlQueryInformationActivationContext(0, h, class == 3 ? &first : NULL, class, b, sizeof b, bad)), printf("\n");
         ReleaseActCtx(NULL);
     }
+    // The files of an assembly, and the name of the manifest's resource.
+    for (int file = 0; file < 4; file++) {
+        ULONG at[2] = {(ULONG)(file >> 1), (ULONG)(file & 1)};
+        memset(b, 0x77, sizeof b), n = 77;
+        SEE("query, a file", RtlQueryInformationActivationContext(0, h, at, 4, b, sizeof b, &n)), printf(" %lu %lu: %d bytes:", at[0], at[1], (int)n);
+        for (int i = 0; i < 4; i++) printf(" %#lx", ((ULONG *)b)[i]);
+        printf("\n");
+    }
+    memset(b, 0x77, sizeof b), n = 77;
+    SEE("query, 7", RtlQueryInformationActivationContext(0, h, NULL, 7, b, sizeof b, &n)), printf(" %d bytes:", (int)n);
+    for (int i = 0; i < 8; i++) {
+        ULONG_PTR w = ((ULONG_PTR *)b)[i];
+        if (w >= (ULONG_PTR)b && w < (ULONG_PTR)b + sizeof b) printf(" +%d", (int)(w - (ULONG_PTR)b));
+        else if (w < 0x10000) printf(" %#x", (int)w);
+        else printf(" %s", (ULONG)w == 0x77777777 ? "-" : "other");
+    }
+    printf("\n");
+    for (ULONG class = 1; class < 8; class++) {
+        ULONG first = 1;
+        n = 77;
+        SEE("query, NULL with a size", RtlQueryInformationActivationContext(0, h, class == 3 ? &first : NULL, class, NULL, 2000, &n)), printf(" %lu: %d\n", class, n == 77 ? -1 : n > 0);
+        LINE("query, 1 byte, no size", RtlQueryInformationActivationContext(0, h, class == 3 ? &first : NULL, class, b, 1, NULL));
+        LINE("query, room, no size", RtlQueryInformationActivationContext(0, h, class == 3 ? &first : NULL, class, b, sizeof b, NULL));
+    }
     STRING16 name;
     set(&name, L"m11ldrx.dll");
     ActivateActCtx(h, &cookie);
+    GET(RtlFindActivationContextSectionGuid);
+    static const GUID guid = {0x6D313131, 0x6C64, 0x7270, {1, 2, 3, 4, 5, 6, 7, 8}};
+    ACTCTX_SECTION_KEYED_DATA g = {.cbSize = sizeof g};
+    for (ULONG id = 0; id < 15; id++) SEE("guid, section", RtlFindActivationContextSectionGuid(0, NULL, id, &guid, &g)), printf(" %lu\n", id);
+    LINE("guid, none", RtlFindActivationContextSectionGuid(0, NULL, 4, NULL, &g));
+    LINE("guid, a bad one", RtlFindActivationContextSectionGuid(0, NULL, 4, bad, &g));
     ACTCTX_SECTION_KEYED_DATA d = {.cbSize = sizeof d};
     SEE("string", RtlFindActivationContextSectionString(0, NULL, 2, &name, &d)), printf(" roster %lu\n", d.ulAssemblyRosterIndex);
     static const ULONG sizes[] = {0, 1, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x38, 0x40, 0x48, 0x50, 0x100};
@@ -789,6 +1028,18 @@ static void contexts(void) {
     LINE("setting, none", RtlQueryActivationContextApplicationSettings(0, h, NULL, L"m11none", w, 20, &n));
     LINE("setting, no name", RtlQueryActivationContextApplicationSettings(0, h, NULL, NULL, w, 20, &n));
     LINE("setting, flags", RtlQueryActivationContextApplicationSettings(1, h, NULL, L"dpiAware", w, 20, &n));
+    HANDLE with = context_of(SETTINGS);
+    static const WCHAR space[] = L"http://schemas.microsoft.com/SMI/2016/WindowsSettings";
+    printf("observe context with settings: %d\n", with != INVALID_HANDLE_VALUE);
+    n = 77, SEE("a setting", RtlQueryActivationContextApplicationSettings(0, with, space, L"longPathAware", w, 20, &n)), printf(" %d\n", (int)n);
+    n = 77, SEE("a setting, no room", RtlQueryActivationContextApplicationSettings(0, with, space, L"longPathAware", NULL, 0, &n)), printf(" %d\n", (int)n);
+    n = 77, SEE("a setting, short room", RtlQueryActivationContextApplicationSettings(0, with, space, L"longPathAware", w, 3, &n)), printf(" %d\n", (int)n);
+    LINE("a setting, no size", RtlQueryActivationContextApplicationSettings(0, with, space, L"longPathAware", w, 20, NULL));
+    LINE("a setting, flags", RtlQueryActivationContextApplicationSettings(1, with, space, L"longPathAware", w, 20, &n));
+    LINE("a setting, no name", RtlQueryActivationContextApplicationSettings(0, with, space, NULL, w, 20, &n));
+    LINE("a setting, not this one", RtlQueryActivationContextApplicationSettings(0, with, space, L"m11none", w, 20, &n));
+    LINE("a setting, no namespace", RtlQueryActivationContextApplicationSettings(0, with, NULL, L"longPathAware", w, 20, &n));
+    LINE("a setting, bad name", RtlQueryActivationContextApplicationSettings(0, with, space, bad, w, 20, &n));
 }
 
 // ------------------------------------------------------- debug information
@@ -833,6 +1084,11 @@ int main(int argc, char **argv) {
     static const Part parts[] = {
         {"headers", headers, FALSE}, {"sections", sections, FALSE}, {"exports", exports, FALSE}, {"listed", listed, FALSE},
         {"lock-needed", lock_needed, FALSE}, {"full-names", full_names, FALSE}, {"handles", handles, FALSE},
+        {"by-no-name", by_no_name, FALSE}, {"by-name-no-place", by_name_no_place, FALSE}, {"by-name-bad-place", by_name_bad_place, FALSE},
+        {"by-no-mapping", by_no_mapping, FALSE}, {"by-bad-mapping", by_bad_mapping, FALSE}, {"by-mapping-no-place", by_mapping_no_place, FALSE},
+        {"by-mappings", by_mappings, FALSE}, {"references", references, FALSE}, {"service-tags", service_tags, FALSE}, {"known-dlls", known_dlls, FALSE},
+        {"known-dll-no-name", known_dll_no_name, FALSE}, {"known-dll-no-place", known_dll_no_place, FALSE}, {"in-detach", in_detach, FALSE},
+        {"delay-loaded", delay_loaded, FALSE},
         {"notices", notices, FALSE}, {"data-table", data_table, FALSE}, {"checksums", checksums, FALSE}, {"resources", resources, FALSE},
         {"messages", messages, FALSE}, {"contexts", contexts, FALSE}, {"debugging", debugging, FALSE},
     };

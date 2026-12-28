@@ -1,0 +1,588 @@
+observe header: +0x80
+observe header of NULL: NULL
+observe header of -1: NULL
+observe header of a bad place: NULL
+observe header of a place + 1: NULL
+observe all: 0 found
+observe size 0: 0xc000007b NULL
+observe size 0x3f: 0xc000007b NULL
+observe size 0x40: 0xc000007b NULL
+observe size 0x80: 0xc000007b NULL
+observe size 0x83: 0xc000007b NULL
+observe size 0x84: 0xc000007b NULL
+observe size 0x97: 0xc000007b NULL
+observe size 0x98: 0xc000007b NULL
+observe size 0x99: 0 found
+observe size 0x187: 0 found
+observe size 0x188: 0 found
+observe flag 1, size 0: 0 found
+observe flag 2: 0 found
+observe flag 4: 0xc000000d NULL
+observe size -1: 0 found
+observe no place: 0xc000000d
+observe base NULL: 0xc000000d 0
+observe base -1: 0xc000000d 0
+observe a bad base: 0xc000007b 0
+observe 16 bytes: 0xc000007b 0
+observe e_lfanew: 0xc000007b at 0 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0
+observe e_lfanew: 0xc000007b at 0x4 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0x4
+observe e_lfanew: 0xc000007b at 0x7c NULL
+observe e_lfanew, flag 1: 0xc000007b at 0x7c
+observe e_lfanew: 0xc000007b at 0xfffffff NULL
+observe e_lfanew, flag 1: 0xc000007b at 0xfffffff
+observe e_lfanew: 0xc000007b at 0x10000000 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0x10000000
+observe e_lfanew: 0xc000007b at 0x20000000 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0x20000000
+observe e_lfanew: 0xc000007b at 0xffffff80 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0xffffff80
+observe e_lfanew: 0xc000007b at 0x1ff0 NULL
+observe e_lfanew, flag 1: 0xc000007b at 0x1ff0
+observe section of 0: NULL
+observe place of 0: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0x300: NULL
+observe place of 0x300: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0xfff: NULL
+observe place of 0xfff: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0x1000: +0
+observe place of 0x1000: +0x400
+  last: 0
+observe   after the second: +0x400
+  last: 0
+observe   by the section table: +0x400
+observe section of 0x11ff: +0
+observe place of 0x11ff: +0x5ff
+  last: 0
+observe   after the second: +0x5ff
+  last: 0
+observe   by the section table: +0x5ff
+observe section of 0x1200: NULL
+observe place of 0x1200: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0x17ff: NULL
+observe place of 0x17ff: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0x1800: NULL
+observe place of 0x1800: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0x2000: +0x28
+observe place of 0x2000: +0x600
+  last: 40
+observe   after the second: +0x600
+  last: 40
+observe   by the section table: +0x600
+observe section of 0x20ff: +0x28
+observe place of 0x20ff: +0x6ff
+  last: 40
+observe   after the second: +0x6ff
+  last: 40
+observe   by the section table: +0x6ff
+observe section of 0x2100: +0x28
+observe place of 0x2100: +0x700
+  last: 40
+observe   after the second: +0x700
+  last: 40
+observe   by the section table: +0x700
+observe section of 0x23ff: +0x28
+observe place of 0x23ff: +0x9ff
+  last: 40
+observe   after the second: +0x9ff
+  last: 40
+observe   by the section table: +0x9ff
+observe section of 0x2400: NULL
+observe place of 0x2400: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe section of 0xffffffff: NULL
+observe place of 0xffffffff: NULL
+  last: -1
+observe   after the second: NULL
+  last: 40
+observe   by the section table: NULL
+observe place, no base: +0x410
+observe directory 0, mapped: +0x1010
+  size 0x44
+observe directory 0, flat: +0x410
+  size 0x44
+observe directory 0, mapped, bit 0: +0x410
+  size 0x44
+observe directory 0, mapped, bit 1: +0x1010
+  size 0x44
+observe directory 0, flat, bit 1: +0x410
+  size 0x44
+observe directory 1, mapped: +0x300
+  size 0x45
+observe directory 1, flat: +0x300
+  size 0x45
+observe directory 1, mapped, bit 0: +0x300
+  size 0x45
+observe directory 1, mapped, bit 1: +0x300
+  size 0x45
+observe directory 1, flat, bit 1: +0x300
+  size 0x45
+observe directory 2, mapped: +0x1700
+  size 0x46
+observe directory 2, flat: NULL
+  size 0x46
+observe directory 2, mapped, bit 0: NULL
+  size 0x46
+observe directory 2, mapped, bit 1: +0x1700
+  size 0x46
+observe directory 2, flat, bit 1: NULL
+  size 0x46
+observe directory 3, mapped: NULL
+  size 0x4d
+observe directory 3, flat: NULL
+  size 0x4d
+observe directory 3, mapped, bit 0: NULL
+  size 0x4d
+observe directory 3, mapped, bit 1: NULL
+  size 0x4d
+observe directory 3, flat, bit 1: NULL
+  size 0x4d
+observe directory 4, mapped: +0x3500
+  size 0x48
+observe directory 4, flat: NULL
+  size 0x48
+observe directory 4, mapped, bit 0: NULL
+  size 0x48
+observe directory 4, mapped, bit 1: +0x3500
+  size 0x48
+observe directory 4, flat, bit 1: NULL
+  size 0x48
+observe directory 5, mapped: NULL
+  size 0x4d
+observe directory 5, flat: NULL
+  size 0x4d
+observe directory 5, mapped, bit 0: NULL
+  size 0x4d
+observe directory 5, mapped, bit 1: NULL
+  size 0x4d
+observe directory 5, flat, bit 1: NULL
+  size 0x4d
+observe directory 16: NULL
+  size 0x4d
+observe directory of NULL: NULL
+  size 0x4d
+observe directory without a size: raises 0xc0000005
+observe directory of a bad place: NULL
+observe directory of a ROM image: NULL
+  size 0x4d
+observe export: 1
+observe a forwarded export: NULL
+observe no such export: 0
+observe an empty name: 0
+observe no name: raises 0xc0000005
+observe no module: 0
+observe the program's: 0
+observe in the callback: lock 2, context 1, stop 0
+observe modules listed: 0
+observe calls 2, lock 1
+observe reserved flag: 0xc000000d
+observe no callback: 0xc000000d
+observe entry of my first byte: 0 1
+observe entry of the byte before: 0xc0000135 untouched
+observe entry of NULL: 0xc0000135 untouched
+observe entry for a bad place: raises 0xc0000005
+observe redirected: 0
+observe redirected, no module: 0
+observe in a callout: 0
+observe in a callout, with the lock: 0x1
+observe LdrFindEntryForAddress while another has the lock: answered
+observe LdrGetDllFullName while another has the lock: answered
+observe LdrGetDllHandleEx 1 while another has the lock: answered
+observe LdrGetDllHandleEx 0 while another has the lock: answered
+observe LdrGetDllHandleByName while another has the lock: answered
+observe LdrAddRefDll while another has the lock: answered
+observe LdrGetProcedureAddressEx while another has the lock: answered
+observe LoadLibrary while another has the lock: answered
+observe LdrGetDllHandleByMapping while another has the lock: answered
+observe LdrEnumerateLoadedModules while another has the lock: waits
+observe FreeLibrary while another has the lock: answered
+observe GetModuleHandle while another has the lock: answered
+observe GetModuleFileName while another has the lock: answered
+observe ntdll's name: 0 1, ends with a NUL: 1
+observe room: 0xc0000023 of 0 bytes: length 0, written up to 0
+observe room: 0xc0000023 of 1 bytes: length 1, written up to 1
+observe room: 0xc0000023 of 2 bytes: length 2, written up to 2
+observe room: 0xc0000023 of 3 bytes: length 3, written up to 3
+observe room: 0xc0000023 of 4 bytes: length 4, written up to 4
+observe room: 0xc0000023 of 5 bytes: length 5, written up to 5
+observe room: 0xc0000023 of all-3 bytes: length all-3, written up to all-3
+observe room: 0xc0000023 of all-2 bytes: length all-2, written up to all-2
+observe room: 0xc0000023 of all-1 bytes: length all-1, written up to all-1
+observe room: 0 of all0 bytes: length all0, written up to all0
+observe room: 0 of all1 bytes: length all0, written up to all0
+observe room: 0 of all2 bytes: length all0, written up to all2
+observe room: 0 of all3 bytes: length all0, written up to all2
+observe name of NULL: 0
+observe name of a place in a module: 0xc0000135
+observe name of the module with bit 0: 0xc0000135
+observe name for NULL: raises 0xc0000005
+observe name for a bad buffer: raises 0xc0000005
+observe handle, flags: 0 0: found
+observe handle, flags: 0 1: found
+observe handle, flags: 0 2: found
+observe handle, flags: 0xc000000d 3: untouched
+observe handle, flags: 0 4: found
+observe handle, flags: 0 5: found
+observe handle, flags: 0 6: found
+observe handle, flags: 0xc000000d 7: untouched
+observe handle, flags: 0xc000000d 8: untouched
+observe no such module: 0xc0000135 untouched
+observe no name: raises 0xc0000005
+observe no place, unchanged: 0xc000000d
+observe no place: 0xc000000d
+observe no place, pinned: 0
+observe a bad place: raises 0xc0000005
+observe a bad name: raises 0xc0000005
+observe with characteristics: 0
+observe with a path: 0
+observe without .dll: 0
+observe by a name without .dll: 0xc0000135
+  exception 0xc0000005 in ntdll.dll
+part handles: exit code 0x1
+observe flags: 0xc000000d
+observe no function: 0xc000000d
+observe no cookie: 0xc000000d
+observe one: 0
+observe two: 0
+observe notice 1 to 1: flags 0, name 0 1, base 0, size 1, lock 1, in the unload trace 0
+observe notice 1 to 2: flags 0, name 0 1, base 0, size 1, lock 1, in the unload trace 0
+observe a function ends its own: 0
+observe at reason 1
+observe notice 1 to 1: flags 0, name 1 1, base 1, size 1, lock 1, in the unload trace 0
+observe notice 1 to 2: flags 0, name 1 1, base 1, size 1, lock 1, in the unload trace 0
+observe notice 2 to 1: flags 0, name 1 1, base 1, size 1, lock 2, in the unload trace 1
+observe notice 2 to 2: flags 0, name 1 1, base 1, size 1, lock 2, in the unload trace 1
+observe notice 2 to 1: flags 0, name 0 1, base 0, size 1, lock 2, in the unload trace 1
+observe notice 2 to 2: flags 0, name 0 1, base 0, size 1, lock 2, in the unload trace 1
+observe ended: 0
+observe ended again: 0xc0000135
+observe NULL ended: 0xc0000135
+observe the first event: sequence 0, base 1, size 1, sum 1, name 11 1, version 0xa0000 0x65f4047e
+observe the second event: sequence 1, base 1
+observe after 72 unloads: sequences 128 135 136 0
+observe RtlGetUnloadEventTraceEx: 0 size 104, count 64, array 0, points to it 0
+observe   without places: raises 0xc0000005
+observe name of a file not there: 0xc0000001
+observe name untouched
+observe removed, not there: 0xc0000139 base 1 size 77
+observe added: 0
+observe added again: 0
+observe name: 0 C:\m11\other.dll
+observe name without the bit: 0xc0000001
+observe name, no place: 0xc000000d
+observe removed, bad base: 0
+observe name after that: 0xc0000001
+observe removed: 0xc0000139 base 0 size 0x4d
+observe removed again: 0xc0000139
+observe and again: 0xc0000139
+observe added without a name: 0
+observe removed without places: 0
+observe name of a data file: 0 1
+observe right sum: 0 characteristics 0x22, imports 1
+observe a callback that raises: 0xc0000221 called 1, characteristics 0
+observe no callback, no characteristics: 0
+observe a bad place: raises 0xc0000005
+observe the handle's bit 0: 0 characteristics 0x22
+observe Ex, flags: 0 0: imports 0, section 0, characteristics 0
+observe Ex, flags: 0 1: imports 1, section 0, characteristics 0
+observe Ex, flags: 0xc0000022 2: imports 0, section 0, characteristics 0
+observe Ex, flags: 0xc0000022 3: imports 0, section 0, characteristics 0
+observe Ex, flags: 0 4: imports 0, section 0, characteristics 0x22
+observe Ex, flags: 0 5: imports 1, section 0, characteristics 0x22
+observe Ex, flags: 0xc0000022 6: imports 0, section 0, characteristics 0
+observe Ex, flags: 0xc0000022 7: imports 0, section 0, characteristics 0
+observe Ex, flags: 0xc00000f0 8: imports 0, section 0, characteristics 0
+observe Ex, flags: 0xc00000f0 16: imports 0, section 0, characteristics 0
+observe Ex, size: 0 case 0
+observe Ex, size: 0xc00000f0 case 1
+observe Ex, size: 0xc00000f0 case 2
+observe Ex, size: 0xc00000f0 case 3
+observe Ex, size: 0xc00000f0 case 4
+observe Ex, size: 0xc00000f0 case 5
+observe Ex, NULL: raises 0xc0000005
+observe imports outside the file: 0 imports 0
+observe another stamp, the old sum: 0
+observe sum 0: 0
+observe 16 bytes: 0xc000007b
+observe no file: 0xc00000f2
+observe my resources: 1
+observe resource, level: 0xc00000f1 0: 0
+observe directory, level: 0 0: 1
+observe resource, level: 0xc00000f1 1: 0
+observe directory, level: 0 1: 1
+observe resource, level: 0xc00000f1 2: 0
+observe directory, level: 0 2: 1
+observe resource, level: 0 3: 1
+observe directory, level: 0xc0000204 3: 0
+observe resource, level: 0xc00000f1 4: 0
+observe directory, level: 0xc00000f1 4: 0
+observe resource, no path: 0xc0000005
+observe resource, bad path: 0xc0000005
+observe resource, no place: 0xc0000005
+observe resource, bad place: 0xc0000005
+observe resource of NULL: 0xc0000089
+observe resource of no module: 0xc0000089
+observe resource, flags: 0xc00000f1 0x1
+observe resource, flags: 0xc0000204 0x2
+observe resource, flags: 0xc0000204 0x4
+observe resource, flags: 0 0x8
+observe resource, flags: 0 0x10
+observe resource, flags: 0 0x20
+observe resource, flags: 0xc00000f1 0x40
+observe resource, flags: 0 0x80
+observe resource, flags: 0 0x100
+observe resource, flags: 0 0x200
+observe resource, flags: 0 0x400
+observe resource, flags: 0 0x800
+observe resource, flags: 0 0x1000
+observe resource, flags: 0 0x2000
+observe resource, flags: 0 0x4000
+observe resource, flags: 0 0x8000
+observe resource, flags: 0 0x10000
+observe resource, flags: 0 0x20000
+observe resource, flags: 0 0x40000
+observe resource, flags: 0 0x80000
+observe resource, flags: 0 0x100000
+observe resource, flags: 0 0x200000
+observe resource, flags: 0 0x400000
+observe resource, flags: 0 0x800000
+observe resource, flags: 0 0x1000000
+observe resource, flags: 0 0x2000000
+observe resource, flags: 0 0x4000000
+observe resource, flags: 0 0x8000000
+observe resource, flags: 0 0x10000000
+observe resource, flags: 0 0x20000000
+observe resource, flags: 0 0x40000000
+observe resource, flags: 0 0x80000000
+observe access: 0 1
+observe access, no places: 0
+observe access, bad place: 0xc0000005
+observe access, bad entry: 0xc000007b
+observe access, no entry: 0xc000000d
+observe access, no module: 0xc000000d
+observe list, no room: 0xc0000004 1
+observe list: 0 1
+observe list, bad place: raises 0xc0000005
+observe count 0
+observe list, no count: raises 0xc0000005
+observe list, level 4: 0 0
+observe list of a type that is none: 0 0
+observe resource of ids: 0 0: 200 bytes
+observe resource of ids: 0 1: 100 bytes
+observe resource of ids: 0xc0000204 2: 100 bytes
+observe resource of ids: 0 3: 200 bytes
+observe resource of ids: 0xc0000204 4: 200 bytes
+observe resource of ids: 0xc000008b 5: 200 bytes
+observe resource of ids: 0xc000008b 6: 200 bytes
+observe resource of ids: 0xc000008a 7: 200 bytes
+observe resource of ids: 0xc0000005 8: 0 bytes
+observe resource of ids: 0 9: 7 bytes
+observe resource of ids: 0xc000008a 10: 7 bytes
+observe resource of ids: 0 11: 7 bytes
+observe resource of ids: 0xc000008a 12: 7 bytes
+observe resource of ids: 0xc000008a 13: 7 bytes
+observe culture, room: 0xc0000023 0: 6, first unit 0x7777
+observe culture, room: 0xc0000023 1: 6, first unit 0x7777
+observe culture, room: 0xc0000023 2: 6, first unit 0x7777
+observe culture, room: 0xc0000023 3: 6, first unit 0x7777
+observe culture, room: 0xc0000023 4: 6, first unit 0x7777
+observe culture, room: 0xc0000023 5: 6, first unit 0x7777
+observe culture, room: 0 6: 6, first unit 0x65
+observe culture, room: 0 7: 6, first unit 0x65
+observe my resources: 1
+observe message: 0 1
+observe no such message: 0xc0000109 untouched
+observe message, no place: raises 0xc0000005
+observe message, bad place: raises 0xc0000005
+observe message of NULL: 0xc0000089
+observe message, language: 0 0
+observe message, language: 0xc0000204 0x407
+observe message, language: 0 0x409
+observe message, language: 0 0x400
+observe message, language: 0 0x800
+observe message, language: 0xc0000204 0x1009
+observe message, language: 0xc0000204 0xffff
+observe string, flags: 0 0
+observe string, flags: 0 1
+observe string, flags: 0xc000000d 2
+observe string, flags: 0xc000000d 3
+observe string, flags: 0xc000000d 4
+observe string, no such language: 0xc000000d
+observe string, no place: 0xc000000d
+observe Ex, room: 0x80000005 0, context 0: 77 '' flags 0x1 column 0 source 0 written 0 room -1 arguments 1065843975
+observe Ex, room: 0x80000005 0, context 1: 77 '' flags 0x1 column 0 source 0 written 0 room -1 arguments -938474096
+observe Ex, room: 0x80000005 0, context 2: 77 ''
+observe Ex, room: 0x80000005 8, context 0: 77 'a one b ' flags 0x1 column 0x8 source 10 written 8 room 7 arguments 1065843975
+observe Ex, room: 0x80000005 8, context 1: 77 'a one b ' flags 0x1 column 0x8 source 10 written 8 room 7 arguments -938474096
+observe Ex, room: 0x80000005 8, context 2: 77 'a one b '
+observe Ex, room: 0x80000005 16, context 0: 77 'a one b 2 c thr' flags 0x1 column 0xc source 18 written 12 room 11 arguments 1065843975
+observe Ex, room: 0x80000005 16, context 1: 77 'a one b 2 c thr' flags 0x1 column 0xc source 18 written 12 room 11 arguments -938474096
+observe Ex, room: 0x80000005 16, context 2: 77 'a one b 2 c thr'
+observe Ex, room: 0 24, context 0: 40 'a one b 2 c three d' flags 0 column 0x77777777 source 2004318071 written 2004318071 room 2004318071 arguments 1065843975
+observe Ex, room: 0 24, context 1: 40 'a one b 2 c three d' flags 0 column 0 source 0 written 0 room 0 arguments -938474096
+observe Ex, room: 0 24, context 2: 40 'a one b 2 c three d'
+observe Ex, room: 0 44, context 0: 40 'a one b 2 c three d' flags 0 column 0x77777777 source 2004318071 written 2004318071 room 2004318071 arguments 1065843975
+observe Ex, room: 0 44, context 1: 40 'a one b 2 c three d' flags 0 column 0 source 0 written 0 room 0 arguments -938474096
+observe Ex, room: 0 44, context 2: 40 'a one b 2 c three d'
+observe Ex, on: 0x80000005 0: 77 'a one b ' flags 0x1 source 10 written 8
+observe Ex, on: 0x80000005 1: 77 '' flags 0x1 source 10 written 8
+observe Ex, on: 0 2: 40 '' flags 0 source 10 written 8
+observe Ex, on: 0 3: 40 'a one b 2 c three d' flags 0 source 10 written 8
+observe Ex, on: 0 4: 40 'a one b 2 c three d' flags 0 source 10 written 8
+observe no format: raises 0xc0000005
+observe no buffer: raises 0xc0000005
+observe no buffer, no room: 0x80000005
+observe no needed: 0
+observe bad needed: raises 0xc0000005
+observe bad format: raises 0xc0000005
+observe bad argument: raises 0xc0000005
+observe arguments missing: 0xc000000d
+observe context: 1
+observe fast: active 1, answers 16 bytes in, small 0x48, other, 0, context, other, other, other, other, -, -, -, -
+observe is active: 0x1
+observe fast, off: answers something else
+observe is active then: 0
+observe NULL is active: 0
+observe activate, flags: 0 0: 1
+observe activate, flags: 0 1: 1
+observe activate, flags: 0xc000000d 2: 0
+observe activate, flags: 0xc000000d 3: 0
+observe activate, flags: 0xc000000d 4: 0
+observe activate, no cookie: 0xc000000d
+observe activate -1: 0xc000000d
+observe active, no place: 0xc000000d
+observe a stack: 0 1
+observe a stack over it: 0 the same 1
+observe a stack, no place: raises 0xc0000005
+observe zombify NULL: 0xc000000d
+observe zombify -1: 0xc000000d
+observe query, class: 0xc00000f1 0: 0
+observe   no room: 0xc00000f1 0
+observe   no room, no size: 0xc00000f1
+observe   a bad place: 0xc00000f1
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 1: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 2: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 3: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0xc000000d 4: 0
+observe   no room: 0xc000000d 0
+observe   no room, no size: 0xc00000f4
+observe   a bad place: 0xc000000d
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 5: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 6: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0 7: 1
+observe   no room: 0xc0000023 1
+observe   no room, no size: 0xc00000f4
+observe   a bad place: raises 0xc0000005
+observe   a bad size: raises 0xc0000005
+observe query, class: 0xc00000f1 8: 0
+observe   no room: 0xc00000f1 0
+observe   no room, no size: 0xc00000f1
+observe   a bad place: 0xc00000f1
+observe   a bad size: raises 0xc0000005
+observe string: 0 roster 1
+observe string, size: 0xc000000d 0: written up to 0
+observe string, size: 0xc000000d 0x1: written up to 0
+observe string, size: 0xc000000d 0x20: written up to 0
+observe string, size: 0xc000000d 0x24: written up to 0
+observe string, size: 0xc000000d 0x28: written up to 0
+observe string, size: 0xc000000d 0x2c: written up to 0
+observe string, size: 0xc000000d 0x30: written up to 0
+observe string, size: 0xc000000d 0x38: written up to 0
+observe string, size: 0 0x40: written up to 0x40
+observe string, size: 0 0x48: written up to 0x44
+observe string, size: 0 0x50: written up to 0x44
+observe string, size: 0 0x100: written up to 0x44
+observe string, no data: 0
+observe string, bad data: raises 0xc0000005
+observe string, no name: 0xc000000d
+observe string, bad name: raises 0xc0000005
+observe string, flags: 0 0x1: 1
+observe string, flags: 0 0x2: 1
+observe string, flags: 0 0x4: 1
+observe string, flags: 0xc000000d 0x8: 1
+observe string, flags: 0xc000000d 0x10: 1
+observe string, section: 0xc0150001 0
+observe string, section: 0xc0150008 1
+observe string, section: 0 2
+observe string, section: 0xc0150008 3
+observe string, section: 0xc0150003 4
+observe string, section: 0xc0150003 5
+observe string, section: 0xc0150003 6
+observe string, section: 0xc0150008 7
+observe string, section: 0xc0150001 8
+observe string, section: 0xc0150003 9
+observe string, section: 0xc0150001 10
+observe string, section: 0xc0150003 11
+observe string, section: 0xc0150001 12
+observe string, section: 0xc0150001 13
+observe string, section: 0xc0150001 14
+observe setting, none: 0xc0150008
+observe setting, no name: 0xc0150008
+observe setting, flags: 0xc0150008
+observe modules, no room: 0xc0000004
+observe modules, no size: 0xc0000004
+observe modules, NULL with a size: raises 0xc0000005
+observe modules, one byte short: 0xc0000004 needs the same 1, count 5, written behind 0
+observe modules, room for one: 0xc0000004 count 5, first written 1
+observe modules, a bad size: raises 0xc0000005
+observe modules, a bad place: raises 0xc0000005
+observe the lock after it: 1
+observe no buffer destroyed: raises 0xc0000005
+observe query with no buffer: raises 0xc0000005
+observe query of no process: 0xc000000b
+observe query of process 0: 0xc0000008
+observe pieces: 1 1, 8 apart 8
+observe too much: 0
+observe the piece given back comes again: 1
+observe destroyed: 0
+done failures=1

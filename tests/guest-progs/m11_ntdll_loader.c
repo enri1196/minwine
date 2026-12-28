@@ -29,6 +29,10 @@ NT(LONG, LdrVerifyImageMatchesChecksum, HANDLE, void *, void *, USHORT *);
 NT(LONG, LdrVerifyImageMatchesChecksumEx, HANDLE, void *);
 NT(void *, LdrResolveDelayLoadedAPI, void *, const void *, void *, void *, void *, ULONG);
 NT(LONG, LdrFindEntryForAddress, void *, void **);
+NT(LONG, RtlImageNtHeaderEx, ULONG, void *, ULONGLONG, void **);
+NT(void *, RtlFindExportedRoutineByName, void *, const char *);
+NT(LONG, LdrGetDllFullName, void *, STRING16 *);
+NT(LONG, LdrFindResource_U, void *, const ULONG_PTR *, ULONG, void **);
 
 // ------------------------------------------------------- files of our own
 
@@ -65,30 +69,28 @@ static void copies(void) {
 
 // ------------------------------------------------------- the loader's lock
 
-/// Can another thread have the loader's lock?
-static DWORD WINAPI tries(void *p) {
-    GET(LdrLockLoaderLock); GET(LdrUnlockLoaderLock);
-    ULONG how = 0;
-    ULONG_PTR cookie = 0;
-    LdrLockLoaderLock(2, &how, &cookie);
-    if (how == 1) LdrUnlockLoaderLock(0, cookie);
-    *(ULONG *)p = how;
-    return 0;
-}
-/// Thread that is made before the lock is taken: a new one would need the lock to start.
+/// Can another thread have the loader's lock? The thread is made, and the functions are looked
+/// up, before the lock is taken: a new thread needs the lock to start, and so may a look-up.
 static HANDLE ask, answered;
 static volatile LONG held;
+static LdrLockLoaderLock_t take_lock;
+static LdrUnlockLoaderLock_t free_lock;
 static DWORD WINAPI asker(void *p) {
     (void)p;
     for (;;) {
         ULONG how = 0;
+        ULONG_PTR cookie = 0;
         WaitForSingleObject(ask, INFINITE);
-        tries(&how), held = how != 1;
-        SetEvent(answered);
+        take_lock(2, &how, &cookie);
+        if (how == 1) free_lock(0, cookie);
+        held = how != 1, SetEvent(answered);
     }
 }
 static BOOL lock_held(void) {
-    if (!ask) ask = event(FALSE), answered = event(FALSE), start(asker, NULL);
+    if (!ask) {
+        take_lock = (LdrLockLoaderLock_t)nt("LdrLockLoaderLock"), free_lock = (LdrUnlockLoaderLock_t)nt("LdrUnlockLoaderLock");
+        ask = event(FALSE), answered = event(FALSE), start(asker, NULL);
+    }
     SetEvent(ask);
     return !ends(answered, 5000) || held;
 }
@@ -179,18 +181,30 @@ static void found_by_name(void) {
         check(raised == STATUS_ACCESS_VIOLATION && gone, "reference." what);    \
         while ((m = GetModuleHandleW(L"m11ldra.dll"))) FreeLibrary(m);          \
     } while (0)
-static void references(void) {
-    GET(LdrGetDllHandleEx); GET(LdrGetDllHandleByName); GET(LdrGetDllHandleByMapping);
+static void reference_ex(void) {
+    GET(LdrGetDllHandleEx);
     copies();
     STRING16 name;
     set(&name, L"m11ldra.dll");
-    void *bad = no_page();
-    NO_REFERENCE("handle-ex", LdrGetDllHandleEx(0, NULL, NULL, &name, bad));
-    NO_REFERENCE("by-name", LdrGetDllHandleByName(&name, NULL, bad));
-    NO_REFERENCE("by-mapping", LdrGetDllHandleByMapping(m, bad));
+    NO_REFERENCE("handle-ex", LdrGetDllHandleEx(0, NULL, NULL, &name, no_page()));
+    no_files();
+}
+static void reference_by_name(void) {
+    GET(LdrGetDllHandleByName);
+    copies();
+    STRING16 name;
+    set(&name, L"m11ldra.dll");
+    NO_REFERENCE("by-name", LdrGetDllHandleByName(&name, NULL, no_page()));
+    no_files();
+}
+static void reference_by_mapping(void) {
+    GET(LdrGetDllHandleByMapping);
+    copies();
+    NO_REFERENCE("by-mapping", LdrGetDllHandleByMapping(m, no_page()));
     no_files();
 }
 static void CALLBACK hears(ULONG reason, const void *data, void *context) { (void)reason, (void)data, ++*(int *)context; }
+/// The function is registered although its cookie cannot be written, as on Windows (run A35).
 static void notified(void) {
     GET(LdrRegisterDllNotification);
     copies();
@@ -200,8 +214,8 @@ static void notified(void) {
     check(raised == STATUS_ACCESS_VIOLATION, "notice.bad-place-raises");
     check(!LdrRegisterDllNotification(0, hears, &heard_well, &cookie), "notice.registered");
     FreeLibrary(LoadLibraryW(file(L"m11ldra.dll")));
-    SAY(!heard, "%d notices", heard);
-    check(!heard && heard_well == 2, "notice.not-registered");
+    SAY(heard == 2 && heard_well == 2, "%d and %d notices", heard, heard_well);
+    check(heard == 2 && heard_well == 2, "notice.registered-all-the-same");
     no_files();
 }
 
@@ -416,6 +430,50 @@ static void satellites_flushed(void) {}
 static void satellites_many(void) {}
 #endif
 
+/// Types 6 and 0x60000000 of a file mapped as data: there is no type FIVE, and an ID as large as
+/// an address is no address.
+static void large_ids(void) {
+    GET(LdrFindResource_U);
+    pw_res r[] = {{NULL, 6, NULL, 1, 0, "six", 3}, {NULL, 7, NULL, 1, 0, "other", 5}};
+    pw_build(0, 0x180000000ull, r, 2);
+    // The second entry of the root directory.
+    check(pr32(pw_file, 0x618) == 7, "resource.written"), pw32(pw_file, 0x618, 0x60000000);
+    VirtualAlloc((void *)0x60000000, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS);
+    BYTE *b = VirtualAlloc(NULL, pw_len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memcpy(b, pw_file, pw_len);
+    const ULONG_PTR six[] = {6, 1, 0}, five[] = {(ULONG_PTR)L"FIVE", 1, 0};
+    void *at;
+    check(!LdrFindResource_U(b + 1, six, 3, &at), "resource.id");
+    LONG status = 0;
+    CAUGHT(status = LdrFindResource_U(b + 1, five, 3, &at));
+    SAY(!raised && status == (LONG)0xC000008A, "status %#lx, raises %#lx", status, raised);
+    check(!raised && status == (LONG)0xC000008A, "resource.large-id");
+}
+
+// ------------------------------------------------------- places
+
+/// What is asked for a place that is not all there.
+static void places(void) {
+    GET(RtlImageNtHeaderEx); GET(RtlFindExportedRoutineByName); GET(LdrGetDllFullName);
+    HMODULE k = GetModuleHandleA("kernel32.dll");
+    void *at = NULL;
+    // The headers start within the size, and end behind it.
+    BYTE *b = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old, head = 4096 - 8;
+    VirtualProtect(b + 4096, 4096, PAGE_NOACCESS, &old);
+    *(WORD *)b = IMAGE_DOS_SIGNATURE, ((IMAGE_DOS_HEADER *)b)->e_lfanew = (LONG)head, *(DWORD *)(b + head) = IMAGE_NT_SIGNATURE;
+    LONG status = 0;
+    CAUGHT(status = RtlImageNtHeaderEx(0, b, 4096, &at));
+    check(!raised && status == (LONG)0xC000007B && !at, "headers.end-behind-the-size");
+    check(!RtlFindExportedRoutineByName((BYTE *)k + 1, "GetTickCount"), "export.of-a-flat-file");
+    WCHAR text[4] = {0x7777, 0x7777, 0x7777, 0x7777};
+    for (USHORT room = 0; room < 2; room++) {
+        STRING16 s = {0, room, text};
+        LdrGetDllFullName(k, &s);
+    }
+    check(text[0] >> 8 == 0x77 && text[1] == 0x7777, "name.within-its-room");
+}
+
 // ------------------------------------------------------- activation contexts
 
 NT(LONG, RtlCreateActivationContext, ULONG, const void *, ULONG, void *, void *, HANDLE *);
@@ -493,7 +551,6 @@ static void contexts(void) {
 }
 static void contexts_made(void) {
     GET(RtlCreateActivationContext); GET(RtlActivateActivationContext); GET(RtlGetActiveActivationContext);
-    GET(RtlAllocateActivationContextStack);
     void *bad = no_page(), *active = NULL;
     BYTE *peb = *(BYTE **)((BYTE *)NtCurrentTeb() + (sizeof(void *) == 8 ? 0x60 : 0x30));
     const void *data = *(void **)(peb + (sizeof(void *) == 8 ? 0x308 : 0x200));
@@ -504,18 +561,24 @@ static void contexts_made(void) {
     check(raised == STATUS_ACCESS_VIOLATION, "context.bad-cookie-raises");
     RtlGetActiveActivationContext(&active);
     check(!active, "context.not-active");
+    no_files();
+}
+static void context_stacks(void) {
+    GET(RtlAllocateActivationContextStack);
     void **fixed = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
     LEAVES_NOTHING("context-stack", RtlAllocateActivationContextStack(fixed));
-    no_files();
 }
 
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"modules-listed", modules_listed, FALSE}, {"modules-told", modules_told, FALSE}, {"modules-told-size", modules_told_size, FALSE},
-        {"found-by-name", found_by_name, FALSE}, {"references", references, FALSE}, {"notified", notified, FALSE},
-        {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, FALSE},
-        {"delay-loaded", delay_loaded, FALSE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
-        {"contexts", contexts, FALSE}, {"contexts-made", contexts_made, FALSE},
+        {"found-by-name", found_by_name, FALSE}, {"reference-ex", reference_ex, TRUE},
+        {"reference-by-name", reference_by_name, TRUE}, {"reference-by-mapping", reference_by_mapping, TRUE},
+        {"notified", notified, FALSE},
+        {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, TRUE},
+        {"delay-loaded", delay_loaded, TRUE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
+        {"contexts", contexts, FALSE}, {"contexts-made", contexts_made, FALSE}, {"context-stacks", context_stacks, TRUE},
+        {"large-ids", large_ids, FALSE}, {"places", places, FALSE},
     };
     return run_parts(parts, ARRAYSIZE(parts), argc, argv);
 }
