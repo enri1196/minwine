@@ -86,8 +86,7 @@ static __attribute__((noinline)) void shared(DWORD other) {
                 if (v) {
                     int same = 1;
                     for (DWORD k = 0; k < sizes[i] && k < 9000; k++) same &= v[k] == (data ? from[k] : 0);
-                    printf(", data %s, before it", same ? "whole" : "wrong");
-                    if (((ULONG_PTR)v & 0xFFF) >= 4) hex(v - ((ULONG_PTR)v & 0xFFF), (int)((ULONG_PTR)v & 0xFFF));
+                    printf(", data %s", same ? "whole" : "wrong");
                     printf(", unlocked"), ASK(pSHUnlockShared(v));
                 }
                 printf(", freed"), ASK(pSHFreeShared(h, own));
@@ -98,17 +97,12 @@ static __attribute__((noinline)) void shared(DWORD other) {
     BYTE *v = pSHLockShared(h, own), *second = pSHLockShared(h, own);
     printf("two views:"), ASK(v != second && !memcmp(v, second, 100)), v[3] = 99, ASK(second[3]);
     printf("\nunlock inside:"), ASK(pSHUnlockShared(v + 50)), ASK(pSHUnlockShared(second)), ASK(pSHUnlockShared(second));
-    printf("\nunlock nothing:"), ASK(pSHUnlockShared(NULL)), ASK(pSHUnlockShared(BAD));
-    v = pSHLockShared(h, own);
-    printf("\nfree while locked:"), ASK(pSHFreeShared(h, own)), ASK(v[3]), ASK(pSHUnlockShared(v)), ASK(pSHFreeShared(h, own)), ASK(pSHLockShared(h, own) != NULL);
+    // Windows takes this process's own memory from its heap, where a handle that is none, a
+    // second free or a lock after the free ends the process (run 52349965858): none are asked.
+    printf("\nfreed:"), ASK(pSHFreeShared(h, own));
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL), section = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 5000, NULL);
-    printf("\nlock what is none:"), ASK(pSHLockShared(NULL, own) != NULL), ASK(pSHLockShared(INVALID_HANDLE_VALUE, own) != NULL), ASK(pSHLockShared(event, own) != NULL);
-    printf(", a section"), ASK((v = pSHLockShared(section, own)) != NULL), about(v);
-    if (v) ASK(pSHUnlockShared(v));
-    v = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 0);
-    if (v) *(DWORD *)v = 100, printf(", a section with a size"), ASK((second = pSHLockShared(section, own)) != NULL), about(second);
-    if (v) memcpy(v, "\144\0\0\0\144\0\0\0", 8), printf(", with two"), ASK((second = pSHLockShared(section, own)) != NULL), about(second);
-    printf("\nfree what is none:"), ASK(pSHFreeShared(NULL, own)), ASK(pSHFreeShared(INVALID_HANDLE_VALUE, own)), ASK(pSHFreeShared((HANDLE)(ULONG_PTR)0x7770, own)), ASK(pSHFreeShared(event, own)), ASK(CloseHandle(event));
+    printf("\nlock another's that is none:"), ASK(pSHLockShared(NULL, other) != NULL), ASK(pSHLockShared((HANDLE)(ULONG_PTR)0x7770, other) != NULL);
+    printf("\nfree another's that is none:"), ASK(pSHFreeShared(NULL, other)), ASK(pSHFreeShared((HANDLE)(ULONG_PTR)0x7770, other)), ASK(CloseHandle(event));
     printf("\nno such process:"), ASK(pSHAllocShared(from, 10, 0) != NULL), ASK(pSHAllocShared(from, 10, 0xFFFFFFF0) != NULL), ASK(pSHLockShared(section, 0) != NULL), ASK(pSHLockShared(section, 0xFFFFFFF0) != NULL), ASK(pSHFreeShared(section, 0xFFFFFFF0));
     CloseHandle(section);
     BYTE *edge = (BYTE *)VirtualAlloc(NULL, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) + 0x10000;
@@ -117,13 +111,16 @@ static __attribute__((noinline)) void shared(DWORD other) {
     printf("\nbad data:"), ASK(pSHAllocShared(BAD, 10, own) != NULL), ASK(pSHAllocShared(edge - 100, 200, own) != NULL), printf(", handles left %ld", (long)(handles() - before));
     printf("\nfor another process:"), ASK((h = pSHAllocShared(from, 10, other)) != NULL);
     if (h) {
-        DWORD flags;
-        printf(", here"), ASK(GetHandleInformation(h, &flags));
-        printf(", locked"), ASK((v = pSHLockShared(h, other)) != NULL);
+        printf(", locked"), ASK((v = pSHLockShared(h, other)) != NULL), about(v);
         if (v) printf(", data"), hex(v, 10), ASK(pSHUnlockShared(v));
-        printf(", locked as ours"), ASK(pSHLockShared(h, own) != NULL);
         printf(", freed"), ASK(pSHFreeShared(h, other)), ASK(pSHFreeShared(h, other)), ASK(pSHLockShared(h, other) != NULL);
     }
+    static const DWORD more[] = {0, 1, 4084, 4096, 0xFFFFFFFF};
+    for (int i = 0; i < 5; i++) {
+        printf("\nanother's %lx:", more[i]), ASK((h = pSHAllocShared(NULL, more[i], other)) != NULL);
+        if (h) printf(", locked"), ASK((v = pSHLockShared(h, other)) != NULL), about(v), ASK(pSHUnlockShared(v)), ASK(pSHFreeShared(h, other));
+    }
+    printf("\nanother's bad data:"), ASK(pSHAllocShared(BAD, 10, other) != NULL);
     printf("\n");
 }
 
@@ -135,8 +132,8 @@ static void sharing(void) {
     wsprintfW(line, L"\"%s\" wait", self);
     if (!CreateProcessW(self, line, NULL, NULL, FALSE, 0, NULL, NULL, &s, &p)) printf("no other process %lu\n", GetLastError());
     Sleep(1000);
-    GUARDED(shared(p.dwProcessId));
-    if (fault) printf("\n!! shared ended by %lx\n", fault);
+    GUARDED((ended = 0, shared(p.dwProcessId), ended = 1));
+    if (!ended) printf("\n!! shared ended by %lx\n", fault);
     TerminateProcess(p.hProcess, 0);
     CloseHandle(p.hProcess), CloseHandle(p.hThread);
 }
