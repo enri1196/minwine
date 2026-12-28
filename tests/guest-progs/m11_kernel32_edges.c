@@ -1051,7 +1051,7 @@ static void utf8_child(void) {
     DWORD e = GetLastError();
     printf("observe A-utf8: with room for 9 GlobalGetAtomNameA gives %u, error %lu, and %02X %02X %02X %02X at 5 to 8\n", n, e,
            (BYTE)got[5], (BYTE)got[6], (BYTE)got[7], (BYTE)got[8]);
-    check(!n && !strcmp(got, "\xE2\x82\xAC\xE2\x82\xAC"), "A-utf8, the whole characters that fit");
+    check(!n && e == ERROR_MORE_DATA && !strcmp(got, "\xE2\x82\xAC\xE2\x82\xAC"), "A-utf8, the whole characters that fit");
     typedef INT(WINAPI * Open)(LPWSTR, OFSTRUCT *, WORD);
     PROC(Open, LZOpenFileW);
     PROC(Read, LZRead);

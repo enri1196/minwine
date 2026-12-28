@@ -103,7 +103,7 @@ impl Table {
 
     /// The name of `atom` copied to `out` with a NUL, at most `size - 1`
     /// characters: how many. In UTF-8 one that does not fit is an error, and as
-    /// many whole characters as fit are there (native run 52188316749).
+    /// many whole characters as fit are there (native run 52256615516).
     fn name<T: Char + From<u8>>(self, atom: Atom, out: GuestPtr<T>, size: i32) -> R<u32> {
         let mut units = [0; sel::NAME_UNITS];
         let n = self.call(sel::NAME, atom.number().into(), ptr::start_of_mut(&mut units).addr())?;
@@ -117,12 +117,9 @@ impl Table {
         let (name, size) = (&name[..n], size.max(0) as usize);
         let whole = T::fitting(name, size.saturating_sub(1));
         let copied = rtl::atom::copy_name(&name[..whole.unwrap_or_else(|n| n)], size, |i, c| out.add(i).write(c));
-        // Also a size of 0 (the error is inferred).
-        if whole.is_err() {
-            Err(Win32::INSUFFICIENT_BUFFER)
-        } else {
-            copied.map(|n| n as u32).ok_or(Win32::INSUFFICIENT_BUFFER)
-        }
+        // A size of 0 (the error is inferred).
+        let copied = copied.ok_or(Win32::INSUFFICIENT_BUFFER)?;
+        whole.map(|_| copied as u32).map_err(|_| Win32::MORE_DATA)
     }
 }
 
