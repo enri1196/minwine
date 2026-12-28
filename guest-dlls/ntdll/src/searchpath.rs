@@ -328,10 +328,11 @@ pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Opti
 /// `ULONG RtlDosSearchPath_U(PCWSTR Path, PCWSTR FileName, PCWSTR Extension,
 /// ULONG BufferLength, PWSTR Buffer, PWSTR *FilePart)`: lengths in bytes; the
 /// bytes the full path needs with its terminator when they do not fit, 0 when
-/// no directory has the file; the buffer has an empty text then. A name that is no
+/// no directory has the file, which leaves the buffer as it is. A name that is no
 /// relative one is taken as it is, without the extension, which one with a `.`
 /// anywhere does not get either. An empty path is the current directory, but not
-/// for `RtlDosSearchPath_Ustr` (native runs 52290304004 and 52296322397).
+/// for `RtlDosSearchPath_Ustr` (native runs 52290304004, 52296322397 and
+/// 52300446164).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosSearchPath_U(
     path: GuestPtr<u16>,
@@ -352,9 +353,5 @@ pub extern "system" fn RtlDosSearchPath_U(
         };
         FullPath::new(&found.ok_or(NtStatus::NO_SUCH_FILE)?)
     });
-    if size >= 2 && !buffer.is_null() {
-        // For the program, if it is told no path.
-        buffer.write(0);
-    }
     found.map_or(0, |path| path.give(size, buffer, file_part))
 }

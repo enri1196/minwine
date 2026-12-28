@@ -36,6 +36,7 @@ pub(crate) struct Output {
 }
 
 const MAX_PATH: usize = 260;
+const SPACE: u16 = b' ' as u16;
 
 impl Output {
     /// NULL arguments are none; with neither string only `required` is an
@@ -68,9 +69,9 @@ impl Output {
         ptr::keeping(text, write).1
     }
 
-    /// [`Output::put`] of a path, with its prefix ([`give_prefix`]).
-    fn put_path(self, path: FullPath, prefix: GuestPtr<usize>) -> Result<(), NtStatus> {
-        self.put(path.text)?;
+    /// [`Output::put_with`] of a path, with its prefix ([`give_prefix`]).
+    fn put_path(self, path: FullPath, prefix: GuestPtr<usize>, first: impl FnOnce()) -> Result<(), NtStatus> {
+        self.put_with(path.text, |_| first())?;
         give_prefix(prefix, path.file_part.unwrap_or(0));
         Ok(())
     }
@@ -158,22 +159,30 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
     let path = FullPath::new(&name);
     let has_type = match &path {
         Ok(path) => !path.device,
-        Err(s) => *s != NtStatus::OBJECT_NAME_INVALID,
+        Err(_) => name.iter().any(|&u| u != SPACE),
     };
-    let path = match path {
-        Err(NtStatus::NAME_TOO_LONG) => Err(NtStatus::OBJECT_NAME_INVALID),
-        Ok(path) if path.device && !path::device_has_directory(&name) => {
-            if !invalid.is_null() {
-                invalid.write(1);
-            }
-            Err(NtStatus::OBJECT_NAME_INVALID)
+    let type_of_name = if has_type { path_type(&name) } else { PathType::Unknown };
+    let missing = path.as_ref().is_ok_and(|path| path.device) && !path::device_has_directory(&name);
+    // A store that faults would leave it.
+    drop(name);
+    let answers = || {
+        if missing && !invalid.is_null() {
+            invalid.write(1);
         }
-        path => path,
+        if !kind.is_null() {
+            kind.write(type_of_name as u32);
+        }
     };
-    if !kind.is_null() {
-        kind.write(if has_type { path_type(&name) } else { PathType::Unknown } as u32);
-    }
-    status(path.and_then(|path| out.put_path(path, prefix)))
+    let failure = match path {
+        Ok(path) if !missing => return status(out.put_path(path, prefix, answers)),
+        Ok(path) => {
+            drop(path);
+            NtStatus::OBJECT_NAME_INVALID
+        }
+        Err(s) => s,
+    };
+    answers();
+    failure
 }
 
 /// Store where the file part starts, `FilePartPrefixCch`, if the program asks.
@@ -215,7 +224,7 @@ pub extern "system" fn RtlDosSearchPath_Ustr(
     }
     let found = copied_all([path, name, extension].map(optional))
         .and_then(|[path, name, extension]| search(flags, &path, &name, &extension));
-    status(found.and_then(|found| out.put_path(found, prefix)))
+    status(found.and_then(|found| out.put_path(found, prefix, || ())))
 }
 
 /// The full path of the file `name` that `RtlDosSearchPath_Ustr` finds along

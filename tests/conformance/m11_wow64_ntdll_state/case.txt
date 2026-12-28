@@ -1,7 +1,7 @@
 # M11, D1426, 32-bit: the current directory, the environment, the process parameters and the heaps
 # that ntdll keeps, when threads change them at once and when a pointer of the program's
 # faults (tests/guest-progs/m11_ntdll_state.c). Self-checking, no golden: Windows passes the
-# same checks (docs/m11-evidence/typed/A22).
+# same checks (docs/m11-evidence/typed/A31).
 exe = m11_wow64_ntdll_state.exe
 since = M11
 oracle = no

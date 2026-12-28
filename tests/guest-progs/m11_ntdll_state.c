@@ -492,6 +492,8 @@ static void answers_paths(void) {
     GET(RtlGetFullPathName_UstrEx); GET(RtlDosSearchPath_U); GET(RtlDosSearchPath_Ustr);
     GET(RtlNtPathNameToDosPathName); GET(RtlIsApiSetImplemented);
     SetCurrentDirectoryW(L"C:\\Windows");
+    // Windows has the file; a new prefix may not.
+    CloseHandle(CreateFileW(L"win.ini", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL));
     static const struct { const WCHAR *name; LONG status; ULONG type; int needs, prefix; } names[] = {
         {L"win.ini", 0, 5, 36, 11}, {L"C:\\", 0, 2, 6, 0}, {L"NUL", 0, 0, 14, 0}, {L"", 0xC0000033, 0, 0, 0}, {L" ", 0xC0000033, 0, 0, 0},
     };
@@ -517,6 +519,12 @@ static void answers_paths(void) {
     ULONG needs = 77;
     check(!RtlGetFullPathName_UEx(L"win.ini", sizeof b, b, NULL, &needs) && needs == 36, "path.ex");
     check(RtlGetFullPathName_UEx(L" ", sizeof b, b, NULL, &needs) == (LONG)0xC0000033 && !needs, "path.ex-none");
+    // A short buffer is no error: the size needed has the end in it, and the text is
+    // empty (native run 52300446164).
+    b[0] = L'#', needs = 77;
+    check(!RtlGetFullPathName_UEx(L"win.ini", 20, b, NULL, &needs) && needs == 38 && !b[0], "path.ex-short");
+    b[0] = L'#';
+    check(RtlGetFullPathName_U(L"win.ini", 0, NULL, NULL) == 38 && RtlGetFullPathName_U(L"win.ini", 2, b, NULL) == 38 && !b[0], "path.short");
     check(RtlGetFullPathName_U(L"C:", sizeof b, b, NULL) == 20 && !wcscmp(b, L"C:\\Windows"), "path.drive");
     check(RtlGetFullPathName_U(L"C: ", sizeof b, b, NULL) == 22 && !wcscmp(b, L"C:\\Windows\\"), "path.drive-space");
 
@@ -531,6 +539,9 @@ static void answers_paths(void) {
     check(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, &invalid, &type, NULL) == (LONG)0xC0000033 && invalid == 1 && !type, "path.device-nowhere");
     check(RtlDosPathNameToNtPathName_U_WithStatus(name.Buffer, &nt_path, NULL, NULL) == (LONG)0xC0000033, "nt-path.device-nowhere");
     check(!RtlDosPathNameToNtPathName_U_WithStatus(L"C:\\Windows\\nul", &nt_path, NULL, NULL) && nt_path.Length == 14, "nt-path.device");
+    RtlFreeUnicodeString(&nt_path);
+    // A file will do for its directory.
+    check(!RtlDosPathNameToNtPathName_U_WithStatus(L"C:\\Windows\\win.ini\\nul", &nt_path, NULL, NULL) && nt_path.Length == 14, "nt-path.device-in-file");
     RtlFreeUnicodeString(&nt_path);
     name = (STRING16){65532, 65532, many};
     check(RtlGetFullPathName_UstrEx(&name, &fixed, NULL, &used, NULL, &invalid, &type, NULL) == (LONG)0xC0000033 && !invalid && type == 5, "path.too-long");
@@ -551,7 +562,8 @@ static void answers_paths(void) {
         wcscpy(b, L"##");
         ULONG n = RtlDosSearchPath_U(finds[i].path, finds[i].name, L".ini", sizeof b, b, NULL);
         LONG s = RtlDosSearchPath_Ustr(0, &path, &name, &extension, &fixed, NULL, &used, NULL, NULL);
-        BOOL ok = n == finds[i].n && s == finds[i].status && (n || !b[0]);
+        // Nothing found leaves the buffer as it was (native run 52300446164).
+        BOOL ok = n == finds[i].n && s == finds[i].status && (n || !wcscmp(b, L"##"));
         SAY(ok, "\"%ls\" in \"%ls\": %lu, %#lx, first %#x", finds[i].name, finds[i].path, n, s, b[0]);
         check(ok, "search.parts");
     }
@@ -646,6 +658,7 @@ static void leaves_part(void) {
     LEAVES_NOTHING("nt-path-part", RtlDosPathNameToNtPathName_U_WithStatus(file.Buffer, &dynamic, bad, NULL));
     LEAVES_NOTHING("full-path-which", RtlGetFullPathName_UstrEx(&file, &small, &dynamic, (STRING16 **)bad, &n, &invalid, &type, &n));
     LEAVES_NOTHING("full-path-part", RtlGetFullPathName_UstrEx(&file, &small, &dynamic, &which, bad, &invalid, &type, &n));
+    LEAVES_NOTHING("full-path-type", RtlGetFullPathName_UstrEx(&file, &small, &dynamic, &which, &n, &invalid, bad, &n));
 }
 
 static void leaves_result(void) {

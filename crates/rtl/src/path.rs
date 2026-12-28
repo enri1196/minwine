@@ -39,9 +39,10 @@ pub enum PathType {
 /// Why a conversion failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathError {
-    /// An empty name (`STATUS_OBJECT_NAME_INVALID`).
+    /// An empty name, or one whose full path does not fit `UNICODE_STRING`
+    /// (`STATUS_OBJECT_NAME_INVALID`).
     Invalid,
-    /// The result does not fit `UNICODE_STRING` (`STATUS_NAME_TOO_LONG`).
+    /// The name itself, or its NT path, does not (`STATUS_NAME_TOO_LONG`).
     TooLong,
     /// The output buffer is shorter than [`scratch_len`].
     Scratch,
@@ -233,10 +234,14 @@ impl Out<'_> {
 /// `RtlGetFullPathName_U`: `name` made absolute against the current
 /// directory `cwd` (a DOS path ending in `\`, as
 /// `RTL_USER_PROCESS_PARAMETERS.CurrentDirectory` holds it), into `out`. A name
-/// of spaces is as bad as an empty one (native run 52290304004).
+/// of spaces is as bad as an empty one (native run 52290304004), and so is one
+/// that is too long only once it is made absolute (native run 52300446164).
 pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, PathError> {
     if trim_spaces(name).is_empty() {
         return Err(PathError::Invalid);
+    }
+    if name.len() > MAX_PATH_UNITS {
+        return Err(PathError::TooLong);
     }
     if out.len() < name.len() + cwd.len() + FULL_SLACK {
         return Err(PathError::Scratch);
@@ -357,7 +362,7 @@ pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, Pat
         o.len -= 1;
     }
     if o.len > MAX_PATH_UNITS {
-        return Err(PathError::TooLong);
+        return Err(PathError::Invalid);
     }
     let file_part = if o.ends_with_sep() {
         None
@@ -747,6 +752,10 @@ mod tests {
         let huge = w(&"a\\".repeat(20_000));
         let mut big = std::vec![0u16; scratch_len(&huge, &cwd)];
         assert_eq!(full_path(&huge, &cwd, &mut big), Err(PathError::TooLong));
+        let name = &huge[..MAX_PATH_UNITS - 1];
+        assert_eq!(full_path(name, &cwd, &mut big), Err(PathError::Invalid));
+        assert_eq!(nt_path(name, &cwd, &mut big), Err(PathError::Invalid));
+        assert_eq!(nt_path(&huge[..MAX_PATH_UNITS - 9], &cwd, &mut big), Err(PathError::TooLong));
     }
 
     /// D902: only a name with no separator and no drive is searched for.

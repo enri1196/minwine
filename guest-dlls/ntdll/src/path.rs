@@ -20,6 +20,7 @@ use crate::stubs;
 use crate::text::{self, Text, copied, copied_all, counted, gathered};
 
 const BACKSLASH: u16 = b'\\' as u16;
+const SLASH: u16 = b'/' as u16;
 const COLON: u16 = b':' as u16;
 
 /// `RTL_RELATIVE_NAME_U`: the name below a directory that is open. It is empty
@@ -96,9 +97,18 @@ const LONGEST_DEVICE: usize = 11;
 
 /// Is the directory there that `name` puts its device in, if it is one
 /// (`C:\x\NUL`)? Without it Windows takes the name for none, but for
-/// `RtlGetFullPathName_U` (native run 52296322397).
+/// `RtlGetFullPathName_U` (native run 52296322397). A file will do for the
+/// directory (native run 52300446164).
 pub(crate) fn device_has_directory(name: &[u16]) -> bool {
-    path::dos_device(name).is_none_or(|(start, _)| start == 0 || name[start - 1] == COLON || exists(&name[..start]))
+    let Some((start, _)) = path::dos_device(name) else { return true };
+    let mut directory = &name[..start];
+    // Without the separators at its end, but for a root's.
+    while let [rest @ .., last, BACKSLASH | SLASH] = directory
+        && *last != COLON
+    {
+        directory = &directory[..rest.len() + 1];
+    }
+    directory.is_empty() || directory.ends_with(&[COLON]) || exists(directory)
 }
 
 /// The process parameters' `CurrentDirectory`, for the holder of the PEB lock.
@@ -182,10 +192,19 @@ impl FullPath {
         Ok(FullPath { text, file_part: full.file_part, device: full.device })
     }
 
-    /// `RtlGetFullPathName_U`'s answer: the path in the program's `buffer` of
-    /// `size` bytes, and where its file name is there at `file_part`; the size
-    /// needed if it does not fit.
+    /// `RtlGetFullPathName_U`'s answer: [`FullPath::put`]'s, and an empty text for a
+    /// path that does not fit if there is any room (native run 52300446164).
     pub(crate) fn give(self, size: u32, buffer: GuestPtr<u16>, file_part: GuestPtr<GuestPtr<u16>>) -> u32 {
+        let n = self.put(size, buffer, file_part);
+        if n > size && size != 0 {
+            buffer.write(0);
+        }
+        n
+    }
+
+    /// The path in the program's `buffer` of `size` bytes, and where its file name
+    /// is there at `file_part`: its bytes; the size needed if it does not fit.
+    fn put(self, size: u32, buffer: GuestPtr<u16>, file_part: GuestPtr<GuestPtr<u16>>) -> u32 {
         let n = self.text.len();
         let bytes = 2 * n as u32;
         let fits = bytes + 2 <= size;
@@ -231,8 +250,8 @@ fn full_path(
 
 /// `NTSTATUS RtlGetFullPathName_UEx(PCWSTR FileName, ULONG BufferLength, PWSTR
 /// Buffer, PWSTR *FilePart, ULONG *BytesRequired)`: `RtlGetFullPathName_U` with a
-/// status, its answer at `BytesRequired` (native run 52296322397, as phnt declares
-/// it; that a short buffer is `STATUS_BUFFER_TOO_SMALL` is inferred).
+/// status, which is a success for a short buffer too, and its answer at
+/// `BytesRequired` (native runs 52296322397 and 52300446164, as phnt declares it).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetFullPathName_UEx(
     name: GuestPtr<u16>,
@@ -242,8 +261,7 @@ pub extern "system" fn RtlGetFullPathName_UEx(
     required: GuestPtr<u32>,
 ) -> NtStatus {
     let (n, s) = match full_path(name, size, buffer, file_part) {
-        Ok(n) if n < size => (n, NtStatus::SUCCESS),
-        Ok(n) => (n, NtStatus::BUFFER_TOO_SMALL),
+        Ok(n) => (n, NtStatus::SUCCESS),
         Err(s) => (0, s),
     };
     if !required.is_null() {
@@ -346,7 +364,7 @@ pub extern "system" fn RtlGetLongestNtPathLength() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: GuestPtr<u16>) -> u32 {
     let Ok(text) = directory_name() else { return 0 };
-    FullPath { text, file_part: None, device: false }.give(size, buffer, GuestPtr::null())
+    FullPath { text, file_part: None, device: false }.put(size, buffer, GuestPtr::null())
 }
 
 /// `NTSTATUS RtlSetCurrentDirectory_U(PUNICODE_STRING PathName)`: open the
