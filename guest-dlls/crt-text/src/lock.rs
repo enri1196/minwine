@@ -4,7 +4,7 @@ use guest_common::ptr::GuestPtr;
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::abi::RtlCriticalSection;
 
-use crate::imports::{RtlEnterCriticalSection, RtlLeaveCriticalSection};
+use crate::imports::{RtlEnterCriticalSection, RtlLeaveCriticalSection, RtlTryEnterCriticalSection};
 
 /// A section that is held until this goes.
 #[must_use]
@@ -19,6 +19,11 @@ pub fn hold(section: &'static CriticalSectionStorage) -> Held {
 pub fn hold_at(section: GuestPtr<RtlCriticalSection>) -> Held {
     RtlEnterCriticalSection(section);
     Held(section)
+}
+
+/// [`hold_at`] a section that no other thread holds; `None` when one does.
+pub fn try_hold_at(section: GuestPtr<RtlCriticalSection>) -> Option<Held> {
+    (RtlTryEnterCriticalSection(section) != 0).then(|| Held(section))
 }
 
 impl Drop for Held {

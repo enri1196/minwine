@@ -20,6 +20,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlValidateHeap(heap: (guest_common::handle::Handle), flags: u32, block: (guest_common::ptr::GuestPtr<u8>)) -> u8;
     fn RtlInitializeCriticalSection(cs: (guest_common::ptr::GuestPtr<nt_types::abi::RtlCriticalSection>)) -> u32;
     fn RtlEnterCriticalSection(cs: (guest_common::ptr::GuestPtr<nt_types::abi::RtlCriticalSection>)) -> u32;
+    fn RtlTryEnterCriticalSection(cs: (guest_common::ptr::GuestPtr<nt_types::abi::RtlCriticalSection>)) -> u32;
     fn RtlLeaveCriticalSection(cs: (guest_common::ptr::GuestPtr<nt_types::abi::RtlCriticalSection>)) -> u32;
 }
 

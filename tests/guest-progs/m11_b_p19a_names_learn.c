@@ -177,8 +177,8 @@ static void status(void) {
     FAILS(p__wchmod(NULL, 0), -1, "EINVAL", "_wchmod, no name");
     FAILS(p__wunlink(NULL), -1, "ENOENT", "_wunlink, no name");
     FAILS(p__wremove(NULL), -1, "ENOENT", "_wremove, no name");
-    // The program crashed on Windows from here on: nothing is confirmed.
-    FAILS(p__wrename(L"a", NULL), -1, "EINVAL", "_wrename, no new name");
+    // Without a new name it crashes on Windows (native runs r1 and C11).
+    FAILS(p__wrename(NULL, L"b"), -1, "ENOENT", "_wrename, no old name");
     DeleteFileA("a");
 }
 

@@ -6,100 +6,91 @@
 //! `malloc`, `calloc` or `realloc` sets `ENOMEM`, after the new handler if
 //! `_startupinfo.newmode` or `_set_new_mode` asks for it (D1329).
 
-use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use nt_types::Ptr;
+use core::sync::atomic::{AtomicI32, Ordering};
 
 use crt::allocation::HEAP_MAXREQ;
 use crt_text::memory::{
     HeapInfo, aligned_free, aligned_malloc_in, aligned_offset_malloc_in, aligned_offset_realloc_in, aligned_realloc_in,
     expand_in, heapchk, heapwalk_in, msize_in,
 };
-use guest_common::ptr::{GuestPtr, cdecl};
+use guest_common::atomic::Atomic;
+use guest_common::handle::Handle;
+use guest_common::ptr::{FnPtr, GuestPtr};
 
 use crate::errno::{self, EINVAL, ENOMEM};
-use crate::imports::{GetProcessHeap, HeapCompact, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
+use crate::imports::{GetProcessHeap, HeapCompact, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap};
 use crate::text::Vc;
 
 /// `HEAP_ZERO_MEMORY`.
 const ZERO: u32 = 0x8;
 
-static HEAP: AtomicU64 = AtomicU64::new(0);
+/// `_PNH`: called with the size that could not be had; nonzero asks for another
+/// attempt.
+pub type NewHandler = extern "C" fn(usize) -> i32;
+
+/// The process heap.
+static HEAP: Atomic<Handle> = Atomic::zero();
+/// `_set_new_mode`'s mode, `_startupinfo.newmode` at first.
+static NEW_MODE: AtomicI32 = AtomicI32::new(0);
+/// `_set_new_handler`'s function, NULL for none.
+static NEW_HANDLER: Atomic<FnPtr<NewHandler>> = Atomic::zero();
 
 /// Called from `DLL_PROCESS_ATTACH`, first.
 pub fn init() {
-    HEAP.store(GetProcessHeap(), Ordering::Relaxed);
+    HEAP.store(GetProcessHeap());
 }
 
-pub fn heap() -> u64 {
-    HEAP.load(Ordering::Relaxed)
-}
-
-/// Is the heap asked for `size`? On x86 a sum or product of two can be more than
-/// a `size_t`.
-fn fits(size: u64) -> bool {
-    size <= HEAP_MAXREQ
-}
-
-/// `size` bytes (at least one), zeroed if asked, or 0.
-pub fn alloc(size: u64, zero: bool) -> u64 {
-    if !fits(size) {
-        return 0;
-    }
-    RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1))
-}
-
-/// Grow or shrink `block`; 0 on failure, with `block` left alone.
-pub fn resize(block: u64, size: u64) -> u64 {
-    if !fits(size) {
-        return 0;
-    }
-    RtlReAllocateHeap(heap(), 0, block, size.max(1))
-}
-
-/// The usable size of `block`, or `usize::MAX` if it is not a heap block.
-pub fn size(block: u64) -> u64 {
-    RtlSizeHeap(heap(), 0, block)
-}
-
-pub fn release(block: u64) {
-    if block != 0 {
-        RtlFreeHeap(heap(), 0, block);
+/// `attempt` until it gives a block or the new handler, which only mode 1
+/// asks, gives up; then `ENOMEM`.
+fn try_for(size: usize, attempt: impl Fn(Handle) -> GuestPtr<u8>) -> GuestPtr<u8> {
+    loop {
+        // On x86 a sum or product of two can be more than the heap is asked for.
+        let block = if size as u64 <= HEAP_MAXREQ { attempt(HEAP.load()) } else { GuestPtr::null() };
+        if !block.is_null() {
+            return block;
+        }
+        if NEW_MODE.load(Ordering::Relaxed) == 0 || _callnewh(size) == 0 {
+            errno::set(ENOMEM);
+            return block;
+        }
     }
 }
 
-/// [`_set_new_mode`]'s mode, `_startupinfo.newmode` at first, and
-/// [`_set_new_handler`]'s function, `int (*)(size_t)`, 0 for none.
-static NEW_MODE: AtomicI32 = AtomicI32::new(0);
-static NEW_HANDLER: AtomicU64 = AtomicU64::new(0);
+/// `size` bytes, at least one, zeroed if asked, or NULL with `ENOMEM`.
+pub fn alloc(size: usize, zero: bool) -> GuestPtr<u8> {
+    let flags = if zero { ZERO } else { 0 };
+    try_for(size, |heap| RtlAllocateHeap(heap, flags, size.max(1)))
+}
 
-/// `allocate` for a program's `size` bytes: tried again while it fails and
-/// the new handler, under mode 1, returns nonzero; then `ENOMEM`.
-pub fn program_block(size: u64, allocate: impl FnMut() -> u64) -> u64 {
-    let p = crt::allocation::retry(allocate, || {
-        NEW_MODE.load(Ordering::Relaxed) != 0 && _callnewh(nt_types::narrow(size)) != 0
-    });
-    if p == 0 {
-        errno::set(ENOMEM);
+/// Another size for `block`, or NULL, with `block` left alone. The program's new
+/// handler is not asked and `errno` not set, so a lock may be held.
+pub fn resize(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
+    RtlReAllocateHeap(HEAP.load(), 0, block, size)
+}
+
+/// Give back a block of [`alloc`]; NULL is none.
+pub fn release(block: GuestPtr<u8>) {
+    if !block.is_null() {
+        RtlFreeHeap(HEAP.load(), 0, block);
     }
-    p
 }
 
 /// `int _callnewh(size_t size)`: the new handler for `operator new`: 0 when
 /// there is none or it returned 0, else 1 (the caller tries again).
 #[unsafe(no_mangle)]
-pub extern "C" fn _callnewh(size: Ptr) -> i32 {
-    let handler = NEW_HANDLER.load(Ordering::Acquire);
-    i32::from(handler != 0 && cdecl::call1(handler, nt_types::wide(size)) as u32 != 0)
+pub extern "C" fn _callnewh(size: usize) -> i32 {
+    let handler = NEW_HANDLER.load().get();
+    handler.is_some_and(|handler| handler.call((size,)) != 0).into()
 }
 
 /// `_PNH _set_new_handler(_PNH handler)`: the previous handler.
-pub extern "C" fn set_new_handler(handler: Ptr) -> u64 {
-    NEW_HANDLER.swap(nt_types::wide(handler), Ordering::AcqRel)
+pub extern "C" fn set_new_handler(handler: FnPtr<NewHandler>) -> FnPtr<NewHandler> {
+    NEW_HANDLER.swap(handler)
 }
 
 /// `_PNH _query_new_handler(void)`
-pub extern "C" fn query_new_handler() -> u64 {
-    NEW_HANDLER.load(Ordering::Acquire)
+pub extern "C" fn query_new_handler() -> FnPtr<NewHandler> {
+    NEW_HANDLER.load()
 }
 
 /// `int _set_new_mode(int mode)`: the previous mode; -1 with `EINVAL` for one
@@ -123,45 +114,39 @@ cxx_name!("minwine_query_new_mode", query_new_mode);
 
 /// `void *malloc(size_t size)`
 #[unsafe(no_mangle)]
-pub extern "C" fn malloc(size: Ptr) -> u64 {
-    let size = nt_types::wide(size);
-    program_block(size, || alloc(size, false))
+pub extern "C" fn malloc(size: usize) -> GuestPtr<u8> {
+    alloc(size, false)
 }
 
 /// `void *calloc(size_t count, size_t size)`: an overflowing product is
 /// `ENOMEM`.
 #[unsafe(no_mangle)]
-pub extern "C" fn calloc(count: Ptr, size: Ptr) -> u64 {
-    let count = nt_types::wide(count);
-    let size = nt_types::wide(size);
+pub extern "C" fn calloc(count: usize, size: usize) -> GuestPtr<u8> {
     let Some(n) = count.checked_mul(size) else {
         errno::set(ENOMEM);
-        return 0;
+        return GuestPtr::null();
     };
-    program_block(n, || alloc(n, true))
+    alloc(n, true)
 }
 
 /// `void free(void *block)`
 #[unsafe(no_mangle)]
-pub extern "C" fn free(block: Ptr) {
-    let block = nt_types::wide(block);
+pub extern "C" fn free(block: GuestPtr<u8>) {
     release(block);
 }
 
 /// `void *realloc(void *block, size_t size)`: NULL allocates; size 0 frees
 /// and returns NULL; failure leaves the block alone.
 #[unsafe(no_mangle)]
-pub extern "C" fn realloc(block: Ptr, size: Ptr) -> u64 {
-    let block = nt_types::wide(block);
-    let size = nt_types::wide(size);
-    if block == 0 {
-        return malloc(nt_types::narrow(size));
+pub extern "C" fn realloc(block: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
+    if block.is_null() {
+        return alloc(size, false);
     }
     if size == 0 {
         release(block);
-        return 0;
+        return GuestPtr::null();
     }
-    program_block(size, || resize(block, size))
+    try_for(size, |heap| RtlReAllocateHeap(heap, 0, block, size))
 }
 
 text! {
@@ -188,25 +173,24 @@ pub extern "C" fn _heapset(_fill: u32) -> i32 {
 /// `HeapCompact`'s work (Learn, "_heapmin": 0, or -1 when it cannot).
 #[unsafe(no_mangle)]
 pub extern "C" fn _heapmin() -> i32 {
-    if HeapCompact(heap(), 0) == 0 && heapchk() != crt_text::memory::HEAPOK { -1 } else { 0 }
+    if HeapCompact(HEAP.load(), 0) == 0 && heapchk() != crt_text::memory::HEAPOK { -1 } else { 0 }
 }
 
 /// What `_malloca` writes before a block (`<malloc.h>`): the marker of one that
 /// `malloc` gave, and the marker's room.
 const HEAP_MARKER: u32 = 0xdddd;
-const MARKER_SIZE: u64 = 2 * size_of::<Ptr>() as u64;
+const MARKER_SIZE: usize = 2 * size_of::<usize>();
 
 /// `void _freea(void *memblock)` (Learn, and the inline form in `<malloc.h>`): a
 /// `_malloca` block from the heap is freed, one on the stack goes with its
 /// function. NULL is ignored.
 #[unsafe(no_mangle)]
-pub extern "C" fn _freea(block: Ptr) {
-    let block = nt_types::wide(block);
-    if block == 0 {
+pub extern "C" fn _freea(block: GuestPtr<u8>) {
+    if block.is_null() {
         return;
     }
-    let start = block.wrapping_sub(MARKER_SIZE);
-    if GuestPtr::<u32>::new(start).read() == HEAP_MARKER {
+    let start = block.sub(MARKER_SIZE);
+    if start.cast::<u32>().read() == HEAP_MARKER {
         release(start);
     }
 }

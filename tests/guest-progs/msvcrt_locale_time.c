@@ -26,8 +26,9 @@ static void change_on_other_thread(void) {
     if(t) { WaitForSingleObject(t,5000);GetExitCodeThread(t,&code);CloseHandle(t); }
     expect("D192 minwine contract: other thread setlocale",t && code==0);
 }
-// ucrtbase leaves an object that a program holds alone (native runs C11 and C14, D1463).
-static void lconv_lifetime(set_fn set,conv_fn conv,int rebuilt) {
+// Neither fills an object that a program holds with another locale's numbers (native runs C11, C14 and C16, D1463,
+// D1464).
+static void lconv_lifetime(set_fn set,conv_fn conv) {
     expect("D192 set C",set(LC_ALL,"C")!=NULL);
     struct lconv *lc=conv();char fresh=lc->frac_digits;lc->frac_digits=5;
     expect("D192 caller mutation",conv()==lc && lc->frac_digits==5);
@@ -35,7 +36,7 @@ static void lconv_lifetime(set_fn set,conv_fn conv,int rebuilt) {
     const int unrelated[]={LC_COLLATE,LC_CTYPE,LC_TIME};
     for(unsigned i=0;i<sizeof unrelated/sizeof unrelated[0];i++)
         expect("D192 unrelated category preserves mutation",set(unrelated[i],".1252")!=NULL && conv()->frac_digits==5);
-    expect("D192 same locale rebuild",set(LC_ALL,"C")!=NULL && lc->frac_digits==(rebuilt?fresh:5) && conv()==lc);
+    expect("D192 same locale rebuild",set(LC_ALL,"C")!=NULL && lc->frac_digits==5 && conv()==lc);
     lc->frac_digits=fresh;
 }
 void entry(void) {
@@ -70,14 +71,13 @@ void entry(void) {
     us(0,"C");
     ms(0,"C");struct lconv *retained=mc();
     expect("lconv init",init()==0 && (unsigned char)retained->frac_digits==255 && (unsigned char)mc()->frac_digits==255);
-    ms(0,".1252");expect("legacy refreshes public object",same(retained->currency_symbol,"$") && retained->frac_digits==2);
-    lconv_lifetime(ms,mc,1);lconv_lifetime(us,uc,0);
-    // D192 minwine cross-thread contracts; Windows has NOT observed these.
+    ms(0,".1252");expect("D1464 another object after setlocale",mc()!=retained && same(mc()->currency_symbol,"$") && mc()->frac_digits==2 && !*retained->currency_symbol);
+    lconv_lifetime(ms,mc);lconv_lifetime(us,uc);
     thread_ms=ms;thread_us=us;
     struct lconv *mlc=mc(),*ulc=uc();mlc->frac_digits=5;ulc->frac_digits=5;
     change_on_other_thread();
     expect("D192 minwine contract: separate thread objects",mlc->frac_digits==5 && ulc->frac_digits==5);
-    expect("D192 minwine contract: global generation refresh",mc()==mlc && mlc->frac_digits==2);
+    expect("D1464 and after another thread's",mc()!=mlc && mc()->frac_digits==2 && mlc->frac_digits==5);
     expect("D1463 another object after setlocale",uc()!=ulc && uc()->frac_digits==2 && ulc->frac_digits==5);
     config_fn config=(config_fn)(void *)GetProcAddress(u,"_configthreadlocale");
     expect("thread locale export",config!=NULL);if(!config)ExitProcess(1);
@@ -93,7 +93,7 @@ void entry(void) {
     config(2);
     ms(LC_ALL,"C");mlc=mc();mlc->frac_digits=5;thread_init=init;
     change_on_other_thread();thread_init=NULL;
-    expect("D192 minwine contract: init generation",mlc->frac_digits==5 && mc()==mlc && (unsigned char)mlc->frac_digits==255);
+    expect("D1464 another thread's lconv init",mc()==mlc && (unsigned char)mlc->frac_digits==255);
     us(LC_ALL,"C");
     LONGLONG output=-2,first=mt(&output),last=first;
     expect("time output",output==first && first>=1577836800LL && first<4102444800LL);

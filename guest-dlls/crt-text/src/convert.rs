@@ -72,6 +72,16 @@ pub fn atoi_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i32 {
     }
 }
 
+/// `_atoi_l` and its wide and `long` forms: the nearest value there is, with `ERANGE`, in
+/// msvcrt too (native run C24; the `long` forms are inferred). msvcrt's answer to a NULL
+/// string is [`atoi_in`]'s (inferred).
+pub fn atoi_l_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i32 {
+    if S::LEGACY_TEXT && s.is_null() {
+        return 0;
+    }
+    integer(st, s, GuestPtr::null(), 10, true, 32) as i32
+}
+
 /// `_atoi64` and `_wtoi64`; msvcrt's take a NULL string as 0 too (native run C2,
 /// D1461).
 pub fn atoll_in<S: Crt, U: Unit>(st: S, s: GuestPtr<U>) -> i64 {
@@ -113,6 +123,10 @@ fn floating<T: strto::Real, S: Crt, U: Unit>(st: S, s: GuestPtr<U>, end: GuestPt
     }
     if r.range {
         errno::set_in(st, ERANGE);
+        // msvcrt's has lost the sign of a number too small for it (native run C24).
+        if S::LEGACY_FLOATS && r.value == T::ZERO {
+            return T::ZERO;
+        }
     }
     r.value
 }
@@ -267,7 +281,9 @@ pub fn ui64toa_in<U: Unit>(st: impl Crt, value: u64, buf: GuestPtr<U>, radix: i3
 fn to_text_s<S: Crt, U: Unit>(st: S, v: Digits, buf: GuestPtr<U>, size: usize, radix: i32) -> i32 {
     let text = if (2..=36).contains(&radix) { v.text(radix) } else { Text::EMPTY };
     let text = text.units();
-    match int_text_s(!buf.is_null(), size as u64, radix, text.len() as u64) {
+    // msvcrt looks at the size before the base (native run C24).
+    let radix = if S::LEGACY_TEXT && size == 1 { 10 } else { radix };
+    match int_text_s(!buf.is_null(), size as u64, radix, text.len().max(usize::from(size == 1)) as u64) {
         Outcome::Write { .. } => {
             put_ascii(buf, text);
             0

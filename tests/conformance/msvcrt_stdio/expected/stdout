@@ -4,7 +4,7 @@ sizeof FILE 48
 std 0 file=0 flag=0x1 empty yes
 std 1 file=1 flag=0x2 empty yes
 std 2 file=2 flag=0x2 empty yes
-_fmode 16384
+_fmode 0
 stdin's fileno yes
 w open flag=0x2 no buffer
 fputs 0
@@ -75,9 +75,9 @@ nbf buffer is _charbuf yes
 fgetc 97
 nbf read flag=0x5 cnt=1 bufsiz=2 pending=1
 setvbuf fbf 101 0
-fbf flag=0x9 cnt=0 bufsiz=101 pending=0
+fbf flag=0x9 cnt=0 bufsiz=100 pending=0
 fgetc 97
-fbf read flag=0x9 cnt=13 bufsiz=101 pending=1
+fbf read flag=0x9 cnt=13 bufsiz=100 pending=1
 setvbuf bad mode -1
 setvbuf bad size -1
 setbuf flag=0x102 cnt=0 bufsiz=512 pending=0
@@ -113,7 +113,7 @@ _lseeki64 set 0
 _read text 4
 old mode 16384
 old mode 32768
-bad mode -1 errno=22 doserrno=0
+bad mode -1 errno=22 doserrno=131
 _read binary 6
 _read at end 0
 _isatty file 0
@@ -131,7 +131,7 @@ _close 0 errno=0 doserrno=0
 _close again -1 errno=9 doserrno=0
 _read bad -1 errno=9 doserrno=0
 _write bad -1 errno=9 doserrno=0
-_lseeki64 bad origin -1 errno=22 doserrno=0
+_lseeki64 bad origin -1 errno=22 doserrno=87
 _get_osfhandle bad -1 errno=9 doserrno=0
 _open excl -1 errno=17 doserrno=80
 _open missing -1 errno=2 doserrno=2
@@ -139,7 +139,7 @@ _open_osfhandle yes
 _read text 4
 _close 0 errno=0 doserrno=0
 _write 3
-_access exists 0 errno=0 doserrno=0
+_access exists 0 errno=22 doserrno=131
 _access write -1 errno=13 doserrno=5
 _access missing -1 errno=2 doserrno=2
 _chmod 0 errno=0 doserrno=0
@@ -148,8 +148,8 @@ _stat64 file 0 errno=0 doserrno=0
 stat mode=0x81b6 size=6 nlink=1
 _utime64 0 errno=0 doserrno=0
 mtime 1234567890
-_stat64 missing -1 errno=2 doserrno=0
-_stat64 wildcard -1 errno=2 doserrno=0
+_stat64 missing -1 errno=2 doserrno=2
+_stat64 wildcard -1 errno=2 doserrno=2
 _mkdir 0 errno=0 doserrno=0
 _mkdir again -1 errno=17 doserrno=183
 _stat64 dir 0 errno=0 doserrno=0

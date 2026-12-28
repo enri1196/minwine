@@ -208,6 +208,14 @@ static size_t find_stride(const char *block, int fd, HANDLE one, HANDLE two) {
     return 0;
 }
 
+// A handle of this program's own file: _open_osfhandle takes no event (native run C11, D1464).
+static HANDLE own_file(void) {
+    WCHAR name[MAX_PATH];
+
+    GetModuleFileNameW(NULL, name, MAX_PATH);
+    return CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+}
+
 static void descriptors(void) {
     ioinfo **table = proc("__pioinfo"), *bad = proc("__badioinfo");
     GET(int *, _errno, (void));
@@ -215,8 +223,8 @@ static void descriptors(void) {
     GET(intptr_t, _get_osfhandle, (int));
     GET(int, _setmode, (int, int));
     GET(int, _close, (int));
-    HANDLE one = CreateEventW(NULL, FALSE, FALSE, NULL), two = CreateEventW(NULL, FALSE, FALSE, NULL),
-           three = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE one = own_file(), two = own_file(), three = own_file();
+    DWORD flags;
     int fd, second, last, next;
 
     show("__badioinfo", bad, -1);
@@ -243,7 +251,7 @@ static void descriptors(void) {
         check("a handle a program stores", _get_osfhandle(fd) == (intptr_t)three);
         check("closed", !_close(fd) && info(fd)->osfhnd == -1 && !(info(fd)->osfile & 1));
         show("closed descriptor", info(fd), -1);
-        check("with its handle", !SetEvent(three) && SetEvent(one));
+        check("with its handle", !GetHandleInformation(three, &flags) && GetHandleInformation(one, &flags));
     } else {
         one = three;
     }

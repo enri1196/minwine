@@ -18,124 +18,128 @@
 //! - `_amsg_exit`: writes the runtime error's report to stderr and ends
 //!   the process with exit code 255, without the C termination, as
 //!   `_exit` does.
+//!
+//! A thread that ends the process waits for one whose exit functions run (native
+//! run C11).
 
 use core::sync::atomic::{AtomicBool, Ordering};
-use nt_types::Ptr;
 
-use guest_common::ptr::{self, PTR_BYTES};
-use guest_common::sync::AtomicPointer;
+use crt_text::initterm::Initializer;
+use crt_text::stdio;
+use guest_common::atomic::Atomic;
+use guest_common::handle::FileHandle;
+use guest_common::ptr::{FnPtr, GuestPtr, start_of};
 
 use crate::heap;
 use crate::imports::{ExitProcess, GetStdHandle, WriteFile};
 use crate::lock::{self, EXIT_LOCK1};
+use crate::text::Vc;
 
 /// `STD_ERROR_HANDLE`.
-const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+const STD_ERROR_HANDLE: i32 = -12;
 /// The exit code of a runtime error.
 const RUNTIME_ERROR_EXIT: i32 = 255;
 /// The entries msvcrt's own table has room for at first.
-const INITIAL: u64 = 32;
+const INITIAL: usize = 32;
 /// Entries a table grows by at least, and at most per step (doubling in
 /// between), so the many registrations of a big DLL stay amortized.
-const GROW_MIN: u64 = 32;
-const GROW_MAX: u64 = 512;
+const GROW_MIN: usize = 32;
+const GROW_MAX: usize = 512;
 
 /// Set by the exits that must not flush the streams.
 static NO_FLUSH: AtomicBool = AtomicBool::new(false);
 
-/// msvcrt's own `atexit`/`_onexit` table, `begin..end`.
-static ONEXIT_BEGIN: AtomicPointer = AtomicPointer::new(0);
-static ONEXIT_END: AtomicPointer = AtomicPointer::new(0);
+/// `_onexit_t` and `_PVFV`: a function to run at exit, whose answer nobody reads.
+type ExitFunction = FnPtr<Initializer>;
+
+/// msvcrt's own `atexit`/`_onexit` table, `BEGIN..END`.
+static BEGIN: Atomic<GuestPtr<ExitFunction>> = Atomic::zero();
+static END: Atomic<GuestPtr<ExitFunction>> = Atomic::zero();
 
 /// Called from `DLL_PROCESS_ATTACH`: the empty table, or false.
 pub fn init() -> bool {
-    let table = heap::alloc(PTR_BYTES * INITIAL, false);
-    ONEXIT_BEGIN.store(table, Ordering::Relaxed);
-    ONEXIT_END.store(table, Ordering::Relaxed);
-    table != 0
+    let table = heap::alloc(INITIAL * size_of::<ExitFunction>(), false).cast();
+    BEGIN.store(table);
+    END.store(table);
+    !table.is_null()
 }
 
 /// Undo [`init`] when a later part of the attach fails.
 pub fn rollback() {
-    heap::release(ONEXIT_BEGIN.swap(0, Ordering::Relaxed));
-    ONEXIT_END.store(0, Ordering::Relaxed);
+    END.store(GuestPtr::null());
+    heap::release(BEGIN.swap(GuestPtr::null()).cast());
 }
 
-/// Append `func` to the table at `*begin..*end`.
-fn append(func: u64, pbegin: u64, pend: u64) -> u64 {
-    let begin = ptr::read_ptr(pbegin);
-    let end = ptr::read_ptr(pend);
-    if begin == 0 || end < begin {
-        return 0;
+/// Append `function` to the table at `*begin..*end`: whether there is one that
+/// has room or grows. The caller holds [`EXIT_LOCK1`].
+fn append(
+    function: ExitFunction,
+    begin: GuestPtr<GuestPtr<ExitFunction>>,
+    end: GuestPtr<GuestPtr<ExitFunction>>,
+) -> bool {
+    let (mut first, mut last) = (begin.read(), end.read());
+    if first.is_null() || last.addr() < first.addr() {
+        return false;
     }
-    let used = end - begin;
-    let capacity = heap::size(begin);
-    if capacity == usize::MAX as u64 {
-        return 0;
+    let count = last.count_from(first);
+    // `usize::MAX` for what is no block of the heap's.
+    let size = crt_text::memory::msize_in(Vc, first.cast());
+    if size == usize::MAX {
+        return false;
     }
-    let (begin, end) = if capacity < used + PTR_BYTES {
-        let more = (used / PTR_BYTES).clamp(GROW_MIN, GROW_MAX);
-        let grown = heap::resize(begin, used + PTR_BYTES * more);
-        if grown == 0 {
-            return 0;
+    if size / size_of::<ExitFunction>() <= count {
+        let room = count + count.clamp(GROW_MIN, GROW_MAX);
+        first = heap::resize(first.cast(), room * size_of::<ExitFunction>()).cast();
+        if first.is_null() {
+            return false;
         }
-        (grown, grown + used)
-    } else {
-        (begin, end)
-    };
-    ptr::write_ptr(end, func);
-    ptr::write_ptr(pbegin, begin);
-    ptr::write_ptr(pend, end + PTR_BYTES);
-    func
+        last = first.add(count);
+    }
+    last.write(function);
+    begin.write(first);
+    end.write(last.add(1));
+    true
 }
 
 /// `_onexit_t __dllonexit(_onexit_t func, _PVFV **begin, _PVFV **end)`
 #[unsafe(no_mangle)]
-pub extern "C" fn __dllonexit(func: Ptr, pbegin: Ptr, pend: Ptr) -> u64 {
-    let func = nt_types::wide(func);
-    let pbegin = nt_types::wide(pbegin);
-    let pend = nt_types::wide(pend);
-    if pbegin == 0 || pend == 0 {
-        return 0;
+pub extern "C" fn __dllonexit(
+    func: ExitFunction,
+    begin: GuestPtr<GuestPtr<ExitFunction>>,
+    end: GuestPtr<GuestPtr<ExitFunction>>,
+) -> ExitFunction {
+    if begin.is_null() || end.is_null() {
+        return FnPtr::null();
     }
-    lock::_lock(EXIT_LOCK1);
-    let r = append(func, pbegin, pend);
-    lock::_unlock(EXIT_LOCK1);
-    r
+    // Bad addresses fault here, where nobody waits for this thread.
+    core::hint::black_box((begin.read(), end.read()));
+    let _held = lock::hold(EXIT_LOCK1);
+    if append(func, begin, end) { func } else { FnPtr::null() }
 }
 
 /// `_onexit_t _onexit(_onexit_t func)`: `func`, or NULL when the table
 /// cannot grow.
 #[unsafe(no_mangle)]
-pub extern "C" fn _onexit(func: Ptr) -> u64 {
-    let func = nt_types::wide(func);
-    __dllonexit(nt_types::narrow(func), nt_types::narrow(ONEXIT_BEGIN.addr()), nt_types::narrow(ONEXIT_END.addr()))
+pub extern "C" fn _onexit(func: ExitFunction) -> ExitFunction {
+    __dllonexit(func, BEGIN.ptr(), END.ptr())
 }
 
 /// `int atexit(void (*func)(void))`: 0, or -1 when the table cannot grow.
 #[unsafe(no_mangle)]
-pub extern "C" fn atexit(func: Ptr) -> i32 {
-    let func = nt_types::wide(func);
-    if _onexit(nt_types::narrow(func)) != 0 { 0 } else { -1 }
+pub extern "C" fn atexit(func: ExitFunction) -> i32 {
+    if _onexit(func).is_null() { -1 } else { 0 }
 }
 
-/// Run and empty msvcrt's table, last registered first.
+/// Run and empty msvcrt's table, last registered first. The caller holds
+/// [`EXIT_LOCK1`].
 fn run_onexit_table() {
-    lock::_lock(EXIT_LOCK1);
-    loop {
-        let begin = ONEXIT_BEGIN.load(Ordering::Relaxed);
-        let end = ONEXIT_END.load(Ordering::Relaxed);
-        if end <= begin {
-            break;
-        }
-        // `end[-1]`, the last entry.
-        let f = ptr::read_ptr(end - PTR_BYTES);
-        ONEXIT_END.store(end - PTR_BYTES, Ordering::Relaxed);
-        if f != 0 {
-            ptr::cdecl::call0(f);
+    while END.load().addr() > BEGIN.load().addr() {
+        let last = END.load().sub(1);
+        END.store(last);
+        if let Some(function) = last.read().get() {
+            function.call(());
         }
     }
-    lock::_unlock(EXIT_LOCK1);
 }
 
 /// Whether the process detach still flushes the streams.
@@ -143,36 +147,29 @@ pub fn flush_at_detach() -> bool {
     !NO_FLUSH.load(Ordering::Acquire)
 }
 
-/// The C termination of `exit` and `_cexit`: the exit functions, then
+/// `void _cexit(void)`: the C termination of `exit` too: the exit functions, then
 /// every stream flushed.
-fn terminate() {
+#[unsafe(no_mangle)]
+pub extern "C" fn _cexit() {
+    let _held = lock::hold(EXIT_LOCK1);
     run_onexit_table();
-    crate::stdio::flush_all();
-}
-
-fn end(code: i32) -> ! {
-    ExitProcess(code as u32);
-    guest_common::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR)
+    stdio::flush_all(Vc);
 }
 
 /// `void exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn exit(status: i32) -> ! {
-    terminate();
-    end(status)
+    _cexit();
+    // Not with the lock: this takes the loader's.
+    ExitProcess(status as u32)
 }
 
 /// `void _exit(int status)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _exit(status: i32) -> ! {
+    drop(lock::hold(EXIT_LOCK1));
     NO_FLUSH.store(true, Ordering::Release);
-    end(status)
-}
-
-/// `void _cexit(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _cexit() {
-    terminate();
+    ExitProcess(status as u32)
 }
 
 /// `void _c_exit(void)`
@@ -184,12 +181,12 @@ pub extern "C" fn _c_exit() {}
 #[unsafe(no_mangle)]
 pub extern "C" fn _amsg_exit(rterrnum: i32) -> ! {
     NO_FLUSH.store(true, Ordering::Release);
-    let h = GetStdHandle(STD_ERROR_HANDLE);
-    if h != 0 && h != u64::MAX {
-        crt::rterr::report(rterrnum, |b| {
-            let mut written = 0u32;
-            WriteFile(h, b.as_ptr() as u64, b.len() as u32, ptr::addr_of(&mut written), 0);
+    let stderr = FileHandle::of(GetStdHandle(STD_ERROR_HANDLE));
+    if !stderr.is_null() && !stderr.is_invalid() {
+        crt::rterr::report(rterrnum, |text| {
+            let mut written = 0;
+            WriteFile(stderr, start_of(text), text.len() as u32, GuestPtr::of(&mut written), GuestPtr::null());
         });
     }
-    end(RUNTIME_ERROR_EXIT)
+    ExitProcess(RUNTIME_ERROR_EXIT as u32)
 }

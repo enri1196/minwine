@@ -36,7 +36,7 @@ use crate::block::Block;
 use crate::errno::{self, EBADF, EINVAL, ERANGE};
 use crate::files::open_wide;
 use crate::imports::*;
-use crate::lock::{Held, hold, hold_at};
+use crate::lock::{Held, hold, hold_at, try_hold_at};
 use crate::lowio::{self, EMFILE, Files, Flags, Refusal, close_in, commit_in};
 use crate::names::{MAX_PATH, NameUnit, wide_result};
 use crate::printf::{GuestEnv, VaPtr, to_result};
@@ -919,6 +919,18 @@ pub fn flush_all(st: impl Streams) -> bool {
     ok
 }
 
+/// Write what the streams still hold, at the end of a process that did not flush them. The
+/// other threads are gone: a stream that one of them held is left alone.
+pub fn flush_at_detach(st: impl Streams) {
+    for s in all(st) {
+        if s.pending() > 0
+            && let Some(_held) = st.section(s.file).and_then(try_hold_at)
+        {
+            s.flush();
+        }
+    }
+}
+
 /// `_flushall`: every stream flushed, and how many are open.
 pub fn flushall_in(st: impl Streams) -> i32 {
     flush_all(st);
@@ -1056,6 +1068,12 @@ pub fn fgetc_in(st: impl Streams, file: FilePtr) -> i32 {
 /// `_fgetc_nolock` and `_getc_nolock`
 pub fn fgetc_nolock_in(st: impl Streams, file: FilePtr) -> i32 {
     without(st, file, Usage::READ, EOF, |s| byte_or_eof(s.read_byte()))
+}
+
+/// msvcrt.dll's `_filbuf`: the buffer is filled again, whatever it still holds, and its
+/// first byte taken.
+pub fn filbuf_in(st: impl Streams, file: FilePtr) -> i32 {
+    with(st, file, Usage::READ, EOF, |s| if s.fill() { byte_or_eof(s.read_byte()) } else { EOF })
 }
 
 /// `getchar` and `_fgetchar`
@@ -1363,7 +1381,8 @@ pub fn setvbuf_in<S: Streams>(st: S, file: FilePtr, buffer: GuestPtr<u8>, mode: 
             s.unbuffer();
             return 0;
         }
-        let size = if S::LEGACY_TEXT { size } else { size & !1 };
+        // Down to an even number (native run C11; Learn, "setvbuf").
+        let size = size & !1;
         let (new, kind) = if buffer.is_null() {
             // Before the old one goes: without memory the stream stays as it is.
             let Some(new) = Block::<S, u8>::new(st, size) else { return -1 };
@@ -1401,8 +1420,11 @@ fn with_closing(ok: Option<bool>) -> i32 {
     if ok == Some(true) { 0 } else { EOF }
 }
 
-/// `_fileno`
-pub fn fileno_in(st: impl Streams, file: FilePtr) -> i32 {
+/// `_fileno`. msvcrt's gives a closed stream's old number (native run r1, 51923981536).
+pub fn fileno_in<S: Streams>(st: S, file: FilePtr) -> i32 {
+    if S::LEGACY_TEXT && !file.is_null() {
+        return field!(file, Iobuf.file).read();
+    }
     without(st, file, Usage::READ, -1, |s| s.fd())
 }
 

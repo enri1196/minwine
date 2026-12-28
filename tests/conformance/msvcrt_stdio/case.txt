@@ -5,5 +5,7 @@
 # and binary mode, update streams, positions, setvbuf, freopen, _fdopen,
 # tmpfile, the descriptor functions with errno and doserrno, the file
 # system by name, the environment, and the flush at exit.
+# D1464: _fmode's 0, setvbuf's even size and the doserrno left behind are
+# Windows' (docs/m11-evidence/typed/C11/msvcrt_stdio-stdout.txt).
 exe = msvcrt_stdio.exe
 since = M8

@@ -18,6 +18,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use crate::block::Block;
 use crate::errno::{self, EILSEQ, EINVAL, ENOMEM, ERANGE};
 use crate::locale::{LocalePtr, letter_of, wide_to_mb_at};
+use crate::mbcs::lead_of;
 use crate::ptr::{cstr, strlen};
 use crate::unit::{Unit, copy_units, length_within, put_text};
 use crate::{Crt, invalid};
@@ -692,7 +693,25 @@ pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: b
     out
 }
 
-pub fn strerror_prefixed_in(st: impl Crt, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
+/// Half a character at the prefix's end is left out in msvcrt, and is the error the
+/// message then names (native run C24).
+pub fn strerror_prefixed_in<S: Crt>(st: S, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
+    let mut own = [0; PREFIX_MAX + 1];
+    let mut prefix = prefix;
+    if S::LEGACY_TEXT && !prefix.is_null() {
+        let len = length_within(prefix, PREFIX_MAX);
+        GuestSlice::new(prefix, len).read_into(&mut own[..len]);
+        let lead = lead_of(st, LocalePtr::null());
+        let mut at = 0;
+        while at < len {
+            at += if lead(own[at]) { 2 } else { 1 };
+        }
+        if at > len {
+            own[len - 1] = 0;
+            errno::set_in(st, EILSEQ);
+        }
+        prefix = ptr::start_of(&own);
+    }
     let text = error_text(st, prefix, errno::get_in(st), true);
     let buf = st.strerror_buf().cast();
     put_text(buf, text.as_slice());
@@ -715,11 +734,46 @@ fn error_text_s<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, text: &
 /// units more (native runs C14 and C15). Windows' reckoning of that wraps below a size of
 /// 7, where the prefix is always taken (C16); one that does not fit then ends the program in
 /// ucrtbase, and here it is left out.
-pub fn error_prefixed_s_in<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+pub fn error_prefixed_s_in<S: Crt, U: Unit>(st: S, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+    if S::LEGACY_TEXT {
+        return old_error_prefixed_s(st, buffer, size, prefix);
+    }
     let fits = !prefix.is_null()
         && (0..size.saturating_sub(if size < 7 { 3 } else { 7 })).any(|i| prefix.add(i).read() == U::NUL);
     let prefix = if fits { prefix } else { GuestPtr::null() };
     error_text_s(st, buffer, size, &error_text(st, prefix, errno::get_in(st), false))
+}
+
+/// msvcrt's [`error_prefixed_s_in`] puts the parts there one by one. A part that does not
+/// fit empties the buffer and is an `ERANGE`, which the message then names; what there is
+/// room for of the message is no error (native run C24).
+fn old_error_prefixed_s<S: Crt, U: Unit>(st: S, buffer: GuestPtr<U>, size: usize, prefix: GuestPtr<U>) -> i32 {
+    if buffer.is_null() || size == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    // Behind the `at` units there: the new length.
+    let append = |at: usize, n: usize, unit: &dyn Fn(usize) -> U| {
+        if n >= size - at {
+            buffer.write(U::NUL);
+            errno::set_in(st, ERANGE);
+            return 0;
+        }
+        for i in 0..n {
+            buffer.add(at + i).write(unit(i));
+        }
+        buffer.add(at + n).write(U::NUL);
+        at + n
+    };
+    let room = size.wrapping_sub(7);
+    let prefix_len = if prefix.is_null() { 0 } else { length_within(prefix, room) };
+    let mut len = 0;
+    if prefix_len != 0 && prefix_len < room {
+        len = append(0, prefix_len, &|i| prefix.add(i).read());
+        len = append(len, 2, &|i| U::of(b": "[i].into()));
+    }
+    let m = message(st, errno::get_in(st));
+    append(len, (m.len() - 1).min(size - 1 - len), &|i| U::of(m[i].into()));
+    0
 }
 
 pub fn wcserror_in(st: impl Crt, errnum: i32) -> GuestPtr<u16> {
@@ -849,7 +903,9 @@ pub fn wcsnicoll_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) 
     wcsnicoll_l_in(st, a, b, n, LocalePtr::null())
 }
 
-pub fn wcsnicoll_l_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
+pub fn wcsnicoll_l_in<S: Crt>(st: S, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
+    // msvcrt compares the whole strings for a count of 0 (native run C24).
+    let n = if S::LEGACY_TEXT && n == 0 && !a.is_null() && !b.is_null() { i32::MAX as usize } else { n };
     bounded_checks(st, a, b, n).unwrap_or_else(|| wide_collate(st, a, b, n, true, locale))
 }
 
