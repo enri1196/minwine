@@ -43,7 +43,7 @@ static void say_type(ID3D11ShaderReflectionType *t, const char *member, int dept
     ID3D11ShaderReflectionType *base = t->lpVtbl->GetBaseClass(t), *sub = t->lpVtbl->GetSubType(t);
     if (base && SUCCEEDED(base->lpVtbl->GetDesc(base, &of))) say("%*sbase %s\n", depth * 2, "", name_of(of.Name));
     if (sub && SUCCEEDED(sub->lpVtbl->GetDesc(sub, &of))) say("%*ssub %s\n", depth * 2, "", name_of(of.Name));
-    for (UINT i = 0; i < t->lpVtbl->GetNumInterfaces(t) + 1; i++) {
+    for (UINT i = 0; i < t->lpVtbl->GetNumInterfaces(t); i++) {
         ID3D11ShaderReflectionType *one = t->lpVtbl->GetInterfaceByIndex(t, i);
         if (one && SUCCEEDED(one->lpVtbl->GetDesc(one, &of))) say("%*sinterface %u %s\n", depth * 2, "", i, name_of(of.Name));
     }
@@ -86,8 +86,6 @@ static void say_relations(ID3D11ShaderReflection *r, UINT buffers) {
         }
     }
     if (n) types[n] = types[n - 1]->lpVtbl->GetMemberTypeByIndex(types[n - 1], 0), n++;
-    // The type of nothing.
-    types[n] = types[0]->lpVtbl->GetMemberTypeByIndex(types[0], 999), n++;
     for (UINT i = 0; i < n; i++)
         for (UINT k = 0; k < n; k++) {
             ID3D11ShaderReflectionType *a = types[i], *b = types[k];
@@ -95,9 +93,6 @@ static void say_relations(ID3D11ShaderReflection *r, UINT buffers) {
                 (unsigned)a->lpVtbl->ImplementsInterface(a, b));
             if (k + 1 == n) say("\n");
         }
-    ID3D11ShaderReflectionType *a = types[0];
-    say("types and NULL: %x %x %x\n", (unsigned)a->lpVtbl->IsEqual(a, NULL), (unsigned)a->lpVtbl->IsOfType(a, NULL),
-        (unsigned)a->lpVtbl->ImplementsInterface(a, NULL));
 }
 typedef HRESULT(STDMETHODCALLTYPE *Parameter)(ID3D11ShaderReflection *, UINT, D3D11_SIGNATURE_PARAMETER_DESC *);
 static void say_parameters(ID3D11ShaderReflection *r, const char *which, Parameter get, UINT n) {
@@ -283,6 +278,7 @@ static int compile_all(HMODULE m) {
         }
     }
     printf("== end\n");
+    fflush(stdout);
     return 0;
 }
 
@@ -296,6 +292,36 @@ static void differs(const char *got, const char *want, int all) {
         }
         got += g + (got[g] != 0), want += w + (want[w] != 0);
     }
+}
+
+/// Types that are none: a crash of Windows' own ends the program, at the last.
+static void nothing(void) {
+    ID3D11ShaderReflection *r = NULL;
+    for (size_t i = 0; i < sizeof shaders / sizeof *shaders; i++)
+        if (!strcmp(shaders[i].name, "vs_5_0")) reflect(shaders[i].code, shaders[i].size, &iid_reflection, (void **)&r);
+    if (!r) return;
+    ID3D11ShaderReflectionVariable *v = r->lpVtbl->GetVariableByName(r, "world");
+    ID3D11ShaderReflectionType *t = v->lpVtbl->GetType(v), *none = t->lpVtbl->GetMemberTypeByIndex(t, 999);
+#define ASK(call) printf("observe " #call), fflush(stdout), printf(": %x\n", (unsigned)(call)), fflush(stdout)
+    ASK(t->lpVtbl->IsEqual(t, none));
+    ASK(none->lpVtbl->IsEqual(none, none));
+    ASK(none->lpVtbl->IsEqual(none, t));
+    ASK(none->lpVtbl->IsOfType(none, t));
+    ASK(none->lpVtbl->GetNumInterfaces(none));
+    ASK(none->lpVtbl->GetSubType(none) == none);
+    ASK(none->lpVtbl->GetBaseClass(none) == none);
+    ASK(none->lpVtbl->GetInterfaceByIndex(none, 0) == none);
+    ASK(t->lpVtbl->GetSubType(t) == none);
+    ASK(t->lpVtbl->GetSubType(t) == NULL);
+    ASK(t->lpVtbl->GetBaseClass(t) == none);
+    ASK(t->lpVtbl->GetBaseClass(t) == NULL);
+    ASK(t->lpVtbl->IsOfType(t, none));
+    ASK(t->lpVtbl->ImplementsInterface(t, none));
+    ASK(t->lpVtbl->IsEqual(t, NULL));
+    ASK(t->lpVtbl->IsOfType(t, NULL));
+    ASK(t->lpVtbl->ImplementsInterface(t, NULL));
+    ASK(t->lpVtbl->GetInterfaceByIndex(t, 0) == none);
+    r->lpVtbl->Release(r);
 }
 
 int main(int argc, char **argv) {
@@ -313,5 +339,6 @@ int main(int argc, char **argv) {
     }
     printf("d3dreflect shaders: %s\n", failures ? "fail" : "pass");
     compile_all(m);
+    nothing();
     return failures != 0;
 }
