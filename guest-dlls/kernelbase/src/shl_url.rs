@@ -11,10 +11,11 @@ use alloc::vec::Vec;
 
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use guest_common::{exports, exports_aw, field};
-use nt_types::{Ptr, SPtr, narrow};
+use nt_types::registry::value_type;
+use nt_types::{Ptr, narrow};
 use shell::text::{Text, TextMut, upper};
 use shell::urls::{self, Part};
-use shell::{hr, paths, utf16z};
+use shell::{hr, paths};
 
 use crate::base::{self, Wide};
 use crate::imports::ProcessHeap;
@@ -26,7 +27,6 @@ use crate::shl_str::g;
 const FALSE: u32 = 0;
 /// `URL_E_INVALID_SYNTAX` (intshcut.h).
 const INVALID_SYNTAX: u32 = 0x8004_1001;
-const HKEY_LOCAL_MACHINE: u64 = 0xFFFF_FFFF_8000_0002;
 
 type Units = Vec<u16, ProcessHeap>;
 
@@ -94,15 +94,6 @@ fn give(text: Result<Units, u32>, dst: u64, pcch: u64, wide: bool, utf8: bool) -
     }
 }
 
-/// The longest name and value of a prefix that is looked at.
-const PREFIX: usize = 64;
-
-/// The units of a registry string in `buf`, up to its terminator.
-fn string(buf: &[u16; PREFIX]) -> Option<Units> {
-    let n = buf.iter().position(|&c| c == 0).unwrap_or(PREFIX);
-    text(buf[..n].iter().copied())
-}
-
 fn text(units: impl Iterator<Item = u16> + Clone) -> Option<Units> {
     let mut v = Units::new_in(ProcessHeap::new());
     v.try_reserve(units.clone().count()).ok()?;
@@ -113,57 +104,24 @@ fn text(units: impl Iterator<Item = u16> + Clone) -> Option<Units> {
 /// The start of a URL that the registry gives a host's name, whose values are
 /// the names' beginnings, or else that `urls::guess` does.
 fn guessed_prefix(t: &[u16]) -> Option<Units> {
-    const KEY_READ: u32 = 0x2_0019;
-    const REG_SZ: u32 = 1;
-    let mut key: SPtr = 0;
-    let hklm = narrow(HKEY_LOCAL_MACHINE);
-    let path = narrow(utf16z!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\Prefixes"));
-    let mut found = None;
-    if registry::RegOpenKeyExW(hklm, path, 0, KEY_READ, narrow(addr_of(&mut key))) == 0 {
-        for index in 0.. {
-            let (mut name, mut data) = ([0u16; PREFIX], [0u16; PREFIX]);
-            let (mut cch, mut size, mut kind) = (PREFIX as u32, 2 * PREFIX as u32, 0u32);
-            let r = registry::RegEnumValueW(
-                key,
-                index,
-                narrow(addr_of(&mut name)),
-                narrow(addr_of(&mut cch)),
-                0,
-                narrow(addr_of(&mut kind)),
-                narrow(addr_of(&mut data)),
-                narrow(addr_of(&mut size)),
-            );
-            // The end, or a value too long to be a prefix.
-            if r != 0 {
-                break;
-            }
-            let n = cch as usize;
-            let fits = 0 < n && n <= t.len() && (0..n).all(|i| upper(name[i]) == upper(t[i]));
-            if kind == REG_SZ && fits {
-                found = string(&data);
-                break;
-            }
-        }
-        registry::RegCloseKey(key);
-    }
+    let begins = |name: &[u16]| {
+        !name.is_empty() && name.len() <= t.len() && name.iter().zip(t).all(|(&a, &b)| upper(a) == upper(b))
+    };
+    let found = registry::machine_key(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\Prefixes").ok().and_then(|key| {
+        let mut values = (0..).map_while(|index| key.nth_value(index).ok());
+        let value = values.find(|value| value.kind == value_type::SZ && begins(value.name()))?;
+        text(value.text().iter().copied())
+    });
     found.or_else(|| text(urls::guess(t)?.bytes().map(u16::from)))
 }
 
 /// The scheme of a URL that says nothing: the registry's, "typically http"
 /// (Learn).
 fn default_prefix() -> Option<Units> {
-    const REG_SZ_ONLY: u32 = 2;
-    let mut data = [0u16; PREFIX];
-    let mut size = 2 * PREFIX as u32;
-    let (hklm, path) =
-        (narrow(HKEY_LOCAL_MACHINE), narrow(utf16z!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\DefaultPrefix")));
-    let (to, bytes) = (narrow(addr_of(&mut data)), narrow(addr_of(&mut size)));
-    if registry::RegGetValueW(hklm, path, 0, REG_SZ_ONLY, 0, to, bytes) == 0
-        && let Some(prefix) = string(&data)
-    {
-        return Some(prefix);
-    }
-    text("http://".bytes().map(u16::from))
+    let key = registry::machine_key(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\DefaultPrefix");
+    let value = key.and_then(|key| key.value(&[])).ok().filter(|value| value.kind == value_type::SZ);
+    let prefix = value.and_then(|value| text(value.text().iter().copied()));
+    prefix.or_else(|| text("http://".bytes().map(u16::from)))
 }
 
 /// `URL_APPLY_*`.

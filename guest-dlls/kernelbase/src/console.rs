@@ -31,7 +31,7 @@ use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_ptr, write_u8, 
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
-    InputRecord, RtlUserProcessParameters, SmallRect,
+    InputRecord, IoStatusBlock, RtlUserProcessParameters, SmallRect,
 };
 use nt_types::console::{
     AllocReply, AllocRequest, AttachRequest, ClosePseudoRequest, CreatePseudoRequest, CreateScreenBufferRequest,
@@ -41,7 +41,7 @@ use nt_types::console::{
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, TRUE, bool_of, err, fail};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 use nt_types::{Ptr, SPtr};
 

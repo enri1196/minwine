@@ -37,6 +37,8 @@
 //   check E-heap      a thread that has the heap locked asks for a variable while
 //                     another copies the whole environment
 //   check L-files     what stays open or allocated when a pointer is bad
+// Fails until minwine's NT layer keeps these attributes (runs C38 and C40):
+//   check F-kept      files that are made hidden, for the system or temporary
 #include "edges.h"
 
 typedef BOOL(WINAPI *Next)(HANDLE, void *);
@@ -961,6 +963,53 @@ static void l_files(void) {
 
 // ------------------------------------------------------------
 
+// The error of making `name` with the attributes `with`, and those that it has then.
+static DWORD made(const WCHAR *name, DWORD how, DWORD with, DWORD *has) {
+    SetLastError(0);
+    HANDLE h = CreateFileW(name, GENERIC_WRITE, 7, NULL, how, with, NULL);
+    DWORD e = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    CloseHandle(h);
+    *has = GetFileAttributesW(name);
+    return e;
+}
+static void f_kept(void) {
+    static const DWORD KINDS[] = {FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, FILE_ATTRIBUTE_TEMPORARY, FILE_ATTRIBUTE_READONLY};
+    for (int i = 0; i < 4; i++) {
+        DWORD kind = KINDS[i], has, e = made(L"kept", CREATE_NEW, kind, &has);
+        printf("F-kept: made with 0x%lX: %lu, attributes 0x%lX\n", kind, e, has);
+        check(!e && has == (kind | FILE_ATTRIBUTE_ARCHIVE), "F-kept a file keeps what it was made with");
+        e = made(L"kept", CREATE_ALWAYS, 0, &has);
+        printf("F-kept: made again without: %lu, attributes 0x%lX\n", e, has);
+        check(e == (kind == FILE_ATTRIBUTE_TEMPORARY ? 0 : ERROR_ACCESS_DENIED), "F-kept it is not lost by accident");
+        e = made(L"kept", CREATE_ALWAYS, kind, &has);
+        printf("F-kept: made again with it: %lu, attributes 0x%lX\n", e, has);
+        SetFileAttributesW(L"kept", FILE_ATTRIBUTE_NORMAL);
+        SetFileAttributesW(L"kept", kind);
+        has = GetFileAttributesW(L"kept");
+        printf("F-kept: set to it: attributes 0x%lX\n", has);
+        check(has == kind, "F-kept what is set is kept");
+        SetFileAttributesW(L"kept", FILE_ATTRIBUTE_NORMAL);
+        DeleteFileW(L"kept");
+    }
+    DWORD has;
+    CreateDirectoryW(L"there", NULL);
+    spill(L"file", "text", 4);
+    for (DWORD how = CREATE_NEW; how <= TRUNCATE_EXISTING; how++) {
+        DWORD folder = made(L"there\\", how, 0, &has), file = made(L"file\\", how, 0, &has), none = made(L"none\\", how, 0, &has);
+        printf("F-kept: with a backslash, disposition %lu: a folder %lu, a file %lu, nothing %lu", how, folder, file, none);
+        printf("; for backup %lu,", made(L"there\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" %lu,", made(L"file\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        printf(" %lu\n", made(L"none\\", how, FILE_FLAG_BACKUP_SEMANTICS, &has));
+        // Run B34.
+        check(folder == ERROR_PATH_NOT_FOUND && file == ERROR_DIRECTORY, "F-kept a backslash behind what is there");
+        check(none == (how == OPEN_EXISTING || how == TRUNCATE_EXISTING ? ERROR_FILE_NOT_FOUND : ERROR_DIRECTORY) && !is_there(L"none"),
+              "F-kept no file is made with a backslash");
+        RemoveDirectoryW(L"none"), DeleteFileW(L"none");
+    }
+    DeleteFileW(L"file");
+    RemoveDirectoryW(L"there");
+}
+
 static const struct part PARTS[] = {
     {"F-next", f_next, ASKED},   {"F-long", f_long, ASKED},   {"C-cancel", c_cancel, ASKED}, {"R-length", r_length, ASKED},
     {"A-paths", a_paths, ASKED}, {"A-sizes", a_sizes, ASKED}, {"A-volumes", a_volumes, ASKED}, {"A-names", a_names, ASKED}, {"A-long", a_long, ASKED},
@@ -969,6 +1018,6 @@ static const struct part PARTS[] = {
     {"X-many", x_many, ASKED},   {"V-next", v_next, OWN},     {"V-close", v_close, OWN},
     {"T-place", t_place, ASKED}, {"E-heap", e_heap, OWN},
     {"L-files", l_files, OWN},   {"utf8-child", utf8_child, INNER}, {"grow-child", grow_child, INNER},
-    {"U-line", u_line, ASKED},   {"line-child", line_child, INNER},
+    {"U-line", u_line, ASKED},   {"line-child", line_child, INNER}, {"F-kept", f_kept, OPEN},
 };
 EDGES("m11_kernelbase_files", PARTS)

@@ -12,9 +12,9 @@
 //! `LoadLibraryEx` data-file flags are Task 46's, D445). Its satellites are
 //! therefore not searched: an LN file's MUI strings are not found.
 
+use nt_types::NtStatus;
 use nt_types::abi::FileMuiInfo;
 use nt_types::section::sec;
-use nt_types::{NtStatus, narrow};
 use rtl::mui::{self, Config, InfoFile, Write};
 use shell::indirect::{self, Indirect};
 
@@ -27,7 +27,8 @@ use crate::file;
 use crate::file_version::read_whole;
 use crate::handle::HKey;
 use crate::nt::imports as ntdll;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::GuestPtr;
+use crate::registry;
 use crate::resource::string_of;
 use crate::search;
 use crate::text::*;
@@ -203,35 +204,13 @@ const REG_SZ: u32 = 1;
 const REG_EXPAND_SZ: u32 = 2;
 const REG_MUI_STRING_TRUNCATE: u32 = 1;
 
-/// The text of `key`'s value `name`, up to its first NUL, its variables expanded. It is
-/// read again while it is longer than the time before.
+/// The text of `key`'s value `name`, up to its first NUL, its variables expanded.
 fn value_of(key: HKey, name: &Option<Text>) -> R<Text> {
-    let mut size = 512;
-    let data = loop {
-        let mut data: Bytes = zeroed(size as usize)?;
-        let mut kind = 0u32;
-        let e = Win32(crate::registry::RegQueryValueExW(
-            narrow(key.wide()),
-            ptr_of(name).arg(),
-            0,
-            GuestPtr::of(&mut kind).arg(),
-            ptr::start_of_mut(&mut data).arg(),
-            GuestPtr::of(&mut size).arg(),
-        ));
-        match e {
-            Win32::SUCCESS if kind != REG_SZ && kind != REG_EXPAND_SZ => return Err(Win32::INVALID_DATA),
-            Win32::SUCCESS => {
-                data.truncate(size as usize);
-                break data;
-            }
-            Win32::MORE_DATA => {}
-            e => return Err(e),
-        }
-    };
-    let mut units: Units = with_room(data.len().div_ceil(2))?;
-    let read = data.chunks(2).map(|c| u16::from_le_bytes([c[0], c.get(1).copied().unwrap_or(0)]));
-    units.extend(read.take_while(|&unit| unit != 0));
-    env::expanded(&units)
+    let value = registry::value_of(key, name.as_ref().map_or(&[], Text::units))?;
+    if value.kind != REG_SZ && value.kind != REG_EXPAND_SZ {
+        return Err(Win32::INVALID_DATA);
+    }
+    env::expanded(value.text())
 }
 
 /// What `RegLoadMUIString` is asked for beside the value.

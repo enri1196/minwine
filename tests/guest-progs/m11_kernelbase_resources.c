@@ -211,9 +211,12 @@ static void r_strings(void) {
         e = GetLastError();
         printf("observe R-strings: LoadStringA(0x%X): %d, error %lu, bytes %d %d\n", none[i], n, e, a[0], a[1]);
     }
-    // Windows faults (runs B29 and B30).
-    SAY("LoadStringW(room -1)", p_LoadStringW(m, 3, w, -1));
-    SAY("LoadStringA(room -1)", p_LoadStringA(m, 3, a, -1));
+    // Windows writes to the end of the memory and faults (runs B29 to B32): it gets a page of
+    // its own, not the stack.
+    void *page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    SAY("LoadStringW(room -1)", p_LoadStringW(m, 3, page, -1));
+    SAY("LoadStringA(room -1)", p_LoadStringA(m, 3, page, -1));
+    VirtualFree(page, 0, MEM_RELEASE);
     for (int room = 0; room < 7; room++) {
         const WCHAR *in = NULL;
         memset(w, 0x2D, sizeof w), memset(a, 0x2D, sizeof a);
