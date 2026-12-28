@@ -14,7 +14,7 @@ use nt_types::narrow;
 use crate::answer::*;
 use crate::handle::Handle;
 use crate::io::Control;
-use crate::nt::{self, CURRENT_PROCESS, NtPath, OBJ_CASE_INSENSITIVE, OnePrivilege, imports as ntdll};
+use crate::nt::{self, CURRENT_PROCESS, NtPath, OBJ_CASE_INSENSITIVE, TokenPrivileges, imports as ntdll};
 use crate::owned::Owned;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text::*;
@@ -58,9 +58,9 @@ fn privilege_held() -> bool {
         return false;
     }
     let token = Owned::new(token);
-    let mut want = OnePrivilege { count: 1, luid: [SE_CREATE_SYMBOLIC_LINK, 0], attributes: SE_PRIVILEGE_ENABLED };
-    let (mut previous, mut needed) = (OnePrivilege::default(), 0);
-    let size = size_of::<OnePrivilege>() as u32;
+    let mut want = TokenPrivileges { count: 1, luid: [SE_CREATE_SYMBOLIC_LINK, 0], attributes: SE_PRIVILEGE_ENABLED };
+    let (mut previous, mut needed) = (TokenPrivileges::default(), 0);
+    let size = size_of::<TokenPrivileges>() as u32;
     let (new, old, needed) = (GuestPtr::of(&mut want), GuestPtr::of(&mut previous), GuestPtr::of(&mut needed));
     let held = ntdll::NtAdjustPrivilegesToken(token.handle(), 0, new, size, old, needed) == NtStatus::SUCCESS;
     if held && old.read().count == 1 {

@@ -5,116 +5,180 @@
 //! privileges' adjustment (`AdjustTokenPrivileges`), `ImpersonateSelf` and
 //! `RevertToSelf`, and `QueryFullProcessImageNameA`.
 
-use guest_common::ptr::{self, GuestPtr};
 use nt_types::NtStatus;
-use nt_types::abi::UnicodeString;
+use nt_types::abi::{AccessAllowedAce, Acl, Luid, Plain, SecurityDescriptor, UnicodeString};
+use nt_types::file::access::{ACCESS_SYSTEM_SECURITY, READ_CONTROL};
+use nt_types::file::options::{FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT};
+use rtl::acl::{self, Part};
+use rtl::sid::{self, MAX_SUB_AUTHORITIES, WellKnown};
 
-use crate::answer::{R, Win32, boolean, check, of_status};
+use crate::answer::*;
 use crate::handle::Handle;
-use crate::nt::imports as ntdll;
-use crate::ptr::GuestSlice;
+use crate::imports::HeapBlock;
+use crate::nt::{self, CURRENT_THREAD, Sid, TokenPrivileges, imports as ntdll};
+use crate::ptr::{GuestPtr, GuestSlice, start_of_mut};
+use crate::secbase::THREAD_IMPERSONATION_TOKEN;
 use crate::text::{Char, Text, answer, room_at, touch_room, zeroed};
+use crate::tokens::QualityOfService;
 
-use crate::base::{bool_of, fail};
-use crate::imports::{self, HeapBlock};
-use nt_types::{Ptr, SPtr};
+pub(crate) const INVALID_SID: Win32 = Win32(1337);
+const NOT_ALL_ASSIGNED: Win32 = Win32(1300);
+const BAD_IMPERSONATION_LEVEL: Win32 = Win32(1346);
 
-/// `ERROR_CALL_NOT_IMPLEMENTED`: a token class minwine does not answer.
-const CALL_NOT_IMPLEMENTED: u32 = 120;
+/// `GENERIC_MAPPING`: the specific rights of an object for each generic one.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct GenericMapping {
+    pub read: u32,
+    pub write: u32,
+    pub execute: u32,
+    pub all: u32,
+}
+
+/// `LUID_AND_ATTRIBUTES`; of the `LUID` the low half is first.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct LuidAndAttributes {
+    pub luid: [u32; 2],
+    pub attributes: u32,
+}
+
+/// `PRIVILEGE_SET`, which the SDK too declares with one privilege.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct PrivilegeSet {
+    pub count: u32,
+    pub control: u32,
+    pub first: LuidAndAttributes,
+}
+
+/// `CLAIM_SECURITY_ATTRIBUTES_INFORMATION`, which only ntdll looks into.
+pub enum ClaimAttributes {}
+
+/// `SID_IDENTIFIER_AUTHORITY`.
+pub type Authority = [u8; 6];
+
+/// The most bytes that a valid SID has.
+const SID_MOST: usize = sid::length(MAX_SUB_AUTHORITIES);
+
+/// A valid SID of the program's, read once: what becomes of the program's
+/// changes neither its bytes here nor how many they are.
+pub(crate) struct SidCopy {
+    bytes: [u8; SID_MOST],
+    length: usize,
+}
+
+impl SidCopy {
+    /// The SID at `at`, when its head is valid (D794). NULL is none (run B28).
+    pub fn read(at: GuestPtr<Sid>) -> Option<SidCopy> {
+        if at.is_null() {
+            return None;
+        }
+        let (head, mut bytes) = (head_of(at), [0; SID_MOST]);
+        if !sid::valid_header(&head) {
+            return None;
+        }
+        let length = sid::length(head[1]);
+        bytes[..head.len()].copy_from_slice(&head);
+        GuestSlice::new(at.cast::<u8>().add(head.len()), length - head.len()).read_into(&mut bytes[head.len()..length]);
+        Some(SidCopy { bytes, length })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+}
+
+/// The revision, the count and the authority of the SID at `at`.
+fn head_of(at: GuestPtr<Sid>) -> [u8; 8] {
+    let mut head = [0; 8];
+    GuestSlice::new(at.cast::<u8>(), head.len()).read_into(&mut head);
+    head
+}
+
+/// The `BOOL` of an adjustment, whose last error says whether all of it was done
+/// (Learn).
+pub(crate) fn assigned(status: NtStatus) -> u32 {
+    if status == NtStatus::NOT_ALL_ASSIGNED {
+        set_last(NOT_ALL_ASSIGNED);
+        return 1;
+    }
+    boolean(check(status).map(|()| set_last(Win32::SUCCESS)))
+}
+
+/// Store the verdict of an access check at `to`; why it denies is the last error.
+pub(crate) fn verdict(verdict: NtStatus, to: GuestPtr<u32>) {
+    to.write(boolean(check(verdict)));
+}
 
 /// OpenProcessToken (D543): through `NtOpenProcessToken`; only query rights
 /// are granted.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let token = nt_types::wide(token);
-    bool_of(imports::NtOpenProcessToken(process, access, token))
+pub extern "system" fn OpenProcessToken(process: Handle, access: u32, token: GuestPtr<Handle>) -> u32 {
+    boolean(check(ntdll::NtOpenProcessToken(process, access, token)))
 }
 
 /// GetTokenInformation (D543): `TokenIntegrityLevel` only; a buffer too
 /// small is ERROR_INSUFFICIENT_BUFFER with the size in `ReturnLength`, any
 /// other class ERROR_CALL_NOT_IMPLEMENTED.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTokenInformation(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let token = nt_types::wide_s(token);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    let s = imports::NtQueryInformationToken(token, class, info, length, ret);
-    if s == NtStatus::NOT_IMPLEMENTED.to_raw() {
-        return fail(CALL_NOT_IMPLEMENTED);
-    }
-    bool_of(s)
+pub extern "system" fn GetTokenInformation(
+    token: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    needed: GuestPtr<u32>,
+) -> u32 {
+    boolean(match ntdll::NtQueryInformationToken(token, class, info, length, needed) {
+        NtStatus::NOT_IMPLEMENTED => Err(Win32::CALL_NOT_IMPLEMENTED),
+        status => check(status),
+    })
 }
 
 /// GetSidSubAuthority: the address of the SID's sub-authority `n`, not
 /// checked against its count (as on Windows); the last error is 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSidSubAuthority(sid: Ptr, n: u32) -> u64 {
-    let sid = nt_types::wide(sid);
-    ptr::set_last_error(0);
-    sid + 8 + 4 * u64::from(n)
+pub extern "system" fn GetSidSubAuthority(sid: GuestPtr<Sid>, n: u32) -> GuestPtr<u32> {
+    set_last(Win32::SUCCESS);
+    sid.cast::<u32>().add(2).add(n as usize)
 }
 
 /// GetSidSubAuthorityCount: the address of the SID's sub-authority count;
 /// the last error is 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSidSubAuthorityCount(sid: Ptr) -> u64 {
-    let sid = nt_types::wide(sid);
-    ptr::set_last_error(0);
-    sid + 1
+pub extern "system" fn GetSidSubAuthorityCount(sid: GuestPtr<Sid>) -> GuestPtr<u8> {
+    set_last(Win32::SUCCESS);
+    sid.cast::<u8>().add(1)
 }
 
-/// The SID at `p` as bytes, when its header is valid (D794).
-pub(crate) fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
-    let mut header = [0u8; 8];
-    ptr::read_bytes_into(GuestPtr::new(p), &mut header);
-    if !rtl::sid::valid_header(&header) {
-        return None;
-    }
-    let len = rtl::sid::length(header[1]);
-    ptr::read_bytes_into(GuestPtr::new(p), &mut out[..len]);
-    Some(len)
-}
-
-/// `BOOL EqualSid(PSID pSid1, PSID pSid2)` (D794): TRUE when both are
-/// valid and equal byte for byte (Learn); the last error is 0 on an answer
-/// and ERROR_INVALID_SID (inferred) when either is not valid.
+/// `BOOL EqualSid(PSID pSid1, PSID pSid2)` (D794): TRUE when they are equal
+/// byte for byte, valid or not; the last error is 0 (run B28).
 #[unsafe(no_mangle)]
-pub extern "system" fn EqualSid(a: Ptr, b: Ptr) -> u32 {
-    let a = nt_types::wide(a);
-    let b = nt_types::wide(b);
-    let (mut x, mut y) = (
-        [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
-        [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
-    );
-    let (Some(n), Some(m)) = (sid_bytes(a, &mut x), sid_bytes(b, &mut y)) else {
-        return fail(INVALID_SID);
-    };
-    ptr::set_last_error(0);
-    u32::from(x.get(..n) == y.get(..m))
+pub extern "system" fn EqualSid(a: GuestPtr<Sid>, b: GuestPtr<Sid>) -> u32 {
+    // The revision and the count, read once; `b` is as long as `a` when they are the same.
+    let head = a.cast::<u16>().read();
+    let parts = |of: GuestPtr<Sid>| GuestSlice::new(of.cast::<u32>(), sid::length((head >> 8) as u8) / 4);
+    let same = b.cast::<u16>().read() == head && parts(a).iter().eq(parts(b).iter());
+    set_last(Win32::SUCCESS);
+    same.into()
 }
 
 /// `DWORD GetLengthSid(PSID pSid)` (D794): `8 + 4 * SubAuthorityCount`,
 /// not checked (Learn: the SID must be valid).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLengthSid(sid: Ptr) -> u32 {
-    let sid = nt_types::wide(sid);
-    rtl::sid::length(GuestPtr::<u8>::new(sid + 1).read()) as u32
+pub extern "system" fn GetLengthSid(sid: GuestPtr<Sid>) -> u32 {
+    let count = sid.cast::<u8>().add(1).read();
+    set_last(Win32::SUCCESS);
+    sid::length(count) as u32
 }
 
 /// `BOOL IsValidSid(PSID pSid)` (D794): revision 1 and at most 15
-/// sub-authorities.
+/// sub-authorities; else, and for NULL, `ERROR_INVALID_SID` (run B28).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidSid(sid: Ptr) -> u32 {
-    let sid = nt_types::wide(sid);
-    let mut header = [0u8; 8];
-    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
-    u32::from(rtl::sid::valid_header(&header))
+pub extern "system" fn IsValidSid(sid: GuestPtr<Sid>) -> u32 {
+    let valid = !sid.is_null() && sid::valid_header(&head_of(sid));
+    boolean(if valid { Ok(()) } else { Err(INVALID_SID) })
 }
-
-const INVALID_PARAMETER: u32 = 87;
-const INSUFFICIENT_BUFFER: u32 = 122;
-const NOT_ENOUGH_MEMORY: u32 = 8;
 
 /// `BOOL CopySid(DWORD nDestinationSidLength, PSID pDestinationSid, PSID
 /// pSourceSid)` (D802, D806): the source's `GetLengthSid` bytes, when they
@@ -122,17 +186,17 @@ const NOT_ENOUGH_MEMORY: u32 = 8;
 /// checked: native run 48735496584 copied a SID of revision 9 with TRUE
 /// and last error 0 (D806).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopySid(length: u32, dst: Ptr, src: Ptr) -> u32 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    let n = rtl::sid::length(GuestPtr::<u8>::new(src + 1).read());
+pub extern "system" fn CopySid(length: u32, to: GuestPtr<Sid>, from: GuestPtr<Sid>) -> u32 {
+    // The count is read once: the copy is of as many bytes as were found to fit.
+    let count = from.cast::<u8>().add(1).read();
+    let n = sid::length(count);
     if (length as usize) < n {
-        return fail(INSUFFICIENT_BUFFER);
+        return boolean(Err(Win32::INSUFFICIENT_BUFFER));
     }
-    let (from, to) = (GuestPtr::<u8>::new(src), GuestPtr::<u8>::new(dst));
-    for i in 0..n {
-        to.add(i).write(from.add(i).read());
-    }
+    let mut own = [0; sid::length(u8::MAX)];
+    GuestSlice::new(from.cast::<u8>(), n).read_into(&mut own[..n]);
+    own[1] = count;
+    GuestSlice::new(to.cast::<u8>(), n).copy_from(&own[..n]);
     1
 }
 
@@ -149,49 +213,37 @@ pub extern "system" fn CopySid(length: u32, dst: Ptr, src: Ptr) -> u32 {
 /// unknown type, a NULL `cbSid` and a `DomainSid` that is not valid are
 /// `ERROR_INVALID_PARAMETER` (inferred for the last two).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWellKnownSid(ty: u32, domain: Ptr, sid: Ptr, size: Ptr) -> u32 {
-    let domain = nt_types::wide(domain);
-    let sid = nt_types::wide(sid);
-    let size = nt_types::wide(size);
-    use rtl::sid::{MAX_SUB_AUTHORITIES, WellKnown, length};
+pub extern "system" fn CreateWellKnownSid(
+    ty: u32,
+    domain: GuestPtr<Sid>,
+    sid: GuestPtr<Sid>,
+    size: GuestPtr<u32>,
+) -> u32 {
+    boolean(create_well_known(ty, domain, sid, size))
+}
 
-    if size == 0 {
-        return fail(INVALID_PARAMETER);
-    }
-    let Some(w) = rtl::sid::well_known(ty) else { return fail(INVALID_PARAMETER) };
-    let mut d = [0u8; length(MAX_SUB_AUTHORITIES)];
-    let domain_len = match w {
-        WellKnown::Fixed(..) => 0,
-        WellKnown::Domain(_) if domain != 0 => match sid_bytes(domain, &mut d) {
-            Some(n) => n,
-            None => return fail(INVALID_PARAMETER),
-        },
+fn create_well_known(ty: u32, domain: GuestPtr<Sid>, to: GuestPtr<Sid>, size: GuestPtr<u32>) -> R<()> {
+    given(size)?;
+    let known = sid::well_known(ty).ok_or(Win32::INVALID_PARAMETER)?;
+    let domain = match known {
+        // One that is not needed must still be valid (run B28).
+        WellKnown::Fixed(..) if domain.is_null() || SidCopy::read(domain).is_some() => None,
+        WellKnown::Fixed(..) => return Err(Win32::INVALID_PARAMETER),
         // No domain: refused, as Windows did (D806).
-        WellKnown::Domain(_) => return fail(INVALID_PARAMETER),
-    };
-    let decoded = if domain_len != 0 {
-        match rtl::sid::decode(&d[..domain_len]) {
-            Some(v) => Some(v),
-            None => return fail(INVALID_PARAMETER),
+        WellKnown::Domain(_) => {
+            let domain = SidCopy::read(given(domain)?).ok_or(Win32::INVALID_PARAMETER)?;
+            Some(sid::decode(domain.bytes()).ok_or(Win32::INVALID_PARAMETER)?)
         }
-    } else {
-        None
     };
-    let parts = decoded.as_ref().map(|(authority, subs, count)| (*authority, &subs[..*count]));
-    let Some((bytes, n)) = rtl::sid::well_known_sid(w, parts) else { return fail(INVALID_PARAMETER) };
-    let have = GuestPtr::<u32>::new(size).read();
-    GuestPtr::<u32>::new(size).write(n as u32);
-    if (have as usize) < n {
-        return fail(INSUFFICIENT_BUFFER);
+    let parts = domain.as_ref().map(|(authority, subs, count)| (*authority, &subs[..*count]));
+    let (bytes, length) = sid::well_known_sid(known, parts).ok_or(Win32::INVALID_PARAMETER)?;
+    let room = size.read();
+    size.write(length as u32);
+    if (room as usize) < length {
+        return Err(Win32::INSUFFICIENT_BUFFER);
     }
-    if sid == 0 {
-        return fail(INVALID_PARAMETER);
-    }
-    let out = GuestPtr::<u8>::new(sid);
-    for (i, &b) in bytes[..n].iter().enumerate() {
-        out.add(i).write(b);
-    }
-    1
+    GuestSlice::new(given(to)?.cast(), length).copy_from(&bytes[..length]);
+    Ok(())
 }
 
 /// The path of the main image of `process`, as `GetModuleFileNameW(0)` gives
@@ -206,7 +258,7 @@ pub(crate) fn image_name(process: Handle) -> R<Text> {
         status => return Err(of_status(if status.is_success() { NtStatus::UNSUCCESSFUL } else { status })),
     }
     let mut block = zeroed::<u64>((need as usize).div_ceil(8))?;
-    let at = ptr::start_of_mut(&mut block).cast::<u8>();
+    let at = start_of_mut(&mut block).cast::<u8>();
     check(ntdll::NtQueryInformationProcess(process, CLASS, at, need, GuestPtr::null()))?;
     let name = at.cast::<UnicodeString>().read();
     Text::counted(GuestSlice::<u16>::new(name.buffer.into(), usize::from(name.length) / 2))
@@ -263,9 +315,6 @@ pub extern "system" fn QueryFullProcessImageNameA(
 // ---------------------------------------------------------------------------
 // Privileges and impersonation (D798 item 5).
 
-/// `ERROR_NOT_ALL_ASSIGNED`, `ERROR_BAD_IMPERSONATION_LEVEL`.
-const NOT_ALL_ASSIGNED: u32 = 1300;
-const BAD_IMPERSONATION_LEVEL: u32 = 1346;
 /// `SecurityDelegation`, the last `SECURITY_IMPERSONATION_LEVEL`.
 const SECURITY_DELEGATION: u32 = 3;
 
@@ -277,33 +326,15 @@ const SECURITY_DELEGATION: u32 = 3;
 /// (Learn), a failure FALSE with the status's error.
 #[unsafe(no_mangle)]
 pub extern "system" fn AdjustTokenPrivileges(
-    token: SPtr,
+    token: Handle,
     disable_all: u32,
-    new_state: Ptr,
+    new: GuestPtr<TokenPrivileges>,
     length: u32,
-    previous: Ptr,
-    ret: Ptr,
+    previous: GuestPtr<TokenPrivileges>,
+    needed: GuestPtr<u32>,
 ) -> u32 {
-    let token = nt_types::wide_s(token);
-    let new_state = nt_types::wide(new_state);
-    let previous = nt_types::wide(previous);
-    let ret = nt_types::wide(ret);
-    let s = imports::NtAdjustPrivilegesToken(token, u8::from(disable_all != 0), new_state, length, previous, ret);
-    if s == NtStatus::NOT_ALL_ASSIGNED.to_raw() {
-        ptr::set_last_error(NOT_ALL_ASSIGNED);
-        return 1;
-    }
-    if !NtStatus(s).is_success() {
-        return bool_of(s);
-    }
-    ptr::set_last_error(0);
-    1
+    assigned(ntdll::NtAdjustPrivilegesToken(token, (disable_all != 0).into(), new, length, previous, needed))
 }
-
-/// `NtCurrentThread()`.
-const CURRENT_THREAD: u64 = nt_types::Handle::CURRENT_THREAD.0;
-/// `ThreadImpersonationToken`.
-const THREAD_IMPERSONATION_TOKEN: u32 = 5;
 
 /// `BOOL ImpersonateSelf(SECURITY_IMPERSONATION_LEVEL ImpersonationLevel)`
 /// (D798 item 5, D909): the calling thread gets an impersonation token of
@@ -316,12 +347,10 @@ const THREAD_IMPERSONATION_TOKEN: u32 = 5;
 #[unsafe(no_mangle)]
 pub extern "system" fn ImpersonateSelf(level: u32) -> u32 {
     if level > SECURITY_DELEGATION {
-        return fail(BAD_IMPERSONATION_LEVEL);
+        return boolean(Err(BAD_IMPERSONATION_LEVEL));
     }
-    // SECURITY_QUALITY_OF_SERVICE: Length, ImpersonationLevel,
-    // ContextTrackingMode (SECURITY_STATIC_TRACKING) and EffectiveOnly.
-    let mut qos: [u32; 3] = [12, level, 0];
-    bool_of(imports::NtImpersonateThread(CURRENT_THREAD, CURRENT_THREAD, ptr::addr_of(&mut qos)))
+    let mut qos = QualityOfService::new(level);
+    boolean(check(ntdll::NtImpersonateThread(CURRENT_THREAD, CURRENT_THREAD, GuestPtr::of(&mut qos))))
 }
 
 /// `BOOL RevertToSelf(void)` (D798 item 5, D909): the calling thread's
@@ -329,18 +358,15 @@ pub extern "system" fn ImpersonateSelf(level: u32) -> u32 {
 /// NULL); a thread with none stays so and the call is TRUE (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn RevertToSelf() -> u32 {
-    let mut none = 0u64;
-    bool_of(imports::NtSetInformationThread(CURRENT_THREAD, THREAD_IMPERSONATION_TOKEN, ptr::addr_of(&mut none), 8))
+    boolean(check(nt::set_thread_information(CURRENT_THREAD, THREAD_IMPERSONATION_TOKEN, Handle::NULL)))
 }
 
 /// `BOOL OpenThreadToken(HANDLE ThreadHandle, DWORD DesiredAccess, BOOL
 /// OpenAsSelf, PHANDLE TokenHandle)` (D909): `NtOpenThreadToken`. A thread
 /// that is not impersonating has no token: `ERROR_NO_TOKEN` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenThreadToken(thread: SPtr, access: u32, as_self: u32, token: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let token = nt_types::wide(token);
-    bool_of(imports::NtOpenThreadToken(thread, access, u8::from(as_self != 0), token))
+pub extern "system" fn OpenThreadToken(thread: Handle, access: u32, as_self: u32, token: GuestPtr<Handle>) -> u32 {
+    boolean(check(ntdll::NtOpenThreadToken(thread, access, (as_self != 0).into(), token)))
 }
 
 /// `BOOL AccessCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor, HANDLE
@@ -351,37 +377,20 @@ pub extern "system" fn OpenThreadToken(thread: SPtr, access: u32, as_self: u32, 
 /// primary token, Learn); a check that denies is TRUE with
 /// `*AccessStatus` FALSE and the denial's error as the last error (Learn).
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn AccessCheck(
-    sd: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    token: Handle,
     desired: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    length: Ptr,
-    granted: Ptr,
-    status: Ptr,
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    to: GuestPtr<u32>,
 ) -> u32 {
-    let sd = nt_types::wide(sd);
-    let token = nt_types::wide_s(token);
-    let mapping = nt_types::wide(mapping);
-    let privileges = nt_types::wide(privileges);
-    let length = nt_types::wide(length);
-    let granted = nt_types::wide(granted);
-    let status = nt_types::wide(status);
-    let mut verdict = 0u32;
-    let s =
-        imports::NtAccessCheck(sd, token, desired, mapping, privileges, length, granted, ptr::addr_of(&mut verdict));
-    if !NtStatus(s).is_success() {
-        return bool_of(s);
-    }
-    if NtStatus(verdict).is_success() {
-        ptr::write_u32(status, 1);
-    } else {
-        ptr::write_u32(status, 0);
-        crate::base::nt_error(verdict);
-    }
-    1
+    let mut answer = NtStatus::SUCCESS;
+    let at = GuestPtr::of(&mut answer);
+    let status = ntdll::NtAccessCheck(sd, token, desired, mapping, privileges, length, granted, at);
+    boolean(check(status).map(|()| verdict(answer, to)))
 }
 
 /// `BOOL GetFileSecurityW(LPCWSTR lpFileName, SECURITY_INFORMATION
@@ -394,11 +403,13 @@ pub extern "system" fn AccessCheck(
 /// on File Systems Functions"; D1282): the one it inherits, as it can hold
 /// none.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
-    let name = nt_types::wide(name);
-    let sd = nt_types::wide(sd);
-    let needed = nt_types::wide(needed);
-    use nt_types::file::access::{ACCESS_SYSTEM_SECURITY, READ_CONTROL};
+pub extern "system" fn GetFileSecurityW(
+    name: GuestPtr<u16>,
+    info: u32,
+    sd: GuestPtr<SecurityDescriptor>,
+    length: u32,
+    needed: GuestPtr<u32>,
+) -> u32 {
     /// `SACL_SECURITY_INFORMATION`.
     const SACL: u32 = 8;
     let mut access = 0;
@@ -408,29 +419,22 @@ pub extern "system" fn GetFileSecurityW(name: Ptr, info: u32, sd: Ptr, length: u
     if info & SACL != 0 {
         access |= ACCESS_SYSTEM_SECURITY;
     }
-    use nt_types::file::options::{FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT};
-    let h = match crate::base::open_dos(name, access, FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT) {
-        Ok(h) => h,
-        Err(s) => return bool_of(s),
+    let get = || {
+        let file = nt::open(name, access, FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT)?;
+        success(ntdll::NtQuerySecurityObject(file.handle().into(), info, sd, length, needed))
     };
-    let s = imports::NtQuerySecurityObject(h, info, sd, length, needed);
-    crate::base::close(h);
-    bool_of(s)
+    boolean(get().map_err(of_status))
 }
 
 // ---------------------------------------------------------------------------
 // SIDs and token membership (M9 Task 46 step 2, D738 item 12): what
 // Notepad++'s administrator check calls.
 
-/// `ERROR_INVALID_SID`.
-const INVALID_SID: u32 = 1337;
-
 /// `BOOL AllocateLocallyUniqueId(PLUID Luid)` (D764):
 /// `NtAllocateLocallyUniqueId`, its status as the last error.
 #[unsafe(no_mangle)]
-pub extern "system" fn AllocateLocallyUniqueId(luid: Ptr) -> u32 {
-    let luid = nt_types::wide(luid);
-    bool_of(imports::NtAllocateLocallyUniqueId(luid))
+pub extern "system" fn AllocateLocallyUniqueId(luid: GuestPtr<Luid>) -> u32 {
+    boolean(check(ntdll::NtAllocateLocallyUniqueId(luid)))
 }
 
 /// `BOOL AllocateAndInitializeSid(PSID_IDENTIFIER_AUTHORITY
@@ -441,9 +445,8 @@ pub extern "system" fn AllocateLocallyUniqueId(luid: Ptr) -> u32 {
 /// status `RtlAllocateAndInitializeSid` gives); no memory is
 /// `ERROR_NOT_ENOUGH_MEMORY`. A bad pointer faults (inferred).
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub extern "system" fn AllocateAndInitializeSid(
-    authority: Ptr,
+    authority: GuestPtr<Authority>,
     count: u8,
     s0: u32,
     s1: u32,
@@ -453,41 +456,34 @@ pub extern "system" fn AllocateAndInitializeSid(
     s5: u32,
     s6: u32,
     s7: u32,
-    out: Ptr,
+    out: GuestPtr<GuestPtr<Sid>>,
 ) -> u32 {
-    let authority = nt_types::wide(authority);
-    let out = nt_types::wide(out);
-    use rtl::sid;
     if count > sid::MAX_ALLOCATE_SUB_AUTHORITIES {
-        return fail(INVALID_SID);
+        return boolean(Err(INVALID_SID));
     }
-    let mut auth = [0u8; 6];
-    ptr::read_bytes_into(GuestPtr::new(authority), &mut auth);
     let subs = [s0, s1, s2, s3, s4, s5, s6, s7];
-    let (bytes, len) = sid::encode(auth, &subs[..usize::from(count)]);
-    let Some(block) = HeapBlock::from_bytes(&bytes[..len]) else {
-        return fail(NOT_ENOUGH_MEMORY);
-    };
+    let (bytes, length) = sid::encode(authority.read(), &subs[..usize::from(count)]);
+    // A place that is not there faults while there is no block to lose.
+    out.probe_write();
+    let block = HeapBlock::from_bytes(&bytes[..length]).ok_or(Win32::NOT_ENOUGH_MEMORY);
     // The caller owns the SID until `FreeSid`.
-    ptr::write_ptr(out, block.into_raw());
-    1
+    boolean(block.map(|block| out.write(GuestPtr::new(block.into_raw())))) // raw-address: guest-common's blocks have no type
 }
 
 /// `PVOID FreeSid(PSID pSid)`: frees `AllocateAndInitializeSid`'s block
 /// and returns NULL (Learn). A pointer that is not a process-heap block is
 /// the heap's error, as for any free (D682); the SID is not handed back.
 #[unsafe(no_mangle)]
-pub extern "system" fn FreeSid(sid: Ptr) -> u64 {
-    let sid = nt_types::wide(sid);
-    drop(HeapBlock::from_raw(sid));
-    0
+pub extern "system" fn FreeSid(sid: GuestPtr<Sid>) -> GuestPtr<Sid> {
+    drop(HeapBlock::from_raw(sid.addr()));
+    GuestPtr::null()
 }
 
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
 /// IsMember)` (D738 item 12, D794, D1300): `CheckTokenMembershipEx` without
 /// flags.
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) -> u32 {
+pub extern "system" fn CheckTokenMembership(token: Handle, sid: GuestPtr<Sid>, member: GuestPtr<u32>) -> u32 {
     CheckTokenMembershipEx(token, sid, 0, member)
 }
 
@@ -496,16 +492,21 @@ pub extern "system" fn CheckTokenMembership(token: SPtr, sid: Ptr, member: Ptr) 
 /// token in effect. The SID is a member when it is the token's user (D794) or
 /// a group enabled in it. A token handle must be an impersonation token's
 /// (Learn): `ERROR_NO_IMPERSONATION_TOKEN` for a primary one's (inferred). A
-/// SID that is not valid is `ERROR_INVALID_SID` (inferred).
+/// SID that is not valid is `ERROR_INVALID_SID`; without a SID or a place for the answer it
+/// is `ERROR_INVALID_PARAMETER` (run B28).
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32, member: Ptr) -> u32 {
-    let mut yes = 0u8;
-    let (token, sid) = (nt_types::wide_s(token), nt_types::wide(sid));
-    let s = imports::RtlCheckTokenMembershipEx(token, sid, flags, ptr::addr_of(&mut yes));
-    if NtStatus(s).is_success() {
-        ptr::write_u32(nt_types::wide(member), yes.into());
+pub extern "system" fn CheckTokenMembershipEx(
+    token: Handle,
+    sid: GuestPtr<Sid>,
+    flags: u32,
+    member: GuestPtr<u32>,
+) -> u32 {
+    if sid.is_null() || member.is_null() {
+        return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    bool_of(s)
+    let mut is = 0;
+    let status = ntdll::RtlCheckTokenMembershipEx(token, sid, flags, GuestPtr::of(&mut is));
+    boolean(check(status).map(|()| member.write(is.into())))
 }
 
 // ---------------------------------------------------------------------------
@@ -516,34 +517,23 @@ pub extern "system" fn CheckTokenMembershipEx(token: SPtr, sid: Ptr, flags: u32,
 // has them as code). The decisions are `rtl::acl`'s; a bad pointer faults
 // (inferred).
 
-use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor};
-use rtl::acl::{self, Part};
+/// The error of a rule that `rtl` has refused.
+fn refused(e: acl::Error) -> Win32 {
+    Win32(e.win32())
+}
 
 /// `BOOL InitializeSecurityDescriptor(PSECURITY_DESCRIPTOR
 /// pSecurityDescriptor, DWORD dwRevision)` (Learn): an absolute descriptor
 /// with no parts.
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeSecurityDescriptor(sd: Ptr, revision: u32) -> u32 {
-    let sd = nt_types::wide(sd);
-    match acl::init_security_descriptor(revision) {
-        Ok(v) => {
-            GuestPtr::<SecurityDescriptor>::new(sd).write(v);
-            1
-        }
-        Err(e) => fail(e.win32()),
-    }
+pub extern "system" fn InitializeSecurityDescriptor(sd: GuestPtr<SecurityDescriptor>, revision: u32) -> u32 {
+    boolean(acl::init_security_descriptor(revision).map(|new| sd.write(new)).map_err(refused))
 }
 
-/// One part of the absolute descriptor at `sd` set (`rtl::acl::set_part`).
-fn set_sd_part(sd: u64, part: Part, value: u64, defaulted: u32) -> u32 {
-    let p = GuestPtr::<SecurityDescriptor>::new(sd);
-    match acl::set_part(p.read(), part, value, defaulted != 0) {
-        Ok(v) => {
-            p.write(v);
-            1
-        }
-        Err(e) => fail(e.win32()),
-    }
+/// One part of the absolute descriptor at `sd` set (`rtl::acl::set_part`) to what is
+/// at `to`.
+fn set_sd_part<T>(sd: GuestPtr<SecurityDescriptor>, part: Part, to: GuestPtr<T>, defaulted: u32) -> u32 {
+    boolean(acl::set_part(sd.read(), part, to.addr(), defaulted != 0).map(|new| sd.write(new)).map_err(refused))
 }
 
 /// `BOOL SetSecurityDescriptorDacl(PSECURITY_DESCRIPTOR
@@ -551,9 +541,12 @@ fn set_sd_part(sd: u64, part: Part, value: u64, defaulted: u32) -> u32 {
 /// bDaclDefaulted)` (Learn): `bDaclPresent` FALSE clears
 /// `SE_DACL_PRESENT` and ignores the other two.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorDacl(sd: Ptr, present: u32, dacl: Ptr, defaulted: u32) -> u32 {
-    let sd = nt_types::wide(sd);
-    let dacl = nt_types::wide(dacl);
+pub extern "system" fn SetSecurityDescriptorDacl(
+    sd: GuestPtr<SecurityDescriptor>,
+    present: u32,
+    dacl: GuestPtr<Acl>,
+    defaulted: u32,
+) -> u32 {
     let part = if present != 0 { Part::Dacl } else { Part::NoDacl };
     set_sd_part(sd, part, dacl, defaulted)
 }
@@ -561,84 +554,65 @@ pub extern "system" fn SetSecurityDescriptorDacl(sd: Ptr, present: u32, dacl: Pt
 /// `BOOL SetSecurityDescriptorOwner(PSECURITY_DESCRIPTOR
 /// pSecurityDescriptor, PSID pOwner, BOOL bOwnerDefaulted)` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorOwner(sd: Ptr, owner: Ptr, defaulted: u32) -> u32 {
-    let sd = nt_types::wide(sd);
-    let owner = nt_types::wide(owner);
+pub extern "system" fn SetSecurityDescriptorOwner(
+    sd: GuestPtr<SecurityDescriptor>,
+    owner: GuestPtr<Sid>,
+    defaulted: u32,
+) -> u32 {
     set_sd_part(sd, Part::Owner, owner, defaulted)
 }
 
 /// `BOOL SetSecurityDescriptorGroup(PSECURITY_DESCRIPTOR
 /// pSecurityDescriptor, PSID pGroup, BOOL bGroupDefaulted)` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetSecurityDescriptorGroup(sd: Ptr, group: Ptr, defaulted: u32) -> u32 {
-    let sd = nt_types::wide(sd);
-    let group = nt_types::wide(group);
+pub extern "system" fn SetSecurityDescriptorGroup(
+    sd: GuestPtr<SecurityDescriptor>,
+    group: GuestPtr<Sid>,
+    defaulted: u32,
+) -> u32 {
     set_sd_part(sd, Part::Group, group, defaulted)
-}
-
-/// Write the 8-byte `ACL` or `ACCESS_ALLOWED_ACE` head `v` at `at`.
-fn put<T: Plain>(at: u64, v: &T) {
-    let mut b = [0u8; 8];
-    v.write_to(&mut b);
-    ptr::write_bytes(GuestPtr::new(at), &b[..T::SIZE]);
 }
 
 /// `BOOL InitializeAcl(PACL pAcl, DWORD nAclLength, DWORD dwAclRevision)`
 /// (Learn): the header of an empty ACL; the bytes after it are left as
 /// they are.
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeAcl(p: Ptr, len: u32, revision: u32) -> u32 {
-    let p = nt_types::wide(p);
-    match acl::init_acl(len, revision) {
-        Ok(h) => {
-            put(p, &h);
-            1
-        }
-        Err(e) => fail(e.win32()),
-    }
+pub extern "system" fn InitializeAcl(acl: GuestPtr<Acl>, length: u32, revision: u32) -> u32 {
+    boolean(acl::init_acl(length, revision).map(|new| acl.write(new)).map_err(refused))
 }
 
 /// `BOOL AddAccessAllowedAce(PACL pAcl, DWORD dwAceRevision, DWORD
 /// AccessMask, PSID pSid)` (Learn): an allow entry with no inheritance
 /// flags after the ACL's entries.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAccessAllowedAce(p: Ptr, revision: u32, mask: u32, sid: Ptr) -> u32 {
-    let p = nt_types::wide(p);
-    let sid = nt_types::wide(sid);
-    let mut header = [0u8; 8];
-    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
-    let bytes = GuestPtr::<u8>::new(p);
-    let read = |i: usize| bytes.add(i).read();
-    let added = match acl::add_allowed(&read, revision, 0, mask, &header) {
-        Ok(a) => a,
-        Err(e) => return fail(e.win32()),
-    };
-    put(p + added.offset as u64, &added.ace);
-    let len = rtl::sid::length(header[1]);
-    let (from, to) = (GuestPtr::<u8>::new(sid), bytes.add(added.offset + AccessAllowedAce::SIZE));
-    for i in 0..len {
-        to.add(i).write(from.add(i).read());
-    }
-    put(p, &added.header);
-    1
+pub extern "system" fn AddAccessAllowedAce(acl: GuestPtr<Acl>, revision: u32, mask: u32, sid: GuestPtr<Sid>) -> u32 {
+    boolean(add_allowed(acl, revision, mask, sid))
+}
+
+/// The SID and the ACL's head are read once: the entry's size, its bytes and the
+/// room for them are of one SID and one ACL, whatever another thread writes there.
+fn add_allowed(acl: GuestPtr<Acl>, revision: u32, mask: u32, sid: GuestPtr<Sid>) -> R<()> {
+    let sid = SidCopy::read(sid).ok_or(INVALID_SID)?;
+    let (mut head, mut start) = ([0; Acl::SIZE], [0; 8]);
+    acl.read().write_to(&mut head);
+    start.copy_from_slice(&sid.bytes()[..8]);
+    let entries = acl.cast::<u8>();
+    let byte = |i: usize| head.get(i).copied().unwrap_or_else(|| entries.add(i).read());
+    let added = acl::add_allowed(&byte, revision, 0, mask, &start).map_err(refused)?;
+    let ace = entries.add(added.offset);
+    ace.cast::<AccessAllowedAce>().write(added.ace);
+    GuestSlice::new(ace.add(AccessAllowedAce::SIZE), sid.bytes().len()).copy_from(sid.bytes());
+    acl.write(added.header);
+    Ok(())
 }
 
 /// `void MapGenericMask(PDWORD AccessMask, PGENERIC_MAPPING
 /// GenericMapping)` (Learn): the generic rights replaced by the specific
 /// rights the mapping gives them (`rtl::secdesc::map_generic`).
 #[unsafe(no_mangle)]
-pub extern "system" fn MapGenericMask(mask: Ptr, mapping: Ptr) {
-    let mask = nt_types::wide(mask);
-    let mapping = nt_types::wide(mapping);
-    let m = GuestPtr::<u32>::new(mapping);
-    let mapping = rtl::secdesc::Mapping {
-        read: m.read(),
-        write: m.add(1).read(),
-        execute: m.add(2).read(),
-        all: m.add(3).read(),
-    };
-    let p = GuestPtr::<u32>::new(mask);
-    p.write(rtl::secdesc::map_generic(p.read(), &mapping));
+pub extern "system" fn MapGenericMask(mask: GuestPtr<u32>, mapping: GuestPtr<GenericMapping>) {
+    let GenericMapping { read, write, execute, all } = mapping.read();
+    mask.write(rtl::secdesc::map_generic(mask.read(), &rtl::secdesc::Mapping { read, write, execute, all }));
 }
 
 /// `BOOL AddResourceAttributeAce(PACL pAcl, DWORD dwAceRevision, DWORD
@@ -647,14 +621,13 @@ pub extern "system" fn MapGenericMask(mask: Ptr, mapping: Ptr) {
 /// pReturnLength)`: `RtlAddResourceAttributeAce` with a last error (D1301).
 #[unsafe(no_mangle)]
 pub extern "system" fn AddResourceAttributeAce(
-    acl: Ptr,
+    acl: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    sid: Ptr,
-    info: Ptr,
-    length: Ptr,
+    sid: GuestPtr<Sid>,
+    info: GuestPtr<ClaimAttributes>,
+    length: GuestPtr<u32>,
 ) -> u32 {
-    let [acl, sid, info, length] = [acl, sid, info, length].map(nt_types::wide);
-    bool_of(imports::RtlAddResourceAttributeAce(acl, revision, flags, mask, sid, info, length))
+    boolean(check(ntdll::RtlAddResourceAttributeAce(acl, revision, flags, mask, sid, info, length)))
 }

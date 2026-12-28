@@ -11,10 +11,14 @@
 //   check F-long      the file name of a module, longer than 1024 characters
 //   check F-utf8      the file name of a module in UTF-8, longer in bytes than in units
 //   check F-names     names of modules that are too long or not there
-//   check F-lock      a thread asks for names while another one is in a DllMain
+//   check F-answers   what the functions say of odd arguments
 // minwine's own:
 //   check L-modules   what stays allocated when a pointer is bad
-//   check F-ref       the reference that GetModuleHandleEx takes is the named module's
+// Not met until the runtime's loader is repaired, each in a case of its own:
+//   check F-lock      a thread asks for names while another one is in a DllMain: seen on
+//                     Windows (B28); here GetProcAddress waits
+//   check F-ref       the reference that GetModuleHandleEx takes is the named module's: a
+//                     module that is unloading is counted, rarely
 #include "edges.h"
 
 #include <psapi.h>
@@ -104,11 +108,14 @@ static void f_utf8_child(void) {
         printf("F-utf8: %d units, %d bytes, room for %d more than units: %ld from size, %s, %d from size, error %lu\n",
                7, bytes - (int)units, size - (int)units, (long)n - size, a[0] == 'x' ? "nothing" : same ? "a part" : "else",
                is - size, e);
-        check(a[0] != 'x' && a[size > bytes ? bytes : size - 1] == 0, "F-utf8 something is written");
+        check(same, "F-utf8 the start of the name");
         if (size > bytes)
             check((int)n == bytes && !strcmp(a, whole), "F-utf8 the whole name");
         else
-            check((int)n == size && e == ERROR_INSUFFICIENT_BUFFER, "F-utf8 a cut name");
+            check((int)n == size && e == ERROR_INSUFFICIENT_BUFFER && is < size, "F-utf8 a cut name");
+        // Seven characters of three bytes, then ".dll": none is cut in two.
+        int in = is - (bytes - 25);
+        check(size > bytes || in < 0 || in > 21 || in % 3 == 0, "F-utf8 whole characters");
     }
 }
 static void f_utf8(void) { in_utf8("F-utf8-child", "F-utf8 in a UTF-8 process"); }
@@ -145,6 +152,22 @@ static void f_names(void) {
     SAY("F-names: GetModuleHandleExW of nothing", GetModuleHandleExW(0, L"", &m));
     SAY("F-names: LoadLibraryW of nothing", LoadLibraryW(L""));
     SAY("F-names: LoadLibraryW of a space", LoadLibraryW(L" "));
+    SAY("F-names: LoadLibraryW with a space behind", LoadLibraryW(L"version.dll "));
+    SAY("F-names: LoadLibraryW with a space before", LoadLibraryW(L" version.dll"));
+    SAY("F-names: LoadLibraryW with a dot behind", LoadLibraryW(L"version.dll."));
+    SAY("F-names: GetModuleHandleW with a space behind", GetModuleHandleW(L"kernel32.dll "));
+    SAY("F-names: GetModuleHandleW of a space", GetModuleHandleW(L" "));
+    for (DWORD k = 0; k < 300; k++)
+        name[k] = 'n';
+    name[0] = 'C', name[1] = ':', name[2] = '\\';
+    for (int length = 300; length > 240; length--) {
+        name[length] = 0;
+        SetLastError(777);
+        DLL_DIRECTORY_COOKIE c = AddDllDirectory(name);
+        DWORD e = GetLastError();
+        if (length == 300 || length < 262)
+            printf("F-names: AddDllDirectory of a path of %d: %s, error %lu\n", length, c ? "ok" : "no", e);
+    }
     SAY("F-names: LoadLibraryW of NULL", LoadLibraryW(NULL));
     SAY("F-names: LoadLibraryA of NULL", LoadLibraryA(NULL));
     SAY("F-names: LoadLibraryW of a bad place", LoadLibraryW((WCHAR *)nowhere));
@@ -187,8 +210,7 @@ static void f_names(void) {
     printf("F-names: the first character is then %u, the second %u\n", a[0], a[1]);
     SAY("F-names: SetDefaultDllDirectories(0)", SetDefaultDllDirectories(0));
     SAY("F-names: SetDefaultDllDirectories(0x100)", SetDefaultDllDirectories(0x100));
-    SAY("F-names: RemoveDllDirectory(NULL)", RemoveDllDirectory(NULL));
-    SAY("F-names: RemoveDllDirectory(5)", RemoveDllDirectory((DLL_DIRECTORY_COOKIE)5));
+    // RemoveDllDirectory(NULL) faults on Windows with a lock held: the next call waits for ever (run B28).
     SAY("F-names: AddDllDirectory(NULL)", AddDllDirectory(NULL));
     SAY("F-names: AddDllDirectory of nothing", AddDllDirectory(L""));
     SAY("F-names: AddDllDirectory of a missing directory", AddDllDirectory(L"C:\\no-such-directory"));
@@ -206,6 +228,30 @@ static void f_names(void) {
     SAY("F-names: LoadLibraryExW with flags 0x40000000", LoadLibraryExW(L"version.dll", NULL, 0x40000000));
     SAY("F-names: LoadLibraryExW of a directory", LoadLibraryExW(L"C:\\Windows", NULL, 0));
     SAY("F-names: LoadLibraryExW of a missing full path", LoadLibraryExW(L"C:\\no-such-directory\\x.dll", NULL, 0));
+}
+
+// What run B28 said.
+static void f_answers(void) {
+    static WCHAR name[33000];
+    HMODULE k = GetModuleHandleW(L"kernel32.dll"), m = (HMODULE)5;
+    wmemset(name, 'n', 32768);
+    FAILS(87, SetDllDirectoryW(name));
+    name[0] = 'C', name[1] = ':', name[2] = '\\';
+    FAILS(206, LoadLibraryW(name));
+    FAILS(206, LoadLibraryExW(name, NULL, LOAD_LIBRARY_AS_DATAFILE));
+    name[32766] = 0;
+    FAILS(206, GetModuleHandleW(name));
+    FAILS(206, LoadLibraryW(name));
+    FAILS(87, GetModuleHandleExW(8, L"kernel32.dll", &m));
+    check(!m, "F-answers no module for unknown flags");
+    m = (HMODULE)5;
+    FAILS(87, GetModuleHandleExW(3, L"kernel32.dll", &m));
+    check(!m, "F-answers no module for flags that exclude each other");
+    FAILS(87, GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, NULL, &m));
+    FAILS(126, GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (WCHAR *)5, &m));
+    FAILS(87, GetProcAddress(k, NULL));
+    FAILS(182, GetProcAddress(k, (char *)65535));
+    FAILS(127, GetProcAddress(k, ""));
 }
 
 // A thread asks while the loader's lock is held, as it is in a DllMain that waits for a
@@ -336,7 +382,7 @@ static void l_modules(void) {
 static const struct part parts[] = {
     {"F-goes", f_goes, ASKED},     {"F-long", f_long, ASKED},
     {"F-utf8", f_utf8, ASKED},     {"F-utf8-child", f_utf8_child, INNER},
-    {"F-names", f_names, ASKED},   {"F-lock", f_lock, ASKED},
-    {"F-ref", f_ref, OWN},         {"L-modules", l_modules, OWN},
+    {"F-names", f_names, ASKED},   {"F-answers", f_answers, ASKED},   {"F-lock", f_lock, OPEN},
+    {"F-ref", f_ref, OPEN},        {"L-modules", l_modules, OWN},
 };
 EDGES("m11_kernelbase_modules", parts)

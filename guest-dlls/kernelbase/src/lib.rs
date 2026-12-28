@@ -135,7 +135,7 @@ const DLL_THREAD_DETACH: u32 = 3;
 /// kernelbase's entry point: `UnhandledExceptionFilter` becomes ntdll's
 /// unhandled-exception filter (D79); `CtrlRoutine` is registered for the
 /// console's control events (D654); a thread that ends frees its TLS
-/// expansion slots; at process detach the main thread's FLS callbacks run,
+/// expansion slots and the fiber it was made into; at process detach the main thread's FLS callbacks run,
 /// as they do when any thread ends.
 extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     match reason {
@@ -144,7 +144,10 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
             // Console control events reach CtrlRoutine (D654 item 4).
             console::register_ctrl_routine();
         }
-        DLL_THREAD_DETACH => tls::free_expansion_slots(),
+        DLL_THREAD_DETACH => {
+            fiber::free_converted();
+            tls::free_expansion_slots();
+        }
         DLL_PROCESS_DETACH => tls::run_fls_callbacks(),
         _ => {}
     }

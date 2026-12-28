@@ -7,7 +7,8 @@
 // 32-bit program, m11_wow64_kernelbase_security.c, includes this file).
 //
 // Asked of Windows too:
-//   check Y-answers   what the functions say of odd arguments
+//   observe Y-answers what the functions say of odd arguments
+//   check Y-errors    their errors where they once differed
 // minwine's own:
 //   check Y-copy      a SID that is copied into its room says that it is no longer
 //   check Y-ace       an entry whose SID changes leaves a list that is well formed
@@ -231,6 +232,32 @@ static void y_answers(void) {
     SAY("Y-answers: AllocateLocallyUniqueId(NULL)", AllocateLocallyUniqueId(NULL));
 }
 
+// What run B28 said.
+static void y_errors(void) {
+    BYTE sid[SECURITY_MAX_SID_SIZE], odd[SECURITY_MAX_SID_SIZE] = {9, 1}, many[SECURITY_MAX_SID_SIZE + 8] = {1, 16};
+    DWORD size = sizeof sid, buffer[64];
+    BOOL yes = 7, d = 7;
+    ACL *acl = (ACL *)buffer, *list = (ACL *)5;
+    SECURITY_DESCRIPTOR sd;
+    memcpy(sid, changing, sizeof sid);
+    FAILS(1337, IsValidSid(NULL));
+    FAILS(1337, IsValidSid(odd));
+    FAILS(1337, IsValidSid(many));
+    check(EqualSid(odd, odd) && !GetLastError(), "Y-errors a SID of revision 9 is itself");
+    check(EqualSid(many, many), "Y-errors a SID of 16 parts is itself");
+    FAILS(0, EqualSid(odd, sid));
+    check(GetLengthSid(sid) == 16 && !GetLastError(), "Y-errors the length leaves no error");
+    FAILS(87, CreateWellKnownSid(WinWorldSid, odd, buffer, &size));
+    FAILS(1337, GetWindowsAccountDomainSid(NULL, many, &size));
+    check(!IsWellKnownSid(NULL, WinWorldSid), "Y-errors NULL is no well-known SID");
+    InitializeAcl(acl, sizeof buffer, ACL_REVISION);
+    FAILS(1337, AddAccessAllowedAce(acl, ACL_REVISION, 1, NULL));
+    InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+    check(GetSecurityDescriptorDacl(&sd, &yes, &list, &d) && !yes && !d && list == (ACL *)5, "Y-errors no list");
+    FAILS(87, CheckTokenMembership(NULL, sid, NULL));
+    FAILS(87, CheckTokenMembership(NULL, NULL, &yes));
+}
+
 // ------------------------------------------------------------ what a bad pointer leaves
 
 static HANDLE a_token;
@@ -261,7 +288,8 @@ static void l_security(void) {
 }
 
 static const struct part parts[] = {
-    {"Y-answers", y_answers, ASKED}, {"Y-copy", y_copy, OWN},
+    {"Y-answers", y_answers, ASKED}, {"Y-errors", y_errors, ASKED},
+    {"Y-copy", y_copy, OWN},
     {"Y-ace", y_ace, OWN},           {"L-security", l_security, OWN},
 };
 EDGES("m11_kernelbase_security", parts)

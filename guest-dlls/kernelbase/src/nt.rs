@@ -136,10 +136,10 @@ pub struct OverlappedEntry {
     pub bytes: Ptr,
 }
 
-/// `TOKEN_PRIVILEGES` of one privilege.
+/// `TOKEN_PRIVILEGES`, which the SDK too declares with one privilege.
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
-pub struct OnePrivilege {
+pub struct TokenPrivileges {
     pub count: u32,
     /// The `LUID`, its low half first.
     pub luid: [u32; 2],
@@ -387,15 +387,21 @@ impl Creation {
     }
 }
 
-/// An event of our own with no name, not set, that stays set.
-pub fn event() -> N<Owned> {
+/// How an event is after a wait (`EVENT_TYPE`).
+pub enum EventType {
+    Notification = 0,
+    /// Reset by the wait that it ends.
+    Synchronization = 1,
+}
+
+/// An event without a name that is not set.
+pub fn event(kind: EventType) -> N<Owned> {
     let mut event = Handle::NULL;
-    success(ntdll::NtCreateEvent(GuestPtr::of(&mut event), EVENT_ALL_ACCESS, GuestPtr::null(), NOTIFICATION_EVENT, 0))?;
+    success(ntdll::NtCreateEvent(GuestPtr::of(&mut event), EVENT_ALL_ACCESS, GuestPtr::null(), kind as u32, 0))?;
     Ok(Owned::new(event))
 }
 
 const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
-const NOTIFICATION_EVENT: u32 = 0;
 
 /// The process's PEB lock, held.
 pub struct PebLock(());
@@ -410,25 +416,6 @@ impl PebLock {
 impl Drop for PebLock {
     fn drop(&mut self) {
         ntdll::RtlReleasePebLock();
-    }
-}
-
-/// The loader's lock, held: no module comes or goes.
-pub struct LoaderLock(Option<usize>);
-
-impl LoaderLock {
-    pub fn take() -> LoaderLock {
-        let mut cookie = 0;
-        let status = ntdll::LdrLockLoaderLock(0, GuestPtr::null(), GuestPtr::of(&mut cookie));
-        LoaderLock((status == NtStatus::SUCCESS).then_some(cookie))
-    }
-}
-
-impl Drop for LoaderLock {
-    fn drop(&mut self) {
-        if let Some(cookie) = self.0 {
-            ntdll::LdrUnlockLoaderLock(0, cookie);
-        }
     }
 }
 

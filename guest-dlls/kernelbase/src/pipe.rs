@@ -485,7 +485,7 @@ impl Exchange {
         if ov.is_null() {
             write.run(GuestPtr::null(), ov)?;
         } else {
-            let event = nt::event().map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+            let event = nt::event(nt::EventType::Notification).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
             // The low bit: no completion-port packet for this private write.
             let mut own = Overlapped { event: narrow(event.handle().wide() | 1), ..Default::default() };
             let own = GuestPtr::of(&mut own);

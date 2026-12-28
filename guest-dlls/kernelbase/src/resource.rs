@@ -10,7 +10,7 @@ use nt_types::{Ptr, SPtr};
 use pe_core::image::ImageResourceDirStringU;
 
 fn module(h: u64) -> u64 {
-    if h == 0 { crate::module::GetModuleHandleW(0) } else { h }
+    if h == 0 { crate::module::exe().wide() } else { h }
 }
 fn id(p: u64) -> Option<u64> {
     if p >> 16 == 0 || read_u16(p) != b'#' as u16 {

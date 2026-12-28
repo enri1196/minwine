@@ -34,6 +34,7 @@ use crate::answer::*;
 use crate::fileops::GetFileAttributesW;
 use crate::handle::{HModule, Handle};
 use crate::imports::ProcessHeap;
+use crate::module::referenced_by_name;
 use crate::nt::{self, CURRENT_PROCESS, Create, NtPath, OBJ_CASE_INSENSITIVE, imports as ntdll};
 use crate::owned::{File, Owned};
 use crate::ptr::{self, GuestPtr};
@@ -99,18 +100,15 @@ const EXE_MACHINE_TYPE_MISMATCH: Win32 = Win32(216);
 /// Load `name` as `kind` says, looking for a name without a full path as
 /// `search` (`LOAD_LIBRARY_SEARCH_*`, 0: the standard order) says: the
 /// tagged handle.
-pub(crate) fn load(name: GuestPtr<u16>, kind: Kind, search: u32) -> R<HModule> {
-    let name = Text::new(name)?;
-    if name.units().is_empty() {
-        return Err(Win32::INVALID_PARAMETER);
-    }
-    if let Some(module) = loaded(&name) {
+pub(crate) fn load(name: &Text, kind: Kind, search: u32) -> R<HModule> {
+    // An executable module that is loaded gains a reference.
+    if let Ok(module) = referenced_by_name(name) {
         return Ok(module);
     }
     let dll = nt::units::<4>(".dll");
     let what = Search::new(name.units(), &dll);
-    let found = if is_relative(&name) {
-        what.in_list(&directories(&name, search).map_err(|_| Win32::FILE_NOT_FOUND)?)
+    let found = if is_relative(name) {
+        what.in_list(&directories(name, search).map_err(|_| Win32::FILE_NOT_FOUND)?)
     } else {
         what.in_directory(&[])
     };
@@ -124,16 +122,6 @@ pub(crate) fn load(name: GuestPtr<u16>, kind: Kind, search: u32) -> R<HModule> {
         keep(Exclusive { base: view.base, file })?;
     }
     Ok(HModule::from_wide(view.into_base().addr() | tag))
-}
-
-/// The executable module `name`, with one reference more, if it is loaded.
-fn loaded(name: &Text) -> Option<HModule> {
-    let mut name = nt::string(name.units()).ok()?;
-    let mut module = HModule::NULL;
-    let (name, at) = (GuestPtr::of(&mut name), GuestPtr::of(&mut module));
-    let there = ntdll::LdrGetDllHandle(GuestPtr::null(), GuestPtr::null(), name, at) == NtStatus::SUCCESS
-        && ntdll::LdrAddRefDll(0, module) == NtStatus::SUCCESS;
-    there.then_some(module)
 }
 
 /// Is `name` looked up in the search directories? A bare name or a relative

@@ -78,6 +78,9 @@ pub trait Char: Pod + Default + PartialEq {
     fn read(from: GuestSlice<Self>) -> R<Units>;
     /// How many characters `text` has in this form.
     fn count(text: &[u16]) -> usize;
+    /// The start of `text` that has at most `most` characters in this form, none of them
+    /// cut in two.
+    fn start_of(text: &[u16], most: usize) -> &[u16];
     /// `text` in this form to `to`, which has room for it.
     fn put(text: &[u16], to: GuestPtr<Self>) -> R<()>;
     /// The NT path of the DOS path at `at`.
@@ -95,6 +98,19 @@ impl Char for u8 {
 
     fn count(text: &[u16]) -> usize {
         ansi::encode_len(text.iter().copied())
+    }
+
+    fn start_of(text: &[u16], most: usize) -> &[u16] {
+        let (mut taken, mut bytes) = (0, 0);
+        for c in char::decode_utf16(text.iter().copied()) {
+            let next = taken + c.map_or(1, char::len_utf16);
+            bytes += Self::count(&text[taken..next]);
+            if bytes > most {
+                break;
+            }
+            taken = next;
+        }
+        &text[..taken]
     }
 
     fn put(text: &[u16], to: GuestPtr<u8>) -> R<()> {
@@ -118,6 +134,10 @@ impl Char for u16 {
 
     fn count(text: &[u16]) -> usize {
         text.len()
+    }
+
+    fn start_of(text: &[u16], most: usize) -> &[u16] {
+        &text[..text.len().min(most)]
     }
 
     fn put(text: &[u16], to: GuestPtr<u16>) -> R<()> {

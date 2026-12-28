@@ -20,17 +20,18 @@
 //   check T-name      the name of a thread that changes while it is asked for
 //   check T-tid       a thread whose number cannot be stored
 //   check T-answers   what the functions of threads and processors say of odd arguments (run B27)
+//   check T-fiber     threads that become fibers and end leave nothing
 //   check P-start     two threads that ask GetStartupInfoA for the first time
 //   check P-restart   a bad place for the restart settings does not stop the next call
-//   check P-module    the name of a module that another thread frees
 //   check P-list      a bad place for the list of modules does not stop LoadLibrary
 //   check P-answers   what the functions of processes and modules say of odd arguments (run B27)
 //   observe W-patch   two threads that write into one page of code; Windows loses some too (run B27)
 //   check D-event     a debug event that has no place to go to
-//   check D-apc       a wait for a debug event is no longer for the APCs in it
 //   check K-answers   what the functions of the thread pool, the timer queues and the
 //                     completion ports say of odd arguments (run B27)
 // minwine's own:
+//   check P-module    the name of a module that another thread frees
+//   check D-apc       a wait for a debug event is no longer for the APCs in it
 //   check L-threads   what stays open or allocated when a pointer is bad
 //   check P-lost      a process that nobody would have a handle of is not started
 //   check N-lost      a process snapshot that has no place to go to is not kept
@@ -379,6 +380,21 @@ static void t_tid(void) {
     check(run(counts, NULL) != NULL, "T-tid the next thread starts");
 }
 
+// Threads that become fibers and end as they are.
+static DWORD WINAPI converts(void *p) { return ConvertThreadToFiber(p) != NULL; }
+static void t_fiber(void) {
+    SIZE_T before = 0;
+    for (int i = 0; i < 110; i++) {
+        if (i == 10)
+            before = heap_blocks();
+        join(run(converts, NULL));
+    }
+    int stay = (int)(heap_blocks() - before);
+    if (stay > 20)
+        printf("  100 threads leave %d blocks\n", stay);
+    check(stay <= 20, "T-fiber a thread that ends frees its fiber");
+}
+
 // Run B27.
 static void t_answers(void) {
     HMODULE k = GetModuleHandleW(L"kernelbase.dll");
@@ -632,6 +648,7 @@ static void p_answers(void) {
     FAILS(87, child_of(NULL, blank, NULL, 0, NULL) != MAXDWORD);
     FAILS(3, child_of(L"", none, NULL, 0, NULL) != MAXDWORD);
     FAILS(123, child_of(self, line, NULL, 0, L"") != MAXDWORD);
+    FAILS(87, child_of(self, line, NULL, 0x1800, NULL) != MAXDWORD);
     FAILS(87, child_of(self, line, L"NOTHING\0", CREATE_UNICODE_ENVIRONMENT, NULL) != MAXDWORD);
     for (int i = 0; i < 40000; i++)
         long_line[i] = L'c';
@@ -651,8 +668,9 @@ static void p_answers(void) {
     void *list = malloc(size), *old;
     HANDLE one = me;
     check(InitializeProcThreadAttributeList(list, 2, 0, &size), "P-answers a list for two");
-    FAILS(31, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, &old, NULL));
-    FAILS(31, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, NULL, &used));
+    // With room in the list; a full one is asked for its room first, with 31 (runs B27, B28).
+    FAILS(87, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, &old, NULL));
+    FAILS(87, UpdateProcThreadAttribute(list, 0, 0x20002, &one, sizeof one, NULL, &used));
     // Modules: a name that is cut returns the room, with no error.
     SetLastError(777);
     check(GetModuleBaseNameW(me, k, text, 5) == 5 && !_wcsicmp(text, L"KERN") && GetLastError() == 777, "P-answers a name in 5 characters");
@@ -951,13 +969,13 @@ static const struct part parts[] = {
     {"S-names", s_names, ASKED},     {"S-space", s_space, ASKED},
     {"S-hold", s_hold, ASKED},
     {"T-name", t_name, ASKED},       {"T-tid", t_tid, ASKED},
-    {"T-answers", t_answers, ASKED},
+    {"T-answers", t_answers, ASKED}, {"T-fiber", t_fiber, ASKED},
     {"P-start", p_start, ASKED},     {"P-start-child", p_start_child, INNER},
-    {"P-restart", p_restart, ASKED}, {"P-module", p_module, ASKED},
+    {"P-restart", p_restart, ASKED}, {"P-module", p_module, OWN},
     {"P-list", p_list, ASKED},       {"W-patch", w_patch, ASKED},
     {"P-answers", p_answers, ASKED}, {"P-child", p_child, INNER},
     {"P-lost", p_lost, OWN},         {"P-mark", p_mark, INNER},
-    {"D-apc", d_apc, ASKED},         {"D-long", d_long, INNER},
+    {"D-apc", d_apc, OWN},         {"D-long", d_long, INNER},
     {"D-event", d_event, ASKED},     {"D-child", d_child, INNER},
     {"K-answers", k_answers, ASKED},
     {"N-lost", n_lost, OWN},         {"N-free", n_free, OWN},

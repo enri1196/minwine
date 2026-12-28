@@ -335,7 +335,10 @@ fn set_timer(
     argument: Param,
     resume: bool,
 ) -> R<()> {
-    let s = ntdll::NtSetTimer(timer, given(due)?, routine, argument, u8::from(resume), period, GuestPtr::null());
+    // Read here: a bad place faults, as on Windows (run B28).
+    let mut due = given(due)?.read();
+    let s =
+        ntdll::NtSetTimer(timer, GuestPtr::of(&mut due), routine, argument, u8::from(resume), period, GuestPtr::null());
     if s == NtStatus::TIMER_RESUME_IGNORED {
         answer::set_last(Win32::NOT_SUPPORTED);
         return Ok(());

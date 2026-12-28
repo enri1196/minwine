@@ -317,7 +317,7 @@ fn of_file(path: GuestPtr<u16>, header: Header) -> R<u32> {
 
 /// The `header` of this process's exe, as it is loaded.
 fn of_exe(Header(offset): Header) -> u32 {
-    let exe = GuestPtr::<u8>::new(crate::module::GetModuleHandleW(0));
+    let exe = GuestPtr::<u8>::new(crate::module::exe().wide());
     let nt = exe.add(E_LFANEW).cast::<u32>().read();
     exe.add((nt + offset) as usize).cast::<u32>().read()
 }

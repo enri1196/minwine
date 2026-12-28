@@ -20,7 +20,7 @@ unsafe impl Pod for nt::Key {}
 // SAFETY: as above; its members are as wide as a pointer, all four.
 unsafe impl Pod for nt::OverlappedEntry {}
 // SAFETY: as above.
-unsafe impl Pod for nt::OnePrivilege {}
+unsafe impl Pod for nt::TokenPrivileges {}
 // SAFETY: as above; its layout is checked where it is.
 unsafe impl Pod for file2::FileIdDescriptor {}
 // SAFETY: as above.
@@ -64,6 +64,8 @@ unsafe impl Pod for pool::HWork {}
 // SAFETY: a number.
 unsafe impl Pod for pool::HPoolTimer {}
 // SAFETY: a number.
+unsafe impl Pod for crate::module::DllDirectory {}
+// SAFETY: a number.
 unsafe impl Pod for pool::HPoolWait {}
 // SAFETY: a number.
 unsafe impl Pod for pool::HPoolIo {}
@@ -80,3 +82,13 @@ unsafe impl Pod for fiber::FiberContext {}
 // SAFETY: as above; its members before the context are as wide as a pointer, all six,
 // and four of 4 bytes.
 unsafe impl Pod for fiber::Fiber {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
+unsafe impl Pod for crate::security::GenericMapping {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
+unsafe impl Pod for crate::security::LuidAndAttributes {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
+unsafe impl Pod for crate::security::PrivilegeSet {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
+unsafe impl Pod for crate::tokens::QualityOfService {}
+// SAFETY: `#[repr(C)]`: numbers, and no padding between or behind them.
+unsafe impl Pod for crate::tokens::SidAndAttributes {}

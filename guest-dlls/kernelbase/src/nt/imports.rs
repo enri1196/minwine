@@ -145,8 +145,8 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
         process: (crate::handle::Handle), access: u32, token: (crate::ptr::GuestPtr<crate::handle::Handle>),
     ) -> (nt_types::NtStatus);
     fn NtAdjustPrivilegesToken(
-        token: (crate::handle::Handle), disable_all: u8, new: (crate::ptr::GuestPtr<crate::nt::OnePrivilege>),
-        length: u32, previous: (crate::ptr::GuestPtr<crate::nt::OnePrivilege>), needed: (crate::ptr::GuestPtr<u32>),
+        token: (crate::handle::Handle), disable_all: u8, new: (crate::ptr::GuestPtr<crate::nt::TokenPrivileges>),
+        length: u32, previous: (crate::ptr::GuestPtr<crate::nt::TokenPrivileges>), needed: (crate::ptr::GuestPtr<u32>),
     ) -> (nt_types::NtStatus);
     fn NtQueryInformationToken(
         token: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: u32,
@@ -339,8 +339,6 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
     fn minwine_debug_string(code: u32, parameters: (crate::ptr::GuestPtr<nt_types::Ptr>), count: u32) -> u32;
     fn vDbgPrintExWithPrefix(prefix: (crate::ptr::GuestPtr<u8>), component: u32, level: u32, format: (crate::ptr::GuestPtr<u8>), arguments: (crate::ptr::GuestPtr<u8>)) -> u32;
     fn NtOpenProcess(process: (crate::ptr::GuestPtr<crate::handle::Handle>), access: u32, attributes: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), id: (crate::ptr::GuestPtr<nt_types::abi::ClientId>)) -> (nt_types::NtStatus);
-    fn LdrLockLoaderLock(flags: u32, state: (crate::ptr::GuestPtr<u32>), cookie: (crate::ptr::GuestPtr<usize>)) -> (nt_types::NtStatus);
-    fn LdrUnlockLoaderLock(flags: u32, cookie: usize) -> (nt_types::NtStatus);
     fn NtWriteVirtualMemory(process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>), size: usize, written: (crate::ptr::GuestPtr<usize>)) -> (nt_types::NtStatus);
     fn NtLockVirtualMemory(process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>), size: (crate::ptr::GuestPtr<usize>), map: u32) -> (nt_types::NtStatus);
     fn NtUnlockVirtualMemory(process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>), size: (crate::ptr::GuestPtr<usize>), map: u32) -> (nt_types::NtStatus);
@@ -376,4 +374,76 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
     fn RtlQueryDynamicTimeZoneInformation(zone: (crate::ptr::GuestPtr<nt_types::abi::DynamicTimeZoneInformation>)) -> (nt_types::NtStatus);
     fn RtlSetTimeZoneInformation(zone: (crate::ptr::GuestPtr<nt_types::abi::TimeZoneInformation>)) -> (nt_types::NtStatus);
     fn RtlSetDynamicTimeZoneInformation(zone: (crate::ptr::GuestPtr<nt_types::abi::DynamicTimeZoneInformation>)) -> (nt_types::NtStatus);
+    fn LdrLoadDll(path: (crate::module::DllPath), characteristics: (crate::ptr::GuestPtr<u32>), name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), module: (crate::ptr::GuestPtr<crate::handle::HModule>)) -> (nt_types::NtStatus);
+    fn LdrUnloadDll(module: (crate::handle::HModule)) -> (nt_types::NtStatus);
+    fn RtlPcToFileHeader(address: (crate::ptr::GuestPtr<u8>), module: (crate::ptr::GuestPtr<crate::handle::HModule>)) -> (crate::handle::HModule);
+    fn LdrGetProcedureAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<nt_types::abi::AnsiString>), ordinal: u32, address: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>)) -> (nt_types::NtStatus);
+    fn LdrDisableThreadCalloutsForDll(module: (crate::handle::HModule)) -> (nt_types::NtStatus);
+    fn LdrSetDefaultDllDirectories(flags: u32) -> (nt_types::NtStatus);
+    fn LdrAddDllDirectory(name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), cookie: (crate::ptr::GuestPtr<crate::module::DllDirectory>)) -> (nt_types::NtStatus);
+    fn LdrRemoveDllDirectory(cookie: (crate::module::DllDirectory)) -> (nt_types::NtStatus);
+    fn LdrSetDllDirectory(name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>)) -> (nt_types::NtStatus);
+    fn LdrGetDllDirectory(name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>)) -> (nt_types::NtStatus);
+    fn LdrResolveDelayLoadedAPI(parent: (crate::handle::HModule), descriptor: (crate::ptr::GuestPtr<crate::module::DelayLoad>), dll_hook: (crate::ptr::FnPtr<crate::module::FailureDll>), system_hook: (crate::ptr::FnPtr<crate::module::FailureSystem>), thunk: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>), flags: u32) -> (crate::ptr::GuestPtr<u8>);
+    fn LdrResolveDelayLoadsFromDll(parent: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>), flags: u32) -> (nt_types::NtStatus);
+    fn NtAllocateLocallyUniqueId(luid: (crate::ptr::GuestPtr<nt_types::abi::Luid>)) -> (nt_types::NtStatus);
+    fn NtPrivilegeCheck(token: (crate::handle::Handle), set: (crate::ptr::GuestPtr<crate::security::PrivilegeSet>), held: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn NtDuplicateToken(token: (crate::handle::Handle), access: u32, attributes: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), effective_only: u8, kind: u32, new: (crate::ptr::GuestPtr<crate::handle::Handle>)) -> (nt_types::NtStatus);
+    fn NtSetInformationToken(token: (crate::handle::Handle), class: u32, info: (crate::ptr::GuestPtr<u8>), length: u32) -> (nt_types::NtStatus);
+    fn NtAdjustGroupsToken(token: (crate::handle::Handle), reset: u8, new: (crate::ptr::GuestPtr<crate::tokens::TokenGroups>), length: u32, previous: (crate::ptr::GuestPtr<crate::tokens::TokenGroups>), needed: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn NtFilterToken(token: (crate::handle::Handle), flags: u32, disable: (crate::ptr::GuestPtr<crate::tokens::TokenGroups>), delete: (crate::ptr::GuestPtr<crate::nt::TokenPrivileges>), restrict: (crate::ptr::GuestPtr<crate::tokens::TokenGroups>), new: (crate::ptr::GuestPtr<crate::handle::Handle>)) -> (nt_types::NtStatus);
+    fn NtImpersonateAnonymousToken(thread: (crate::handle::Handle)) -> (nt_types::NtStatus);
+    fn NtAccessCheck(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), token: (crate::handle::Handle), desired: u32, mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>), privileges: (crate::ptr::GuestPtr<crate::security::PrivilegeSet>), length: (crate::ptr::GuestPtr<u32>), granted: (crate::ptr::GuestPtr<u32>), verdict: (crate::ptr::GuestPtr<nt_types::NtStatus>)) -> (nt_types::NtStatus);
+    fn NtAccessCheckByType(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), principal: (crate::ptr::GuestPtr<crate::nt::Sid>), token: (crate::handle::Handle), desired: u32, types: (crate::ptr::GuestPtr<nt_types::token::ObjectTypeList>), count: u32, mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>), privileges: (crate::ptr::GuestPtr<crate::security::PrivilegeSet>), length: (crate::ptr::GuestPtr<u32>), granted: (crate::ptr::GuestPtr<u32>), verdict: (crate::ptr::GuestPtr<nt_types::NtStatus>)) -> (nt_types::NtStatus);
+    fn NtAccessCheckByTypeResultList(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), principal: (crate::ptr::GuestPtr<crate::nt::Sid>), token: (crate::handle::Handle), desired: u32, types: (crate::ptr::GuestPtr<nt_types::token::ObjectTypeList>), count: u32, mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>), privileges: (crate::ptr::GuestPtr<crate::security::PrivilegeSet>), length: (crate::ptr::GuestPtr<u32>), granted: (crate::ptr::GuestPtr<u32>), verdicts: (crate::ptr::GuestPtr<nt_types::NtStatus>)) -> (nt_types::NtStatus);
+    fn NtOpenThreadToken(thread: (crate::handle::Handle), access: u32, as_self: u8, token: (crate::ptr::GuestPtr<crate::handle::Handle>)) -> (nt_types::NtStatus);
+    fn NtImpersonateThread(server: (crate::handle::Handle), client: (crate::handle::Handle), qos: (crate::ptr::GuestPtr<crate::tokens::QualityOfService>)) -> (nt_types::NtStatus);
+    fn NtQuerySecurityObject(handle: (crate::handle::Handle), info: u32, sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), length: u32, needed: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn NtSetSecurityObject(handle: (crate::handle::Handle), info: u32, sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>)) -> (nt_types::NtStatus);
+    fn RtlCheckTokenMembershipEx(token: (crate::handle::Handle), sid: (crate::ptr::GuestPtr<crate::nt::Sid>), flags: u32, member: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlCheckSandboxedToken(token: (crate::handle::Handle), sandboxed: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlAddResourceAttributeAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>), info: (crate::ptr::GuestPtr<crate::security::ClaimAttributes>), length: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlAddAccessAllowedAceEx(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> (nt_types::NtStatus);
+    fn RtlAddAccessDeniedAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> (nt_types::NtStatus);
+    fn RtlAddAccessDeniedAceEx(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> (nt_types::NtStatus);
+    fn RtlAddAuditAccessAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>), success: u8, failure: u8) -> (nt_types::NtStatus);
+    fn RtlAddAuditAccessAceEx(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, sid: (crate::ptr::GuestPtr<crate::nt::Sid>), success: u8, failure: u8) -> (nt_types::NtStatus);
+    fn RtlAddAccessAllowedObjectAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, ty: (crate::ptr::GuestPtr<nt_types::abi::Guid>), inherited: (crate::ptr::GuestPtr<nt_types::abi::Guid>), sid: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> (nt_types::NtStatus);
+    fn RtlAddAccessDeniedObjectAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, ty: (crate::ptr::GuestPtr<nt_types::abi::Guid>), inherited: (crate::ptr::GuestPtr<nt_types::abi::Guid>), sid: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> (nt_types::NtStatus);
+    fn RtlAddAuditAccessObjectAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, mask: u32, ty: (crate::ptr::GuestPtr<nt_types::abi::Guid>), inherited: (crate::ptr::GuestPtr<nt_types::abi::Guid>), sid: (crate::ptr::GuestPtr<crate::nt::Sid>), success: u8, failure: u8) -> (nt_types::NtStatus);
+    fn RtlAddMandatoryAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, flags: u32, label: (crate::ptr::GuestPtr<crate::nt::Sid>), ty: u8, policy: u32) -> (nt_types::NtStatus);
+    fn RtlAddAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), revision: u32, index: u32, list: (crate::ptr::GuestPtr<nt_types::abi::AceHeader>), length: u32) -> (nt_types::NtStatus);
+    fn RtlDeleteAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), index: u32) -> (nt_types::NtStatus);
+    fn RtlGetAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), index: u32, ace: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::AceHeader>>)) -> (nt_types::NtStatus);
+    fn RtlFirstFreeAce(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), ace: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::AceHeader>>)) -> u8;
+    fn RtlQueryInformationAcl(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), info: (crate::ptr::GuestPtr<u8>), length: u32, class: u32) -> (nt_types::NtStatus);
+    fn RtlSetInformationAcl(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), info: (crate::ptr::GuestPtr<u8>), length: u32, class: u32) -> (nt_types::NtStatus);
+    fn RtlValidAcl(acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>)) -> u8;
+    fn RtlAreAllAccessesGranted(granted: u32, desired: u32) -> u8;
+    fn RtlAreAnyAccessesGranted(granted: u32, desired: u32) -> u8;
+    fn RtlEqualPrefixSid(a: (crate::ptr::GuestPtr<crate::nt::Sid>), b: (crate::ptr::GuestPtr<crate::nt::Sid>)) -> u8;
+    fn RtlInitializeSid(sid: (crate::ptr::GuestPtr<crate::nt::Sid>), authority: (crate::ptr::GuestPtr<crate::security::Authority>), count: u8) -> (nt_types::NtStatus);
+    fn RtlGetOwnerSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), owner: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<crate::nt::Sid>>), defaulted: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlGetGroupSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), group: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<crate::nt::Sid>>), defaulted: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlGetDaclSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), present: (crate::ptr::GuestPtr<u8>), acl: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::Acl>>), defaulted: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlGetSaclSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), present: (crate::ptr::GuestPtr<u8>), acl: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::Acl>>), defaulted: (crate::ptr::GuestPtr<u8>)) -> (nt_types::NtStatus);
+    fn RtlSetSaclSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), present: u8, acl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), defaulted: u8) -> (nt_types::NtStatus);
+    fn RtlGetControlSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), control: (crate::ptr::GuestPtr<u16>), revision: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlSetControlSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), of_interest: u16, bits: u16) -> (nt_types::NtStatus);
+    fn RtlGetSecurityDescriptorRMControl(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), byte: (crate::ptr::GuestPtr<u8>)) -> u8;
+    fn RtlSetSecurityDescriptorRMControl(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), byte: (crate::ptr::GuestPtr<u8>)) -> ();
+    fn RtlValidSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>)) -> u8;
+    fn RtlLengthSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>)) -> u32;
+    fn RtlAbsoluteToSelfRelativeSD(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), relative: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), length: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlSelfRelativeToAbsoluteSD(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), absolute: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), size: (crate::ptr::GuestPtr<u32>), dacl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), dacl_size: (crate::ptr::GuestPtr<u32>), sacl: (crate::ptr::GuestPtr<nt_types::abi::Acl>), sacl_size: (crate::ptr::GuestPtr<u32>), owner: (crate::ptr::GuestPtr<crate::nt::Sid>), owner_size: (crate::ptr::GuestPtr<u32>), group: (crate::ptr::GuestPtr<crate::nt::Sid>), group_size: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlSelfRelativeToAbsoluteSD2(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), size: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlValidRelativeSecurityDescriptor(sd: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), length: u32, required: u32) -> u8;
+    fn RtlNewSecurityObject(parent: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), creator: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), new: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), container: u8, token: (crate::handle::Handle), mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>)) -> (nt_types::NtStatus);
+    fn RtlNewSecurityObjectEx(parent: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), creator: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), new: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), ty: (crate::ptr::GuestPtr<nt_types::abi::Guid>), container: u8, flags: u32, token: (crate::handle::Handle), mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>)) -> (nt_types::NtStatus);
+    fn RtlNewSecurityObjectWithMultipleInheritance(parent: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), creator: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), new: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), types: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::Guid>>), count: u32, container: u8, flags: u32, token: (crate::handle::Handle), mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>)) -> (nt_types::NtStatus);
+    fn RtlConvertToAutoInheritSecurityObject(parent: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), current: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), new: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), ty: (crate::ptr::GuestPtr<nt_types::abi::Guid>), container: u8, mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>)) -> (nt_types::NtStatus);
+    fn RtlDeleteSecurityObject(object: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>)) -> (nt_types::NtStatus);
+    fn RtlQuerySecurityObject(object: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), info: u32, out: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), length: u32, needed: (crate::ptr::GuestPtr<u32>)) -> (nt_types::NtStatus);
+    fn RtlSetSecurityObject(info: u32, change: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), object: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>), token: (crate::handle::Handle)) -> (nt_types::NtStatus);
+    fn RtlSetSecurityObjectEx(info: u32, change: (crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>), object: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<nt_types::abi::SecurityDescriptor>>), flags: u32, mapping: (crate::ptr::GuestPtr<crate::security::GenericMapping>), token: (crate::handle::Handle)) -> (nt_types::NtStatus);
 }

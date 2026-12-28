@@ -355,6 +355,8 @@ struct Asked<T> {
 /// that nobody has a handle of.
 fn create<T: Char>(asked: &Asked<T>) -> R<()> {
     const EXE_MACHINE_TYPE_MISMATCH: Win32 = Win32(216);
+    /// `CREATE_SEPARATE_WOW_VDM` and `CREATE_SHARED_WOW_VDM`, which exclude each other (run B28).
+    const WOW_VDM: u32 = 0x1800;
     let startup = given(asked.startup)?;
     let to = given(asked.to)?;
     if asked.application.is_null() && asked.line.is_null() {
@@ -362,6 +364,9 @@ fn create<T: Char>(asked: &Asked<T>) -> R<()> {
     }
     // A flag that is none is let go (0x2000 in native run 52289337856).
     let flags = asked.flags & (cp::ACCEPTED | cp::UNSUPPORTED);
+    if flags & WOW_VDM == WOW_VDM {
+        return Err(Win32::INVALID_PARAMETER);
+    }
     let unicode = flags & cp::CREATE_UNICODE_ENVIRONMENT != 0;
     touch!(asked.application, asked.line, asked.directory);
     if !asked.environment.is_null() {
@@ -537,7 +542,7 @@ pub extern "system" fn CreateProcessInternalW(
 // ------------------------------------------------------------ what a process is
 
 /// `PROCESS_BASIC_INFORMATION` of `process`.
-fn basic(process: Handle) -> R<ProcessBasicInformation> {
+pub(crate) fn basic(process: Handle) -> R<ProcessBasicInformation> {
     nt::process_information(process, 0).map_err(of_status)
 }
 
@@ -760,8 +765,8 @@ const OBJECT_NAME_EXISTS: Win32 = Win32(698);
 /// it. A full list is `ERROR_GEN_FAILURE`, also for an attribute it holds
 /// (observed, D1157) or of a wrong size (observed, D1260; that an unknown
 /// attribute is still refused as unknown is inferred); one it holds with room for more is
-/// `ERROR_OBJECT_NAME_EXISTS` (inferred). A place for the old value or for the size is
-/// `ERROR_GEN_FAILURE` (native run 52289337856).
+/// `ERROR_OBJECT_NAME_EXISTS` (run B27). A place for the old value or for the size is
+/// `ERROR_INVALID_PARAMETER`, when the list is not full (runs B27, B28).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
     list: GuestPtr<AttributeList>,
@@ -774,18 +779,21 @@ pub extern "system" fn UpdateProcThreadAttribute(
 ) -> u32 {
     boolean(if flags != 0 {
         Err(Win32::INVALID_PARAMETER)
-    } else if !previous.is_null() || !return_size.is_null() {
-        Err(GEN_FAILURE)
     } else {
-        update(list, AttributeEntry { attribute, size, value })
+        let places = !previous.is_null() || !return_size.is_null();
+        update(list, AttributeEntry { attribute, size, value }, places)
     })
 }
 
-fn update(list: GuestPtr<AttributeList>, new: AttributeEntry) -> R<()> {
+/// `places`: the caller wants the old value or the size.
+fn update(list: GuestPtr<AttributeList>, new: AttributeEntry, places: bool) -> R<()> {
     let head = list.read();
     let fits = attribute_fits(new.attribute, new.size).ok_or(Win32::NOT_SUPPORTED)?;
     if head.count >= head.capacity {
         return Err(GEN_FAILURE);
+    }
+    if places {
+        return Err(Win32::INVALID_PARAMETER);
     }
     if !fits {
         let capabilities = new.attribute as u64 == cp::ATTRIBUTE_SECURITY_CAPABILITIES;

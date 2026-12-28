@@ -21,14 +21,12 @@ pub mod err {
     pub const CALL_NOT_IMPLEMENTED: u32 = 120;
     pub const BUFFER_OVERFLOW: u32 = 111;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
-    pub const MOD_NOT_FOUND: u32 = 126;
     pub const MORE_DATA: u32 = 234;
     pub const FILENAME_EXCED_RANGE: u32 = 206;
     pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
     pub const INVALID_FLAGS: u32 = 1004;
     pub const NO_UNICODE_TRANSLATION: u32 = 1113;
-    pub const APPMODEL_NO_PACKAGE: u32 = 15700;
 }
 
 pub const TRUE: u32 = 1;

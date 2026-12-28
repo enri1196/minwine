@@ -468,11 +468,29 @@ pub extern "system" fn ConvertFiberToThread() -> u32 {
         return boolean(Err(ALREADY_THREAD));
     }
     let fiber = running(t).read();
+    leave(t);
+    drop(HeapBlock::from_raw(fiber.addr()));
+    1
+}
+
+/// The thread of `t` is no fiber any more.
+fn leave(t: GuestPtr<Teb>) {
     let flags = field!(t, Teb.same_teb_flags);
     flags.write(flags.read() & !Teb::HAS_FIBER_DATA);
     running(t).write(GuestPtr::null());
-    drop(HeapBlock::from_raw(fiber.addr()));
-    1
+}
+
+/// A thread that ends as the fiber it was made into frees that fiber (run B28: none stays).
+/// One that ends in a fiber of `CreateFiber` leaves it, whose stack it is still on.
+pub(crate) fn free_converted() {
+    let t = ptr::this_teb();
+    if is_fiber(t) {
+        let fiber = running(t).read();
+        if !fiber.is_null() && field!(fiber, Fiber.has_stack).read() == 0 {
+            leave(t);
+            drop(HeapBlock::from_raw(fiber.addr()));
+        }
+    }
 }
 
 /// `BOOL IsThreadAFiber(void)`: `SameTebFlags.HasFiberData` (inferred).

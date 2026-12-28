@@ -53,7 +53,7 @@ enum Answer {
 
 /// The exe's `DllCharacteristics`.
 fn characteristics() -> u16 {
-    let exe = GuestPtr::<u8>::new(crate::module::GetModuleHandleW(0));
+    let exe = GuestPtr::<u8>::new(crate::module::exe().wide());
     let headers = exe.add(0x3C).cast::<u32>().read() as usize;
     exe.add(headers + DLL_CHARACTERISTICS).cast::<u16>().read()
 }

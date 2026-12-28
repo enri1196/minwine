@@ -20,6 +20,7 @@ pub const HANDLE_EOF: Win32 = Win32(38);
 pub const BAD_NETPATH: Win32 = Win32(53);
 pub const FILE_EXISTS: Win32 = Win32(80);
 pub const BUFFER_OVERFLOW: Win32 = Win32(111);
+pub const MOD_NOT_FOUND: Win32 = Win32(126);
 pub const NEGATIVE_SEEK: Win32 = Win32(131);
 pub const DIR_NOT_ROOT: Win32 = Win32(144);
 pub const DISCARDED: Win32 = Win32(157);

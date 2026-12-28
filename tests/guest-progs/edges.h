@@ -183,7 +183,8 @@ static inline void said(const char *what, DWORD code, int well, DWORD e) {
 struct part {
     const char *name;
     void (*run)(void);
-    enum { ASKED, OWN, INNER } kind;
+    // OPEN: it fails until something outside the DLL is repaired, and is a case of its own.
+    enum { ASKED, OWN, INNER, OPEN } kind;
 };
 
 // The part `name` in a process of its own: whether it fails.
@@ -226,7 +227,7 @@ static int edges(const char *program, const struct part *parts, int all, int arg
                 bad += alone(parts[i].name), n++;
         printf("%s %s %s, %d of %d parts\n", program, group == OWN ? "own" : "asked", bad ? "failed" : "ok", n - bad, n);
         for (int i = 0; argc < 2 && i < all; i++)
-            if (parts[i].kind == OWN)
+            if (parts[i].kind == OWN || parts[i].kind == OPEN)
                 printf("told: %s %s\n", parts[i].name, alone(parts[i].name) ? "differs" : "holds");
         return bad;
     }

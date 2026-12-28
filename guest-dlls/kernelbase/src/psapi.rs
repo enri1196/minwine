@@ -1,6 +1,6 @@
 //! The process status functions (`psapi.h`, D771), kernelbase's as
 //! `api-ms-win-core-psapi` hosts them, kernel32 forwarding: the modules of
-//! the calling process from its loader list, read under the loader lock.
+//! the calling process from its loader list.
 //!
 //! minwine does not read another process's loader list: the module
 //! functions given another process's handle fail with
@@ -20,7 +20,8 @@ use nt_types::{NtStatus, narrow, wide, wide_s};
 use crate::answer::{BAD_LENGTH, NOACCESS, R, Win32, boolean, check, of_status, or_zero, set_last};
 use crate::handle::{HModule, Handle};
 use crate::imports::ProcessHeap;
-use crate::nt::{self, CURRENT_PROCESS, LoaderLock, imports as ntdll};
+use crate::module;
+use crate::nt::{self, CURRENT_PROCESS, imports as ntdll};
 use crate::process::of_this_process;
 use crate::ptr::{self, GuestPtr, GuestSlice, Pod};
 use crate::text::{Text, narrowed, with_room, zeroed};
@@ -43,20 +44,26 @@ fn hand<T: Pod>(to: GuestPtr<T>, values: &[T], otherwise: Win32) -> R<()> {
 
 /// What the loader has of a module, copied: the entry itself goes with the
 /// module, which another thread may unload.
-struct Module {
+pub(crate) struct Module {
     info: ModuleInfo,
-    name: Text,
+    pub name: Text,
 }
 
 /// Which of a module's names.
 #[derive(Clone, Copy)]
-enum Name {
+pub(crate) enum Name {
     Base,
     Full,
 }
 
-/// The loader's entries in load order; they stay while the lock is held.
-fn entries(_: &LoaderLock) -> impl Iterator<Item = GuestPtr<LdrDataTableEntry>> {
+/// More than the loader ever has.
+const MAX_MODULES: usize = 1 << 14;
+
+/// The loader's entries in load order. This does not take the loader's lock, which a
+/// `DllMain` that waits for the calling thread has. An entry's memory stays when its
+/// module goes, but it is then another module's: so what is read here is read until it
+/// is the same twice.
+fn entries() -> impl Iterator<Item = GuestPtr<LdrDataTableEntry>> {
     let ldr = GuestPtr::<PebLdrData>::new(wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).cast::<GuestPtr<LdrDataTableEntry>>();
     // An entry begins with its link, so the link's address is the entry's.
@@ -64,20 +71,30 @@ fn entries(_: &LoaderLock) -> impl Iterator<Item = GuestPtr<LdrDataTableEntry>> 
         let entry = link.read();
         (!entry.is_null() && entry.addr() != head.addr()).then_some(entry)
     };
-    core::iter::successors(next(head), move |entry| next(entry.cast()))
+    core::iter::successors(next(head), move |entry| next(entry.cast())).take(MAX_MODULES)
 }
 
 impl Module {
-    /// The module at `module` (NULL: the exe) of this process, with its name.
-    fn find(module: HModule, name: Name) -> R<Module> {
-        let base =
-            if module.is_null() { field!(ptr::peb(), Peb.image_base_address).read() } else { narrow(module.wide()) };
-        let lock = LoaderLock::take();
-        let entry = entries(&lock)
-            .find(|&entry| field!(entry, LdrDataTableEntry.dll_base).read() == base)
-            .ok_or(Win32::INVALID_HANDLE)?;
+    /// The loader's entry of `module` (NULL: the exe).
+    fn entry(module: HModule) -> R<GuestPtr<LdrDataTableEntry>> {
+        let base = if module.is_null() { module::exe() } else { module };
+        let find = || {
+            entries().find(|&entry| HModule::from_wide(wide(field!(entry, LdrDataTableEntry.dll_base).read())) == base)
+        };
+        // A list that changes may end early.
+        find().or_else(find).ok_or(Win32::INVALID_HANDLE)
+    }
+
+    /// `Ok` if `module` is loaded.
+    pub fn is_there(module: HModule) -> R<()> {
+        Module::entry(module).map(|_| ())
+    }
+
+    /// What the entry of `module` has now.
+    fn look(module: HModule, name: Name) -> R<Module> {
+        let entry = Module::entry(module)?;
         let info = ModuleInfo {
-            base_of_dll: base,
+            base_of_dll: field!(entry, LdrDataTableEntry.dll_base).read(),
             size_of_image: field!(entry, LdrDataTableEntry.size_of_image).read(),
             entry_point: field!(entry, LdrDataTableEntry.entry_point).read(),
             ..Default::default()
@@ -89,17 +106,43 @@ impl Module {
         let units = GuestSlice::<u16>::new(name.buffer.into(), usize::from(name.length) / 2);
         Ok(Module { info, name: Text::counted(units)? })
     }
+
+    fn is(&self, other: &Module) -> bool {
+        let of = |module: &Module| (module.info.base_of_dll, module.info.size_of_image, module.info.entry_point);
+        of(self) == of(other) && self.name.units() == other.name.units()
+    }
+
+    /// The module at `module` (NULL: the exe) of this process, with its name.
+    pub fn find(module: HModule, name: Name) -> R<Module> {
+        let mut before = Module::look(module, name)?;
+        loop {
+            let now = Module::look(module, name)?;
+            if now.is(&before) {
+                return Ok(now);
+            }
+            before = now;
+        }
+    }
 }
 
 /// The bases of all modules, in load order.
 fn bases() -> R<Vec<HModule, ProcessHeap>> {
-    let mut bases = with_room(64)?;
-    let lock = LoaderLock::take();
-    for entry in entries(&lock) {
-        bases.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
-        bases.push(HModule::from_wide(wide(field!(entry, LdrDataTableEntry.dll_base).read())));
+    let look = || -> R<Vec<HModule, ProcessHeap>> {
+        let mut bases = with_room(64)?;
+        for entry in entries() {
+            bases.try_reserve(1).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+            bases.push(HModule::from_wide(wide(field!(entry, LdrDataTableEntry.dll_base).read())));
+        }
+        Ok(bases)
+    };
+    let mut before = look()?;
+    loop {
+        let now = look()?;
+        if now == before {
+            return Ok(now);
+        }
+        before = now;
     }
-    Ok(bases)
 }
 
 fn give_modules(process: Handle, modules: GuestPtr<HModule>, size: u32, needed: GuestPtr<u32>) -> R<()> {
