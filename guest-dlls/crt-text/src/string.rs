@@ -9,12 +9,14 @@
 //! 0x7F have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
-use crt::errtext::message;
+use core::sync::atomic::Ordering;
+
+use crt::errtext;
 use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 
 use crate::block::Block;
-use crate::errno::{self, EINVAL};
+use crate::errno::{self, EILSEQ, EINVAL, ENOMEM, ERANGE};
 use crate::locale::{LocalePtr, letter_of, wide_to_mb_at};
 use crate::ptr::{cstr, strlen};
 use crate::unit::{Unit, copy_units, length_within, put_text};
@@ -221,22 +223,30 @@ pub fn bounded<'a>(addr: GuestPtr<u8>, n: usize) -> &'a [u8] {
 /// `a` and `b` without their case, in `st`'s locale or the `_locale_t`'s: the
 /// difference of the first two bytes whose `tolower` differs. In the "C" locale
 /// the 32-bit runtimes give only its sign: msvcrt always (D1402), ucrtbase in
-/// the functions with a count, `counted` (D1418).
+/// the functions with a count, `counted` (D1418), until the program has chosen a locale or a
+/// code page, and never for a `_locale_t` (native run C27).
 pub fn fold_in<S: Crt>(st: S, a: &[u8], b: &[u8], counted: bool, locale: LocalePtr) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
     let lower = |c: u8| tolower_at(ctype, c.into());
     let i = a.iter().zip(b).position(|(&x, &y)| x != y && lower(x) != lower(y)).unwrap_or(a.len().min(b.len()));
     let at = |s: &[u8]| lower(s.get(i).copied().unwrap_or(0));
     let d = at(a) - at(b);
-    let sign_only = cfg!(target_arch = "x86") && ctype == Locale::C && (S::LEGACY_TEXT || counted);
+    let sign_only = cfg!(target_arch = "x86")
+        && ctype == Locale::C
+        && (S::LEGACY_TEXT || counted && locale.is_null() && !crate::locale::CHANGED.load(Ordering::Relaxed));
     if sign_only { d.signum() } else { d }
 }
 
 /// [`fold_in`] of the wide strings `a` and `b`, at most `n` units: always the
-/// difference (of ucrtbase inferred from its narrow functions).
+/// difference. Of code page 65001 it knows no letters from U+0080 to U+00FF, though
+/// `towlower` does (native run C26).
 fn wide_fold_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize, locale: LocalePtr) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
-    let at = |s: GuestPtr<u16>, i: usize| i32::from(wide_case_in(ctype, s.add(i).read(), false));
+    let lower = |c| match c {
+        0x80..0x100 if ctype == Locale::Utf8 => c,
+        _ => wide_case_in(ctype, c, false),
+    };
+    let at = |s: GuestPtr<u16>, i: usize| i32::from(lower(s.add(i).read()));
     for i in 0..n {
         let (x, y) = (at(a, i), at(b, i));
         if x != y || x == 0 {
@@ -293,9 +303,11 @@ impl<S: Crt> Utf16<S> {
 /// `strcoll`'s and `_stricoll`'s order of `a` and `b`, and that of the
 /// functions with a count. In the "C" locale it is that of the functions that
 /// know no locale, and the 32-bit msvcrt's `_strncoll` gives the difference
-/// (run 52106714478).
-fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, locale: LocalePtr) -> i32 {
+/// (run 52106714478). Where one of the texts of a counted function is empty the
+/// other's bytes do not matter (native run C26).
+pub(crate) fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, locale: LocalePtr) -> i32 {
     match collates(st, locale) {
+        Some(_) if counted && (a.is_empty() || b.is_empty()) => sign(a.len().cmp(&b.len())),
         Some(page) => {
             let flags = collation_flags(ignore_case);
             if page.codepage() == 65001 {
@@ -311,13 +323,19 @@ fn collate<S: Crt>(st: S, a: &[u8], b: &[u8], ignore_case: bool, counted: bool, 
             sign(crt::collation::compare(|i| at(a, i), a.len(), |i| at(b, i), b.len(), flags))
         }
         None if ignore_case => fold_in(st, a, b, counted, locale),
-        None if cfg!(target_arch = "x86") && S::LEGACY_TEXT && counted => {
-            let i = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
-            let at = |s: &[u8]| i32::from(s.get(i).copied().unwrap_or(0));
-            at(a) - at(b)
-        }
-        None => sign(a.cmp(b)),
+        None => byte_order(st, a, b, counted),
     }
+}
+
+/// The order of the bytes of `a` and `b`: its sign, or the difference of the first two
+/// that differ in the functions of the 32-bit msvcrt with a count (native run C26).
+pub fn byte_order<S: Crt>(_st: S, a: &[u8], b: &[u8], counted: bool) -> i32 {
+    if cfg!(target_arch = "x86") && S::LEGACY_TEXT && counted {
+        let i = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        let at = |s: &[u8]| i32::from(s.get(i).copied().unwrap_or(0));
+        return at(a) - at(b);
+    }
+    sign(a.cmp(b))
 }
 
 /// [`collate`] of wide strings, at most `n` units.
@@ -335,7 +353,11 @@ fn wide_collate(
         let flags = collation_flags(ignore_case);
         return sign(crt::collation::compare(|i| at(a, i), la, |i| at(b, i), lb, flags));
     }
-    if ignore_case { wide_fold_in(st, a, b, n, locale) } else { wcmp(a, b, n) }
+    match n {
+        _ if ignore_case => wide_fold_in(st, a, b, n, locale),
+        usize::MAX => wcmp(a, b),
+        _ => wncmp(a, b, n),
+    }
 }
 
 /// `_NLSCMPERROR`.
@@ -397,24 +419,64 @@ pub fn map_case_in_place(st: impl Crt, s: GuestPtr<u8>, upper: bool, locale: Loc
     if s.is_null() {
         return invalid::fail_in(st, GuestPtr::null());
     }
-    map_case(st, s, usize::MAX, upper, locale);
+    map_case(st, s, strlen(s), usize::MAX, upper, locale);
     s
 }
 
-/// The string at `s`, at most `n` bytes of it, in the case `upper` says.
-fn map_case(st: impl Crt, s: GuestPtr<u8>, n: usize, upper: bool, locale: LocalePtr) {
+/// The string of `len` bytes at `s`, in the case `upper` says: 0, or an error, which `errno`
+/// is then too. A string of UTF-8 may take up to `size` bytes in its other case.
+fn map_case(st: impl Crt, s: GuestPtr<u8>, len: usize, size: usize, upper: bool, locale: LocalePtr) -> i32 {
     let ctype = crate::locale::ctype_of(st, locale);
-    for i in 0..n {
+    if ctype == Locale::Utf8 && !bounded(s, len).is_ascii() {
+        return utf8_case(st, s, len, size, upper);
+    }
+    for i in 0..len {
         let p = s.add(i);
-        let c = p.read();
-        if c == 0 {
-            return;
-        }
-        let m = if upper { toupper_at(ctype, i32::from(c)) } else { tolower_at(ctype, i32::from(c)) };
-        if m != i32::from(c) {
+        let c = i32::from(p.read());
+        let m = if upper { toupper_at(ctype, c) } else { tolower_at(ctype, c) };
+        if m != c {
             p.write(m as u8);
         }
     }
+    0
+}
+
+/// `c` in its other case, by Windows' table, and beyond it by Unicode (inferred but for
+/// U+10400).
+fn other_case(c: char, upper: bool) -> char {
+    if let Ok(unit) = u16::try_from(u32::from(c)) {
+        return char::from_u32(wide_case_at(Locale::Utf8, unit, upper).into()).unwrap_or(c);
+    }
+    let one = |mut cs: core::char::ToUppercase| if cs.len() == 1 { cs.next() } else { None };
+    if upper { one(c.to_uppercase()).unwrap_or(c) } else { c.to_lowercase().next().unwrap_or(c) }
+}
+
+/// [`map_case`] of UTF-8 (native runs C26 and C27): `EILSEQ` for what is none. A text that is
+/// longer in its other case is written whole, wherever it ends, but for the `_s` functions,
+/// which refuse one longer than `size`.
+fn utf8_case(st: impl Crt, s: GuestPtr<u8>, len: usize, size: usize, upper: bool) -> i32 {
+    // The program may write its string meanwhile.
+    let Some(copy) = Block::<_, u8>::new(st, len) else { return ENOMEM };
+    copy_units(copy.ptr(), s, len);
+    let Ok(text) = core::str::from_utf8(bounded(copy.ptr(), len)) else {
+        errno::set_in(st, EILSEQ);
+        return EILSEQ;
+    };
+    let mapped = || text.chars().map(|c| other_case(c, upper));
+    let long = mapped().map(char::len_utf8).sum::<usize>();
+    if long >= size {
+        s.write(0);
+        return invalid::fail_with(st, ERANGE, ERANGE);
+    }
+    let mut at = 0;
+    for c in mapped() {
+        let mut bytes = [0; 4];
+        let c = c.encode_utf8(&mut bytes).as_bytes();
+        GuestSlice::new(s.add(at), c.len()).copy_from(c);
+        at += c.len();
+    }
+    s.add(at).write(0);
+    0
 }
 
 pub fn strlwr_in(st: impl Crt, s: GuestPtr<u8>) -> GuestPtr<u8> {
@@ -440,10 +502,7 @@ pub fn strupr_l_in(st: impl Crt, s: GuestPtr<u8>, locale: LocalePtr) -> GuestPtr
 /// locale.
 pub fn narrow_case_s(st: impl Crt, s: GuestPtr<u8>, size: usize, upper: bool, locale: LocalePtr) -> i32 {
     match crate::secure::in_place(s, size) {
-        Ok(len) => {
-            map_case(st, s, len, upper, locale);
-            0
-        }
+        Ok(len) => map_case(st, s, len, size, upper, locale),
         Err(e) => invalid::fail_in(st, e),
     }
 }
@@ -517,7 +576,8 @@ fn duplicate<U: Unit>(st: impl Crt, s: GuestPtr<U>, len: usize) -> GuestPtr<U> {
     p
 }
 
-/// `strtok`'s scan from `s` (or the saved position at `ctx`).
+/// `strtok`'s scan from `s` (or the saved position at `ctx`), which goes on from where it
+/// ended, at the end of the string too (native run C25).
 pub fn tok(s: GuestPtr<u8>, delim: GuestPtr<u8>, ctx: GuestPtr<GuestPtr<u8>>) -> GuestPtr<u8> {
     let set = set_of(delim);
     let start = if s.is_null() { ctx.read() } else { s };
@@ -527,7 +587,7 @@ pub fn tok(s: GuestPtr<u8>, delim: GuestPtr<u8>, ctx: GuestPtr<GuestPtr<u8>>) ->
     // The terminator is in no set.
     let start = start.add((0..).take_while(|&i| set[usize::from(start.add(i).read())]).count());
     if start.read() == 0 {
-        ctx.write(GuestPtr::null());
+        ctx.write(start);
         return GuestPtr::null();
     }
     let mut end = start;
@@ -564,13 +624,18 @@ pub fn strtok_s_in(
     tok(s, delim, context)
 }
 
+/// The text of `errno` value `e` in `_st`'s runtime, with its NUL.
+pub fn message<S: Crt>(_st: S, e: i32) -> &'static [u8] {
+    if S::LEGACY_TEXT { errtext::message(e) } else { errtext::ucrt_message(e) }
+}
+
 /// `strerror_s`: what fits of the text, and 0 also when that is not all of it (native run
 /// C13).
 pub fn strerror_s_in(st: impl Crt, buffer: GuestPtr<u8>, size: usize, errnum: i32) -> i32 {
     if buffer.is_null() || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let m = message(errnum);
+    let m = message(st, errnum);
     let k = (m.len() - 1).min(size - 1);
     GuestSlice::new(buffer, k).copy_from(&m[..k]);
     buffer.add(k).write(0);
@@ -604,7 +669,7 @@ impl ErrorText {
 /// "prefix: message\n" (Learn "_strerror, _wcserror, ..."), or "message\n"
 /// for a NULL or an empty prefix (native run C16), or the bare message when `newline` is
 /// false (the `_wcserror` forms).
-pub fn error_text<U: Unit>(prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorText {
+pub fn error_text<U: Unit>(st: impl Crt, prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorText {
     let mut out = ErrorText { units: [0; ERROR_TEXT], len: 0 };
     if !prefix.is_null() && prefix.read() != U::NUL {
         for i in 0..PREFIX_MAX {
@@ -617,7 +682,7 @@ pub fn error_text<U: Unit>(prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorT
         out.push(b':'.into());
         out.push(b' '.into());
     }
-    let m = message(e);
+    let m = message(st, e);
     for &b in &m[..m.len() - 1] {
         out.push(b.into());
     }
@@ -628,7 +693,7 @@ pub fn error_text<U: Unit>(prefix: GuestPtr<U>, e: i32, newline: bool) -> ErrorT
 }
 
 pub fn strerror_prefixed_in(st: impl Crt, prefix: GuestPtr<u8>) -> GuestPtr<u8> {
-    let text = error_text(prefix, errno::get_in(st), true);
+    let text = error_text(st, prefix, errno::get_in(st), true);
     let buf = st.strerror_buf().cast();
     put_text(buf, text.as_slice());
     buf
@@ -654,42 +719,45 @@ pub fn error_prefixed_s_in<U: Unit>(st: impl Crt, buffer: GuestPtr<U>, size: usi
     let fits = !prefix.is_null()
         && (0..size.saturating_sub(if size < 7 { 3 } else { 7 })).any(|i| prefix.add(i).read() == U::NUL);
     let prefix = if fits { prefix } else { GuestPtr::null() };
-    error_text_s(st, buffer, size, &error_text(prefix, errno::get_in(st), false))
+    error_text_s(st, buffer, size, &error_text(st, prefix, errno::get_in(st), false))
 }
 
 pub fn wcserror_in(st: impl Crt, errnum: i32) -> GuestPtr<u16> {
     let buf = st.wcserror_buf().cast();
-    put_text(buf, error_text(GuestPtr::<u16>::null(), errnum, false).as_slice());
+    put_text(buf, error_text(st, GuestPtr::<u16>::null(), errnum, false).as_slice());
     buf
 }
 
 pub fn wcserror_prefixed_in(st: impl Crt, prefix: GuestPtr<u16>) -> GuestPtr<u16> {
-    let text = error_text(prefix, errno::get_in(st), true);
+    let text = error_text(st, prefix, errno::get_in(st), true);
     let buf = st.wcserror_buf().cast();
     put_text(buf, text.as_slice());
     buf
 }
 
 pub fn wcserror_s_in(st: impl Crt, buffer: GuestPtr<u16>, size: usize, errnum: i32) -> i32 {
-    error_text_s(st, buffer, size, &error_text(GuestPtr::<u16>::null(), errnum, false))
+    error_text_s(st, buffer, size, &error_text(st, GuestPtr::<u16>::null(), errnum, false))
 }
 
 pub fn wlen(s: GuestPtr<u16>) -> usize {
     ptr::wcslen(s.addr())
 }
 
-/// The order of the units of the wide strings `a` and `b`, at most `n`.
-pub fn wcmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
+/// `wcsncmp`: the difference of the first two units that differ of the wide strings `a`
+/// and `b`, at most `n` (native run C26).
+pub fn wncmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
     for i in 0..n {
         let (x, y) = (a.add(i).read(), b.add(i).read());
-        if x != y {
-            return if x < y { -1 } else { 1 };
-        }
-        if x == 0 {
-            return 0;
+        if x != y || x == 0 {
+            return i32::from(x) - i32::from(y);
         }
     }
     0
+}
+
+/// `wcscmp`: the sign of it.
+pub fn wcmp(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
+    wncmp(a, b, usize::MAX).signum()
 }
 
 pub fn wcsicmp_in(st: impl Crt, a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
@@ -919,9 +987,32 @@ pub fn wcsxfrm_l_in(st: impl Crt, dst: GuestPtr<u16>, src: GuestPtr<u16>, count:
     if src.is_null() || (dst.is_null() && count != 0) {
         return invalid::fail_in(st, i32::MAX as usize);
     }
-    // Both ANSI and UTF-8 are English-US; inspect LC_COLLATE, not LC_CTYPE.
-    let english = crate::locale::locale_of(st, locale).get(1) != Locale::C;
-    crt::windows_collation::transform(|i| src.add(i).read(), wlen(src), english, count, |i, w| dst.add(i).write(w))
+    if collates(st, locale).is_none() {
+        ncpy(dst, src, count);
+        return wlen(src);
+    }
+    sort_key(st, |i| src.add(i).read(), wlen(src), dst, count)
+}
+
+/// The key by which the English order sorts the `len` units that `at` gives, for
+/// `strxfrm` and `wcsxfrm`: its length. One that does not fit in the `count` units at
+/// `dst` with its terminator is `ERANGE`, and leaves an empty text (native run C26).
+fn sort_key<U: Unit>(
+    st: impl Crt,
+    at: impl Fn(usize) -> u16 + Copy,
+    len: usize,
+    dst: GuestPtr<U>,
+    count: usize,
+) -> usize {
+    let key = |count, put: &mut dyn FnMut(usize, u16)| crt::windows_collation::transform(at, len, true, count, put);
+    let need = key(0, &mut |_, _| {});
+    if count > need {
+        key(count, &mut |i, w| dst.add(i).write(U::of(w)));
+    } else if count > 0 {
+        dst.write(U::NUL);
+        errno::set_in(st, ERANGE);
+    }
+    need
 }
 
 pub fn strcoll_in(st: impl Crt, a: GuestPtr<u8>, b: GuestPtr<u8>) -> i32 {
@@ -939,11 +1030,29 @@ pub fn strxfrm_in(st: impl Crt, dst: GuestPtr<u8>, src: GuestPtr<u8>, count: usi
     if src.is_null() || (dst.is_null() && count != 0) || count > i32::MAX as usize {
         return invalid::fail_in(st, i32::MAX as usize);
     }
-    let n = strlen(src);
-    if count > n {
-        copy_units(dst, src, n + 1);
+    let Some(page) = collates(st, LocalePtr::null()) else {
+        ncpy(dst, src, count);
+        return strlen(src);
+    };
+    let text = cstr(src);
+    if page != Locale::Utf8 {
+        return sort_key(st, |i| letter_of(page, text[i]).unwrap_or(0), text.len(), dst, count);
     }
-    n
+    let units = if core::str::from_utf8(text).is_ok() {
+        Utf16::of(st, text)
+    } else {
+        errno::set_in(st, EILSEQ);
+        None
+    };
+    match units {
+        Some(units) => sort_key(st, |i| units.at(i), units.len, dst, count),
+        None => {
+            if count > 0 {
+                dst.write(0);
+            }
+            i32::MAX as usize
+        }
+    }
 }
 
 // ------------------------------------------------ functions without a state
@@ -992,12 +1101,17 @@ pub fn wcscat(dst: GuestPtr<u16>, src: GuestPtr<u16>) -> GuestPtr<u16> {
     dst
 }
 
-/// `wcsncpy`: pads with NULs up to `n` units.
-pub fn wcsncpy(dst: GuestPtr<u16>, src: GuestPtr<u16>, n: usize) -> GuestPtr<u16> {
+/// `strncpy` and `wcsncpy`: pads with NULs up to `n` units.
+pub fn ncpy<U: Unit>(dst: GuestPtr<U>, src: GuestPtr<U>, n: usize) -> GuestPtr<U> {
     let k = length_within(src, n);
     copy_units(dst, src, k);
-    ptr::fill(dst.add(k).addr(), 2 * (n - k) as u64, 0);
+    ptr::fill(dst.add(k).addr(), (size_of::<U>() * (n - k)) as u64, 0);
     dst
+}
+
+/// `wcsncpy`.
+pub fn wcsncpy(dst: GuestPtr<u16>, src: GuestPtr<u16>, n: usize) -> GuestPtr<u16> {
+    ncpy(dst, src, n)
 }
 
 /// `wcsncat` (D1271): at most `count` units and a NUL after `dst`'s.

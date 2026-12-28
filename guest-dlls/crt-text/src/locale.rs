@@ -1,7 +1,7 @@
 //! The conversions between multibyte and wide text in a locale's code page
 //! (D107, D182, D889, D894 to D896).
 
-use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicBool, AtomicU64};
 
 use crt::abi::{LocaleObject, MbState};
 use crt::locale::{Locale, State};
@@ -23,6 +23,11 @@ const TRUNCATE: usize = crt::secure::TRUNCATE as usize;
 const INVALID: usize = usize::MAX;
 /// `(size_t)-2`: the start of a character, whose rest the state waits for.
 const INCOMPLETE: usize = usize::MAX - 1;
+
+/// Whether the program has chosen a locale other than "C", or any code page of
+/// `_setmbcp`'s. The 32-bit ucrtbase then compares its strings by other functions for good,
+/// back in "C" too (native run C27).
+pub static CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// The locale of the C runtime `st` on this thread.
 pub fn state_in(st: impl Crt) -> State {

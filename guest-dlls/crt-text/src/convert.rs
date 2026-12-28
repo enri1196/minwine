@@ -95,7 +95,7 @@ pub fn strtof_l_in(st: impl Crt, s: GuestPtr<u8>, end: GuestPtr<GuestPtr<u8>>, _
 
 /// What `st` reads as a floating-point number (D1322).
 pub fn float_syntax<S: Crt>(_st: S) -> strto::Syntax {
-    if S::LEGACY_FLOATS { strto::Syntax::Old { d_exponent: true } } else { strto::Syntax::C99 }
+    if S::LEGACY_FLOATS { strto::Syntax::Old { d_exponent: true } } else { strto::Syntax::Ucrt }
 }
 
 /// The floating conversions. The decimal point is '.' in every locale ours
@@ -376,7 +376,9 @@ pub fn atoldbl_in<S: Crt>(st: S, value: GuestPtr<LongDouble>, s: GuestPtr<u8>) -
         let (d, range) = longdouble::old_extended(float_units::<S, u8>(s));
         (d, old_code(range))
     } else {
-        match longdouble::parse(float_units::<S, u8>(s), float_syntax(st)) {
+        // What Windows' writes for `nan` and `inf` is no such value in the 64-bit runtime
+        // (native run C27); this one's are.
+        match longdouble::parse(float_units::<S, u8>(s), strto::Syntax::C99) {
             (d, false) => (d, 0),
             (d, true) => (d, if d.is_infinite() { OVERFLOW } else { UNDERFLOW }),
         }

@@ -89,11 +89,13 @@ pub struct BufOut<C> {
     buf: GuestPtr<C>,
     cap: usize,
     n: usize,
+    /// Whether what does not fit is counted.
+    counts: bool,
 }
 
 impl<C: Unit> BufOut<C> {
     pub fn new(buf: GuestPtr<C>, cap: usize) -> BufOut<C> {
-        BufOut { buf, cap, n: 0 }
+        BufOut { buf, cap, n: 0, counts: buf.is_null() }
     }
 }
 
@@ -104,6 +106,9 @@ impl<C: Unit> Out<C> for BufOut<C> {
             copy_text(self.buf.add(self.n), &s[..k]);
         }
         self.n += s.len();
+    }
+    fn room(&self) -> usize {
+        if self.counts { usize::MAX } else { self.cap }
     }
 }
 
@@ -162,10 +167,10 @@ fn format_into<C: Unit, S: Crt>(
     va: VaPtr,
 ) -> i32 {
     let terminate = |at: usize| buf.add(at).write(C::NUL);
-    let mut out = BufOut::new(buf, count);
+    let whole = buf.is_null() || cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0;
+    let mut out = BufOut { counts: whole, ..BufOut::new(buf, count) };
     let r = printf::format::<C, _, _>(format.addr(), &mut GuestEnv::new_in(st, va), &mut out, cfg);
     let n = out.n;
-    let whole = buf.is_null() || cfg.options & STANDARD_SNPRINTF_BEHAVIOR != 0;
     let result = if n > count && !whole && r != Err(Error::Encoding) { -1 } else { to_result(st, r) };
     if buf.is_null() {
         return result;

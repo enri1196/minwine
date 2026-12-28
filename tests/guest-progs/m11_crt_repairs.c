@@ -2,7 +2,7 @@
 // cflags: -fno-builtin
 //
 // What the typed rework repaired in the C runtime's files, streams, locale, times and
-// exit (D1463), each line as native runs C8 and C11 to C19 (docs/m11-evidence/typed/)
+// exit (D1463), each line as native runs C8 and C11 to C28 (docs/m11-evidence/typed/)
 // have it. The program checks itself: one line for each thing, and the number of
 // those that are wrong as the exit code. An exit case and the process without
 // standard handles are children of it.
@@ -956,6 +956,107 @@ static void last_answers(void) {
 }
 
 /// Without standard handles: what is wrong, as the exit code.
+// `call` on a copy of `text`, and what it leaves there.
+static char copy[16];
+static char *copy_of(const char *text) {
+    int n = 0;
+    while ((copy[n] = text[n]))
+        n++;
+    copy[n + 1] = '#';
+    return copy;
+}
+
+// What the random calls of native runs C24 to C27 found.
+static void random_answers(void) {
+    F(const char *, setlocale, (int, const char *));
+    F(int, _setmbcp, (int));
+    F(char *, _mbslwr, (char *));
+    F(double, strtod, (const char *, char **));
+    F(const char *, strerror, (int));
+    F(char *, strtok_s, (char *, const char *, char **));
+    F(int, _strnicmp, (const char *, const char *, size_t));
+    F(int, _mbsnicmp, (const char *, const char *, size_t));
+    F(int, _mbscoll, (const char *, const char *));
+    F(char *, _strlwr, (char *));
+    F(int, _strlwr_s, (char *, size_t));
+    F(size_t, strxfrm, (char *, const char *, size_t));
+    char b[16], *c = 0;
+    _setmbcp(-3);
+    check("_mbslwr maps by the page, not the locale", is(_mbslwr(copy_of("A\xc8")), "a\xe8", 3));
+    _setmbcp(0);
+    fill(b);
+    print_in(1, b, 16, "%08f|", strtod("inf", 0));
+    check("no zeros before an infinity", is(b, "     inf|", 10));
+    seed();
+    check("a scan for a number out of range", scan("9223372036854775808", (size_t)-1, "%lld", b) == 1 && left(34, 77, 0));
+    double nan = strtod("nan(snan)", 0);
+    check("the bits of nan(snan)", is((const char *)&nan + 6, sizeof(void *) == 8 ? "\xf0\x7f" : "\xf8\x7f", 2) && *(const char *)&nan == 1);
+    check("the text of errno 100", is(strerror(100), "address in use", 15));
+    seed();
+    check("strtok_s goes on after the last token", !strtok_s(copy_of(",,"), ",", &c) && c == copy + 2 && !strtok_s(0, ",", &c) && left(77, 77, 0));
+    setlocale(0, "en-US");
+    check("_mbscoll by the locale", _mbscoll("ab", "AE") < 0);
+    setlocale(0, "C");
+    check("what _strnicmp says after a locale", _strnicmp("bcd", "zcd", 3) == -24 && _mbsnicmp("bcd", "zcd", 3) == -24);
+    fill(b);
+    check("strxfrm fills its buffer", strxfrm(b, "abc", 6) == 3 && is(b, "abc\0\0\0#", 7));
+    setlocale(0, ".UTF-8");
+    check("_strlwr of UTF-8", is(_strlwr(copy_of("A\xc3\x84Z")), "a\xc3\xa4z", 5));
+    check("_strlwr of a letter with a longer one", is(_strlwr(copy_of("A\xc8\xbaz")), "a\xe2\xb1\xa5z", 6));
+    seed();
+    check("_strlwr_s without room for it", _strlwr_s(copy_of("A\xc8\xbaz"), 5) == 34 && left(34, 77, 1) && !copy[0]);
+    seed();
+    check("_strlwr_s of what is no UTF-8", _strlwr_s(copy_of("A\xc8z"), 16) == 42 && left(42, 77, 0));
+    setlocale(0, "C");
+}
+
+// The same of page 932, and of halves of its characters.
+static void halves(void) {
+    F(int, _setmbcp, (int));
+    F(char *, _mbslwr, (char *));
+    F(int, _mbsicmp, (const char *, const char *));
+    F(int, _mbsbtype, (const char *, size_t));
+    F(char *, _mbsinc, (const char *));
+    F(char *, _mbsstr, (const char *, const char *));
+    F(size_t, _mbsspn, (const char *, const char *));
+    F(char *, _mbsrev, (char *));
+    F(char *, _mbstok_s, (char *, const char *, char **));
+    F(int, _mbscpy_s, (char *, size_t, const char *));
+    F(int, _mbsnbcpy_s, (char *, size_t, const char *, size_t));
+    F(int, _mbscat_s, (char *, size_t, const char *));
+    F(int, _makepath_s, (char *, size_t, const char *, const char *, const char *, const char *));
+    char b[16], *c = 0;
+    _setmbcp(932);
+    check("932: _mbslwr of a wide letter", is(_mbslwr(copy_of("\x82\x60")), "\x82\x81", 3));
+    check("932: _mbsicmp of wide letters", !_mbsicmp("\x82\x60\x83\x9f", "\x82\x81\x83\xbf"));
+    seed();
+    check("932: _mbslwr of no character", !_mbslwr(copy_of("A\x85\x40")) && left(42, 77, 0) && !copy[0]);
+    seed();
+    check("932: _mbsicmp of no character", _mbsicmp("\x85\x40", "a") == 0x7fffffff && left(22, 77, 0));
+    seed();
+    check("932: _mbsbtype behind the end", _mbsbtype("ab", 3) == -1 && left(22, 77, 1));
+    const char *half = "\x82";
+    check("932: _mbsinc of half a character", _mbsinc(half) == half + 1);
+    const char *s = "aB\x82\x60";
+    check("932: _mbsstr of half a character", _mbsstr(s, half) == s + 2);
+    check("932: _mbsspn with half a character", _mbsspn("aB", "q\x82") == 2);
+    seed();
+    check("932: _mbsrev of half a character", is(_mbsrev(copy_of("ab\x82")), "ba", 3) && left(22, 77, 0));
+    seed();
+    check("932: _mbstok_s with half a delimiter", _mbstok_s(copy_of("ab"), ",\x82", &c) == copy && left(42, 77, 0));
+    fill(b);
+    seed();
+    check("932: _mbscpy_s of half a character", _mbscpy_s(b, 16, "ab\x82") == 42 && left(42, 77, 0) && is(b, "ab\0\0#", 5));
+    fill(b);
+    check("932: _mbsnbcpy_s to half a character", _mbsnbcpy_s(b, 16, "a\x82\x60", 2) == 42 && is(b, "a\0\0#", 4));
+    fill(b);
+    b[0] = 'a', b[1] = (char)0x82, b[2] = 0;
+    check("932: _mbscat_s behind half a character", _mbscat_s(b, 16, "bc") == 42 && is(b, "abc", 4));
+    fill(b);
+    check("932: a folder's name that ends in 5C", _makepath_s(b, 16, 0, "\x81\x5c", "a", 0) == 0 && is(b, "\x81\x5c\x5c" "a", 5));
+    _setmbcp(0);
+}
+
 static void no_handles(void) {
     F(int, _open, (const char *, int, int));
     F(int, _fileno, (void *));
@@ -1026,6 +1127,8 @@ void entry(void) {
     texts_in_a_code_page();
     small_things();
     last_answers();
+    random_answers();
+    halves();
     make("abc", 3);
     DWORD code = child('n');
     say("without standard handles it ends with "), number(code), say("\n");

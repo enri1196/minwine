@@ -160,6 +160,9 @@ impl<S: Crt> Scan for StrScan<S> {
     fn no_room(&mut self) {
         errno::set_in(self.st, errno::ENOMEM);
     }
+    fn out_of_range(&mut self) {
+        errno::set_in(self.st, errno::ERANGE);
+    }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)
     }
@@ -379,6 +382,9 @@ impl<S: Crt> Scan for SourceScan<'_, S> {
     }
     fn no_room(&mut self) {
         errno::set_in(self.st, errno::ENOMEM);
+    }
+    fn out_of_range(&mut self) {
+        errno::set_in(self.st, errno::ERANGE);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
         mb_to_wide_in(self.st, bytes)

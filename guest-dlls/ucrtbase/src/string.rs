@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicU16, Ordering};
 use guest_common::atomic::{Atomic, variable};
 use guest_common::ptr::{self, GuestPtr};
 // The cores this DLL shares with msvcrt.dll (D1322).
-use crt::errtext::{MESSAGES, message};
+use crt::errtext::MESSAGES;
 use crt::locale::Locale;
 use crt_text::locale::LocalePtr;
 use crt_text::names::narrow_text;
@@ -483,7 +483,7 @@ twin! {
 /// `char *strerror(int errnum)`
 #[unsafe(no_mangle)]
 pub extern "C" fn strerror(errnum: i32) -> GuestPtr<u8> {
-    ptr::start_of(message(errnum))
+    ptr::start_of(message(State::App, errnum))
 }
 
 twin! {
@@ -541,7 +541,7 @@ twin! {
 
 /// `errno`'s message on stderr, after `prefix` and a colon if there is one.
 fn report(st: State, prefix: &[u8]) {
-    let m = message(errno::get_in(st));
+    let m = message(st, errno::get_in(st));
     stdio::with(st, stdio::stderr(st), stdio::Usage::WRITE, (), |s| {
         if !prefix.is_empty() {
             s.put(prefix);
@@ -592,13 +592,13 @@ pub extern "C" fn wcsnlen(s: GuestPtr<u16>, n: usize) -> usize {
 /// `int wcscmp(const wchar_t *a, const wchar_t *b)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscmp(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
-    wcmp(a, b, usize::MAX)
+    wcmp(a, b)
 }
 
 /// `int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsncmp(a: GuestPtr<u16>, b: GuestPtr<u16>, n: usize) -> i32 {
-    wcmp(a, b, n)
+    wncmp(a, b, n)
 }
 
 twin! {

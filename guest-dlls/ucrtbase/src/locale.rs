@@ -144,6 +144,9 @@ fn setlocale_in(st: errno::State, category: i32, name: GuestPtr<u8>) -> GuestPtr
 fn set(st: errno::State, category: i32, name: &[u8]) -> GuestPtr<u8> {
     let old = state_in(st);
     let Some(new) = old.set_ucrt(category, name, &SPELLINGS) else { return GuestPtr::null() };
+    if new != State(0) {
+        CHANGED.store(true, Ordering::Relaxed);
+    }
     let (mode, own) = thread_slots(st);
     if mode.read() == 1 {
         own.write(new.0);
@@ -271,11 +274,15 @@ pub fn file_codepage_in(st: errno::State) -> u32 {
 
 // ------------------------------------------------ the multibyte code page (D888, D890)
 
-/// `_setmbcp`'s code page of each CRT state ([`errno::State::index`]): 0
-/// (single-byte) at start in both (r1 `settings-app-mbcp 0`,
-/// `settings-os-mbcp 0`); neither state's `_setmbcp` reaches the other (r1
+/// `_setmbcp`'s code page of each CRT state ([`errno::State::index`]); neither state's `_setmbcp` reaches the other (r1
 /// `settings-os-mbcp-after-app-932 0`, `settings-app-mbcp-after-os-932`).
 static MBCP: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// Called from `DLL_PROCESS_ATTACH`: the program starts with the ANSI page, whose letters
+/// have case for `_mbslwr` (native run C27; of the OS state inferred), though `_getmbcp` is 0.
+pub fn start_mbcp(st: errno::State) {
+    MBCP[st.index()].store(crate::imports::GetACP(), Ordering::Release);
+}
 
 /// State `st`'s multibyte code page: 0, or a page `_setmbcp` accepted.
 pub fn mbcp_in(st: errno::State) -> u32 {
@@ -311,6 +318,7 @@ fn setmbcp_in(st: errno::State, codepage: i32) -> i32 {
         }
     };
     MBCP[st.index()].store(cp, Ordering::Release);
+    CHANGED.store(true, Ordering::Relaxed);
     crate::mbcs::refresh(st);
     0
 }
