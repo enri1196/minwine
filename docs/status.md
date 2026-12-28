@@ -2885,3 +2885,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ucrtbase; a bad pointer that the program catches leaves no file or lock blocked, in either runtime. Formats, scans,
   `errno`, `setlocale`, `tmpnam` and `_tempnam` answer as native runs C8 to C36 show; the decision lists what stays
   different. Cases `m11_msvcrt_repairs`, `m11_crt_held`, `m11_crt_io_races` and their 32-bit twins.
+- ntdll's heaps, environment, paths and process state (D1426), in both widths: the current directory, the
+  environment and the process parameters stay whole when threads change them at once, and a bad pointer in a call
+  for them leaves nothing locked; any number of heaps; a 32-bit program whose address space is full gets memory
+  from what it freed; paths, searches, environments and DLL directories answer as native runs show. Cases
+  `m11_ntdll_state`, `m11_ntdll_state_own` and their 32-bit twins, `m11_wow64_ntdll_high_heap` and
+  `m11_wow64_ntdll_full_heap`.

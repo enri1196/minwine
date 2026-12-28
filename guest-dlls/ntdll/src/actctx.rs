@@ -26,8 +26,8 @@ use nt_types::abi::{
 };
 
 use crate::heap::{HeapBlock, HeapCopy, ProcessHeap, is_heap_block};
-use crate::path::{Scratch, scratch};
 use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_ptr};
+use crate::text::{self, Text};
 use nt_types::Ptr;
 
 nt_types::abi_struct! {
@@ -470,7 +470,7 @@ impl Stack {
     /// ([`RtlActivateActivationContextUnsafeFast`]), which is no block of the
     /// heap and stays the program's.
     fn take(f: FramePtr) -> Option<OwnedFrame> {
-        let ours = f.flags() & frame_flags::HEAP_ALLOCATED != 0 || is_heap_block(f.addr());
+        let ours = f.flags() & frame_flags::HEAP_ALLOCATED != 0 || is_heap_block(GuestPtr::<u8>::new(f.addr()));
         ours.then(|| OwnedFrame(ptr::frame_from_raw(f.addr())))
     }
 
@@ -1113,17 +1113,13 @@ fn search<R>(
 
 /// The path the active context gives the DLL file `name`: in its assembly's
 /// directory, which is `System32` for the ones built in (D316).
-pub(crate) fn dll_file(name: impl Iterator<Item = u16> + Clone) -> Option<Result<Scratch, NtStatus>> {
+pub(crate) fn dll_file(name: impl Iterator<Item = u16> + Clone) -> Option<Result<Text, NtStatus>> {
     search(
         |b| b.find(blob::S_DLL, name.clone()),
         |_, b, f| {
             // The roster counts from 1.
             let directory = b.assembly((f.roster as usize).saturating_sub(1)).directory;
-            let n = directory.len as usize / 2 + 1 + name.clone().count();
-            let mut path = scratch(n).ok_or(NtStatus::NO_MEMORY)?;
-            let units = b.units(directory).chain([u16::from(b'\\')]).chain(name.clone());
-            path.iter_mut().zip(units).for_each(|(to, u)| *to = u);
-            Ok(path)
+            text::collected(b.units(directory).chain([u16::from(b'\\')]).chain(name.clone()))
         },
     )
 }

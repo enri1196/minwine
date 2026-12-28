@@ -15,6 +15,8 @@ pub use x86::*;
 pub(crate) use boxes::*;
 pub(crate) use loads::*;
 
+guest_common::keeping!();
+
 /// The `Pod` impls of secabi.rs's structures (D1273).
 mod security {
     use super::Pod;
@@ -53,6 +55,19 @@ mod security {
     unsafe impl Pod for PrivilegeSet {}
     // SAFETY: as above.
     unsafe impl Pod for TokenStatistics {}
+}
+
+/// The `Pod` impls of the types that the paths give out (D1426).
+mod paths {
+    use super::Pod;
+    use crate::{dlldir::DirectoryCookie, path::RelativeName};
+
+    // SAFETY: `#[repr(transparent)]` over a pointer-sized integer, of which every
+    // value is one of the type.
+    unsafe impl Pod for DirectoryCookie {}
+    // SAFETY: `#[repr(C)]`, a `UNICODE_STRING` and pointer-sized integers: no
+    // padding, which its size assert says, and every bit pattern is a value.
+    unsafe impl Pod for RelativeName {}
 }
 
 /// The `Pod` impls of userproc.rs's structures (D1277).

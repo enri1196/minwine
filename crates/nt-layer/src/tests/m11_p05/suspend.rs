@@ -21,7 +21,7 @@ impl T {
 #[test]
 fn a_process_is_suspended_with_its_first_thread() {
     let mut t = T::new("p05-suspend");
-    let (c, ph, th) = t.insert(kid("exit 0", 130, true));
+    let (c, ph, th) = t.insert(kid("sleep 30", 130, true));
     assert_eq!(t.nt(Sysno::NtSuspendProcess, &[ph.0]), NtStatus::SUCCESS);
     assert_eq!(t.suspensions(th), 2);
     assert_eq!(t.nt(Sysno::NtResumeProcess, &[ph.0]), NtStatus::SUCCESS);
@@ -89,7 +89,7 @@ fn a_state_change_object_takes_its_suspensions_back() {
 #[test]
 fn a_thread_s_state_change_object_is_of_its_own_kind() {
     let mut t = T::new("p05-state-thread");
-    let (c, ph, th) = t.insert(kid("exit 0", 136, true));
+    let (c, ph, th) = t.insert(kid("sleep 30", 136, true));
     let change = Sysno::NtChangeProcessState;
     let s = t.new_handle(Sysno::NtCreateThreadStateChange, &[OUT, ALL, 0, th.0, 0]);
     assert_eq!(t.nt(change, &[s, ph.0, SUSPEND, 0, 0, 0]), NtStatus::OBJECT_TYPE_MISMATCH);

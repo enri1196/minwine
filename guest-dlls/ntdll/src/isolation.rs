@@ -9,16 +9,15 @@
 //! private DLL path of a `.local` file (flag 1's other meaning) is not looked
 //! at: no process here has one.
 
+use nt_types::NtStatus;
 use nt_types::abi::UnicodeString;
-use nt_types::{NtStatus, Ptr, wide};
 use rtl::case::upcase;
 
 use crate::actctx::dll_file;
-use crate::path::copy_string;
-use crate::pathextra::{Output, raw};
-use crate::ptr::{self, GuestPtr, write_ptr, write_u32};
-use crate::searchpath::{RtlGetNtSystemRoot, has_extension, separates};
-use crate::strings::units;
+use crate::pathextra::{Output, status};
+use crate::ptr::{self, GuestPtr};
+use crate::searchpath::{has_extension, separates, system_root};
+use crate::text::{self, Text, copied, counted, optional};
 
 const KEY_NOT_FOUND: NtStatus = NtStatus(0xC015_0008);
 
@@ -27,10 +26,15 @@ const KEY_NOT_FOUND: NtStatus = NtStatus(0xC015_0008);
 fn redirectable(name: &[u16], system: bool) -> Option<&[u16]> {
     let at = name.iter().rposition(|&u| separates(u) || u == u16::from(b':')).map_or(0, |i| i + 1);
     let (directory, file) = name.split_at(at);
-    let root = wide(RtlGetNtSystemRoot());
-    let place = units(root, ptr::wcslen(root)).chain(r"\System32\".encode_utf16());
+    let place = system_root().iter().chain(r"\System32\".encode_utf16());
     let ours = directory.is_empty() || system && directory.iter().map(|&u| upcase(u)).eq(place.map(upcase));
     (ours && !file.is_empty()).then_some(file)
+}
+
+/// The path of the file that `name` with the extension `extension` stands for.
+fn redirected(name: &[u16], extension: &[u16], system: bool) -> Result<Text, NtStatus> {
+    let file = redirectable(name, system).ok_or(KEY_NOT_FOUND)?;
+    dll_file(file.iter().chain(extension).copied()).ok_or(KEY_NOT_FOUND)?
 }
 
 /// `NTSTATUS RtlDosApplyFileIsolationRedirection_Ustr(ULONG Flags,
@@ -43,46 +47,46 @@ fn redirectable(name: &[u16], system: bool) -> Option<&[u16]> {
 /// characters however short the name (run 52106714478, D1416); that a longer
 /// one's own size is said is inferred.
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlDosApplyFileIsolationRedirection_Ustr(
     flags: u32,
-    original: Ptr,
-    extension: Ptr,
-    fixed: Ptr,
-    dynamic: Ptr,
-    new_name: Ptr,
-    new_flags: Ptr,
-    size: Ptr,
-    required: Ptr,
-) -> u32 {
+    original: GuestPtr<UnicodeString>,
+    extension: GuestPtr<UnicodeString>,
+    fixed: GuestPtr<UnicodeString>,
+    dynamic: GuestPtr<UnicodeString>,
+    new_name: GuestPtr<GuestPtr<UnicodeString>>,
+    new_flags: GuestPtr<u32>,
+    size: GuestPtr<usize>,
+    required: GuestPtr<usize>,
+) -> NtStatus {
     const RESPECT_DOT_LOCAL: u32 = 1;
     const MAX_PATH: usize = 260;
     let sizes = |prefix: usize, room: usize| {
         for (at, n) in [(size, prefix), (required, room)] {
-            if at != 0 {
-                write_ptr(wide(at), n as u64);
+            if !at.is_null() {
+                at.write(n);
             }
         }
     };
-    let out = Output::new(fixed, dynamic, new_name, 0);
+    let out = Output::new(fixed, dynamic, new_name, GuestPtr::null());
     sizes(0, 0);
-    if new_flags != 0 {
-        write_u32(wide(new_flags), 0);
+    if !new_flags.is_null() {
+        new_flags.write(0);
     }
     // With two places the caller must be able to learn which one has the name.
     // Without any, `put` finds no room.
-    if original == 0 || (fixed != 0 && dynamic != 0 && new_name == 0) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    if original.is_null() || (!fixed.is_null() && !dynamic.is_null() && new_name.is_null()) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let read = |at: Ptr| copy_string(GuestPtr::<UnicodeString>::new(wide(at)).read());
-    let Some(name) = read(original) else { return NtStatus::NO_MEMORY.to_raw() };
-    let default =
-        if extension == 0 || has_extension(&name) { copy_string(UnicodeString::default()) } else { read(extension) };
-    let Some(default) = default else { return NtStatus::NO_MEMORY.to_raw() };
-    raw((|| {
-        let file = redirectable(&name, flags & RESPECT_DOT_LOCAL != 0).ok_or(KEY_NOT_FOUND)?;
-        let path = dll_file(file.iter().chain(&*default).copied()).ok_or(KEY_NOT_FOUND)??;
+    let path = copied(counted(original.read())).and_then(|name| {
+        let (name, default) = ptr::keeping(name, |name| match has_extension(name) {
+            true => text::with_room(0),
+            false => copied(optional(extension)),
+        });
+        redirected(&name, &default?, flags & RESPECT_DOT_LOCAL != 0)
+    });
+    status(path.and_then(|path| {
         let file = path.iter().rposition(|&u| separates(u)).map_or(0, |i| i + 1);
-        sizes(file, 2 * MAX_PATH.max(path.len() + 1));
-        out.put(&path)
-    })())
+        out.put_with(path, |path| sizes(file, 2 * MAX_PATH.max(path.len() + 1)))
+    }))
 }

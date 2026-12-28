@@ -2,29 +2,42 @@
 //! what a heap holds. `rtl::heap`'s blocks have no user
 //! value or flags and no tags, and take no memory of the program's.
 
+use guest_common::handle::HHeap;
 use nt_types::abi::RtlHeapUsage;
 use nt_types::memory::{PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READONLY, PAGE_READWRITE};
-use nt_types::{Handle, NtStatus, Ptr, SPtr, narrow, wide, wide_s};
+use nt_types::{Handle, NtStatus, SPtr, narrow};
 use rtl::heap::{Heap, Usage};
 
-use crate::heap::{Guest, RtlValidateHeap, cache_flush, heaps, locked};
-use crate::ptr::{GuestPtr, addr_of, call2, write_ptr, write_u32};
+use crate::heap::{Guest, RtlValidateHeap, cache_flush, heaps, held_heaps, locked};
+use crate::ptr::{FnPtr, GuestFn, GuestPtr, addr_of};
 use crate::stubs;
 
 /// `NTSTATUS RtlEnumProcessHeaps(PRTL_ENUM_HEAPS_ROUTINE EnumRoutine, PVOID
-/// Parameter)`: that a status of failure ends it and is the answer is inferred.
+/// Parameter)`: the routine's last answer, which ends it when it is no success
+/// (native run 52290304004); in 32 bits a success is always `STATUS_SUCCESS` (the
+/// same run). The routine may make and destroy heaps (native run A22).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEnumProcessHeaps(routine: Ptr, parameter: Ptr) -> u32 {
-    heaps()
-        .map(|h| call2(wide(routine), h, wide(parameter)) as u32)
-        .find(|&s| (s as i32) < 0)
-        .unwrap_or(NtStatus::SUCCESS.to_raw())
+pub extern "system" fn RtlEnumProcessHeaps(routine: FnPtr<HeapRoutine>, parameter: GuestPtr<u8>) -> NtStatus {
+    // NULL is called too, as Windows does: an access violation.
+    let routine = GuestFn::<HeapRoutine>::new(routine.addr());
+    let mut last = NtStatus::SUCCESS;
+    for h in heaps() {
+        last = routine.call((h, parameter));
+        if (last.to_raw() as i32).is_negative() {
+            return last;
+        }
+    }
+    if cfg!(target_pointer_width = "64") { last } else { NtStatus::SUCCESS }
 }
 
-/// `BOOLEAN RtlValidateProcessHeaps(VOID)`
+/// `PRTL_ENUM_HEAPS_ROUTINE`: a heap, and the caller's parameter.
+type HeapRoutine = extern "system" fn(HHeap, GuestPtr<u8>) -> NtStatus;
+
+/// `BOOLEAN RtlValidateProcessHeaps(VOID)`: it waits for a heap that another
+/// thread holds (native run A22), but not while it keeps the heap from ending.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlValidateProcessHeaps() -> u8 {
-    heaps().all(|h| RtlValidateHeap(narrow(h) as SPtr, 0, 0) != 0).into()
+    held_heaps().all(|held| RtlValidateHeap(held.heap, 0, GuestPtr::null()) != 0).into()
 }
 
 /// `VOID RtlFlushHeaps(VOID)`: give the calling thread's cached blocks (D393)
@@ -34,16 +47,15 @@ pub extern "system" fn RtlFlushHeaps() {
     cache_flush();
 }
 
-fn usage(h: SPtr, flags: u32) -> Option<Usage> {
-    let h = wide_s(h);
-    locked(h, flags, || Heap(h).usage(&Guest)).ok()
+fn usage(h: HHeap, flags: u32) -> Option<Usage> {
+    locked(h, flags, |heap| heap.usage(&Guest)).ok()
 }
 
 /// `SIZE_T RtlCompactHeap(PVOID HeapHandle, ULONG Flags)`: the largest
 /// committed free block. No two free blocks are made one (D48).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCompactHeap(h: SPtr, flags: u32) -> u64 {
-    usage(h, flags).map_or(0, |u| u.largest_free)
+pub extern "system" fn RtlCompactHeap(h: HHeap, flags: u32) -> usize {
+    usage(h, flags).map_or(0, |u| u.largest_free as usize)
 }
 
 /// `HEAP_USAGE_ALLOCATED_BLOCKS`, `HEAP_USAGE_FREE_BUFFER`: the lists of
@@ -54,15 +66,14 @@ const LISTS: u32 = 0x10 | 8;
 /// Usage)`: the four sums. The lists of blocks are `STATUS_NOT_SUPPORTED`. The
 /// statuses, and that the most a heap may reserve is what it has, are inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUsageHeap(h: SPtr, flags: u32, out: Ptr) -> u32 {
-    let out = GuestPtr::<RtlHeapUsage>::new(wide(out));
+pub extern "system" fn RtlUsageHeap(h: HHeap, flags: u32, out: GuestPtr<RtlHeapUsage>) -> NtStatus {
     if guest_common::field!(out, RtlHeapUsage.length).read() != size_of::<RtlHeapUsage>() as u32 {
-        return NtStatus::INFO_LENGTH_MISMATCH.to_raw();
+        return NtStatus::INFO_LENGTH_MISMATCH;
     }
     if flags & LISTS != 0 {
-        return NtStatus::NOT_SUPPORTED.to_raw();
+        return NtStatus::NOT_SUPPORTED;
     }
-    let Some(u) = usage(h, flags) else { return NtStatus::INVALID_HANDLE.to_raw() };
+    let Some(u) = usage(h, flags) else { return NtStatus::INVALID_HANDLE };
     out.write(RtlHeapUsage {
         length: size_of::<RtlHeapUsage>() as u32,
         bytes_allocated: narrow(u.allocated),
@@ -71,18 +82,17 @@ pub extern "system" fn RtlUsageHeap(h: SPtr, flags: u32, out: Ptr) -> u32 {
         bytes_reserved_maximum: narrow(u.reserved),
         ..Default::default()
     });
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlZeroHeap(PVOID HeapHandle, ULONG Flags)`: the memory of the
 /// free blocks, but for those in a thread's cache. `STATUS_INVALID_HANDLE` for
 /// what is no heap is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlZeroHeap(h: SPtr, flags: u32) -> u32 {
-    let h = wide_s(h);
-    match locked(h, flags, || Heap(h).zero_free(&mut Guest)) {
-        Ok(()) => NtStatus::SUCCESS.to_raw(),
-        Err(_) => NtStatus::INVALID_HANDLE.to_raw(),
+pub extern "system" fn RtlZeroHeap(h: HHeap, flags: u32) -> NtStatus {
+    match locked(h, flags, |heap| heap.zero_free(&mut Guest)) {
+        Ok(()) => NtStatus::SUCCESS,
+        Err(_) => NtStatus::INVALID_HANDLE,
     }
 }
 
@@ -92,8 +102,8 @@ pub extern "system" fn RtlZeroHeap(h: SPtr, flags: u32) -> u32 {
 /// taken: the caller sees to it
 /// that no other thread uses the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlProtectHeap(h: SPtr, read_only: u8) {
-    let heap = Heap(wide_s(h));
+pub extern "system" fn RtlProtectHeap(h: HHeap, read_only: u8) {
+    let heap = Heap(h.wide());
     if !heap.valid(&Guest) {
         return;
     }
@@ -118,11 +128,8 @@ pub extern "system" fn RtlProtectHeap(h: SPtr, read_only: u8) {
 /// `NTSTATUS RtlExtendHeap(PVOID HeapHandle, ULONG Flags, PVOID Base, SIZE_T
 /// Size)`: no heap takes the program's memory, as `RtlCreateHeap` does not.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExtendHeap(h: SPtr, _flags: u32, _base: Ptr, _size: Ptr) -> u32 {
-    if !Heap(wide_s(h)).valid(&Guest) {
-        return NtStatus::INVALID_HANDLE.to_raw();
-    }
-    NtStatus::NOT_IMPLEMENTED.to_raw()
+pub extern "system" fn RtlExtendHeap(h: HHeap, _flags: u32, _base: GuestPtr<u8>, _size: usize) -> NtStatus {
+    if Heap(h.wide()).valid(&Guest) { NtStatus::NOT_IMPLEMENTED } else { NtStatus::INVALID_HANDLE }
 }
 
 /// `BOOLEAN RtlGetUserInfoHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress,
@@ -130,15 +137,21 @@ pub extern "system" fn RtlExtendHeap(h: SPtr, _flags: u32, _base: Ptr, _size: Pt
 /// one of the heap. Windows keeps both for a block allocated with
 /// `HEAP_SETTABLE_USER_VALUE`, 0x100 (D1416): `limit heap-user-value`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetUserInfoHeap(h: SPtr, flags: u32, p: Ptr, value: Ptr, user_flags: Ptr) -> u8 {
-    if p == 0 || RtlValidateHeap(h, flags, p) == 0 {
+pub extern "system" fn RtlGetUserInfoHeap(
+    h: HHeap,
+    flags: u32,
+    p: GuestPtr<u8>,
+    value: GuestPtr<usize>,
+    user_flags: GuestPtr<u32>,
+) -> u8 {
+    if p.is_null() || RtlValidateHeap(h, flags, p) == 0 {
         return 0;
     }
-    if value != 0 {
-        write_ptr(wide(value), 0);
+    if !value.is_null() {
+        value.write(0);
     }
-    if user_flags != 0 {
-        write_u32(wide(user_flags), 0);
+    if !user_flags.is_null() {
+        user_flags.write(0);
     }
     1
 }
@@ -147,7 +160,7 @@ pub extern "system" fn RtlGetUserInfoHeap(h: SPtr, flags: u32, p: Ptr, value: Pt
 /// BaseAddress, PVOID UserValue)`: FALSE, for a block has no room for one
 /// (`limit heap-user-value`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetUserValueHeap(_h: SPtr, _flags: u32, _p: Ptr, _value: Ptr) -> u8 {
+pub extern "system" fn RtlSetUserValueHeap(_h: HHeap, _flags: u32, _p: GuestPtr<u8>, _value: usize) -> u8 {
     0
 }
 
@@ -155,7 +168,7 @@ pub extern "system" fn RtlSetUserValueHeap(_h: SPtr, _flags: u32, _p: Ptr, _valu
 /// BaseAddress, ULONG UserFlagsReset, ULONG UserFlagsSet)`: FALSE, as
 /// [`RtlSetUserValueHeap`].
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetUserFlagsHeap(_h: SPtr, _flags: u32, _p: Ptr, _reset: u32, _set: u32) -> u8 {
+pub extern "system" fn RtlSetUserFlagsHeap(_h: HHeap, _flags: u32, _p: GuestPtr<u8>, _reset: u32, _set: u32) -> u8 {
     0
 }
 
@@ -163,13 +176,19 @@ pub extern "system" fn RtlSetUserFlagsHeap(_h: SPtr, _flags: u32, _p: Ptr, _rese
 /// PCWSTR TagNames)`: heaps have tags when `FLG_HEAP_ENABLE_TAGGING` is set
 /// (Learn, GFlags), which it never is here: no tag, 0 (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateTagHeap(_h: SPtr, _flags: u32, _prefix: Ptr, _names: Ptr) -> u32 {
+pub extern "system" fn RtlCreateTagHeap(_h: HHeap, _flags: u32, _prefix: GuestPtr<u16>, _names: GuestPtr<u16>) -> u32 {
     0
 }
 
 /// `PWSTR RtlQueryTagHeap(PVOID HeapHandle, ULONG Flags, USHORT TagIndex,
 /// BOOLEAN ResetCounters, PRTL_HEAP_TAG_INFO TagInfo)`: there is no tag, NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryTagHeap(_h: SPtr, _flags: u32, _tag: u16, _reset: u8, _info: Ptr) -> u64 {
-    0
+pub extern "system" fn RtlQueryTagHeap(
+    _h: HHeap,
+    _flags: u32,
+    _tag: u16,
+    _reset: u8,
+    _info: GuestPtr<u8>,
+) -> GuestPtr<u16> {
+    GuestPtr::null()
 }

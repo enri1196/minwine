@@ -30,7 +30,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, MemoryBasicInformation};
+use nt_types::abi::{
+    BuffPtr, IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, MemoryBasicInformation,
+};
 use nt_types::file::{access, options, share};
 use nt_types::memory::MEM_COMMIT;
 use rtl::heap::RecursiveLock;
@@ -396,9 +398,9 @@ const SEC_COMMIT: u32 = 0x0800_0000;
 const VIEW_UNMAP: u32 = 2;
 const CURRENT_PROCESS: u64 = u64::MAX;
 
-/// Map the file at the NUL-terminated DOS path `path` flat and read-only:
+/// Map the file at the DOS path `path` flat and read-only:
 /// (view, size), or the status of the open or the mapping.
-pub(crate) fn map_file(path: u64) -> Result<(u64, u64), u32> {
+pub(crate) fn map_file(path: GuestPtr<u16>) -> Result<(u64, u64), u32> {
     let mut nt = NtPath::of_dos(path).map_err(NtStatus::to_raw)?;
     let mut attrs = nt.attributes();
     let (mut file, mut iosb) = (0u64, IoStatusBlock::default());
@@ -485,7 +487,7 @@ fn map_satellite(module: u64, lang: u16) -> Result<(u64, u64), u32> {
         return Err(MUI_FILE_NOT_FOUND);
     };
     out[n] = 0;
-    let (view, size) = map_file(addr_of(&mut out))?;
+    let (view, size) = map_file(GuestPtr::from(BuffPtr::of(&out)))?;
     if Tree::flat(view, size).is_err() {
         stubs::NtUnmapViewOfSection(nt_types::narrow(CURRENT_PROCESS), nt_types::narrow(view));
         return Err(MUI_INVALID_FILE);
@@ -1271,7 +1273,7 @@ pub extern "system" fn LdrFlushAlternateResourceModules() -> u8 {
 const NO_MORE_FILES: u32 = 0x8000_0006;
 
 /// Is there a file (not a directory) at the NUL-terminated DOS path `path`?
-fn file_exists(path: u64) -> bool {
+fn file_exists(path: GuestPtr<u16>) -> bool {
     let Ok(mut nt) = NtPath::of_dos(path) else { return false };
     let mut attrs = nt.attributes();
     // FILE_BASIC_INFORMATION: four times, then FileAttributes at 32.
@@ -1283,7 +1285,7 @@ fn file_exists(path: u64) -> bool {
 
 /// Is the file at `path`, mapped flat, language neutral by its `RT_MUI`
 /// configuration? A file that cannot be mapped or parsed is not.
-fn file_is_ln(path: u64) -> bool {
+fn file_is_ln(path: GuestPtr<u16>) -> bool {
     let Ok((view, size)) = map_file(path) else { return false };
     let ln = match Tree::flat(view, size) {
         Ok(t) => t.config().is_some_and(|c| c.is_ln()),
@@ -1296,11 +1298,12 @@ fn file_is_ln(path: u64) -> bool {
 
 /// The languages of a list `RtlGet*PreferredUILanguages` writes in the ID
 /// form.
-fn id_list(get: impl FnOnce(u64, u64, u64) -> u32) -> uilang::Ids {
+fn id_list(get: impl FnOnce(GuestPtr<u32>, GuestPtr<u16>, GuestPtr<u32>) -> NtStatus) -> uilang::Ids {
     let mut buf = [0u16; uilang::MULTI_MAX];
     let (mut num, mut len) = (0u32, buf.len() as u32);
     let mut out = uilang::Ids::new();
-    if get(addr_of(&mut num), addr_of(&mut buf), addr_of(&mut len)) != 0 {
+    let text = GuestPtr::of(&mut buf).cast();
+    if get(GuestPtr::of(&mut num), text, GuestPtr::of(&mut len)) != NtStatus::SUCCESS {
         return out;
     }
     for item in buf[..(len as usize).min(buf.len())].split(|&u| u == 0) {
@@ -1318,22 +1321,11 @@ fn id_list(get: impl FnOnce(u64, u64, u64) -> u32) -> uilang::Ids {
 /// Every language of the table, in its order, for `PathSource::All`.
 fn path_languages(source: mui::PathSource, out: &mut [u16; 128]) -> usize {
     let list = match source {
-        mui::PathSource::Preferred => id_list(|n, b, l| {
-            crate::uilang::RtlGetThreadPreferredUILanguages(
-                mui::MUI_LANGUAGE_ID,
-                nt_types::narrow(n),
-                nt_types::narrow(b),
-                nt_types::narrow(l),
-            )
-        }),
+        mui::PathSource::Preferred => {
+            id_list(|n, b, l| crate::uilang::RtlGetThreadPreferredUILanguages(mui::MUI_LANGUAGE_ID, n, b, l))
+        }
         mui::PathSource::Installed => id_list(|n, b, l| {
-            crate::uilang::RtlGetSystemPreferredUILanguages(
-                mui::MUI_LANGUAGE_ID,
-                0,
-                nt_types::narrow(n),
-                nt_types::narrow(b),
-                nt_types::narrow(l),
-            )
+            crate::uilang::RtlGetSystemPreferredUILanguages(mui::MUI_LANGUAGE_ID, GuestPtr::null(), n, b, l)
         }),
         mui::PathSource::All => {
             let n = uilang::TABLE.len().min(out.len());
@@ -1405,13 +1397,13 @@ pub extern "system" fn RtlGetFileMUIPath(
         return NO_MORE_FILES;
     };
     let mut langs = [0u16; 128];
-    let count = if file_is_ln(path) { path_languages(mui::path_source(flags), &mut langs) } else { 0 };
+    let count = if file_is_ln(units) { path_languages(mui::path_source(flags), &mut langs) } else { 0 };
     let mut sat = [0u16; 600];
     for (i, &id) in langs[..count].iter().enumerate().skip(start) {
         let Some(l) = uilang::by_id(id) else { continue };
         let Some(k) = mui::satellite_path(&name[..n], l.name, &mut sat[..599]) else { continue };
         sat[k] = 0;
-        if !file_exists(addr_of(&mut sat[0])) {
+        if !file_exists(GuestPtr::from(BuffPtr::of(&sat))) {
             continue;
         }
         if lang != 0 && lcch != 0 {

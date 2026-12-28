@@ -20,8 +20,6 @@ guest_common::handle_types! {
     HBcryptAlg;
     /// `BCRYPT_KEY_HANDLE`.
     HBcryptKey;
-    /// A heap.
-    HHeap;
     /// `HandleId` of the audit functions: the program's own number for a handle
     /// it opened, only passed on.
     HandleId;

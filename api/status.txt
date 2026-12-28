@@ -11443,3 +11443,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # Typed DLLs, agent C (D1464): msvcrt's lines above stand. New cases over formats, scans, numbers, names, locales and
 # texts that change: conformance:m11_msvcrt_repairs, conformance:m11_wow64_msvcrt_repairs; over bad pointers that a
 # program catches, in both C runtimes: conformance:m11_crt_held, conformance:m11_wow64_crt_held.
+
+# Typed DLLs, agent A (D1426): ntdll's lines above stand. New cases over its heaps, environment, current directory,
+# paths, searches, process parameters and DLL directories: conformance:m11_ntdll_state, conformance:m11_ntdll_state_own,
+# conformance:m11_wow64_ntdll_state, conformance:m11_wow64_ntdll_state_own; over a 32-bit heap above 2 GB and a full
+# address space: conformance:m11_wow64_ntdll_high_heap, conformance:m11_wow64_ntdll_full_heap.

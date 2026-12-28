@@ -2,28 +2,137 @@
 //! heap is created by ntdll's process initialization ([`crate::dll_main`])
 //! and stored in `PEB.ProcessHeap`.
 //!
-//! The heaps of the process are listed in a fixed table, for
-//! `RtlGetProcessHeaps`. Each heap has a recursive lock in its header,
+//! The heaps that the program made are in a list, [`HEAPS`]. Each heap has a recursive lock in its header,
 //! taken around every operation unless the heap or the call has
 //! `HEAP_NO_SERIALIZE`; `RtlLockHeap` takes it too (M6, D73).
 
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{Peb, RtlHeapWalkEntry, TebBlock};
+use guest_common::handle::HHeap;
+use nt_types::abi::{Peb, RtlCriticalSection, RtlHeapWalkEntry, TebBlock};
 use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
 
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
+use crate::shared_list::SharedList;
 use crate::{stubs, sync};
-use nt_types::{Ptr, SPtr};
+use nt_types::Ptr;
 
-/// Most heaps a process can have at once.
-const MAX_HEAPS: usize = 64;
+/// The heaps that the program made, in their order. The process heap comes before
+/// them all and is not in it: the list's own memory comes from there.
+static HEAPS: SharedList<Listed> = SharedList::new();
 
-static HEAPS: [AtomicU64; MAX_HEAPS] = [const { AtomicU64::new(0) }; MAX_HEAPS];
+/// A heap of the list. It is destroyed when no one uses it because of the list.
+struct Listed {
+    heap: HHeap,
+    /// How many [`HeldHeap`]s there are of it.
+    held: AtomicU32,
+    /// Someone waits to destroy it: it is not held again.
+    ending: AtomicBool,
+}
+
+impl Listed {
+    /// Hold it, if it stays.
+    fn hold(&self) -> Option<HHeap> {
+        if self.ending.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.held.fetch_add(1, Ordering::Relaxed);
+        Some(self.heap)
+    }
+
+    /// Let nobody hold it from now on: is it held by nobody already?
+    fn end(&self) -> bool {
+        self.ending.store(true, Ordering::Relaxed);
+        self.held.load(Ordering::Relaxed) == 0
+    }
+}
+
+/// A heap of the process that stays while this is held, its lock taken unless it
+/// has none (D1426). The lock is not waited for meanwhile, for its owner may be
+/// the one that destroys the heap.
+pub(crate) struct HeldHeap {
+    pub heap: HHeap,
+    /// Its cookie in [`HEAPS`], 0 for the process heap.
+    cookie: u64,
+}
+
+impl HeldHeap {
+    /// The heap after the one of `cookie` in the list, with its own cookie.
+    fn next(cookie: u64) -> Option<(u64, HeldHeap)> {
+        let (mut at, mut tries) = (cookie, 0);
+        loop {
+            let (cookie, heap) = HEAPS.after(at, Listed::hold)?;
+            let Some(heap) = heap else {
+                at = cookie;
+                continue;
+            };
+            let held = Unlocked { heap, cookie };
+            if try_lock(heap) {
+                return Some((cookie, held.locked()));
+            }
+            drop(held);
+            sync::pause(&mut tries);
+        }
+    }
+}
+
+impl Drop for HeldHeap {
+    fn drop(&mut self) {
+        unlock(self.heap);
+        if self.cookie != 0 {
+            drop(Unlocked { heap: self.heap, cookie: self.cookie });
+        }
+    }
+}
+
+/// A [`HeldHeap`] of the list whose lock is not taken.
+struct Unlocked {
+    heap: HHeap,
+    cookie: u64,
+}
+
+impl Unlocked {
+    fn locked(self) -> HeldHeap {
+        let this = core::mem::ManuallyDrop::new(self);
+        HeldHeap { heap: this.heap, cookie: this.cookie }
+    }
+}
+
+impl Drop for Unlocked {
+    fn drop(&mut self) {
+        // The first one after `cookie - 1` is itself, for it is listed while held.
+        HEAPS.after(self.cookie - 1, |listed| listed.held.fetch_sub(1, Ordering::Relaxed));
+    }
+}
+
+/// Each heap of the process in turn, held.
+pub(crate) fn held_heaps() -> impl Iterator<Item = HeldHeap> {
+    let process = core::iter::once_with(|| {
+        let heap = process_heap();
+        lock(heap);
+        HeldHeap { heap, cookie: 0 }
+    });
+    let mut at = 0;
+    process.chain(core::iter::from_fn(move || {
+        let (cookie, held) = HeldHeap::next(at)?;
+        at = cookie;
+        Some(held)
+    }))
+}
+
+/// The heaps of the process by name: another thread may destroy one at any time.
+pub(crate) fn heaps() -> impl Iterator<Item = HHeap> {
+    let mut at = 0;
+    core::iter::once_with(process_heap).chain(core::iter::from_fn(move || {
+        let (cookie, heap) = HEAPS.after(at, |listed| listed.heap)?;
+        at = cookie;
+        Some(heap)
+    }))
+}
 
 /// Process exit has begun: a heap created from now on releases nothing
 /// either (D1079).
@@ -111,8 +220,13 @@ fn written_after_free() -> ! {
 
 const FAST_FAIL_HEAP_METADATA_CORRUPTION: u32 = 50;
 
-pub(crate) fn process_heap() -> u64 {
-    nt_types::wide(field!(ptr::peb(), Peb.process_heap).read())
+pub(crate) fn process_heap() -> HHeap {
+    HHeap::new(field!(ptr::peb(), Peb.process_heap).read())
+}
+
+/// The heap of a handle, which may be none.
+fn heap(h: HHeap) -> Heap {
+    Heap(h.wide())
 }
 
 /// The heap's lock, in its header.
@@ -120,28 +234,47 @@ fn lock_of(heap: Heap) -> GuestPtr<RecursiveLock> {
     GuestPtr::new(heap.lock_word())
 }
 
+/// The lock of heap `h`, if it is a heap and has `flags` that ask for one.
+fn serialized(h: HHeap, flags: u32) -> Option<GuestPtr<RecursiveLock>> {
+    let heap = heap(h);
+    (heap.valid(&Guest) && heap.serialized(&Guest, flags)).then(|| lock_of(heap))
+}
+
+fn lock(h: HHeap) {
+    if let Some(lock) = serialized(h, 0) {
+        sync::lock_recursive(lock);
+    }
+}
+
+/// [`lock`] if that needs no waiting. True too if there is nothing to lock.
+fn try_lock(h: HHeap) -> bool {
+    serialized(h, 0).is_none_or(sync::try_lock_recursive)
+}
+
+/// False if the caller does not hold the lock there is.
+fn unlock(h: HHeap) -> bool {
+    serialized(h, 0).is_none_or(sync::unlock_recursive)
+}
+
 /// Run `f` under heap `h`'s lock, unless `flags` or the heap say not to
 /// serialize, or `h` is not a heap (then `f` fails on its own).
-pub(crate) fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
-    let heap = Heap(h);
-    if !heap.valid(&Guest) || !heap.serialized(&Guest, flags) {
-        return f();
-    }
-    sync::lock_recursive(lock_of(heap));
-    let r = f();
-    sync::unlock_recursive(lock_of(heap));
+pub(crate) fn locked<R>(h: HHeap, flags: u32, f: impl FnOnce(Heap) -> R) -> R {
+    let Some(lock) = serialized(h, flags) else { return f(heap(h)) };
+    sync::lock_recursive(lock);
+    let r = f(heap(h));
+    sync::unlock_recursive(lock);
     r
 }
 
-/// Allocate from the process heap; 0 on failure.
 /// ntdll's own blocks: heap `h` without the thread caches or the last
-/// error `RtlAllocateHeap` and `RtlFreeHeap` add for the program.
+/// error `RtlAllocateHeap` and `RtlFreeHeap` add for the program. 0 on failure.
+/// The numbers are `process_heap!`'s.
 fn own_alloc(h: u64, flags: u32, size: u64) -> u64 {
-    locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size).unwrap_or(0))
+    locked(HHeap::from_wide(h), flags, |heap| heap.alloc(&mut Guest, flags, size)).unwrap_or(0)
 }
 
 fn own_free(h: u64, flags: u32, p: u64) {
-    locked(h, flags, || Heap(h).free(&mut Guest, p));
+    locked(HHeap::from_wide(h), flags, |heap| heap.free(&mut Guest, p));
 }
 
 // ntdll.dll's ProcessHeap, SecretHeap and HeapBlock over its own heap, and
@@ -149,28 +282,28 @@ fn own_free(h: u64, flags: u32, p: u64) {
 guest_common::process_heap!(own_alloc, own_free);
 guest_common::virtual_memory!(stubs::NtAllocateVirtualMemory, stubs::NtFreeVirtualMemory);
 
-/// A slot of the heap table being filled, or whose heap is being destroyed.
-const CLAIMED: u64 = 1;
+/// Give the program `block` at `out`. If it cannot be written there, the block is
+/// freed with the call's frame.
+pub(crate) fn give<T>(out: GuestPtr<GuestPtr<T>>, block: HeapBlock) {
+    let (block, ()) = ptr::keeping(block, |block| out.write(block.start()));
+    let _ = block.into_raw();
+}
 
-/// Create a heap and list it. 0 on failure.
-pub(crate) fn create(flags: u32, reserve: u64) -> u64 {
-    let Some(slot) = HEAPS.iter().find(|s| s.compare_exchange(0, CLAIMED, Ordering::AcqRel, Ordering::Relaxed).is_ok())
-    else {
-        return 0;
-    };
-    match heap::create(&mut Guest, flags, reserve) {
-        Some(h) => {
-            if EXITING.load(Ordering::Relaxed) {
-                h.begin_exit(&mut Guest);
-            }
-            slot.store(h.0, Ordering::Release);
-            h.0
-        }
-        None => {
-            slot.store(0, Ordering::Release);
-            0
-        }
+/// Make the process heap, which the PEB names and no list has. It is said to have
+/// the low-fragmentation front end from the start (native run 52290304004).
+pub(crate) fn create_process_heap() -> Option<HHeap> {
+    let h = create(heap::HEAP_GROWABLE, 0)?;
+    heap(h).set_low_fragmentation(&mut Guest);
+    Some(h)
+}
+
+/// Make a heap that is in no list yet.
+fn create(flags: u32, reserve: u64) -> Option<HHeap> {
+    let heap = heap::create(&mut Guest, flags, reserve)?;
+    if EXITING.load(Ordering::Relaxed) {
+        heap.begin_exit(&mut Guest);
     }
+    Some(HHeap::from_wide(heap.0))
 }
 
 /// `reserve` bytes for a thread's stack, all committed but the lowest page
@@ -206,14 +339,8 @@ pub(crate) fn free_stack(mut base: u64) -> u32 {
 }
 
 /// Is `p` a block of the process heap? Read only as far as it can be one.
-pub(crate) fn is_heap_block(p: u64) -> bool {
-    let h = process_heap();
-    p != 0 && locked(h, 0, || Heap(h).validate(&Guest, p))
-}
-
-/// The heaps of the process.
-pub(crate) fn heaps() -> impl Iterator<Item = u64> {
-    HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED)
+pub(crate) fn is_heap_block<T>(p: GuestPtr<T>) -> bool {
+    !p.is_null() && locked(process_heap(), 0, |heap| heap.validate(&Guest, p.addr()))
 }
 
 /// Process exit has begun and the other threads are gone: from now on no
@@ -222,7 +349,7 @@ pub(crate) fn heaps() -> impl Iterator<Item = u64> {
 pub(crate) fn begin_exit() {
     EXITING.store(true, Ordering::Relaxed);
     for h in heaps() {
-        Heap(h).begin_exit(&mut Guest);
+        heap(h).begin_exit(&mut Guest);
     }
 }
 
@@ -232,21 +359,22 @@ pub(crate) fn begin_exit() {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateHeap(
     flags: u32,
-    base: Ptr,
-    reserve: Ptr,
-    _commit: Ptr,
-    lock: Ptr,
-    _params: Ptr,
-) -> u64 {
-    let base = nt_types::wide(base);
-    let reserve = nt_types::wide(reserve);
-    let _commit = nt_types::wide(_commit);
-    let lock = nt_types::wide(lock);
-    let _params = nt_types::wide(_params);
-    if base != 0 || lock != 0 {
-        return 0;
+    base: GuestPtr<u8>,
+    reserve: usize,
+    _commit: usize,
+    lock: GuestPtr<RtlCriticalSection>,
+    _params: GuestPtr<u8>,
+) -> HHeap {
+    if !base.is_null() || !lock.is_null() {
+        return HHeap::NULL;
     }
-    create(flags, reserve)
+    let Some(h) = create(flags, reserve as u64) else { return HHeap::NULL };
+    let listed = Listed { heap: h, held: AtomicU32::new(0), ending: AtomicBool::new(false) };
+    if HEAPS.add(listed).is_none() {
+        heap(h).destroy(&mut Guest);
+        return HHeap::NULL;
+    }
+    h
 }
 
 /// A failed allocation: `STATUS_NO_MEMORY` raised when the heap or the call
@@ -255,55 +383,51 @@ pub extern "system" fn RtlCreateHeap(
 /// does. Called without the heap's lock: the program's handler runs, and may
 /// allocate or never return.
 #[cold]
-fn no_memory(raises: bool) -> u64 {
+fn no_memory(raises: bool) -> GuestPtr<u8> {
     if raises {
         crate::except::RtlRaiseStatus(NtStatus::NO_MEMORY.to_raw());
     }
     crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
-    0
+    GuestPtr::null()
 }
 
 /// `PVOID RtlDestroyHeap(PVOID HeapHandle)`: NULL on success, the heap
 /// otherwise. The process heap cannot be destroyed.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyHeap(h: SPtr) -> u64 {
-    let h = nt_types::wide_s(h);
-    if h == process_heap() {
+pub extern "system" fn RtlDestroyHeap(h: HHeap) -> HHeap {
+    if h == process_heap() || !heap(h).valid(&Guest) {
         return h;
     }
-    // Claimed first: a thread ended in the middle leaves no slot naming
-    // memory it released, which `begin_exit` would touch.
-    let claim = |s: &&AtomicU64| s.compare_exchange(h, CLAIMED, Ordering::AcqRel, Ordering::Relaxed).is_ok();
-    let Some(slot) = HEAPS.iter().find(|s| h > CLAIMED && claim(s)) else { return h };
-    if !Heap(h).destroy(&mut Guest) {
-        slot.store(h, Ordering::Release);
-        return h;
+    // Taken from the list first: a thread ended in the middle leaves no entry
+    // naming memory it released, which `begin_exit` would touch.
+    let mut tries = 0;
+    while HEAPS.take(|_, listed| listed.heap == h && listed.end()).is_none() {
+        // Held, or not there: another thread was quicker, or it is a heap of
+        // the program's own making.
+        if !heaps().any(|listed| listed == h) {
+            return h;
+        }
+        sync::pause(&mut tries);
     }
-    slot.store(0, Ordering::Release);
-    0
+    heap(h).destroy(&mut Guest);
+    HHeap::NULL
 }
 
 /// `PVOID RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAllocateHeap(h: SPtr, flags: u32, size: Ptr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let size = nt_types::wide(size);
+pub extern "system" fn RtlAllocateHeap(h: HHeap, flags: u32, size: usize) -> GuestPtr<u8> {
+    let size = size as u64;
     if let Some(p) = cache_alloc(h, flags, size) {
-        return p;
+        return GuestPtr::new(p);
     }
-    locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size))
-        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags)))
+    locked(h, flags, |heap| heap.alloc(&mut Guest, flags, size))
+        .map_or_else(|| no_memory(heap(h).raises(&Guest, flags)), GuestPtr::new)
 }
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeHeap(h: SPtr, flags: u32, p: Ptr) -> u8 {
-    let h = nt_types::wide_s(h);
-    let p = nt_types::wide(p);
-    if cache_free(h, p) {
-        return 1;
-    }
-    locked(h, flags, || Heap(h).free(&mut Guest, p)) as u8
+pub extern "system" fn RtlFreeHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> u8 {
+    (cache_free(h, p.addr()) || locked(h, flags, |heap| heap.free(&mut Guest, p.addr()))).into()
 }
 
 // ------------------------------------------------ the thread caches (D393)
@@ -365,18 +489,18 @@ fn cache_slot() -> GuestPtr<u64> {
 
 /// The calling thread's cache of heap `h`, made at its first use; NULL when
 /// `h` is not the process heap or a cache cannot be made.
-fn cache_of(h: u64) -> CachePtr {
-    if h == 0 || h != process_heap() {
+fn cache_of(h: HHeap) -> CachePtr {
+    if h.is_null() || h != process_heap() {
         return CachePtr::null();
     }
     let c = cache_slot().read();
     if c != 0 {
         return CachePtr::new(c);
     }
-    let c = locked(h, 0, || Heap(h).alloc(&mut Guest, heap::HEAP_ZERO_MEMORY, size_of::<HeapCache>() as u64))
+    let c = locked(h, 0, |heap| heap.alloc(&mut Guest, heap::HEAP_ZERO_MEMORY, size_of::<HeapCache>() as u64))
         .map_or(CachePtr::null(), CachePtr::new);
     if !c.is_null() {
-        field!(c, HeapCache.heap).write(h);
+        field!(c, HeapCache.heap).write(h.wide());
         cache_slot().write(c.addr());
     }
     c
@@ -386,7 +510,7 @@ fn cache_of(h: u64) -> CachePtr {
 /// class is empty; `None` sends the call to the locked path (not the
 /// process heap, flags the cache does not serve, a size past the small
 /// classes, or a heap with no block to give).
-fn cache_alloc(h: u64, flags: u32, size: u64) -> Option<u64> {
+fn cache_alloc(h: HHeap, flags: u32, size: u64) -> Option<u64> {
     if flags & !(heap::HEAP_ZERO_MEMORY | heap::HEAP_NO_SERIALIZE | heap::HEAP_GENERATE_EXCEPTIONS) != 0 {
         return None;
     }
@@ -401,7 +525,7 @@ fn cache_alloc(h: u64, flags: u32, size: u64) -> Option<u64> {
     let bytes = Heap::class_bytes(class);
     let mut head = head_at.read();
     if head == 0 {
-        let (taken, n) = locked(h, 0, || Heap(h).cache_take(&mut Guest, class, CACHE_BATCH));
+        let (taken, n) = locked(h, 0, |heap| heap.cache_take(&mut Guest, class, CACHE_BATCH));
         if n == 0 {
             return None;
         }
@@ -412,14 +536,14 @@ fn cache_alloc(h: u64, flags: u32, size: u64) -> Option<u64> {
     head_at.write(ptr::read_u64(Heap::link_word(head)));
     count_at.write(count_at.read() - 1);
     held.write(held.read() - bytes);
-    Some(Heap(h).cached_to_busy(&mut Guest, head, flags, size))
+    Some(heap(h).cached_to_busy(&mut Guest, head, flags, size))
 }
 
 /// A free into the thread's cache: true if it took the block. Only a busy
 /// small block of the process heap, swapped to cached atomically, so a
 /// second free of the same block (or one racing it) fails as before. A
 /// full class gives a batch back under the lock first.
-fn cache_free(h: u64, p: u64) -> bool {
+fn cache_free(h: HHeap, p: u64) -> bool {
     if p == 0 {
         return false;
     }
@@ -427,7 +551,7 @@ fn cache_free(h: u64, p: u64) -> bool {
     if c.is_null() {
         return false;
     }
-    let Some((block, busy)) = Heap(h).cacheable(&Guest, p) else { return false };
+    let Some((block, busy)) = heap(h).cacheable(&Guest, p) else { return false };
     let class = Heap::class_of_tag(busy);
     let bytes = Heap::class_bytes(class);
     let k = class_in(c, class);
@@ -442,7 +566,7 @@ fn cache_free(h: u64, p: u64) -> bool {
             return false;
         }
         let n = count.min(CACHE_BATCH);
-        let rest = locked(h, 0, || Heap(h).cache_give(&mut Guest, head_at.read(), n));
+        let rest = locked(h, 0, |heap| heap.cache_give(&mut Guest, head_at.read(), n));
         head_at.write(rest);
         count -= n;
         held -= n * bytes;
@@ -474,50 +598,54 @@ pub(crate) fn cache_flush() {
     if c.is_null() {
         return;
     }
-    let h = field!(c, HeapCache.heap).read();
+    let h = HHeap::from_wide(field!(c, HeapCache.heap).read());
     cache_slot().write(0);
-    locked(h, 0, || {
+    locked(h, 0, |heap| {
         for class in 0..CACHE_CLASSES {
             let head = field!(class_in(c, class), CacheClass.head).read();
-            Heap(h).cache_give(&mut Guest, head, u64::MAX);
+            heap.cache_give(&mut Guest, head, u64::MAX);
         }
-        Heap(h).free(&mut Guest, c.addr())
+        heap.free(&mut Guest, c.addr())
     });
 }
 
 /// `PVOID RtlReAllocateHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress, SIZE_T Size)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReAllocateHeap(h: SPtr, flags: u32, p: Ptr, size: Ptr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let p = nt_types::wide(p);
-    let size = nt_types::wide(size);
+pub extern "system" fn RtlReAllocateHeap(h: HHeap, flags: u32, p: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
     // Only for a block of the heap: a pointer that is none is no lack of
     // memory.
-    let of_heap = || locked(h, flags, || Heap(h).size(&Guest, p)).is_some();
-    locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size))
-        .unwrap_or_else(|| no_memory(Heap(h).raises(&Guest, flags) && of_heap()))
+    let of_heap = || locked(h, flags, |heap| heap.size(&Guest, p.addr())).is_some();
+    locked(h, flags, |heap| heap.realloc(&mut Guest, flags, p.addr(), size as u64))
+        .map_or_else(|| no_memory(heap(h).raises(&Guest, flags) && of_heap()), GuestPtr::new)
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:
 /// `(SIZE_T)-1` for anything that is not a block of the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSizeHeap(h: SPtr, flags: u32, p: Ptr) -> u64 {
-    let h = nt_types::wide_s(h);
-    let p = nt_types::wide(p);
-    locked(h, flags, || Heap(h).size(&Guest, p)).unwrap_or(u64::MAX)
+pub extern "system" fn RtlSizeHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> usize {
+    locked(h, flags, |heap| heap.size(&Guest, p.addr())).map_or(usize::MAX, |n| n as usize)
 }
 
 /// `ULONG RtlMultipleAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size,
 /// ULONG Count, PVOID *Array)`: how many blocks there are in `Array`; the
 /// first failure ends it (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultipleAllocateHeap(h: SPtr, flags: u32, size: Ptr, count: u32, array: Ptr) -> u32 {
-    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+pub extern "system" fn RtlMultipleAllocateHeap(
+    h: HHeap,
+    flags: u32,
+    size: usize,
+    count: u32,
+    array: GuestPtr<GuestPtr<u8>>,
+) -> u32 {
     for i in 0..count {
-        match RtlAllocateHeap(h, flags, size) {
-            0 => return i,
-            p => array.add(i as usize).write(nt_types::narrow(p)),
+        let to = array.add(i as usize);
+        // Bad memory raises its exception before there is a block to lose.
+        to.probe_write();
+        let p = RtlAllocateHeap(h, flags, size);
+        if p.is_null() {
+            return i;
         }
+        to.write(p);
     }
     count
 }
@@ -525,55 +653,42 @@ pub extern "system" fn RtlMultipleAllocateHeap(h: SPtr, flags: u32, size: Ptr, c
 /// `ULONG RtlMultipleFreeHeap(PVOID HeapHandle, ULONG Flags, ULONG Count, PVOID
 /// *Array)`: how many blocks were freed; the first failure ends it (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultipleFreeHeap(h: SPtr, flags: u32, count: u32, array: Ptr) -> u32 {
-    let array = GuestPtr::<Ptr>::new(nt_types::wide(array));
+pub extern "system" fn RtlMultipleFreeHeap(h: HHeap, flags: u32, count: u32, array: GuestPtr<GuestPtr<u8>>) -> u32 {
     (0..count).find(|&i| RtlFreeHeap(h, flags, array.add(i as usize).read()) == 0).unwrap_or(count)
 }
 
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidateHeap(h: SPtr, flags: u32, p: Ptr) -> u8 {
-    let h = nt_types::wide_s(h);
-    let p = nt_types::wide(p);
-    locked(h, flags, || Heap(h).validate(&Guest, p)) as u8
+pub extern "system" fn RtlValidateHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> u8 {
+    locked(h, flags, |heap| heap.validate(&Guest, p.addr())).into()
 }
 
 /// `BOOLEAN RtlLockHeap(PVOID HeapHandle)`: recursive, as Windows' heap
 /// lock. A heap without serialization only checks the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLockHeap(h: SPtr) -> u8 {
-    let h = nt_types::wide_s(h);
-    let heap = Heap(h);
-    if !heap.valid(&Guest) {
+pub extern "system" fn RtlLockHeap(h: HHeap) -> u8 {
+    if !heap(h).valid(&Guest) {
         return 0;
     }
-    if heap.serialized(&Guest, 0) {
-        sync::lock_recursive(lock_of(heap));
-    }
+    lock(h);
     1
 }
 
 /// [`RtlLockHeap`] of the process heap if that needs no waiting. True too
 /// if there is nothing to lock.
 pub(crate) fn try_lock_process_heap() -> bool {
-    let heap = Heap(process_heap());
-    !heap.valid(&Guest) || !heap.serialized(&Guest, 0) || sync::try_lock_recursive(lock_of(heap))
+    try_lock(process_heap())
 }
 
 /// The thread that holds the process heap's lock, 0 for none.
 pub(crate) fn process_heap_owner() -> u64 {
-    sync::recursive_owner(lock_of(Heap(process_heap())))
+    sync::recursive_owner(lock_of(heap(process_heap())))
 }
 
 /// `BOOLEAN RtlUnlockHeap(PVOID HeapHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnlockHeap(h: SPtr) -> u8 {
-    let h = nt_types::wide_s(h);
-    let heap = Heap(h);
-    if !heap.valid(&Guest) {
-        return 0;
-    }
-    (!heap.serialized(&Guest, 0) || sync::unlock_recursive(lock_of(heap))) as u8
+pub extern "system" fn RtlUnlockHeap(h: HHeap) -> u8 {
+    (heap(h).valid(&Guest) && unlock(h)).into()
 }
 
 /// `NTSTATUS RtlWalkHeap(PVOID HeapHandle, PRTL_HEAP_WALK_ENTRY Entry)`: the
@@ -586,33 +701,29 @@ pub extern "system" fn RtlUnlockHeap(h: SPtr) -> u8 {
 /// allocations and frees, which their caches serve without the lock (D393):
 /// such a block turns busy or free, but never moves or goes away.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlWalkHeap(h: SPtr, entry: Ptr) -> u32 {
-    let h = nt_types::wide_s(h);
-    let entry = nt_types::wide(entry);
-    if !Heap(h).valid(&Guest) {
-        return NtStatus::INVALID_HANDLE.to_raw();
+pub extern "system" fn RtlWalkHeap(h: HHeap, entry: GuestPtr<RtlHeapWalkEntry>) -> NtStatus {
+    if !heap(h).valid(&Guest) {
+        return NtStatus::INVALID_HANDLE;
     }
-    let entry = GuestPtr::<RtlHeapWalkEntry>::new(entry);
     let from = entry.read();
-    match locked(h, 0, || Heap(h).walk(&Guest, &from)) {
+    match locked(h, 0, |heap| heap.walk(&Guest, &from)) {
         Ok(Some(next)) => {
             entry.write(next);
-            NtStatus::SUCCESS.to_raw()
+            NtStatus::SUCCESS
         }
-        Ok(None) => NtStatus::NO_MORE_ENTRIES.to_raw(),
-        Err(heap::BadEntry) => NtStatus::INVALID_PARAMETER.to_raw(),
+        Ok(None) => NtStatus::NO_MORE_ENTRIES,
+        Err(heap::BadEntry) => NtStatus::INVALID_PARAMETER,
     }
 }
 
 /// `ULONG RtlGetProcessHeaps(ULONG NumberOfHeaps, PVOID *ProcessHeaps)`: the
 /// number of heaps; up to `NumberOfHeaps` of them are stored.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetProcessHeaps(count: u32, out: Ptr) -> u32 {
-    let out = nt_types::wide(out);
+pub extern "system" fn RtlGetProcessHeaps(count: u32, out: GuestPtr<HHeap>) -> u32 {
     let mut n = 0u32;
     for h in heaps() {
         if n < count {
-            GuestPtr::<nt_types::Ptr>::new(out).add(n as usize).write(nt_types::narrow(h));
+            out.add(n as usize).write(h);
         }
         n += 1;
     }
@@ -623,30 +734,40 @@ pub extern "system" fn RtlGetProcessHeaps(count: u32, out: Ptr) -> u32 {
 const HEAP_COMPATIBILITY_INFORMATION: u32 = 0;
 const HEAP_ENABLE_TERMINATION_ON_CORRUPTION: u32 = 1;
 
+/// The low-fragmentation heap, of `HeapCompatibilityInformation`.
+const LOW_FRAGMENTATION: u32 = 2;
+
 /// `NTSTATUS RtlQueryHeapInformation(PVOID HeapHandle, HEAP_INFORMATION_CLASS
 /// HeapInformationClass, PVOID HeapInformation, SIZE_T HeapInformationLength,
-/// PSIZE_T ReturnLength)`: the compatibility class only, which is 0 (a
-/// standard heap: there is no low-fragmentation front end).
+/// PSIZE_T ReturnLength)`: the compatibility class: 2 for the process heap and one
+/// that was set to it, 0 for another (native run 52290304004); and 1 for the
+/// class of termination on corruption, set or not (native run 52296322397).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryHeapInformation(h: Ptr, class: u32, info: Ptr, len: Ptr, ret: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    let info = nt_types::wide(info);
-    let len = nt_types::wide(len);
-    let ret = nt_types::wide(ret);
-    if class != HEAP_COMPATIBILITY_INFORMATION {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+pub extern "system" fn RtlQueryHeapInformation(
+    h: HHeap,
+    class: u32,
+    info: GuestPtr<u8>,
+    len: usize,
+    ret: GuestPtr<usize>,
+) -> NtStatus {
+    if !matches!(class, HEAP_COMPATIBILITY_INFORMATION | HEAP_ENABLE_TERMINATION_ON_CORRUPTION) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    if !Heap(h).valid(&Guest) {
-        return NtStatus::INVALID_HANDLE.to_raw();
+    if !heap(h).valid(&Guest) {
+        return NtStatus::INVALID_HANDLE;
     }
-    if ret != 0 {
-        ptr::write_ptr(ret, 4);
+    if !ret.is_null() {
+        ret.write(size_of::<u32>());
     }
-    if len < 4 {
-        return NtStatus::BUFFER_TOO_SMALL.to_raw();
+    if len < size_of::<u32>() {
+        return NtStatus::BUFFER_TOO_SMALL;
     }
-    ptr::write_u32(info, 0);
-    NtStatus::SUCCESS.to_raw()
+    info.cast::<u32>().write(match class {
+        HEAP_ENABLE_TERMINATION_ON_CORRUPTION => 1,
+        _ if heap(h).low_fragmentation(&Guest) => LOW_FRAGMENTATION,
+        _ => 0,
+    });
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlSetHeapInformation(PVOID HeapHandle, HEAP_INFORMATION_CLASS
@@ -654,24 +775,25 @@ pub extern "system" fn RtlQueryHeapInformation(h: Ptr, class: u32, info: Ptr, le
 /// termination on corruption (the heap fails closed anyway) and the
 /// compatibility hints (accepted, the heap is unchanged).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetHeapInformation(h: Ptr, class: u32, info: Ptr, len: Ptr) -> u32 {
-    let h = nt_types::wide(h);
-    let info = nt_types::wide(info);
-    let len = nt_types::wide(len);
+pub extern "system" fn RtlSetHeapInformation(h: HHeap, class: u32, info: GuestPtr<u8>, len: usize) -> NtStatus {
     match class {
-        HEAP_ENABLE_TERMINATION_ON_CORRUPTION => NtStatus::SUCCESS.to_raw(),
+        HEAP_ENABLE_TERMINATION_ON_CORRUPTION => NtStatus::SUCCESS,
         HEAP_COMPATIBILITY_INFORMATION => {
-            if !Heap(h).valid(&Guest) {
-                return NtStatus::INVALID_HANDLE.to_raw();
+            if !heap(h).valid(&Guest) {
+                return NtStatus::INVALID_HANDLE;
             }
-            if len < 4 {
-                return NtStatus::BUFFER_TOO_SMALL.to_raw();
+            if len < size_of::<u32>() {
+                return NtStatus::BUFFER_TOO_SMALL;
             }
-            match ptr::read_u32(info) {
-                0 | 2 => NtStatus::SUCCESS.to_raw(),
-                _ => NtStatus::INVALID_PARAMETER.to_raw(),
+            // The statuses are Windows' (native run 52290304004).
+            if info.cast::<u32>().read() != LOW_FRAGMENTATION {
+                NtStatus::UNSUCCESSFUL
+            } else if locked(h, 0, |heap| heap.set_low_fragmentation(&mut Guest)) {
+                NtStatus::SUCCESS
+            } else {
+                NtStatus::INVALID_PARAMETER
             }
         }
-        _ => NtStatus::NOT_IMPLEMENTED.to_raw(),
+        _ => NtStatus::NOT_IMPLEMENTED,
     }
 }
