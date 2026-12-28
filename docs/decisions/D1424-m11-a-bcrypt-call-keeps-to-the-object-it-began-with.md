@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1433
 - **Superseded by:** —
 
 **Decision.** A bcrypt.dll call that uses a hash, a key or a secret works on the object that its handle named when the call began, or fails. Each object has a number of its own, which is compared under the object's lock each time. A size and the contents it belongs to are read in one step, and memory is taken before the lock, never under it. The user approved the repair on 2026-12-27; it is not a new typing of the DLL (D1341). It amends D581, D586 and D1341.

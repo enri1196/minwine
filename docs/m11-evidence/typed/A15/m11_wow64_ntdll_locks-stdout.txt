@@ -1,0 +1,21 @@
+check wait.address-faults yes
+check wait.compare-faults yes
+check wait.no-wake-lost yes
+check section.try-of-held yes
+check section.flags yes
+check srw.release-of-free yes
+check once.statuses yes
+check barrier.deleted-by-last yes
+check barrier.deleted-by-another yes
+check barrier.laps yes
+  round 3 stands in InterlockedPopEntrySList
+check slist.freed-entry no
+part slist-freed: exit code 0x1
+check slist.entry-gone yes
+check slist.init-misaligned yes
+check fls.many-threads yes
+check fls.callback-once yes
+check fls.free-waits-for-callback yes
+check fls.free-callback yes
+check fls.free-while-threads-end yes
+done failures=1

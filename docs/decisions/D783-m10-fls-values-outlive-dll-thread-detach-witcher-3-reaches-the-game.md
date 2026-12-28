@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D1425
 - **Superseded by:** —
 
 **Decision.** A thread that ends runs its FLS callbacks, then

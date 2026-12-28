@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1425
 - **Superseded by:** —
 
 The node that links a thread into ntdll's table of address waits is no longer on

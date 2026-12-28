@@ -22,6 +22,8 @@ static EXCEPTION_DISPOSITION caught32(EXCEPTION_RECORD *e, void *frame, CONTEXT 
     if (!(e->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))) {
         f->code = e->ExceptionCode;
         RtlUnwind(frame, NULL, e, NULL);
+        // It leaves no register of ours as it was, and this frame the first.
+        f = (void *)__readfsdword(0);
         __builtin_longjmp(f->back, 1);
     }
     return ExceptionContinueSearch;

@@ -1,0 +1,20 @@
+check key.copy-of-longer yes
+check key.copy-of-other-kind yes
+check hash.copy-of-longer yes
+check key.derive-replaced yes
+  the handle was not given again
+check keypair.verify-replaced yes
+check keypair.export-replaced yes
+check hash.customize-both yes
+check hash.no-memory-under-lock yes
+check key.no-memory-under-lock yes
+check keypair.no-memory-under-lock yes
+check secret.no-memory-under-lock yes
+  exception 0xc0000005 in bcryptprimitives.dll
+part set-mode: exit code 0xc0000005
+check algorithm.length-replaced yes
+check keypair.sign-fault-rsa yes
+check keypair.sign-fault-ecdsa yes
+check keypair.decrypt-fault yes
+check provider.choice-heap yes
+done failures=1

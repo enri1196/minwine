@@ -232,7 +232,8 @@ nt_types::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AlgorithmObject {
-        /// `tag` is [`tag::ALGORITHM`]; `word1` the [`tables::ALGS`] index.
+        /// `tag` is [`tag::ALGORITHM`]; `word1` the [`tables::ALGS`] index,
+        /// and above it the object's own number (D1433).
         pub head: ObjectHead = 0,
         pub flags: u32 = 8,
         pub mode: u32 = 12,
