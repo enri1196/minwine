@@ -1,0 +1,10 @@
+a section whose header changes: ok
+polygons whose counts change: FAIL (111)
+a gradient whose mesh changes: FAIL (2000)
+an enhanced metafile that changes: FAIL (27668)
+a Windows metafile that changes: FAIL (29809)
+closing no adapter: ok
+a device of nothing: ok
+destroying no device: ok
+an escape of nothing: ok
+failed
