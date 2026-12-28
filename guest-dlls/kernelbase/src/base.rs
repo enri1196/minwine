@@ -15,12 +15,9 @@ pub mod err {
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const INVALID_PARAMETER: u32 = 87;
-    pub const CALL_NOT_IMPLEMENTED: u32 = 120;
     pub const INSUFFICIENT_BUFFER: u32 = 122;
     pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
-    pub const INVALID_FLAGS: u32 = 1004;
-    pub const NO_UNICODE_TRANSLATION: u32 = 1113;
 }
 
 pub const TRUE: u32 = 1;

@@ -21,6 +21,7 @@
 //   check T-weights   a sum of the sort keys of every 16 units under each flag
 //   check T-units     what becomes of each unit, and of each byte of a code page
 // minwine's own:
+//   check T-moving    a text whose units change all the time and that ends its page
 //   check L-text      what stays open or allocated when a pointer is bad
 #include "edges.h"
 
@@ -947,7 +948,7 @@ enum { FAULTS = -7777 };
 #define WRITES_A(want, error, n, text, call) \
     do { unset(); SAYS(want, error, call); check(!memcmp(a_out, text, n), "T-answers, the text: " #call); } while (0)
 
-// What runs B34 to B36 say where kernelbase said something else before D1448.
+// What runs B34 to B37 say where kernelbase said something else before D1448.
 static void t_answers(void) {
 #ifdef _WIN64
     const int nowhere_is = 0; // The 64-bit functions catch the fault.
@@ -989,7 +990,7 @@ static void t_answers(void) {
     SAYS(0, 777, IsValidCodePage(12345));
     CPINFOEXA page;
     memset(&page, 0xEE, sizeof page);
-    SAYS(1, 777, GetCPInfoExA(437, 0, &page));
+    check(GetCPInfoExA(437, 0, &page), "T-answers page 437"); // The last error is 0 or as before (run B37).
     check(!strcmp(page.CodePageName, "437   (OEM - United States)"), "T-answers the name of page 437");
     check((BYTE)page.CodePageName[MAX_PATH - 1] == 0xEE, "T-answers nothing is written behind a name");
     // Locales, dates and numbers.
@@ -1001,6 +1002,50 @@ static void t_answers(void) {
     WRITES_W(12, 777, 12, L"\x200E" L"2/\x200E" L"1/\x200E" L"2024", GetDateFormatW(EN, DATE_LTRREADING, &(SYSTEMTIME){2024, 2, 4, 1}, NULL, w_out, 20));
     WRITES_A(0, 122, 2, ".\xEE", GetLocaleInfoA(EN, LOCALE_SDECIMAL, a_out, 1));
     WRITES_W(0, 122, 2, L"\xEEEE\xEEEE", LCMapStringW(EN, LCMAP_UPPERCASE, L"abcd", 4, w_out, 2));
+    // What run B37 says of the random calls.
+    SAYS(0, 87, LCMapStringW(EN, 0x80000000, NULL, 1, w_out, 2));
+    SAYS(0, 1004, LCMapStringW(EN, LCMAP_SORTKEY | LCMAP_UPPERCASE, L"ab", 2, w_out, 8));
+    SAYS(0, 1004, LCMapStringW(EN, NORM_IGNORECASE, L"ab", 2, w_out, 8));
+    SAYS(0, 1004, LCMapStringA(EN, LCMAP_LOWERCASE | LCMAP_UPPERCASE, "ab", 2, a_out, 8));
+    // A letter newer than Windows' table, one whose capital is another, and one of each case.
+    WRITES_W(4, 777, 5, L"\x13A0\x2126za\xEEEE", LCMapStringW(EN, LCMAP_LOWERCASE, L"\x13A0\x2126Za", 4, w_out, 8));
+    SAYS(2, 777, CompareStringW(EN, 0x10000000, L"a", 1, L"a", 1));
+    SAYS(1, 777, CompareStringW(EN, 0x10000000 | NORM_IGNORECASE, L"A", 1, L"b", 1));
+    SAYS(0, 1004, CompareStringA(EN, SORT_DIGITSASNUMBERS, "a", 1, "a", 1));
+    int found = 7;
+    SAYS(0, 777, FindNLSStringEx(L"en-US", FIND_FROMSTART, L"ab", 2, L"b", 0, &found, NULL, NULL, 0));
+    check(found == 0, "T-answers nothing is found"), found = 7;
+    SAYS(2, 777, FindNLSStringEx(L"en-US", FIND_FROMEND, L"ab", 2, L"b", 0, &found, NULL, NULL, 0));
+    SAYS(-1, 0, FindNLSStringEx(L"en-US", FIND_FROMSTART, L"ab", 0, L"b", 1, NULL, NULL, NULL, 0));
+    SAYS(-1, 1004, FindNLSStringEx(L"en-US", FIND_FROMSTART | SORT_STRINGSORT, L"ab", 2, L"b", 1, NULL, NULL, NULL, 0));
+    SAYS(-1, 1004, FindNLSStringEx(L"en-US", FIND_FROMSTART | SORT_DIGITSASNUMBERS, L"ab", 2, L"b", 1, NULL, NULL, NULL, 0));
+    SAYS(0, 1004, MultiByteToWideChar(1252, MB_PRECOMPOSED | MB_COMPOSITE, "ab", 2, w_out, 8));
+    SAYS(2, 777, MultiByteToWideChar(CP_UTF8, MB_PRECOMPOSED | MB_COMPOSITE, "ab", 2, w_out, 8));
+    SAYS(2, 777, WideCharToMultiByte(1252, WC_COMPOSITECHECK | WC_SEPCHARS, L"ab", 2, a_out, 8, NULL, NULL));
+    SAYS(0, 1004, WideCharToMultiByte(1252, WC_SEPCHARS, L"ab", 2, a_out, 8, NULL, NULL));
+    check(GetCPInfoExA(CP_UTF8, 1, &page), "T-answers UTF-8 takes any flags");
+    BYTE info[sizeof(CPINFO) + 2];
+    memset(info, 0xEE, sizeof info);
+    check(GetCPInfo(437, (CPINFO *)info) && info[17] == 0 && info[18] == 0xEE && info[19] == 0xEE,
+          "T-answers GetCPInfo writes 18 bytes");
+    const SYSTEMTIME day = {2024, 2, 4, 1};
+    SAYS(0, 1004, GetDateFormatA(EN, DATE_RTLREADING, &day, NULL, a_out, 20));
+    SAYS(0, 87, GetDurationFormatEx(L"en-US", 1, &day, 5, NULL, w_out, 20));
+    SAYS(0, 1004, GetLocaleInfoA(EN, 0x7D, a_out, 20));
+    NUMBERFMTW whole = {0, 0, 3, (WCHAR *)L"", (WCHAR *)L",", 1};
+    WRITES_W(6, 777, 6, L"1,234", GetNumberFormatW(EN, 0, L"1234.1", &whole, w_out, 12));
+    WRITES_W(2, 777, 2, L"0", GetNumberFormatW(EN, 0, L"0.005", &whole, w_out, 12));
+    SAYS(6, 777, ResolveLocaleName(L"en-US", w_out, 0));
+    WRITES_W(0, 122, 2, L"\0\xEEEE", ResolveLocaleName(L"", w_out, -1));
+    WRITES_W(24, 777, 25, L"Process Default Language", VerLanguageNameW(0x400, w_out, 40));
+    WRITES_W(0, 122, 6, L"Latn;\xEEEE", GetStringScripts(0, L"abiE1\xC6", -1, w_out, 5));
+    WRITES_W(0, 122, 4, L"Zy\0\xEEEE", GetStringScripts(1, L".b2", -1, w_out, 3));
+    SAYS(0, 87, GetStringScripts(0, L"ab", -2, w_out, 5));
+    SAYS(0, 87, IsNLSDefinedString(COMPARE_STRING, 1, NULL, NULL, 1));
+    NLSVERSIONINFO any = {.dwNLSVersionInfoSize = sizeof any};
+    SAYS(1, 777, IsNLSDefinedString(COMPARE_STRING, 0, &any, L"ab", 2));
+    check(IsValidNLSVersion(COMPARE_STRING, L"en-US", (NLSVERSIONINFOEX *)&any), "T-answers version 0 is the current one");
+    check(NormalizeString(NormalizationC, L"b92I% ", -1, NULL, 8) == 21, "T-answers the size with NULL");
 }
 
 // ------------------------------------------------------------ the order under each flag
@@ -1135,6 +1180,49 @@ static void t_words(void) { check(sizeof more / sizeof *more > 0, "T-words"); }
 static void t_weights(void) {}
 #endif
 
+// ------------------------------------------------------------ a text that never rests
+
+// Each unit of `moving` changes all the time, but for the NUL behind the last, which ends its page.
+#define MOVING 60
+static WCHAR *moving;
+static DWORD WINAPI moves(void *p) {
+    static const WCHAR units[] = L"aA\xE1" L"b-'\x301\x3042\x304B\x3099\x30FC\xFF71\xDF\x1C4\xD801\xDC28\xAD 10_\xFB01\x200D";
+    (void)p;
+    for (unsigned n = 1; !stop; n = n * 1103515245 + 12345)
+        moving[(n >> 8) % MOVING] = units[(n >> 16) % (sizeof units / sizeof *units - 1)];
+    return 0;
+}
+static void read_moving(int i) {
+    WCHAR out[4 * MOVING];
+    WORD types[MOVING];
+    const DWORD flags = compares[i / 8 % (sizeof compares / sizeof *compares)].flags;
+    switch (i % 8) {
+    case 0: CompareStringW(EN, flags, moving, MOVING, L"a-b'\x304C\x30FC\xC1", 7); break;
+    case 1: CompareStringW(EN, flags, moving, -1, moving, MOVING - 1); break;
+    case 2: lstrcmpiW(moving, moving + 1); break;
+    case 3: FindNLSString(EN, FIND_FROMSTART | (flags & NORM_IGNORECASE), moving, MOVING, moving + 7, 2, NULL); break;
+    case 4: LCMapStringW(EN, LCMAP_LOWERCASE | LCMAP_LINGUISTIC_CASING, moving, MOVING, out, MOVING); break;
+    case 5: FoldStringW(MAP_FOLDCZONE | MAP_FOLDDIGITS, moving, MOVING, out, 4 * MOVING); break;
+    case 6: GetStringTypeW(CT_CTYPE1, moving, MOVING, types); break;
+    case 7: GetStringScripts(0, moving, MOVING, out, 4 * MOVING), CompareStringOrdinal(moving, -1, moving + 1, MOVING - 1, TRUE); break;
+    }
+}
+static void t_moving(void) {
+    DWORD old, code = 0;
+    BYTE *pages = VirtualAlloc(NULL, 8192, MEM_COMMIT, PAGE_READWRITE);
+    VirtualProtect(pages + 4096, 4096, PAGE_NOACCESS, &old);
+    moving = (WCHAR *)(pages + 4096) - MOVING - 1;
+    for (int i = 0; i < MOVING; i++) moving[i] = 'a';
+    stop = 0;
+    HANDLE t = run(moves, NULL);
+    int n = 0;
+    for (DWORD end = GetTickCount() + 6000; !code && GetTickCount() < end; n++) code = guarded(read_moving, n);
+    stop = 1;
+    join(t);
+    if (code) printf("  call %d raises 0x%lX\n", n, code);
+    check(!code && n > 1000, "T-moving");
+}
+
 // ------------------------------------------------------------ bad pointers
 
 static void bad_call(int which) {
@@ -1185,6 +1273,6 @@ static const struct part parts[] = {
     {"T-formats", t_formats, ASKED}, {"T-units", t_units, ASKED}, {"T-items", t_items, ASKED},   {"T-names", t_names, ASKED},
     {"T-marks", t_marks, ASKED},     {"T-page", t_page, ASKED},   {"T-page-child", t_page_child, INNER},
     {"T-answers", t_answers, ASKED}, {"T-flags", t_flags, ASKED},  {"T-words", t_words, ASKED},
-    {"T-weights", t_weights, ASKED}, {"L-text", l_text, OWN},
+    {"T-weights", t_weights, ASKED}, {"T-moving", t_moving, OWN}, {"L-text", l_text, OWN},
 };
 EDGES("m11_kernelbase_text", parts)

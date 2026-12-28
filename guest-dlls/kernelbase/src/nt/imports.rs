@@ -489,4 +489,33 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
     fn NtLoadKeyEx(target: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), file: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), flags: u32, trust: (crate::handle::HKey), event: (crate::handle::Handle), access: u32, root: (crate::ptr::GuestPtr<crate::handle::HKey>), iosb: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>)) -> (nt_types::NtStatus);
     fn NtSaveKeyEx(key: (crate::handle::HKey), file: (crate::handle::FileHandle), format: u32) -> (nt_types::NtStatus);
     fn NtRestoreKey(key: (crate::handle::HKey), file: (crate::handle::FileHandle), flags: u32) -> (nt_types::NtStatus);
+    fn RtlNormalizeString(
+        form: (crate::nls::NormForm), from: (crate::ptr::GuestPtr<u16>), len: i32, to: (crate::ptr::GuestPtr<u16>),
+        to_len: (crate::ptr::GuestPtr<i32>),
+    ) -> (nt_types::NtStatus);
+    fn RtlIsNormalizedString(
+        form: (crate::nls::NormForm), text: (crate::ptr::GuestPtr<u16>), len: i32, yes: (crate::ptr::GuestPtr<u8>),
+    ) -> (nt_types::NtStatus);
+    fn RtlIdnToAscii(
+        flags: u32, from: (crate::ptr::GuestPtr<u16>), len: i32, to: (crate::ptr::GuestPtr<u16>),
+        to_len: (crate::ptr::GuestPtr<i32>),
+    ) -> (nt_types::NtStatus);
+    fn RtlIdnToNameprepUnicode(
+        flags: u32, from: (crate::ptr::GuestPtr<u16>), len: i32, to: (crate::ptr::GuestPtr<u16>),
+        to_len: (crate::ptr::GuestPtr<i32>),
+    ) -> (nt_types::NtStatus);
+    fn RtlIdnToUnicode(
+        flags: u32, from: (crate::ptr::GuestPtr<u16>), len: i32, to: (crate::ptr::GuestPtr<u16>),
+        to_len: (crate::ptr::GuestPtr<i32>),
+    ) -> (nt_types::NtStatus);
+}
+
+// x86 has no RtlUnwindEx (D1131).
+#[cfg(not(target_arch = "x86"))]
+guest_common::imports! { "minwine_ntdll", raw_typed_x64;
+    fn RtlUnwindEx(
+        frame: (crate::ptr::GuestPtr<u8>), target: (crate::ptr::GuestPtr<u8>),
+        record: (crate::ptr::GuestPtr<nt_types::abi::ExceptionRecord>), value: (crate::ptr::GuestPtr<u8>),
+        context: (crate::ptr::GuestPtr<u8>), history: (crate::ptr::GuestPtr<u8>),
+    ) -> ();
 }

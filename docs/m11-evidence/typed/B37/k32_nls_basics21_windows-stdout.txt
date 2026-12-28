@@ -1,0 +1,16 @@
+February 29, 2023: ERROR_INVALID_PARAMETER: ok
+TIME_NOTIMEMARKER removes the separator after the marker: ok
+unknown date flag: ERROR_INVALID_FLAGS: ok
+unknown time flag: ERROR_INVALID_FLAGS: ok
+Windows: the invariant locale's name is empty: ok
+Windows: the invariant locale's currency: ok
+subset: other locales are not installed: FAILED
+subset: other locale names: FAILED
+subset: unretained LCTYPE (LOCALE_FONTSIGNATURE): FAILED
+Windows: genitive flag accepted on day name: ok
+Windows: DATE_LTRREADING marks: ok
+Windows: DATE_MONTHDAY invalid for W: ok
+Windows: invariant dates: ok
+Windows: invariant times: ok
+subset: other locales' dates: FAILED
+subset: other locales' order: FAILED

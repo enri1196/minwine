@@ -1,0 +1,5 @@
+Windows run B34: NORM_IGNORECASE keeps the width: ok
+Windows run B34: NORM_IGNOREWIDTH does not: ok
+Windows: string sort apostrophe before hyphen: ok
+Windows run 42263530257 CMP 7: hiragana after katakana: ok
+Windows run 42263530257 WSX: half-width katakana before full-width: ok

@@ -298,9 +298,9 @@ static int selfcheck(void) {
     check("an unknown flag", finds(0x40, L"one", L"one", -1, 99, ERROR_INVALID_FLAGS));
     // Learn's example of CompareInfo.IndexOf, .NET's name for this search.
     check("an ignored character", finds(0, L"ani\u00admal", L"\u00adm", 4, 1, 0));
+    // Learn has a length of 0 as an error; Windows only finds nothing there (run B37, D1448).
     SetLastError(12345);
-    check("no text", FindNLSString(LOCALE_USER_DEFAULT, 0, L"", 0, L"a", 1, NULL) == -1 &&
-                         GetLastError() == ERROR_INVALID_PARAMETER);
+    check("no text", FindNLSString(LOCALE_USER_DEFAULT, 0, L"", 0, L"a", 1, NULL) == -1 && GetLastError() == ERROR_SUCCESS);
     SetLastError(12345);
     check("a version", FindNLSStringEx(en, 0, L"a", 1, L"a", 1, NULL, (void *)en, NULL, 0) == -1 &&
                            GetLastError() == ERROR_INVALID_PARAMETER);
