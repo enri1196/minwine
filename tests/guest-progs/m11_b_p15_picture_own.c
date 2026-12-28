@@ -87,9 +87,10 @@ static void creating(void) {
     IPicture_get_Type(p, &type);
     check("is not initialised", type == PICTYPE_UNINITIALIZED);
     check_hr("has no palette", IPicture_get_hPal(p, &pal), E_FAIL);
-    check_hr("cannot change", IPicture_PictureChanged(p), E_FAIL);
+    // Windows' answers in run D26 (52313319036).
+    check_hr("can change", IPicture_PictureChanged(p), S_OK);
     IStream *s = stream_of("", 0);
-    check_hr("has no file", IPicture_SaveAsFile(p, s, TRUE, &n), E_FAIL);
+    check_hr("has no file to save", IPicture_SaveAsFile(p, s, TRUE, &n), S_OK);
     IStream_Release(s);
     IPicture_Release(p);
 }

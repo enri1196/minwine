@@ -7,7 +7,7 @@ use com::hr;
 use metafile::wmf::{self, Header, meta};
 use metafile::{Writer, emf};
 
-use crate::picture::{Kind, frame, from_placeable, icon_place, kind_of, lines, nested, to_placeable};
+use crate::picture::{HIMETRIC as INCH, Kind, frame, from_placeable, icon_place, kind_of, lines, nested, to_placeable};
 
 /// A Windows metafile of `records`: each a function and its words.
 fn metafile_of(records: &[(u16, &[i32])]) -> Vec<u8> {
@@ -32,17 +32,21 @@ fn records_of(b: &[u8]) -> Vec<(u16, Vec<i32>)> {
 #[test]
 fn a_placeable_metafile_keeps_the_size() {
     let m = metafile_of(&[(meta::SETWINDOWEXT, &[50, 100]), (meta::LINETO, &[1, 2])]);
-    let f = to_placeable(&System, &m, [2540, 1270]).unwrap();
+    let f = to_placeable(&System, &m, [2540, 1270], INCH).unwrap();
     assert_eq!(kind_of(&f), Some(Kind::Placeable));
     assert_eq!(f[..16], [0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0, 0, 0, 0xEC, 9, 0xF6, 4, 0xEC, 9]);
     let sum = f[..22].chunks(2).fold(0, |s, c| s ^ u16::from_le_bytes([c[0], c[1]]));
     assert_eq!(sum, 0, "the checksum is of the words before it");
     assert_eq!(from_placeable(&f).unwrap(), (&m[..], [2540, 1270]));
+    // Native run D26 has these for a picture of the standard control.
+    let f = to_placeable(&System, &m, [2540, 1270], 1440).unwrap();
+    assert_eq!(f[10..16], [0xA0, 5, 0xD0, 2, 0xA0, 5]);
+    assert_eq!(from_placeable(&f).unwrap().1, [2540, 1270]);
     // A ratio has no signs in it; a large picture has coarser units.
-    let f = to_placeable(&System, &m, [(-300i32).cast_unsigned(), (-200i32).cast_unsigned()]).unwrap();
+    let f = to_placeable(&System, &m, [(-300i32).cast_unsigned(), (-200i32).cast_unsigned()], INCH).unwrap();
     assert_eq!(from_placeable(&f).unwrap().1, [300, 200]);
     for size in [[100_000, 50_000], [i32::MAX as u32, 1], [1 << 31, 1 << 31], [0, 0]] {
-        let f = to_placeable(&System, &m, size).unwrap();
+        let f = to_placeable(&System, &m, size, INCH).unwrap();
         let back = from_placeable(&f).unwrap().1;
         for (a, b) in size.iter().zip(back) {
             // The units are at most an inch.
@@ -54,7 +58,7 @@ fn a_placeable_metafile_keeps_the_size() {
 #[test]
 fn damaged_placeable_metafiles_are_refused() {
     let m = metafile_of(&[(meta::LINETO, &[1, 2])]);
-    let f = to_placeable(&System, &m, [100, 100]).unwrap();
+    let f = to_placeable(&System, &m, [100, 100], INCH).unwrap();
     for n in 0..f.len() {
         assert!(from_placeable(&f[..n]).is_err(), "{n}");
     }

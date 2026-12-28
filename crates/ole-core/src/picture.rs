@@ -11,7 +11,7 @@ use crate::wire::{CORRUPT, put};
 use crate::{Alloc, Result};
 
 /// Hundredths of a millimetre in an inch.
-const HIMETRIC: u32 = 2540;
+pub const HIMETRIC: u16 = 2540;
 /// The first four bytes of a placeable metafile (MS-WMF 2.3.2.3).
 const KEY: u32 = 0x9AC6_CDD7;
 const PLACEABLE: usize = 22;
@@ -49,12 +49,13 @@ pub fn frame(b: &[u8]) -> Result<[u32; 2]> {
 
 /// The Windows metafile `wmf` with a picture of `size` as a placeable one. A
 /// `METAFILEPICT`'s negative size, a ratio, loses its sign.
-pub fn to_placeable<A: Alloc>(a: &A, wmf: &[u8], size: [u32; 2]) -> Result<Vec<u8, A>> {
+/// It has `inch` units to an inch, or fewer when a word cannot hold that.
+pub fn to_placeable<A: Alloc>(a: &A, wmf: &[u8], size: [u32; 2], inch: u16) -> Result<Vec<u8, A>> {
     let size = size.map(|v| u64::from(v.cast_signed().unsigned_abs()));
-    // A word bounds the box: a large picture has coarser units.
     let largest = size[0].max(size[1]).max(1);
-    let inch = (u64::from(HIMETRIC) * i16::MAX as u64 / largest).clamp(1, u64::from(HIMETRIC));
-    let far = size.map(|v| (v * inch / u64::from(HIMETRIC)).min(i16::MAX as u64) as u16);
+    let inch = (u64::from(HIMETRIC) * i16::MAX as u64 / largest).clamp(1, inch.max(1).into());
+    let half = u64::from(HIMETRIC / 2);
+    let far = size.map(|v| ((v * inch + half) / u64::from(HIMETRIC)).min(i16::MAX as u64) as u16);
     let [lo, hi] = [KEY as u16, (KEY >> 16) as u16];
     let mut words = [lo, hi, 0, 0, 0, far[0], far[1], inch as u16, 0, 0, 0];
     words[10] = words.iter().fold(0, |sum, w| sum ^ w);
@@ -73,7 +74,7 @@ pub fn from_placeable(file: &[u8]) -> Result<(&[u8], [u32; 2])> {
     if f.u32(0) != Some(KEY) || inch == 0 {
         return Err(CORRUPT);
     }
-    let one = |from: i32, to: i32| to.abs_diff(from) * HIMETRIC / u32::from(inch);
+    let one = |from: i32, to: i32| to.abs_diff(from) * u32::from(HIMETRIC) / u32::from(inch);
     let len = wmf::check(wmf).ok_or(CORRUPT)?;
     Ok((&wmf[..len], [one(at[0], at[2]), one(at[1], at[3])]))
 }

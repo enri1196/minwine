@@ -583,6 +583,10 @@ fn perform(
         if room.vt() != vt::RECORD {
             _ = room.forgotten();
         }
+        // The program's is empty (native run D26).
+        if !result.is_null() {
+            result.write(Variant::default());
+        }
         return Ok(Some(r.value as u32));
     }
     let v = match (answer, direct) {

@@ -728,7 +728,7 @@ impl Cache {
             let node = nodes.first().ok_or(hr::OLE_E_BLANK)?;
             let d = &node.data.as_ref().ok_or(hr::OLE_E_BLANK)?.data;
             let file = match node.cf() {
-                CF_METAFILEPICT => picture::to_placeable(&HEAP, d, node.size),
+                CF_METAFILEPICT => picture::to_placeable(&HEAP, d, node.size, picture::HIMETRIC),
                 CF_ENHMETAFILE => copied(d),
                 _ => dib::to_file(&HEAP, d),
             }?;

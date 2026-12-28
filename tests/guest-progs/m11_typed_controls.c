@@ -5,8 +5,9 @@
 // runs in a process of its own, which has twenty seconds (m11_typed.h).
 //
 // The answers of Windows are those of native runs D24 (52278536349,
-// m11_typed_font_probe and m11_typed_picture_probe) and D25 (52299831369, this
-// program and m11_typed_controls_probe). `ours` is what we do and Windows does
+// m11_typed_font_probe and m11_typed_picture_probe), D25 (52299831369, this
+// program and m11_typed_controls_probe) and D26 (52313319036, this program and
+// m11_typed_rest_probe). `ours` is what we do and Windows does
 // not, or has not shown.
 #include "m11_typed.h"
 #include <ocidl.h>
@@ -145,8 +146,11 @@ static void told(void) {
     IFont_put_Name(font, (BSTR)L"Courier New"), called("a-name", "n1:0 n2:0 e1:9Name");
     IFont_put_Name(font, (BSTR)L"Courier New"), called("the-same-name", "");
     IFont_put_Italic(font, FALSE), called("the-same-flag", "");
-    // Of "bold" they always do (run r2, 52106714478).
-    IFont_put_Bold(font, FALSE), called("not-bold-as-before", "n1:3 n2:3 e1:9Bold");
+    // Of "bold" they hear when it is TRUE (runs r2, 52106714478, and D26).
+    IFont_put_Bold(font, FALSE), called("not-bold-as-before", "");
+    IFont_put_Bold(font, TRUE), called("bold", "n1:3 n2:3 e1:9Bold");
+    IFont_put_Bold(font, TRUE), called("bold-as-before", "n1:3 n2:3 e1:9Bold");
+    IFont_put_Bold(font, FALSE), called("not-bold", "n1:3 n2:3 e1:9Bold");
     IFont_put_Weight(font, 401), called("a-weight", "n1:7 n2:7 e1:9Weight");
     IFont_put_Size(font, (CY){.int64 = 120001}), called("a-size", "n1:2 n2:2 e1:9Size");
     result("a-wrong-charset", IFont_put_Charset(font, 300), CTL_E_INVALIDPROPERTYVALUE), called("of-it", "");
@@ -258,7 +262,9 @@ static void values(void) {
     // Of the others the lowest bit counts.
     BOOL is = 9;
     IFont_put_Italic(font, 2), IFont_get_Italic(font, &is), expect("italic-of-2", !is && !logfont(font).lfItalic);
-    IFont_put_Italic(font, -1), IFont_get_Italic(font, &is), expect("italic-of--1", is && logfont(font).lfItalic);
+    // Not of -1 in 64-bit Windows (D26).
+    IFont_put_Italic(font, -1), IFont_get_Italic(font, &is), printf("italic: %d, %d\n", is, logfont(font).lfItalic);
+    ours("italic-of--1", is && logfont(font).lfItalic);
 }
 /// A font's name is that of the font which GDI has for it. Where there is no Arial
 /// it stays what the program said.
@@ -481,7 +487,8 @@ static void selected(void) {
     const HANDLE old = handle_of(pic);
     const LONG there = objects();
     load_into(saver, &bmp, sizeof bmp);
-    expect("a-load-destroys-it", objects() == there && GetCurrentObject(other, OBJ_BITMAP) != old);
+    printf("objects: %ld more, the old one %s\n", objects() - there, GetCurrentObject(other, OBJ_BITMAP) == old ? "there" : "gone");
+    ours("a-load-destroys-it", objects() == there && GetCurrentObject(other, OBJ_BITMAP) != old);
     IPicture_SelectPicture(pic, dc, NULL, NULL);
     const HANDLE last = handle_of(pic);
     IPersistStream_Release(saver);
@@ -605,6 +612,7 @@ static void files(void) {
     IStream *s = stream_of("", 0);
     LONG n = 7;
     result("not-kept", IPicture_SaveAsFile(pic, s, FALSE, &n), E_FAIL);
+    result("it-does-not-come-back", IPicture_put_KeepOriginalFormat(pic, TRUE), E_FAIL);
     expect("a-copy-is-made", saved(pic, TRUE, b, sizeof b) == sizeof bmp && b[54 + 12] == 0x77);
     // A cursor is saved as an icon.
     BYTE file[22 + 40 + 8 + 64] = {0, 0, 2, 0, 1, 0, 8, 8, 0, 0, 3, 0, 2, 0, 112, 0, 0, 0, 22};
@@ -620,7 +628,30 @@ static void files(void) {
     OLE_HANDLE pal = 9;
     OleCreatePictureIndirect(&d, &IID_IPicture, TRUE, (void **)&p);
     IPicture_get_KeepOriginalFormat(p, &keep), expect("the-program's-icon-has-no-file", !keep);
-    result("its-palette", IPicture_get_hPal(p, &pal), E_FAIL), expect("is-0", !pal);
+    result("nor-gets-one", IPicture_put_KeepOriginalFormat(p, TRUE), E_FAIL);
+    // 32-bit Windows writes something else (D26).
+    result("its-palette", IPicture_get_hPal(p, &pal), E_FAIL), ours("is-0", !pal);
+}
+/// A picture of nothing yet can be saved, which writes no picture.
+static void nothing_yet(void) {
+    static const BYTE empty[] = {0x6C, 0x74, 0, 0, 0, 0, 0, 0};
+    BYTE b[64] = {0};
+    ULONG n = 0;
+    SHORT type = 9;
+    LARGE_INTEGER zero = {{0}};
+    result("make", OleCreatePictureIndirect(NULL, &IID_IPicture, FALSE, (void **)&pic), S_OK);
+    IPicture_QueryInterface(pic, &IID_IPersistStream, (void **)&saver);
+    IStream *s = stream_of("", 0);
+    result("save", IPersistStream_Save(saver, s, TRUE), S_OK);
+    IStream_Seek(s, zero, STREAM_SEEK_SET, NULL), IStream_Read(s, b, sizeof b, &n);
+    expect("has-no-bytes", n == sizeof empty && !memcmp(b, empty, n));
+    result("load", loads(b, n, &pic), S_OK), IPicture_get_Type(pic, &type), expect("is-none", type == PICTYPE_NONE);
+    for (int copy = 0; copy < 2; copy++) {
+        LONG size = 77;
+        OleCreatePictureIndirect(NULL, &IID_IPicture, FALSE, (void **)&pic);
+        result("as-a-file", IPicture_SaveAsFile(pic, s, copy, &size), S_OK), expect("says-no-size", size == 77);
+    }
+    result("changed", IPicture_PictureChanged(pic), S_OK);
 }
 static HRESULT picture_of(const WCHAR *path) {
     IPicture *p = nowhere;
@@ -742,7 +773,7 @@ static const Part parts[] = {
     {"values", values, 0}, {"realized", realized, 0}, {"streams", streams, 0}, {"dispatch", dispatch, 0},
     {"metrics-nowhere", metrics_nowhere, 0}, {"metrics-race", metrics_race, 0}, {"race-changed", race_changed, 0},
     {"race-load", race_load, 0}, {"race-loads", race_loads, 1}, {"race-save", race_save, 0}, {"race-select", race_select, 0},
-    {"selected", selected, 0}, {"metafiles", metafiles, 0}, {"owned", owned, 0}, {"owned-objects", owned_objects, 0}, {"files", files, 0}, {"paths", paths, 0},
+    {"selected", selected, 0}, {"metafiles", metafiles, 0}, {"owned", owned, 0}, {"owned-objects", owned_objects, 0}, {"files", files, 0}, {"nothing-yet", nothing_yet, 0}, {"paths", paths, 0},
     {"class-objects", class_objects, 0}, {"palettes", palettes, 0},
     {"picture-told", picture_told, 0}, {"saves-nowhere", saves_nowhere, 0}, {"refused", refused, 0},
 };

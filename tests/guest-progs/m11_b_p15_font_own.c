@@ -184,7 +184,8 @@ static void handles(void) {
     check_hr("it is not held any more", IFont_ReleaseHfont(f, a), S_FALSE);
     IFont_get_hFont(f, &b);
     check_hr("hold the font's", IFont_AddRefHfont(f, b), S_OK);
-    for (int i = 0; i < 3; i++) check_hr("let it go as often as one likes", IFont_ReleaseHfont(f, b), S_OK);
+    // The font's own hold counts, and is not let go (D26, 52313319036).
+    for (int i = 0; i < 3; i++) check_hr("let it go more often", IFont_ReleaseHfont(f, b), i < 2 ? S_OK : S_FALSE);
     check("it is the font's still", height(f) == -16);
     check_hr("no handle to let go", IFont_ReleaseHfont(f, NULL), E_INVALIDARG);
     IFont_Release(f);

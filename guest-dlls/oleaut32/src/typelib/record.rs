@@ -18,7 +18,7 @@ use crate::convert::How;
 use crate::dispatch::{self, DISPID_VALUE};
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::safearray::{SafeArrayCreateEx, SafeArrayPtrOfIndex};
-use crate::variant::{Arms, Held, can_go, has_room, replace, with_bits};
+use crate::variant::{Arms, Held, can_go, followed, has_room, replace, with_bits};
 
 const INVOKE_PROPERTYPUT: u32 = 4;
 const INVOKE_PROPERTYPUTREF: u32 = 8;
@@ -140,8 +140,13 @@ impl Field {
             && (self.real.array || !matches!(self.real.kind, Kind::Value(t) if !matches!(t, vt::BSTR | vt::VARIANT)))
     }
 
+    /// Whether the value is in the record: no array's or value's address.
+    fn is_itself(&self) -> bool {
+        !self.real.byref && !self.real.array
+    }
+
     fn is_variant(&self) -> bool {
-        !self.real.array && matches!(self.real.kind, Kind::Value(vt::VARIANT))
+        self.is_itself() && matches!(self.real.kind, Kind::Value(vt::VARIANT))
     }
 
     /// Take what one element has out of it: the element is empty before anything is
@@ -213,6 +218,10 @@ impl Field {
         if let Some(r) = &self.inner {
             return Ok(Held::record(r.duplicate(at.cast())?, r.as_com()));
         }
+        // A VARIANT that is a reference stays one (native run D26).
+        if self.is_variant() {
+            return Held::copy_element(at.cast());
+        }
         // A pointer that is NULL, and a text that is none (native run D11).
         let text = matches!(self.real.kind, Kind::Value(vt::BSTR)) && !self.real.array;
         if (self.real.byref || text) && at.cast::<GuestPtr<u8>>().read_once().is_null() {
@@ -230,6 +239,15 @@ impl Field {
             }
             _ => Ok(v.vt == self.real.vartype()),
         }
+    }
+
+    /// What a program gives instead of a copy: of a reference in a VARIANT it is what
+    /// that refers to, as it is there (native run D26).
+    fn given(&self, v: Variant) -> Result<Variant, u32> {
+        if self.is_variant() {
+            return followed(v);
+        }
+        if self.fits(&v)? { Ok(v) } else { Err(hr::DISP_E_TYPEMISMATCH) }
     }
 
     /// The program's value `v` as the field's type.
@@ -400,10 +418,7 @@ impl Rec {
         }
         let at = within(record, f.offset);
         if !copy {
-            // Its value goes to the field as it is.
-            if f.real.vartype() != vt::VARIANT && !f.fits(&v)? {
-                return Err(hr::DISP_E_TYPEMISMATCH);
-            }
+            let v = f.given(v)?;
             // It stays the program's when there is no room for it.
             let old = f.take(at)?;
             f.store(at, Held::owning(v));
@@ -411,11 +426,11 @@ impl Rec {
             return Ok(());
         }
         if flags == INVOKE_PROPERTYPUT {
-            if let Kind::Object(to, _) = f.real.kind {
-                // The value goes to the default property of the object there.
-                if to != vt::DISPATCH {
-                    return Err(hr::E_INVALIDARG);
-                }
+            // The value goes to the default property of the object there. One that has
+            // no such thing is put as by reference (native run D26).
+            if let Kind::Object(vt::DISPATCH, _) = f.real.kind
+                && f.is_itself()
+            {
                 // Its code may put another object in the field.
                 let object = Com::of(at.cast::<GuestPtr<IDispatch>>().read_once());
                 return put_default(object.ok_or(hr::TYPE_E_INVALIDSTATE)?.ptr(), v);

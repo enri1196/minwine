@@ -323,10 +323,13 @@ impl Frame {
         true
     }
 
-    /// "Apply" can be pressed while a page has changes.
+    /// "Apply" can be pressed while a page has changes, and "Help", which is hidden
+    /// when no page has a help file, while one that has is seen (native run D26).
     fn look(&self) {
         let any = self.pages.iter().any(|p| p.changed.load(Ordering::Relaxed));
         user32::EnableWindow(control(self.window(), APPLY), any.into());
+        let helps = self.shown().is_some_and(|p| p.about.has_help) || self.pages.iter().all(|p| !p.about.has_help);
+        user32::EnableWindow(control(self.window(), HELP), helps.into());
     }
 
     fn set_changed(&self, page: usize, changed: bool) {

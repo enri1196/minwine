@@ -146,6 +146,9 @@ class! { Kept in ProcessHeap { IUnknown }
     }
 }
 
+/// How many units of a program's metafile are in an inch.
+const TWIPS: u16 = 1440;
+
 /// A width and a height.
 type Extent = [i32; 2];
 
@@ -270,6 +273,7 @@ class! { Bytes in ProcessHeap { IUnknown } }
 
 struct State {
     image: Image,
+    /// A load keeps its file.
     keep: bool,
     /// The file it was loaded from, while it is kept.
     file: Option<Shared<Bytes>>,
@@ -384,6 +388,12 @@ fn clamped(n: i64) -> i32 {
     n.clamp(i32::MIN.into(), i32::MAX.into()) as i32
 }
 
+/// `n / of`, where a half goes away from 0.
+fn rounded(n: i64, of: i64) -> i64 {
+    let half = of.abs() / 2;
+    (n + if n < 0 { -half } else { half }) / of
+}
+
 impl Drawing {
     /// The rectangle of the bitmap's pixels, from its top left.
     fn pixels(&self, e: &Extents) -> [i32; 4] {
@@ -403,8 +413,8 @@ impl Drawing {
         let [width, height] = size.map(i64::from);
         // From the top, as the device context has it.
         let (sy, sh) = (height - sy, -sh);
-        let (left, top) = (x - sx * cx / sw, y - sy * cy / sh);
-        let (right, bottom) = (left + width * cx / sw, top + height * cy / sh);
+        let (left, top) = (x - rounded(sx * cx, sw), y - rounded(sy * cy, sh));
+        let (right, bottom) = (left + rounded(width * cx, sw), top + rounded(height * cy, sh));
         let [left, top, right, bottom] = [left, top, right, bottom].map(clamped);
         (Rect { left, top, right, bottom }, (sx, sy, sw, sh) == (0, 0, width, height))
     }
@@ -551,11 +561,11 @@ impl Picture {
     }
 
     /// The program drew into the bitmap: its size is asked for again. The file that
-    /// is kept stays as it was (native run D25).
+    /// is kept stays as it was (native run D25). A picture of nothing yet can change
+    /// too (native run D26).
     fn changed(&self) -> Answer {
         let image = self.image();
         let new = match image.shown() {
-            Shown::Uninitialized => return Err(hr::E_FAIL),
             shown @ (Shown::Bitmap(_) | Shown::Icon(_)) => Extents::of(shown),
             _ => image.extents,
         };
@@ -774,13 +784,15 @@ fn icon_of(file: &[u8], icon: bool, want: &Want) -> Result<Image, u32> {
 /// A file made of what is shown, whose bitmap is selected nowhere.
 fn file_of(image: &Image) -> Result<Vector<u8>, u32> {
     match image.shown() {
-        Shown::Uninitialized => Err(hr::E_FAIL),
-        Shown::None => Ok(Vector::new_in(HEAP)),
+        // It has no bytes in a stream either way (native run D26).
+        Shown::Uninitialized | Shown::None => Ok(Vector::new_in(HEAP)),
         Shown::Bitmap(bitmap) => bitmap_file(bitmap),
         Shown::Icon(icon) => icon_file(icon),
         Shown::Metafile(h) => {
             let data = filled(|n, out| gdi32::GetMetaFileBitsEx(h, n, out))?;
-            metafile::to_placeable(&HEAP, &data, image.extents.size.map(i32::cast_unsigned)).map_err(|_| hr::E_FAIL)
+            // Native run D26 has 1440 units to an inch.
+            let size = image.extents.size.map(i32::cast_unsigned);
+            metafile::to_placeable(&HEAP, &data, size, TWIPS).map_err(|_| hr::E_FAIL)
         }
         Shown::Enhanced(h) => enhanced_bits(h),
     }
@@ -949,13 +961,18 @@ implement! {
             OK
         }
         fn get_keep_original_format(s: Uncounted, out: GuestPtr<u32>) {
-            there(out)?.write(s.state.with(|s| s.keep).into());
+            there(out)?.write(s.state.with(|s| s.file.is_some()).into());
             OK
         }
+        /// A file that is gone, or was never there, does not come back (native run
+        /// D26).
         fn put_keep_original_format(s: Uncounted, keep: u32) {
+            if keep != 0 {
+                return if s.state.with(|s| s.file.is_some()) { OK } else { Err(hr::E_FAIL) };
+            }
             let gone = s.state.with(|s| {
-                s.keep = keep != 0;
-                if s.keep { None } else { s.file.take() }
+                s.keep = false;
+                s.file.take()
             });
             drop(gone);
             OK
@@ -970,6 +987,10 @@ implement! {
             }
             // The stream is the program's code: from here on the picture stays.
             let s = s.shared();
+            // Nothing is written then, nor said (native run D26).
+            if s.shown() == Shown::Uninitialized {
+                return OK;
+            }
             // Without the file that was loaded there is nothing to save, if the program
             // does not want a copy of the memory (native run D25).
             let n = s.write(stream, if copy == 0 { Form::Loaded } else { Form::Memory }, |_| [])?;
@@ -1109,8 +1130,7 @@ pub extern "system" fn OleCreatePictureIndirect(
         };
         let extents = match shown {
             Shown::Metafile(_) => {
-                const TWIPS: i64 = 1440;
-                let himetric = |n: i32| clamped(i64::from(n) * i64::from(HIMETRIC) / TWIPS);
+                let himetric = |n: i32| clamped(i64::from(n) * i64::from(HIMETRIC) / i64::from(TWIPS));
                 Extents { pixels: [0; 2], size: [d.width, d.height].map(himetric) }
             }
             _ => Extents::of(shown),

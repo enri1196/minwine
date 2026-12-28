@@ -334,11 +334,13 @@ impl Font {
         self.set(Property::Charset, |l| l.charset = charset)
     }
 
-    /// Another weight that is bold already is the usual one then (native run D25),
-    /// and the listeners hear of it although it was bold (native run r2).
+    /// Another weight that is bold already is the usual one then (native run D25).
+    /// The listeners hear of "bold" although it was that before (native run r2), and
+    /// not of "not bold" (native run D26).
     fn put_bold(&self, bold: bool) -> Answer {
-        self.become_one(|l| l.weight = weight_of(bold));
-        self.tell(Property::Bold);
+        if self.become_one(|l| l.weight = weight_of(bold)) || bold {
+            self.tell(Property::Bold);
+        }
         OK
     }
 
@@ -666,9 +668,17 @@ mod cache {
         font: LogFontW,
         handle: Owned<HFont>,
         /// How many [`Hold`]s there are.
-        users: u32,
-        /// `AddRefHfont`'s.
-        locks: u32,
+        users: i32,
+        /// `AddRefHfont`'s, less `ReleaseHfont`'s: a program can let go what the fonts
+        /// hold too, which keep it all the same.
+        locks: i32,
+    }
+
+    impl Cached {
+        /// Nobody has it any more.
+        fn is_spare(&self) -> bool {
+            self.users == 0 && self.locks <= 0
+        }
     }
 
     /// The handles that nobody has any more, but a program may still use:
@@ -703,12 +713,17 @@ mod cache {
     /// Not while a lock is held: the end of a handle calls GDI.
     impl Drop for Hold {
         fn drop(&mut self) {
-            change(self.0, |c| c.users -= 1);
+            change(self.0, |c| {
+                c.users -= 1;
+                // Of a handle that is spare nothing is left to be let go.
+                if c.is_spare() {
+                    c.locks = 0;
+                }
+            });
             let old = CACHE.with(|all| {
                 let all = list(all);
-                let spare = |c: &Cached| c.users == 0 && c.locks == 0;
-                let many = all.iter().filter(|c| spare(c)).count() > SPARE;
-                many.then(|| all.iter().position(spare).map(|i| all.remove(i))).flatten()
+                let many = all.iter().filter(|c| c.is_spare()).count() > SPARE;
+                many.then(|| all.iter().position(Cached::is_spare).map(|i| all.remove(i))).flatten()
             });
             drop(old);
         }
@@ -754,18 +769,18 @@ mod cache {
         if handle.is_null() {
             return Err(hr::E_INVALIDARG);
         }
-        if change(handle, |c| c.locks += 1).is_some() { OK } else { FALSE }
+        if change(handle, |c| c.locks = c.locks.saturating_add(1)).is_some() { OK } else { FALSE }
     }
 
-    /// `ReleaseHfont`: `S_FALSE` for one that nobody holds and no font has (native
-    /// run D25). A font's own hold stays.
+    /// `ReleaseHfont`: `S_FALSE` when it was let go as often as it was held, by the
+    /// fonts too (native runs D25 and D26). A font's own hold stays.
     pub fn unlock(handle: HFont) -> Answer {
         if handle.is_null() {
             return Err(hr::E_INVALIDARG);
         }
         let held = change(handle, |c| {
-            let held = c.locks != 0 || c.users != 0;
-            c.locks = c.locks.saturating_sub(1);
+            let held = c.users.saturating_add(c.locks) > 0;
+            c.locks -= i32::from(held);
             held
         });
         if held == Some(true) { OK } else { FALSE }

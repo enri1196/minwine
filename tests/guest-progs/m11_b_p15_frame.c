@@ -4,8 +4,8 @@
 // M11, P15 (D1321, D1491): OleCreatePropertyFrame and OleCreatePropertyFrameIndirect
 // with two property pages of the program's own, which write down what the frame
 // calls and press its buttons themselves. What is expected is what Windows did in
-// native runs D24 (52278536349, m11_typed_frame_probe) and D25 (52299831369,
-// m11_typed_frame2_probe). With an argument it also checks what is minwine's own:
+// native runs D24 (52278536349, m11_typed_frame_probe), D25 (52299831369,
+// m11_typed_frame2_probe) and D26 (52313319036, m11_typed_frame3_probe). With an argument it also checks what is minwine's own:
 // Windows shows a frame without a page when the first one fails (in 64 bits), and
 // activates a page twice that turns the frame again meanwhile; its "Help" does
 // nothing.
@@ -19,7 +19,7 @@
 typedef struct {
     IPropertyPage2 i;
     LONG refs;
-    int n, dirty;
+    int n, dirty, helps;
     HWND window;
     IPropertyPageSite *site;
 } PageObject;
@@ -107,7 +107,7 @@ static HRESULT STDMETHODCALLTYPE page_info(IPropertyPage2 *t, PROPPAGEINFO *i) {
     i->size.cx = p->n ? 440 : 400;
     i->size.cy = p->n ? 80 : 120;
     i->pszDocString = task_text(L"a page");
-    i->pszHelpFile = NULL;
+    i->pszHelpFile = p->helps ? task_text(L"page.hlp") : NULL;
     i->dwHelpContext = 0;
     return S_OK;
 }
@@ -323,7 +323,23 @@ static void stay(PageObject *p) {
     calls[0] = 0;
     press_tab(frame, 1);
     expect("a second page that cannot be shown", "apply0 activate1(1) ");
-    check("  leaves the first", p == &pages[0] && IsWindowVisible(p->window) && SendMessageW(tabs_of(frame), TCM_GETCURSEL, 0, 0) == 0);
+    const int seen = IsWindowVisible(pages[0].window) != 0, at = (int)SendMessageW(tabs_of(frame), TCM_GETCURSEL, 0, 0);
+    printf("  the first page is %s, tab %d\n", seen ? "seen" : "hidden", at);
+    check("  leaves the first", p == &pages[0] && seen && !at);
+    press(frame, L"Cancel");
+}
+
+// "Help" is there when a page has a help file, and is on while that one is seen.
+static void helps_there(PageObject *p) {
+    HWND frame = frame_of(p), help = button(frame, L"Help");
+    if (!p->n) {
+        check("  help of the second page", IsWindowVisible(help) && !IsWindowEnabled(help));
+        press_tab(frame, 1);
+        return;
+    }
+    check("  when it is seen", IsWindowVisible(help) && IsWindowEnabled(help));
+    press_tab(frame, 0);
+    check("  and not of the first", IsWindowVisible(help) && !IsWindowEnabled(help));
     press(frame, L"Cancel");
 }
 
@@ -357,6 +373,8 @@ static void turn_once(PageObject *p) {
 int main(int argc, char **argv) {
     (void)argv;
     own = argc > 1;
+    // A run that ends early says how far it came.
+    setvbuf(stdout, NULL, _IONBF, 0);
     CoInitialize(NULL);
     DWORD cookies[2];
     for (int i = 0; i < 2; i++) {
@@ -389,6 +407,10 @@ int main(int argc, char **argv) {
     MSG m;
     check("  its own loop hears of it", PeekMessageW(&m, NULL, 0, 0, PM_REMOVE) && m.message == WM_QUIT && m.wParam == 42);
     calls[0] = 0;
+
+    p = usual, pages[1].helps = 1, script = helps_there;
+    check_hr("a page with help", OleCreatePropertyFrameIndirect(&p), S_OK);
+    pages[1].helps = 0, calls[0] = 0;
 
     p = usual, activate_answer[1] = E_ACCESSDENIED, script = stay;
     check_hr("the frame stays", OleCreatePropertyFrameIndirect(&p), S_OK);
