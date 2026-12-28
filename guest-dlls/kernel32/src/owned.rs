@@ -107,25 +107,35 @@ impl File {
     }
 
     /// The whole file, from where it is read next; one that is larger than
-    /// `most` is refused.
+    /// `most` is refused. A small one takes one call: less than was asked for is
+    /// all there is.
     pub fn contents(&self, most: u64) -> R<Bytes> {
+        const FIRST: usize = 4096;
+        let mut bytes = zeroed(FIRST)?;
+        let got = self.read(&mut bytes)?;
+        bytes.truncate(got);
+        if got < FIRST {
+            return Ok(bytes);
+        }
         let size = self.size()?;
         if size > most {
             return Err(Win32::NOT_ENOUGH_MEMORY);
         }
-        let mut bytes = zeroed(size as usize)?;
-        if size != 0 {
-            let got = self.read(&mut bytes)?;
+        let more = (size as usize).saturating_sub(got);
+        bytes.try_reserve_exact(more).map_err(|_| Win32::NOT_ENOUGH_MEMORY)?;
+        bytes.resize(got + more, 0);
+        if more != 0 {
+            let got = got + self.read(&mut bytes[got..])?;
             bytes.truncate(got);
         }
         Ok(bytes)
     }
 
-    /// Lock all of the file's bytes, once those who hold them have let go.
-    pub fn lock(&self, kind: LockKind) -> R<Locked<'_>> {
+    /// Lock all of the file's bytes, once those who hold them have let go. Closing
+    /// the file unlocks them.
+    pub fn lock(&self, kind: LockKind) -> R<()> {
         let mut at = Overlapped::default();
-        done(imports::LockFileEx(self.0, kind as u32, 0, ALL.0, ALL.1, GuestPtr::of(&mut at)))?;
-        Ok(Locked(self))
+        done(imports::LockFileEx(self.0, kind as u32, 0, ALL.0, ALL.1, GuestPtr::of(&mut at)))
     }
 }
 
@@ -142,15 +152,4 @@ pub enum LockKind {
     Shared = 0,
     /// Nobody: `LOCKFILE_EXCLUSIVE_LOCK`.
     Exclusive = 2,
-}
-
-/// The bytes of a file while they are locked.
-#[must_use = "the file is unlocked when this drops"]
-pub struct Locked<'a>(&'a File);
-
-impl Drop for Locked<'_> {
-    fn drop(&mut self) {
-        let mut at = Overlapped::default();
-        imports::UnlockFileEx(self.0.0, 0, ALL.0, ALL.1, GuestPtr::of(&mut at));
-    }
 }

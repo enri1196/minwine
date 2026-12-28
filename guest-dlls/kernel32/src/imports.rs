@@ -223,10 +223,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         file: (crate::handle::FileHandle), flags: u32, reserved: u32, low: u32, high: u32,
         overlapped: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>),
     ) -> u32;
-    fn UnlockFileEx(
-        file: (crate::handle::FileHandle), reserved: u32, low: u32, high: u32,
-        overlapped: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>),
-    ) -> u32;
     fn CloseHandle(handle: (crate::handle::Handle)) -> u32;
     fn GetFileAttributesW(name: (crate::ptr::GuestPtr<u16>)) -> u32;
     fn GetFullPathNameW(
