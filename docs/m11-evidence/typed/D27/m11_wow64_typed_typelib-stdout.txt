@@ -1,0 +1,119 @@
+-- wide-names
+save-one: ok
+save-other: ok
+the library again: 80029c4a
+the-first-file: FAIL
+not-the-first-file: ok
+observe the-other-file: no
+case-is-nothing: ok
+wide-names: FAIL
+-- load-race
+none-failed: ok
+observe one-library: no
+load-race: ok
+-- nowhere-to-go
+a first crash: CRASHED (c0000005 in m11_wow64_typed_typelib.exe)
+it-crashed: ok
+documentation: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe documentation-no-text-lost: no
+observe documentation-no-reference-lost: yes
+help-file: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe help-file-no-text-lost: no
+observe help-file-no-reference-lost: yes
+member: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe member-no-text-lost: yes
+observe member-no-reference-lost: yes
+names-count: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe names-count-no-text-lost: yes
+observe names-count-no-reference-lost: yes
+names: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe names-no-text-lost: yes
+observe names-no-reference-lost: yes
+find: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe find-no-text-lost: yes
+observe find-no-reference-lost: no
+containing: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe containing-no-text-lost: yes
+observe containing-no-reference-lost: no
+field-names: CRASHED (c0000005 in ucrtbase.dll)
+it-crashed: ok
+observe field-names-no-text-lost: yes
+observe field-names-no-reference-lost: yes
+nowhere-to-go: ok
+-- put-order
+put: ok
+observe not-there-meanwhile: no
+put-there: ok
+put-order: ok
+-- text-twice
+put: ok
+a-copy: ok
+put-as-it-is: ok
+itself: ok
+get: ok
+get-a-copy: ok
+clear: ok
+gone: ok
+destroy: ok
+text-twice: ok
+-- put-objects
+put: ok
+put-there: ok
+put-a-text: ok
+put-nothing: ok
+it-stays: ok
+put-objects: ok
+-- references
+a-number: ok
+  it-is-read: ok
+  copy: ok
+  it-is-copied: ok
+  put: ok
+  a-value: ok
+  put-itself: ok
+  the-value: ok
+an-object: ok
+  it-is-read: ok
+  copy: ok
+  it-is-copied: ok
+  put: ok
+  a-value: ok
+  put-itself: ok
+  the-value: ok
+a-VARIANT: ok
+  it-is-read: ok
+  copy: ok
+  it-is-copied: ok
+  put: ok
+  a-value: ok
+  put-itself: ok
+  the-value: ok
+references: ok
+-- odd-fields
+describe: FAIL (80028019, not 00000000)
+odd-fields: CRASHED (c0000005 in m11_wow64_typed_typelib.exe)
+odd-fields: FAIL
+-- failed-invoke
+it-fails: ok
+nothing: ok
+it-works: ok
+a-text: ok
+failed-invoke: ok
+-- no-texts
+add: ok
+add: ok
+lay-out: ok
+made-no-text: ok
+made-an-empty-text: ok
+save: ok
+loaded-no-text: ok
+loaded-an-empty-text: ok
+no-texts: ok
+failures: 2

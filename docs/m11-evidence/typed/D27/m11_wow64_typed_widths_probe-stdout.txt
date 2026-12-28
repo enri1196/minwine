@@ -1,0 +1,176 @@
+-- other-widths
+a library of system 1: 00000000
+with 0: 00000000, system 1, flags 0, same as
+  Sized0: kind 1, size 84, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 66 74 76 80, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 4, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 20: 00000000, system 1, flags 0, same as 0
+  Sized0: kind 1, size 84, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 66 74 76 80, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 4, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 40: 00000000, system 1, flags 8, same as
+  Sized0: kind 1, size 104, alignment 2, vtable 0, fields at 0 2 10 12 36 38 46 48 64 72 74 78 86 88 96, described: 80028019, 0 bytes
+  Sized1: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Sized2: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Alias: kind 6, size 8, alignment 8, vtable 0
+  Face: kind 3, size 8, alignment 8, vtable 40, functions at 0 8 16 24 32
+with 60: 00000000, system 1, flags 8, same as
+  Sized0: kind 1, size 84, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 66 74 76 80, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 4, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 20: 00000000, system 1, flags 0, same as 0 1
+with 40: 00000000, system 1, flags 8, same as 2
+with 60: 00000000, system 1, flags 8, same as 3
+with 0: 00000000, system 1, flags 0, same as 0 1 4
+a library of system 3: 00000000
+with 0: 00000000, system 3, flags 8, same as
+  Sized0: kind 1, size 84, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 66 74 76 80, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 4, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 20: 00000000, system 3, flags 8, same as 0
+  Sized0: kind 1, size 84, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 66 74 76 80, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 4, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 40: 00000000, system 3, flags 0, same as
+  Sized0: kind 1, size 104, alignment 2, vtable 0, fields at 0 2 10 12 36 38 46 48 64 72 74 78 86 88 96, described: 80028019, 0 bytes
+  Sized1: kind 1, size 116, alignment 4, vtable 0, fields at 0 4 12 16 40 44 52 56 72 80 84 88 96 100 108, described: 80028019, 0 bytes
+  Sized2: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Alias: kind 6, size 8, alignment 4, vtable 0
+  Face: kind 3, size 8, alignment 4, vtable 40, functions at 0 8 16 24 32
+with 60: 00000000, system 3, flags 8, same as
+  Sized0: kind 1, size 104, alignment 2, vtable 0, fields at 0 2 10 12 36 38 46 48 64 72 74 78 86 88 96, described: 80028019, 0 bytes
+  Sized1: kind 1, size 116, alignment 4, vtable 0, fields at 0 4 12 16 40 44 52 56 72 80 84 88 96 100 108, described: 80028019, 0 bytes
+  Sized2: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Alias: kind 6, size 8, alignment 4, vtable 0
+  Face: kind 3, size 8, alignment 4, vtable 40, functions at 0 8 16 24 32
+with 20: 00000000, system 3, flags 8, same as 0 1
+with 40: 00000000, system 3, flags 0, same as 2
+with 60: 00000000, system 3, flags 8, same as 3
+with 0: 00000000, system 3, flags 8, same as 0 1 4
+a library of system 0: 00000000
+with 0: 00000000, system 1, flags 8, same as
+  Sized0: kind 1, size 82, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 64 72 74 78, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 8, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 20: 00000000, system 1, flags 8, same as 0
+  Sized0: kind 1, size 82, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 64 72 74 78, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 8, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 40: 00000000, system 1, flags 8, same as
+  Sized0: kind 1, size 104, alignment 2, vtable 0, fields at 0 2 10 12 36 38 46 48 64 72 74 78 86 88 96, described: 80028019, 0 bytes
+  Sized1: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Sized2: kind 1, size 136, alignment 8, vtable 0, fields at 0 8 16 24 48 56 64 72 88 96 100 104 112 120 128, described: 80028019, 0 bytes
+  Alias: kind 6, size 8, alignment 8, vtable 0
+  Face: kind 3, size 8, alignment 8, vtable 40, functions at 0 8 16 24 32
+with 60: 00000000, system 1, flags 8, same as
+  Sized0: kind 1, size 82, alignment 2, vtable 0, fields at 0 2 6 8 24 26 34 36 52 60 62 64 72 74 78, described: 80028019, 0 bytes
+  Sized1: kind 1, size 96, alignment 4, vtable 0, fields at 0 4 8 12 28 32 40 44 60 68 72 76 84 88 92, described: 80028019, 0 bytes
+  Sized2: kind 1, size 112, alignment 8, vtable 0, fields at 0 4 8 16 32 40 48 56 72 80 84 88 96 100 104, described: 80028019, 0 bytes
+  Alias: kind 6, size 4, alignment 4, vtable 0
+  Face: kind 3, size 8, alignment 4, vtable 20, functions at 0 4 8 12 16
+with 20: 00000000, system 1, flags 8, same as 0 1
+with 40: 00000000, system 1, flags 8, same as 2
+with 60: 00000000, system 1, flags 8, same as 3
+with 0: 00000000, system 1, flags 8, same as 0 1 4
+stdole2.tlb with 0: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+stdole2.tlb with 20: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+stdole2.tlb with 40: 00000000, system 1
+  IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+  IUnknown: kind 3, size 8, alignment 8, vtable 24, functions at 0 8 16
+stdole2.tlb with 60: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+stdole32.tlb with 0: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+stdole32.tlb with 20: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+stdole32.tlb with 40: 00000000, system 1
+  IDispatch: kind 3, size 8, alignment 8, vtable 56, functions at 24 32 40 48
+  IUnknown: kind 3, size 8, alignment 8, vtable 24, functions at 0 8 16
+stdole32.tlb with 60: 00000000, system 1
+  IDispatch: kind 3, size 4, alignment 4, vtable 28, functions at 12 16 20 24
+  IUnknown: kind 3, size 4, alignment 4, vtable 12, functions at 0 4 8
+default with 20: 00000000
+default with 40: 00000000
+default with 60: 00000000
+no such file with 20: 80029c4a NULL
+other-widths: ok
+-- file-names
+code page 1252
+0: saved 00000000, the file is there 1, loads 00000000, a copy of it 00000000
+  a good file of that name: 00000000
+1: saved 00000000, the file is there 1, loads 00000000, a copy of it 00000000
+  a good file of that name: 00000000
+2: saved 00000000, the file is there 0, loads 80029c4a, a copy of it 80029c4a
+  a good file of that name: 00000000
+  left: 6d 69 6e 77 69 6e 65 20 6e 20 4f 2e 74 6c 62
+3: saved 00000000, the file is there 0, loads 80029c4a, a copy of it 80029c4a
+  a good file of that name: 00000000
+  left: 6d 69 6e 77 69 6e 65 20 6e 20 41 2e 74 6c 62
+4: saved 80028ca2, the file is there 0, loads 80029c4a, a copy of it 80029c4a
+  a good file of that name: 00000000
+5: saved 00000000, the file is there 0, loads 80029c4a, a copy of it 80029c4a
+  a good file of that name: 00000000
+  left: 6d 69 6e 77 69 6e 65 20 6e 20 4c 2e 74 6c 62
+file-names: ok
+-- odd-puts
+described: 80028019
+odd-puts: CRASHED (c0000005 in m11_wow64_typed_widths_probe.exe)
+odd-puts: FAIL
+-- typed-references
+a text by reference: 00000000, text another, object none, 1 references
+a text by reference, itself: 00000000, text that one, object none, 1 references
+a VARIANT by reference: 00000000, text another, object none, 1 references
+a VARIANT by reference, itself: 00000000, text that one, object none, 1 references
+a number by reference: 00000000, text another, object none, 1 references
+a number by reference, itself: 80020005, text NULL, object none, 1 references
+an object by reference: 00000000, text NULL, object two, 2 references
+an object by reference, itself: 00000000, text NULL, object two, 1 references
+a number by reference: 80020005, text NULL, object none, 1 references
+a number by reference, itself: 80020005, text NULL, object none, 1 references
+typed-references: ok
+-- other-errors
+no such member: 80020003, the result 3, argument 77
+no such member, with places: 80020003, the result 3, argument 77, code cccc, scode cccccccc
+too many arguments: 8002000e, the result 3, argument 77
+too many arguments, with places: 8002000e, the result 3, argument 77, code cccc, scode cccccccc
+a name it has not: 8002000e, the result 3, argument 77
+a name it has not, with places: 8002000e, the result 3, argument 77, code cccc, scode cccccccc
+a property: 80020003, the result 3, argument 77
+a property, with places: 80020003, the result 3, argument 77, code cccc, scode cccccccc
+a property got: 80020003, the result 3, argument 77
+a property got, with places: 80020003, the result 3, argument 77, code cccc, scode cccccccc
+it answers S_FALSE: 00000000, the result 8, argument 77
+it answers S_FALSE, with places: 00000000, the result 8, argument 77, code cccc, scode cccccccc
+it fails: 80020009, the result 0, argument 77
+it fails, with places: 80020009, the result 0, argument 77, code 0, scode 80070005
+its own error: 80020009, the result 0, argument 77
+its own error, with places: 80020009, the result 0, argument 77, code 0, scode 80020005
+other-errors: ok
+-- bare-records
+a value, a description: copy 00000000, type 24, value another, 2 references; clear 00000000, type 0, 1 blocks fewer, 0 references
+no value, a description: copy 00000000, type 24, value NULL, 2 references; clear 00000000, type 0, 0 blocks fewer, 0 references
+a value, no description: copy 80070057, type cccc, value another, 1 references; clear 00000000, type 0, 0 blocks fewer, 1 references
+no value, no description: copy 00000000, type 24, value NULL, 1 references; clear 00000000, type 0, 0 blocks fewer, 1 references
+bare-records: ok
+failures: 1
