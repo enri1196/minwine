@@ -385,12 +385,22 @@ static void tables(void) {
     IUnknown_Release(u);
 }
 
+// After a name that nobody has the others are not looked for. Native run D34,
+// where m11_b_p15_invoke asked it; Wine gives the place of the last one.
+static void unknown_name(void) {
+    WCHAR *all[] = {(WCHAR *)L"Call", (WCHAR *)L"nothing", (WCHAR *)L"Any"};
+    DISPID ids[3] = {77, 77, 77};
+    check_hr("a name that is not there", DispGetIDsOfNames(info, all, 3, ids), DISP_E_UNKNOWNNAME);
+    check("  what is found", ids[0] == 6 && ids[1] == DISPID_UNKNOWN && ids[2] == DISPID_UNKNOWN);
+}
+
 int main(void) {
     CoInitialize(NULL);
     calc = new_calc();
     ITypeLib *l = sampler();
     if (!l) return 1;
     info = type_of(l, &S_CALC);
+    unknown_name();
     counts();
     names();
     conversions();

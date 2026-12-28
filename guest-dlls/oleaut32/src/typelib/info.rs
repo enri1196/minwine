@@ -183,7 +183,14 @@ impl Info {
             Ok(id.or_else(var))
         })?;
         *id = found.ok_or(hr::DISP_E_UNKNOWNNAME)?.1;
-        if places.contains(&NIL) { Err(hr::DISP_E_UNKNOWNNAME) } else { OK }
+        // The names after the first that nobody has are not looked for (native run D34).
+        match places.iter().position(|&p| p == NIL) {
+            Some(first) => {
+                places[first..].fill(NIL);
+                Err(hr::DISP_E_UNKNOWNNAME)
+            }
+            None => OK,
+        }
     }
 
     /// What is said of a member or, for [`NIL`], of the type; and whose it is.
