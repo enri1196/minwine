@@ -729,6 +729,8 @@ pod!(
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
+    nt_types::abi::FilePipeInformation,
+    nt_types::abi::FilePipeLocalInformation,
     // The symbolic link reparse data CreateSymbolicLinkW builds (D833).
     nt_types::abi::SymlinkReparseHeader,
     // File information and CopyFile2 (the step 7 audit's §C unit 4).
@@ -1151,6 +1153,8 @@ pod!(
     nt_types::abi::ExceptionRecord,
     nt_types::abi::ExceptionRecord32,
     nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FilePipeInformation,
+    nt_types::abi::FilePipeLocalInformation,
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
     nt_types::abi::FileRenameInformation,
