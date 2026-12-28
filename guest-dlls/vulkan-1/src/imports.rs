@@ -16,5 +16,5 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetEnvironmentVariableW(name: u64, value: u64) -> u32;
     fn CreateDirectoryW(path: u64, security: u64) -> u32;
     fn GetLastError() -> u32;
-    fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64;
+    fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> Ptr as wide;
 }

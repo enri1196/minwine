@@ -112,15 +112,6 @@ static Obj data = {&data_vtbl, &IID_IDataObject, 1, NULL, NULL, 0}, data2 = {&da
 
 DEFINE_GUID(CLSID_Mine, 0x5a1c0de2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
-/// `f` crashes in a buffer of the program's, and the program goes on.
-static void caught(const char *what, void (*f)(void)) {
-    const int before = fails;
-    part(what, f);
-    const int crashed = fails == before + 1;
-    fails = before;
-    expect("it-crashed", crashed);
-}
-
 static void (*elsewhere)(void);
 static DWORD WINAPI elsewhere_main(void *unused UNUSED) {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);

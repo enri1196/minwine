@@ -2,8 +2,8 @@
 //! import libraries guest-build generates from their `exports.def`.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> u64;
-    fn RtlReAllocateHeap(heap: Ptr, flags: u32, ptr: Ptr, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, ptr: Ptr, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, ptr: Ptr) -> u8;
 }
 

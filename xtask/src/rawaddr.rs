@@ -52,6 +52,9 @@ fn count(code: &str) -> Count {
         let (name, after) = tail.split_at(len);
         rest = after;
         match name {
+            // An import's `-> Ptr as wide` is the width of its answer, which is
+            // a `u64` to the DLL as before (D1444).
+            "Ptr" | "SPtr" if after.starts_with(" as wide") => {}
             "Ptr" | "SPtr" => n.raw += 1,
             "wide" | "wide_s" if after.starts_with('(') && !before.ends_with("fn ") => n.raw += 1,
             "addr" if before.ends_with('.') && after.starts_with("()") => n.raw += 1,
@@ -201,6 +204,8 @@ mod tests {
             ("use nt_types::{Ptr, SPtr};", of(0, 0)),
             ("pub(crate) use nt_types::Ptr;", of(0, 0)),
             ("GuestSlice::new(p, n), GuestPtr::null(), GuestPtr::of(&mut v)", of(0, 0)),
+            ("fn LocalAlloc(flags: u32, bytes: Ptr) -> Ptr as wide;", of(0, 1)),
+            (") -> SPtr as wide_s;", of(0, 0)),
             ("s.addr(), x.address(), widen(v)", of(0, 1)),
             ("const fn wide(p: u64) -> u64 {", of(0, 0)),
         ] {

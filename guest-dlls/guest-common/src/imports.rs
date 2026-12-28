@@ -21,6 +21,10 @@
 /// `u64` they compute with on both targets. Parameter types are single
 /// tokens; a longer one goes in parentheses, with its full path:
 /// `out: (crate::GuestPtr<crate::Guid>)`.
+///
+/// A result that is pointer-sized and wanted as a `u64` is `-> Ptr as wide` or, for
+/// a handle, `-> SPtr as wide_s` (D1444). `-> u64` is for the functions that return
+/// 64 bits in 32-bit code too: there it reads EDX, which nobody has set.
 #[macro_export]
 macro_rules! imports {
     ($lib:literal, $raw:ident; $($fns:tt)*) => {
@@ -32,7 +36,7 @@ macro_rules! imports {
         $crate::imports!(@emit "C", $lib, $raw; $($fns)*);
     };
     (@emit $abi:literal, $lib:literal, $raw:ident;
-        $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty; )*) => {
+        $( fn $name:ident($($arg:ident: $ty:tt),* $(,)?) -> $ret:ty $(as $widen:ident)?; )*) => {
         #[cfg(windows)]
         mod $raw {
             #![allow(unused_parens)]
@@ -45,13 +49,13 @@ macro_rules! imports {
         }
         $(
             #[allow(clippy::too_many_arguments, clippy::unused_unit, unused_parens)]
-            pub fn $name($($arg: $crate::imports!(@outer $ty)),*) -> $ret {
+            pub fn $name($($arg: $crate::imports!(@outer $ty)),*) -> $crate::imports!(@result $ret $(as $widen)?) {
                 #[cfg(windows)]
                 {
                     // SAFETY: an export of our own DLL with this exact
                     // signature (see its source); every argument is a
                     // plain integer or a guest pointer passed through.
-                    unsafe { $raw::$name($($crate::imports!(@inner $ty, $arg)),*) }
+                    $( $crate::nt_types::$widen )? (unsafe { $raw::$name($($crate::imports!(@inner $ty, $arg)),*) })
                 }
                 #[cfg(not(windows))]
                 {
@@ -61,6 +65,8 @@ macro_rules! imports {
             }
         )*
     };
+    (@result $ret:ty) => { $ret };
+    (@result $ret:ty as $widen:ident) => { u64 };
     (@outer Ptr) => { u64 };
     (@outer SPtr) => { u64 };
     (@outer $t:tt) => { $t };

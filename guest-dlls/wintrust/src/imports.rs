@@ -8,7 +8,7 @@
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
-    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> u64;
+    fn RtlAllocateHeap(heap: SPtr, flags: u32, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: SPtr, flags: u32, ptr: Ptr) -> u8;
 }
 
@@ -16,7 +16,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateFileW(
         name: (crate::ptr::GuestPtr<u16>), access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32,
         template: (crate::handle::Handle),
-    ) -> u64;
+    ) -> SPtr as wide_s;
     fn GetFileSizeEx(file: (crate::handle::Handle), size: (crate::ptr::GuestPtr<u64>)) -> u32;
     fn ReadFile(
         file: (crate::handle::Handle), buffer: (crate::ptr::GuestPtr<u8>), len: u32,
@@ -25,10 +25,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateFileMappingW(
         file: (crate::handle::Handle), sa: Ptr, protect: u32, size_high: u32, size_low: u32,
         name: (crate::ptr::GuestPtr<u16>),
-    ) -> u64;
+    ) -> SPtr as wide_s;
     fn MapViewOfFile(
         section: (crate::handle::Handle), access: u32, offset_high: u32, offset_low: u32, size: Ptr,
-    ) -> u64;
+    ) -> Ptr as wide;
     fn UnmapViewOfFile(view: (crate::ptr::GuestPtr<u8>)) -> u32;
     fn CloseHandle(handle: (crate::handle::Handle)) -> u32;
     fn GetSystemTimeAsFileTime(out: (crate::ptr::GuestPtr<u64>)) -> ();
@@ -63,7 +63,7 @@ guest_common::imports! { "minwine_bcrypt", raw_bcrypt;
 guest_common::imports! { "minwine_crypt32", raw_crypt32;
     fn CertCreateContext(
         ty: u32, encoding: u32, pb: (crate::ptr::GuestPtr<u8>), cb: u32, flags: u32, para: Ptr,
-    ) -> u64;
+    ) -> Ptr as wide;
     fn CertFreeCertificateContext(ctx: (crate::ptr::GuestPtr<nt_types::abi::CertContext>)) -> i32;
     fn CertCloseStore(store: (crate::handle::HCertStore), flags: u32) -> i32;
     fn CryptMsgClose(msg: (crate::handle::HCryptMsg)) -> i32;
@@ -78,10 +78,10 @@ guest_common::imports! { "minwine_crypt32", raw_crypt32;
     fn CertOpenStore(
         provider: Ptr, encoding: u32, prov: (crate::handle::HCryptProv), flags: u32,
         para: (crate::ptr::GuestPtr<nt_types::abi::CryptBlob>),
-    ) -> u64;
+    ) -> Ptr as wide;
     fn CryptMsgOpenToDecode(
         encoding: u32, flags: u32, msg_type: u32, prov: (crate::handle::HCryptProv), recipient: Ptr, stream: Ptr,
-    ) -> u64;
+    ) -> Ptr as wide;
     fn CryptMsgUpdate(msg: (crate::handle::HCryptMsg), data: (crate::ptr::GuestPtr<u8>), len: u32, last: i32) -> i32;
 }
 

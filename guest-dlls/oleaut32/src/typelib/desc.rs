@@ -43,7 +43,7 @@ impl Block {
 
     fn put_value(&self, at: u64, v: &Const<ProcessHeap>) -> Result<(), u32> {
         if self.base != 0 {
-            value(v)?.give(at);
+            value(v)?.give_to(at);
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ pub fn free(p: u64) {
 pub fn value(v: &Const<ProcessHeap>) -> Result<Held, u32> {
     Ok(match v {
         Const::Text(t) => Held::of_text(Bstr::new(t)?),
-        Const::NoText => Held::raw(vt::BSTR, 0),
+        Const::NoText => Held::bits(vt::BSTR, 0),
         Const::Val(v) => Held::of(*v),
     })
 }
@@ -184,7 +184,7 @@ pub fn free_func(p: u64) {
     let f = GuestPtr::<FuncDesc>::new(p).read();
     let params = GuestSlice::<ElemDesc>::new(GuestPtr::new(wide(f.params)), f.param_count.max(0) as usize);
     for e in params.iter().filter(|e| e.param.flags & param::HAS_DEFAULT != 0 && e.param.ex != 0) {
-        VariantClear(narrow(field!(GuestPtr::<ParamDescEx>::new(wide(e.param.ex)), ParamDescEx.default).addr()));
+        VariantClear(field!(GuestPtr::<ParamDescEx>::new(wide(e.param.ex)), ParamDescEx.default));
     }
     free(p);
 }
@@ -224,7 +224,7 @@ pub fn free_var(p: u64) {
     }
     let v = GuestPtr::<VarDesc>::new(p).read();
     if v.kind == VAR_CONST.into() && v.value != 0 {
-        VariantClear(v.value);
+        VariantClear(GuestPtr::new(wide(v.value)));
     }
     free(p);
 }

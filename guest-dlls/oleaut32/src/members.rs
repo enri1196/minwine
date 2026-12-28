@@ -94,7 +94,7 @@ pub fn invoke<T: Members>(o: &T, id: i32, iid: u64, lcid: u32, flags: u16, param
             if result == 0 {
                 return Err(hr::E_POINTER);
             }
-            o.get(id)?.give(result);
+            o.get(id)?.give_to(result);
             OK
         }
         What::Property(t, true) if flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF) != 0 => {
@@ -108,7 +108,7 @@ pub fn invoke<T: Members>(o: &T, id: i32, iid: u64, lcid: u32, flags: u16, param
                 return Err(hr::DISP_E_NONAMEDARGS);
             }
             let how = How { lcid, flags: 0, words: false };
-            o.put(id, Held::copy(at(0))?.changed(&how, t)?)
+            o.put(id, Held::copy_of(at(0))?.changed(&how, t)?)
         }
         What::Method(n) if flags & DISPATCH_METHOD != 0 => {
             if params.named_count != 0 {
@@ -125,7 +125,7 @@ pub fn invoke<T: Members>(o: &T, id: i32, iid: u64, lcid: u32, flags: u16, param
 
 /// The argument at `p` as type `t`.
 pub fn argument(p: u64, t: u16, lcid: u32) -> Result<Held, u32> {
-    Held::copy(p)?.changed(&How { lcid, flags: 0, words: false }, t)
+    Held::copy_of(p)?.changed(&How { lcid, flags: 0, words: false }, t)
 }
 
 /// `IDispatch` as interface `$i` of a class with [`Members`], under the name

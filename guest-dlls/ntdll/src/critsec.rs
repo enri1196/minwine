@@ -138,7 +138,7 @@ pub extern "system" fn RtlInitializeCriticalSectionAndSpinCount(c: SectionPtr, s
 /// `RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeCriticalSectionEx(c: SectionPtr, spin: u32, flags: u32) -> NtStatus {
-    if flags & !(FLAGS | SPIN_COUNT as u32) != 0 {
+    if flags & !(FLAGS | nt_types::wide(SPIN_COUNT) as u32) != 0 {
         return NtStatus::INVALID_PARAMETER_3;
     }
     if spin as Ptr & !SPIN_COUNT != 0 {
@@ -222,7 +222,7 @@ pub extern "system" fn RtlpWaitForCriticalSection(c: SectionPtr) -> NtStatus {
         // the whole word (with the sleepers as just counted) on x86.
         let seen = sem.fetch_add(SLEEPER).wrapping_add(SLEEPER);
         if seen & TOKENS == 0 {
-            sync::wait_changed(sem.cast::<u32>(), seen as u32);
+            sync::wait_changed(sem.cast::<u32>(), nt_types::wide(seen) as u32);
         }
         sem.fetch_sub(SLEEPER);
     }
@@ -349,7 +349,7 @@ pub extern "system" fn RtlGetCriticalSectionRecursionCount(c: SectionPtr) -> u32
 pub extern "system" fn RtlSetCriticalSectionSpinCount(c: SectionPtr, spin: u32) -> u32 {
     let old = spin_count(c).read();
     spin_count(c).write(old & !SPIN_COUNT | spin as Ptr & SPIN_COUNT);
-    (old & SPIN_COUNT) as u32
+    nt_types::wide(old & SPIN_COUNT) as u32
 }
 
 /// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle, BOOLEAN

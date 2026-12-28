@@ -63,6 +63,15 @@ static UNUSED void together(int n, void (*a)(int), void (*b)(int), void (*before
     WaitForMultipleObjects(2, t, TRUE, 5000);
 }
 
+/// `f` crashes in a buffer of the program's, and the program goes on.
+static UNUSED void caught(const char *what, void (*f)(void)) {
+    const int before = fails;
+    part(what, f);
+    const int crashed = fails == before + 1;
+    fails = before;
+    expect("it-crashed", crashed);
+}
+
 // ------------------------------------------------------------ the parts
 
 /// `ours`: Windows itself does not pass it, so only `ours` runs it.

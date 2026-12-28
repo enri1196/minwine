@@ -116,7 +116,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     ) -> u32;
     fn GetACP() -> u32;
     fn LoadLibraryExW(name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32) -> crate::handle::HModule;
-    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> u64;
+    fn GetProcAddress(module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>)) -> Ptr as wide;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn WideCharToMultiByte(
@@ -128,14 +128,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     ) -> i32;
     fn GlobalLock(mem: (crate::handle::HDrop)) -> crate::ptr::GuestPtr<nt_types::abi::DropFiles>;
     fn GlobalUnlock(mem: (crate::handle::HDrop)) -> u32;
-    fn GlobalSize(mem: (crate::handle::HDrop)) -> u64;
-    fn GlobalFree(mem: Ptr) -> u64;
-    fn LocalAlloc(flags: u32, size: Ptr) -> u64;
-    fn LocalFree(mem: Ptr) -> u64;
+    fn GlobalSize(mem: (crate::handle::HDrop)) -> Ptr as wide;
+    fn GlobalFree(mem: Ptr) -> Ptr as wide;
+    fn LocalAlloc(flags: u32, size: Ptr) -> Ptr as wide;
+    fn LocalFree(mem: Ptr) -> Ptr as wide;
 }
 
 guest_common::imports! { "minwine_combase", raw_combase;
-    fn CoTaskMemAlloc(size: Ptr) -> u64;
+    fn CoTaskMemAlloc(size: Ptr) -> Ptr as wide;
     fn CoTaskMemFree(p: Ptr) -> ();
     fn PropVariantCopy(
         dst: (crate::ptr::GuestPtr<nt_types::abi::PropVariant>), src: (crate::ptr::GuestPtr<nt_types::abi::PropVariant>),
@@ -160,8 +160,8 @@ guest_common::imports! { "minwine_user32", raw_user32;
 // `Long` forms move a pointer (D1127).
 #[cfg(not(target_arch = "x86"))]
 guest_common::imports! { "minwine_user32", raw_user32_long;
-    fn GetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32) -> u64;
-    fn SetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32, value: u64) -> u64;
+    fn GetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32) -> SPtr as wide_s;
+    fn SetWindowLongPtrW(hwnd: (crate::handle::Hwnd), index: i32, value: u64) -> SPtr as wide_s;
 }
 
 #[cfg(target_arch = "x86")]
