@@ -4,7 +4,7 @@ use automation::typelib::{Custom, Doc, Entry, Pick, Target, Var, flag, kind, par
 use com::hr;
 use guest_common::interface;
 use guest_common::object::{Answer, OK, Object, Shared};
-use guest_common::ptr::{GuestPtr, GuestSlice, write_ptr, write_u16, write_u32};
+use guest_common::ptr::{GuestPtr, GuestSlice, start_of, write_ptr, write_u16, write_u32};
 use nt_types::abi::{ITypeCompVtbl, ITypeInfo2Vtbl, TypeAttr};
 use nt_types::{Ptr, wide};
 
@@ -12,6 +12,7 @@ use super::{Func, Href, Info, Lib, Type, View, Which, as_com, bstr, custom, desc
 use crate::active;
 use crate::base::{HEAP, Vector, copied, push, text, with_nul};
 use crate::bstr::Bstr;
+use crate::handle::Handle;
 use crate::imports::{self as k, ProcessHeap};
 
 /// `MEMBERID_NIL` and `DISPID_UNKNOWN`.
@@ -228,7 +229,7 @@ impl Info {
     /// The value in one of the lists of custom data; `of` finds the list.
     fn custom_data(&self, guid: u64, out: u64, of: impl Fn(&Type) -> Option<&Vector<Custom<ProcessHeap>>>) -> Answer {
         let guid = custom::asked(guid, out)?;
-        self.read(|_, t| custom::one(of(t).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?, &guid))?.give(out);
+        self.read(|_, t| custom::one(of(t).ok_or(hr::TYPE_E_ELEMENTNOTFOUND)?, &guid))?.give_to(out);
         OK
     }
 
@@ -367,7 +368,7 @@ interface! {
             write_u32(count, 0);
             let mut n = 0;
             for (i, name) in s.names(id)?.into_iter().take(max as usize).enumerate() {
-                write_ptr(GuestPtr::<Ptr>::new(names).add(i).addr(), name.into_raw());
+                write_ptr(GuestPtr::<Ptr>::new(names).add(i).addr(), name.into_addr());
                 n += 1;
             }
             write_u32(count, n);
@@ -427,17 +428,17 @@ interface! {
             let (dll, place) = s.entry(id, kinds)?;
             let dll = with_nul(&dll)?;
             // The DLL stays, as the address must while the type is there.
-            let module = k::LoadLibraryExW(dll.as_ptr() as u64, 0, 0);
-            if module == 0 {
+            let module = k::LoadLibraryExW(start_of(&dll), Handle::NULL, 0);
+            if module.is_null() {
                 return Err(hr::TYPE_E_CANTLOADLIBRARY);
             }
             let f = match place {
-                Place::Ordinal(n) => k::GetProcAddress(module, n.into()),
+                Place::Ordinal(n) => k::GetProcAddress(module, GuestPtr::new(n.into())),
                 Place::Name(n) => {
                     let mut name = Vector::new_in(HEAP);
                     n.iter().try_for_each(|&c| push(&mut name, u8::try_from(c).unwrap_or(b'?')))?;
                     push(&mut name, 0)?;
-                    k::GetProcAddress(module, name.as_ptr() as u64)
+                    k::GetProcAddress(module, start_of(&name))
                 }
             };
             if f == 0 {
@@ -454,15 +455,16 @@ interface! {
             if kind != kind::COCLASS {
                 return Err(hr::TYPE_E_BADMODULEKIND);
             }
-            let clsid = guest_common::ptr::addr_of(&mut clsid);
             // The application that runs, before a new one.
             if flags & TYPEFLAG_FAPPOBJECT != 0
                 && outer == 0
-                && let Ok(p) = active::running(clsid)
+                && let Ok(p) = active::running(&clsid)
             {
-                p.query(&guest_common::object::read_guid(iid))?.give(out);
+                p.ptr().query_as(&guest_common::object::read_guid(iid))?.give(GuestPtr::new(out));
                 return OK;
             }
+            let (clsid, outer) = (GuestPtr::of(&mut clsid), GuestPtr::new(outer));
+            let (iid, out) = (GuestPtr::new(iid), GuestPtr::new(out));
             guest_common::object::check(k::CoCreateInstance(clsid, outer, CLSCTX_SERVER, iid, out))
         }
         fn get_mops(s, id: i32, out: P) {

@@ -22,9 +22,11 @@ use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 use crate::base::{self, HEAP, Vector, append, clear, copied, hand_out, place, read_some, write_all, zeroed};
 use crate::connect::{IID_ICONNECTIONPOINTCONTAINER, Listeners, container};
 use crate::font::{IID_IDISPATCH, IID_IPERSISTSTREAM, IID_IPROPERTYNOTIFYSINK, screen_dpi};
+use crate::handle::HGlobal;
 use crate::imports::{self as k, ProcessHeap};
 use crate::late::{gdi32, user32};
 use crate::members::{Member, Members, What, argument, dispatch};
+use crate::system::File;
 use crate::variant::Held;
 
 use com::guid::CLSID_STDPICTURE;
@@ -544,33 +546,8 @@ fn from_stream(stream: u64, most: usize) -> Result<Vector<u8>, u32> {
 
 /// The whole of a file; `None` without one.
 fn read_file(path: &[u16]) -> Option<Vector<u8>> {
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const OPEN_EXISTING: u32 = 3;
-    const FILE_SHARE_READ: u32 = 1;
-    let path = base::with_nul(path).ok()?;
-    let h = k::CreateFileW(path.as_ptr() as u64, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-    if h == u64::MAX || h == u64::from(u32::MAX) {
-        return None;
-    }
-    let mut size = 0u64;
-    let sized = k::GetFileSizeEx(h, addr_of(&mut size)) != 0;
-    let read = || {
-        let mut b = zeroed(usize::try_from(size).ok()?).ok()?;
-        let mut n = 0;
-        while n < b.len() {
-            let mut got = 0u32;
-            let want = u32::try_from(b.len() - n).unwrap_or(1 << 30);
-            if k::ReadFile(h, b[n..].as_mut_ptr() as u64, want, addr_of(&mut got), 0) == 0 || got == 0 {
-                break;
-            }
-            n += got as usize;
-        }
-        b.truncate(n);
-        Some(b)
-    };
-    let b = if sized { read() } else { None };
-    k::CloseHandle(h);
-    b
+    let file = File::existing(path)?;
+    file.read(usize::try_from(file.size()?).ok()?).ok()
 }
 
 // ------------------------------------------------------------ interfaces
@@ -841,11 +818,11 @@ pub extern "system" fn OleLoadPicture(stream: Ptr, size: i32, run_mode: u32, iid
 /// xSizeDesired, DWORD ySizeDesired, DWORD dwFlags, LPDISPATCH
 /// *lplpdispPicture)`
 pub extern "system" fn OleLoadPictureFileEx(name: Variant, width: u32, height: u32, flags: u32, out: Ptr) -> u32 {
-    let mut name = name;
     code((|| {
         let out = clear(wide(out))?;
         // Learn: DISP_E_PARAMNOTFOUND for a name that is not valid.
-        let name = Held::copy(addr_of(&mut name)).ok().and_then(Held::into_text).ok_or(DISP_E_PARAMNOTFOUND)?;
+        let name =
+            Held::copy(GuestPtr::of(&mut { name })).ok().and_then(Held::into_text).ok_or(DISP_E_PARAMNOTFOUND)?;
         let file = read_file(&base::text(name.addr())?).ok_or(CTL_E_FILENOTFOUND)?;
         let want = Want { size: [width, height], flags };
         let picture =
@@ -924,32 +901,12 @@ pub extern "system" fn OleSavePictureFile(picture: Ptr, name: Ptr) -> u32 {
             return Err(CTL_E_FILENOTFOUND);
         }
         let picture = query(wide(picture), &IID_IPICTURE)?;
-        let stream = guest_common::object::received(|p| check(k::CreateStreamOnHGlobal(0, 1, p)))?;
+        let stream =
+            guest_common::object::received(|p| check(k::CreateStreamOnHGlobal(HGlobal::NULL, 1, GuestPtr::new(p))))?;
         guest_common::invoke!(picture.addr(), IPictureVtbl.save_as_file(stream.addr(), 1u32, 0u64))?;
         guest_common::invoke!(stream.addr(), IStreamVtbl.seek(guest_common::ptr::Arg64(0), 0u32, 0u64))?;
         let file = base::read_rest(stream.addr())?;
-        write_file(wide(name), &file)
+        File::new(&base::text(wide(name))?, 0).ok_or(CTL_E_FILENOTFOUND)?.write(&file)?;
+        OK
     })())
-}
-
-fn write_file(path: u64, b: &[u8]) -> Answer {
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const CREATE_ALWAYS: u32 = 2;
-    let h = k::CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
-    if h == u64::MAX || h == u64::from(u32::MAX) {
-        return Err(CTL_E_FILENOTFOUND);
-    }
-    let mut rest = b;
-    let mut answer = OK;
-    while !rest.is_empty() {
-        let n = u32::try_from(rest.len()).unwrap_or(1 << 30);
-        let mut done = 0u32;
-        if k::WriteFile(h, rest.as_ptr() as u64, n, addr_of(&mut done), 0) == 0 || done == 0 {
-            answer = Err(hr::STG_E_MEDIUMFULL);
-            break;
-        }
-        rest = &rest[(done as usize).min(rest.len())..];
-    }
-    k::CloseHandle(h);
-    answer
 }

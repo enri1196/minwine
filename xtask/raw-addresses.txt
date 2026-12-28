@@ -35,6 +35,7 @@ msi 1 39
 ncrypt 0 0
 ntdsapi 2 9
 ole32 30 98
+oleaut32 110 514
 powrprof 0 1
 psapi 0 4
 riched20 7 36

@@ -23,7 +23,7 @@ pub fn asked(guid: u64, out: u64) -> Result<[u8; 16], u32> {
     if out == 0 || guid == 0 {
         return Err(hr::E_INVALIDARG);
     }
-    VariantInit(narrow(out));
+    VariantInit(GuestPtr::new(out));
     Ok(read_guid(guid))
 }
 
@@ -47,7 +47,7 @@ pub fn give(all: Vector<([u8; 16], Held)>, out: u64) -> Answer {
     for (i, (g, v)) in all.into_iter().enumerate() {
         let at = to.add(i);
         at.write(CustDataItem { guid: desc::guid(&g), ..Default::default() });
-        v.give(guest_common::field!(at, CustDataItem.value).addr());
+        v.give(guest_common::field!(at, CustDataItem.value));
     }
     GuestPtr::<CustData>::new(out).write(head);
     OK
@@ -63,7 +63,7 @@ pub extern "system" fn ClearCustData(data: Ptr) {
     let items = GuestPtr::<CustDataItem>::new(wide(d.items));
     if d.items != 0 {
         for i in 0..d.count as usize {
-            VariantClear(narrow(guest_common::field!(items.add(i), CustDataItem.value).addr()));
+            VariantClear(guest_common::field!(items.add(i), CustDataItem.value));
         }
         drop(CoTaskBlock::from_raw(wide(d.items)));
     }

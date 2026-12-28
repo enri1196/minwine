@@ -1,0 +1,1506 @@
+-- clear-again
+clear: ok
+clear-meanwhile: ok
+released-once: ok
+clear-array: ok
+clear-array-meanwhile: ok
+element-released-once: ok
+clear-again: ok
+-- clear-crash
+a crash in Release: CRASHED (c0000005 in m11_wow64_typed_oleaut32.exe)
+it-crashed: ok
+empty-after: ok
+clear-again: ok
+released-once: ok
+clear-crash: ok
+-- records
+copy: ok
+copy-calls: ok
+another-block: ok
+clear: ok
+clear-calls: ok
+clear-first: ok
+clear-first-calls: ok
+clear-none: ok
+clear-none-calls: ok
+records: ok
+-- refused
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy: ok
+copy-ind: ok
+as-it-was: ok
+copy-over-locked: ok
+nothing-called: ok
+refused: ok
+-- copy-nowhere
+no destination: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+no-reference-lost: ok
+copy-nowhere: ok
+-- null-texts
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+change: ok
+change-empty: ok
+copy-ind: ok
+copy-ind-empty: ok
+copy: ok
+copy-empty: ok
+put-null: ok
+put-stays-null: ok
+get-null: ok
+get-empty: ok
+array-copy: ok
+array-copy-stays-null: ok
+put-variant: ok
+put-variant-empty: ok
+array-of-variants: ok
+array-of-variants-empty: ok
+null-texts: ok
+-- odd-texts
+odd-greater: ok
+even-less: ok
+odd-same: ok
+one-byte-none: ok
+one-byte-one-unit: ok
+odd-in-english: ok
+odd-texts: ok
+-- destroy-unlocked
+redim: ok
+redim-unlocked: ok
+a crash in Release: CRASHED (c0000005 in m11_wow64_typed_oleaut32.exe)
+it-crashed: ok
+no-lock-stays: ok
+destroy-then: ok
+destroy-unlocked: ok
+-- record-elements
+create: ok
+put: ok
+put-calls: ok
+get: ok
+get-calls: ok
+destroy: ok
+destroy-calls: ok
+record-elements: ok
+-- lock-limit
+lock: ok
+access: ok
+as-many: ok
+lock: ok
+access: ok
+as-many: ok
+the-last: ok
+unlock-none: ok
+lock-limit: ok
+-- without-data
+address: ok
+address-not-written: ok
+get: ok
+get-not-written: ok
+put: ok
+access: ok
+access-null: ok
+without-data: ok
+-- lock-race
+observe no-lock-lost: no
+lock-race: ok
+-- number-whole
+observe half-a-number: 00000001
+number-whole: ok
+-- failed-invoke
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change: ok
+change-empty: ok
+change-calls: ok
+add: ok
+add-empty: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+failed-invoke: ok
+-- more-invokes
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+negate: ok
+negate-calls: ok
+join: ok
+join-calls: ok
+format: ok
+format-calls: ok
+number: ok
+number-calls: ok
+text: ok
+text-calls: ok
+no-value: ok
+no-value-calls: ok
+change: ok
+change-calls: ok
+add: ok
+add-calls: ok
+compare: ok
+compare-calls: ok
+change-none: ok
+add-none: ok
+compare-none: ok
+number-none: ok
+more-invokes: ok
+-- operands
+an object: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 3: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 1: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 1: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 0: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 0: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 8: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 8: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+an array: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+a record: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+a property that is an object: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 3: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 1: 0000 0000 0000 0000 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 1: 0000 0000 0000 0000 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 0: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 0: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  left of 8: 0008 0008 0008 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+  right of 8: 0008 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0008
+no object: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 1: 0000 0000 0000 0000 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 1: 0000 0000 0000 0000 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+an array by reference: 0005 0005 0005 0005 0005 0005 0005
+  left of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 3: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 1: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 0: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  left of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+  right of 8: 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005 0005
+operands: ok
+-- pairs
+the property is 5
+  asks + asks: 0000 3 asks? asks?
+  asks - asks: 0000 3 asks? asks?
+  asks \ asks: 0000 3 asks? asks?
+  asks and asks: 0000 3 asks? asks?
+  asks & asks: 0000 8 asks? asks?
+  asks cmp asks: 00000001 asks? asks?
+  asks + other: 0000 3 asks? other?
+  asks - other: 0000 3 asks? other?
+  asks \ other: 0000 3 asks? other?
+  asks and other: 0000 3 asks? other?
+  asks & other: 0000 8 asks? other?
+  asks cmp other: 00000001 asks? other?
+  asks + null: 0000 1 
+  asks - null: 0000 1 
+  asks \ null: 0000 1 asks?
+  asks and null: 0000 1 asks?
+  asks & null: 0000 8 asks?
+  asks cmp null: 00000003 asks?
+  asks + empty: 0000 3 asks?
+  asks - empty: 0000 3 asks?
+  asks \ empty: 0012 0 asks?
+  asks and empty: 0000 3 asks?
+  asks & empty: 0000 8 asks?
+  asks cmp empty: 00000002 asks?
+  asks + x: 0005 0 asks?
+  asks - x: 0005 0 asks?
+  asks \ x: 0005 0 asks?
+  asks and x: 0005 0 asks?
+  asks & x: 0000 8 asks?
+  asks cmp x: 00000000 asks?
+  asks + 3: 0000 5 asks?
+  asks - 3: 0000 5 asks?
+  asks \ 3: 0000 3 asks?
+  asks and 3: 0000 3 asks?
+  asks & 3: 0000 8 asks?
+  asks cmp 3: 00000000 asks?
+  asks + object: 0008 0 
+  asks - object: 0008 0 
+  asks \ object: 0005 0 asks?
+  asks and object: 0005 0 asks?
+  asks & object: 0005 0 asks?
+  asks cmp object: 80020008 
+  asks + array: 0005 0 
+  asks - array: 0005 0 
+  asks \ array: 0005 0 asks?
+  asks and array: 0005 0 asks?
+  asks & array: 0005 0 asks?
+  asks cmp array: 80020005 
+  asks + record: 0005 0 
+  asks - record: 0005 0 
+  asks \ record: 0005 0 asks?
+  asks and record: 0005 0 asks?
+  asks & record: 0005 0 asks?
+  asks cmp record: 80020005 
+  asks + number: 0000 3 asks?
+  asks - number: 0000 3 asks?
+  asks \ number: 0000 3 asks?
+  asks and number: 0000 3 asks?
+  asks & number: 0000 8 asks?
+  asks cmp number: 00000000 asks?
+  asks + none: 0005 0 asks?
+  asks - none: 0005 0 asks?
+  asks \ none: 0005 0 asks?
+  asks and none: 0005 0 asks?
+  asks & none: 0005 0 asks?
+  asks cmp none: 80020005 asks?
+  other + asks: 0000 3 other? asks?
+  other - asks: 0000 3 other? asks?
+  other \ asks: 0000 3 other? asks?
+  other and asks: 0000 3 other? asks?
+  other & asks: 0000 8 other? asks?
+  other cmp asks: 00000001 other? asks?
+  other + other: 0000 3 other? other?
+  other - other: 0000 3 other? other?
+  other \ other: 0000 3 other? other?
+  other and other: 0000 3 other? other?
+  other & other: 0000 8 other? other?
+  other cmp other: 00000001 other? other?
+  other + null: 0000 1 
+  other - null: 0000 1 
+  other \ null: 0000 1 other?
+  other and null: 0000 1 other?
+  other & null: 0000 8 other?
+  other cmp null: 00000003 other?
+  other + empty: 0000 3 other?
+  other - empty: 0000 3 other?
+  other \ empty: 0012 0 other?
+  other and empty: 0000 3 other?
+  other & empty: 0000 8 other?
+  other cmp empty: 00000002 other?
+  other + x: 0005 0 other?
+  other - x: 0005 0 other?
+  other \ x: 0005 0 other?
+  other and x: 0005 0 other?
+  other & x: 0000 8 other?
+  other cmp x: 00000000 other?
+  other + 3: 0000 5 other?
+  other - 3: 0000 5 other?
+  other \ 3: 0000 3 other?
+  other and 3: 0000 3 other?
+  other & 3: 0000 8 other?
+  other cmp 3: 00000000 other?
+  other + object: 0008 0 
+  other - object: 0008 0 
+  other \ object: 0005 0 other?
+  other and object: 0005 0 other?
+  other & object: 0005 0 other?
+  other cmp object: 80020008 
+  other + array: 0005 0 
+  other - array: 0005 0 
+  other \ array: 0005 0 other?
+  other and array: 0005 0 other?
+  other & array: 0005 0 other?
+  other cmp array: 80020005 
+  other + record: 0005 0 
+  other - record: 0005 0 
+  other \ record: 0005 0 other?
+  other and record: 0005 0 other?
+  other & record: 0005 0 other?
+  other cmp record: 80020005 
+  other + number: 0000 3 other?
+  other - number: 0000 3 other?
+  other \ number: 0000 3 other?
+  other and number: 0000 3 other?
+  other & number: 0000 8 other?
+  other cmp number: 00000000 other?
+  other + none: 0005 0 other?
+  other - none: 0005 0 other?
+  other \ none: 0005 0 other?
+  other and none: 0005 0 other?
+  other & none: 0005 0 other?
+  other cmp none: 80020005 other?
+  null + asks: 0000 1 
+  null - asks: 0000 1 
+  null \ asks: 0000 1 asks?
+  null and asks: 0000 1 asks?
+  null & asks: 0000 8 asks?
+  null cmp asks: 00000003 asks?
+  null + other: 0000 1 
+  null - other: 0000 1 
+  null \ other: 0000 1 other?
+  null and other: 0000 1 other?
+  null & other: 0000 8 other?
+  null cmp other: 00000003 other?
+  null + null: 0000 1 
+  null - null: 0000 1 
+  null \ null: 0000 1 
+  null and null: 0000 1 
+  null & null: 0000 1 
+  null cmp null: 00000003 
+  null + empty: 0000 1 
+  null - empty: 0000 1 
+  null \ empty: 0000 1 
+  null and empty: 0000 2 
+  null & empty: 0000 8 
+  null cmp empty: 00000003 
+  null + x: 0000 1 
+  null - x: 0005 0 
+  null \ x: 0005 0 
+  null and x: 0005 0 
+  null & x: 0000 8 
+  null cmp x: 00000003 
+  null + 3: 0000 1 
+  null - 3: 0000 1 
+  null \ 3: 0000 1 
+  null and 3: 0000 1 
+  null & 3: 0000 8 
+  null cmp 3: 00000003 
+  null + object: 0008 0 
+  null - object: 0008 0 
+  null \ object: 0005 0 
+  null and object: 0005 0 
+  null & object: 0005 0 
+  null cmp object: 80020008 
+  null + array: 0005 0 
+  null - array: 0005 0 
+  null \ array: 0005 0 
+  null and array: 0005 0 
+  null & array: 0005 0 
+  null cmp array: 80020005 
+  null + record: 0005 0 
+  null - record: 0005 0 
+  null \ record: 0005 0 
+  null and record: 0005 0 
+  null & record: 0005 0 
+  null cmp record: 80020005 
+  null + number: 0000 1 
+  null - number: 0000 1 
+  null \ number: 0000 1 
+  null and number: 0000 1 
+  null & number: 0000 8 
+  null cmp number: 00000003 
+  null + none: 0000 1 
+  null - none: 0000 1 
+  null \ none: 0005 0 
+  null and none: 0005 0 
+  null & none: 0005 0 
+  null cmp none: 80020005 
+  empty + asks: 0000 3 asks?
+  empty - asks: 0000 3 asks?
+  empty \ asks: 0000 3 asks?
+  empty and asks: 0000 3 asks?
+  empty & asks: 0000 8 asks?
+  empty cmp asks: 00000000 asks?
+  empty + other: 0000 3 other?
+  empty - other: 0000 3 other?
+  empty \ other: 0000 3 other?
+  empty and other: 0000 3 other?
+  empty & other: 0000 8 other?
+  empty cmp other: 00000000 other?
+  empty + null: 0000 1 
+  empty - null: 0000 1 
+  empty \ null: 0000 1 
+  empty and null: 0000 2 
+  empty & null: 0000 8 
+  empty cmp null: 00000003 
+  empty + empty: 0000 2 
+  empty - empty: 0000 2 
+  empty \ empty: 0012 0 
+  empty and empty: 0000 2 
+  empty & empty: 0000 8 
+  empty cmp empty: 00000001 
+  empty + x: 0000 8 
+  empty - x: 0005 0 
+  empty \ x: 0005 0 
+  empty and x: 0005 0 
+  empty & x: 0000 8 
+  empty cmp x: 00000000 
+  empty + 3: 0000 8 
+  empty - 3: 0000 5 
+  empty \ 3: 0000 3 
+  empty and 3: 0000 3 
+  empty & 3: 0000 8 
+  empty cmp 3: 00000000 
+  empty + object: 0008 0 
+  empty - object: 0008 0 
+  empty \ object: 0005 0 
+  empty and object: 0005 0 
+  empty & object: 0005 0 
+  empty cmp object: 80020008 
+  empty + array: 0005 0 
+  empty - array: 0005 0 
+  empty \ array: 0005 0 
+  empty and array: 0005 0 
+  empty & array: 0005 0 
+  empty cmp array: 80020005 
+  empty + record: 0005 0 
+  empty - record: 0005 0 
+  empty \ record: 0005 0 
+  empty and record: 0005 0 
+  empty & record: 0005 0 
+  empty cmp record: 80020005 
+  empty + number: 0000 3 
+  empty - number: 0000 3 
+  empty \ number: 0000 3 
+  empty and number: 0000 3 
+  empty & number: 0000 8 
+  empty cmp number: 00000000 
+  empty + none: 0005 0 
+  empty - none: 0005 0 
+  empty \ none: 0005 0 
+  empty and none: 0005 0 
+  empty & none: 0005 0 
+  empty cmp none: 80020005 
+  x + asks: 0005 0 asks?
+  x - asks: 0005 0 
+  x \ asks: 0005 0 
+  x and asks: 0005 0 
+  x & asks: 0000 8 asks?
+  x cmp asks: 00000002 asks?
+  x + other: 0005 0 other?
+  x - other: 0005 0 
+  x \ other: 0005 0 
+  x and other: 0005 0 
+  x & other: 0000 8 other?
+  x cmp other: 00000002 other?
+  x + null: 0000 1 
+  x - null: 0005 0 
+  x \ null: 0005 0 
+  x and null: 0005 0 
+  x & null: 0000 8 
+  x cmp null: 00000003 
+  x + empty: 0000 8 
+  x - empty: 0005 0 
+  x \ empty: 0005 0 
+  x and empty: 0005 0 
+  x & empty: 0000 8 
+  x cmp empty: 00000002 
+  x + x: 0000 8 
+  x - x: 0005 0 
+  x \ x: 0005 0 
+  x and x: 0005 0 
+  x & x: 0000 8 
+  x cmp x: 00000001 
+  x + 3: 0000 8 
+  x - 3: 0005 0 
+  x \ 3: 0005 0 
+  x and 3: 0005 0 
+  x & 3: 0000 8 
+  x cmp 3: 00000002 
+  x + object: 0008 0 
+  x - object: 0008 0 
+  x \ object: 0005 0 
+  x and object: 0005 0 
+  x & object: 0005 0 
+  x cmp object: 80020008 
+  x + array: 0005 0 
+  x - array: 0005 0 
+  x \ array: 0005 0 
+  x and array: 0005 0 
+  x & array: 0005 0 
+  x cmp array: 80020005 
+  x + record: 0005 0 
+  x - record: 0005 0 
+  x \ record: 0005 0 
+  x and record: 0005 0 
+  x & record: 0005 0 
+  x cmp record: 80020005 
+  x + number: 0005 0 
+  x - number: 0005 0 
+  x \ number: 0005 0 
+  x and number: 0005 0 
+  x & number: 0000 8 
+  x cmp number: 00000002 
+  x + none: 0005 0 
+  x - none: 0005 0 
+  x \ none: 0005 0 
+  x and none: 0005 0 
+  x & none: 0005 0 
+  x cmp none: 80020005 
+  3 + asks: 0000 5 asks?
+  3 - asks: 0000 5 asks?
+  3 \ asks: 0000 3 asks?
+  3 and asks: 0000 3 asks?
+  3 & asks: 0000 8 asks?
+  3 cmp asks: 00000002 asks?
+  3 + other: 0000 5 other?
+  3 - other: 0000 5 other?
+  3 \ other: 0000 3 other?
+  3 and other: 0000 3 other?
+  3 & other: 0000 8 other?
+  3 cmp other: 00000002 other?
+  3 + null: 0000 1 
+  3 - null: 0000 1 
+  3 \ null: 0000 1 
+  3 and null: 0000 1 
+  3 & null: 0000 8 
+  3 cmp null: 00000003 
+  3 + empty: 0000 8 
+  3 - empty: 0000 5 
+  3 \ empty: 0012 0 
+  3 and empty: 0000 3 
+  3 & empty: 0000 8 
+  3 cmp empty: 00000002 
+  3 + x: 0000 8 
+  3 - x: 0005 0 
+  3 \ x: 0005 0 
+  3 and x: 0005 0 
+  3 & x: 0000 8 
+  3 cmp x: 00000000 
+  3 + 3: 0000 8 
+  3 - 3: 0000 5 
+  3 \ 3: 0000 3 
+  3 and 3: 0000 3 
+  3 & 3: 0000 8 
+  3 cmp 3: 00000001 
+  3 + object: 0008 0 
+  3 - object: 0008 0 
+  3 \ object: 0005 0 
+  3 and object: 0005 0 
+  3 & object: 0005 0 
+  3 cmp object: 80020008 
+  3 + array: 0005 0 
+  3 - array: 0005 0 
+  3 \ array: 0005 0 
+  3 and array: 0005 0 
+  3 & array: 0005 0 
+  3 cmp array: 80020005 
+  3 + record: 0005 0 
+  3 - record: 0005 0 
+  3 \ record: 0005 0 
+  3 and record: 0005 0 
+  3 & record: 0005 0 
+  3 cmp record: 80020005 
+  3 + number: 0000 5 
+  3 - number: 0000 5 
+  3 \ number: 0000 3 
+  3 and number: 0000 3 
+  3 & number: 0000 8 
+  3 cmp number: 00000002 
+  3 + none: 0005 0 
+  3 - none: 0005 0 
+  3 \ none: 0005 0 
+  3 and none: 0005 0 
+  3 & none: 0005 0 
+  3 cmp none: 80020005 
+  object + asks: 0008 0 
+  object - asks: 0008 0 
+  object \ asks: 0005 0 
+  object and asks: 0005 0 
+  object & asks: 0005 0 
+  object cmp asks: 80020008 
+  object + other: 0008 0 
+  object - other: 0008 0 
+  object \ other: 0005 0 
+  object and other: 0005 0 
+  object & other: 0005 0 
+  object cmp other: 80020008 
+  object + null: 0008 0 
+  object - null: 0008 0 
+  object \ null: 0005 0 
+  object and null: 0005 0 
+  object & null: 0005 0 
+  object cmp null: 80020008 
+  object + empty: 0008 0 
+  object - empty: 0008 0 
+  object \ empty: 0005 0 
+  object and empty: 0005 0 
+  object & empty: 0005 0 
+  object cmp empty: 80020008 
+  object + x: 0008 0 
+  object - x: 0008 0 
+  object \ x: 0005 0 
+  object and x: 0005 0 
+  object & x: 0005 0 
+  object cmp x: 80020008 
+  object + 3: 0008 0 
+  object - 3: 0008 0 
+  object \ 3: 0005 0 
+  object and 3: 0005 0 
+  object & 3: 0005 0 
+  object cmp 3: 80020008 
+  object + object: 0008 0 
+  object - object: 0008 0 
+  object \ object: 0005 0 
+  object and object: 0005 0 
+  object & object: 0005 0 
+  object cmp object: 80020008 
+  object + array: 0005 0 
+  object - array: 0005 0 
+  object \ array: 0005 0 
+  object and array: 0005 0 
+  object & array: 0005 0 
+  object cmp array: 80020005 
+  object + record: 0005 0 
+  object - record: 0005 0 
+  object \ record: 0005 0 
+  object and record: 0005 0 
+  object & record: 0005 0 
+  object cmp record: 80020005 
+  object + number: 0008 0 
+  object - number: 0008 0 
+  object \ number: 0005 0 
+  object and number: 0005 0 
+  object & number: 0005 0 
+  object cmp number: 80020008 
+  object + none: 0008 0 
+  object - none: 0008 0 
+  object \ none: 0005 0 
+  object and none: 0005 0 
+  object & none: 0005 0 
+  object cmp none: 80020008 
+  array + asks: 0005 0 
+  array - asks: 0005 0 
+  array \ asks: 0005 0 
+  array and asks: 0005 0 
+  array & asks: 0005 0 
+  array cmp asks: 80020005 
+  array + other: 0005 0 
+  array - other: 0005 0 
+  array \ other: 0005 0 
+  array and other: 0005 0 
+  array & other: 0005 0 
+  array cmp other: 80020005 
+  array + null: 0005 0 
+  array - null: 0005 0 
+  array \ null: 0005 0 
+  array and null: 0005 0 
+  array & null: 0005 0 
+  array cmp null: 80020005 
+  array + empty: 0005 0 
+  array - empty: 0005 0 
+  array \ empty: 0005 0 
+  array and empty: 0005 0 
+  array & empty: 0005 0 
+  array cmp empty: 80020005 
+  array + x: 0005 0 
+  array - x: 0005 0 
+  array \ x: 0005 0 
+  array and x: 0005 0 
+  array & x: 0005 0 
+  array cmp x: 80020005 
+  array + 3: 0005 0 
+  array - 3: 0005 0 
+  array \ 3: 0005 0 
+  array and 3: 0005 0 
+  array & 3: 0005 0 
+  array cmp 3: 80020005 
+  array + object: 0005 0 
+  array - object: 0005 0 
+  array \ object: 0005 0 
+  array and object: 0005 0 
+  array & object: 0005 0 
+  array cmp object: 80020005 
+  array + array: 0005 0 
+  array - array: 0005 0 
+  array \ array: 0005 0 
+  array and array: 0005 0 
+  array & array: 0005 0 
+  array cmp array: 80020005 
+  array + record: 0005 0 
+  array - record: 0005 0 
+  array \ record: 0005 0 
+  array and record: 0005 0 
+  array & record: 0005 0 
+  array cmp record: 80020005 
+  array + number: 0005 0 
+  array - number: 0005 0 
+  array \ number: 0005 0 
+  array and number: 0005 0 
+  array & number: 0005 0 
+  array cmp number: 80020005 
+  array + none: 0005 0 
+  array - none: 0005 0 
+  array \ none: 0005 0 
+  array and none: 0005 0 
+  array & none: 0005 0 
+  array cmp none: 80020005 
+  record + asks: 0005 0 
+  record - asks: 0005 0 
+  record \ asks: 0005 0 
+  record and asks: 0005 0 
+  record & asks: 0005 0 
+  record cmp asks: 80020005 
+  record + other: 0005 0 
+  record - other: 0005 0 
+  record \ other: 0005 0 
+  record and other: 0005 0 
+  record & other: 0005 0 
+  record cmp other: 80020005 
+  record + null: 0005 0 
+  record - null: 0005 0 
+  record \ null: 0005 0 
+  record and null: 0005 0 
+  record & null: 0005 0 
+  record cmp null: 80020005 
+  record + empty: 0005 0 
+  record - empty: 0005 0 
+  record \ empty: 0005 0 
+  record and empty: 0005 0 
+  record & empty: 0005 0 
+  record cmp empty: 80020005 
+  record + x: 0005 0 
+  record - x: 0005 0 
+  record \ x: 0005 0 
+  record and x: 0005 0 
+  record & x: 0005 0 
+  record cmp x: 80020005 
+  record + 3: 0005 0 
+  record - 3: 0005 0 
+  record \ 3: 0005 0 
+  record and 3: 0005 0 
+  record & 3: 0005 0 
+  record cmp 3: 80020005 
+  record + object: 0005 0 
+  record - object: 0005 0 
+  record \ object: 0005 0 
+  record and object: 0005 0 
+  record & object: 0005 0 
+  record cmp object: 80020005 
+  record + array: 0005 0 
+  record - array: 0005 0 
+  record \ array: 0005 0 
+  record and array: 0005 0 
+  record & array: 0005 0 
+  record cmp array: 80020005 
+  record + record: 0005 0 
+  record - record: 0005 0 
+  record \ record: 0005 0 
+  record and record: 0005 0 
+  record & record: 0005 0 
+  record cmp record: 80020005 
+  record + number: 0005 0 
+  record - number: 0005 0 
+  record \ number: 0005 0 
+  record and number: 0005 0 
+  record & number: 0005 0 
+  record cmp number: 80020005 
+  record + none: 0005 0 
+  record - none: 0005 0 
+  record \ none: 0005 0 
+  record and none: 0005 0 
+  record & none: 0005 0 
+  record cmp none: 80020005 
+  number + asks: 0000 3 asks?
+  number - asks: 0000 3 asks?
+  number \ asks: 0000 3 asks?
+  number and asks: 0000 3 asks?
+  number & asks: 0000 8 asks?
+  number cmp asks: 00000002 asks?
+  number + other: 0000 3 other?
+  number - other: 0000 3 other?
+  number \ other: 0000 3 other?
+  number and other: 0000 3 other?
+  number & other: 0000 8 other?
+  number cmp other: 00000002 other?
+  number + null: 0000 1 
+  number - null: 0000 1 
+  number \ null: 0000 1 
+  number and null: 0000 1 
+  number & null: 0000 8 
+  number cmp null: 00000003 
+  number + empty: 0000 3 
+  number - empty: 0000 3 
+  number \ empty: 0012 0 
+  number and empty: 0000 3 
+  number & empty: 0000 8 
+  number cmp empty: 00000002 
+  number + x: 0005 0 
+  number - x: 0005 0 
+  number \ x: 0005 0 
+  number and x: 0005 0 
+  number & x: 0000 8 
+  number cmp x: 00000000 
+  number + 3: 0000 5 
+  number - 3: 0000 5 
+  number \ 3: 0000 3 
+  number and 3: 0000 3 
+  number & 3: 0000 8 
+  number cmp 3: 00000000 
+  number + object: 0008 0 
+  number - object: 0008 0 
+  number \ object: 0005 0 
+  number and object: 0005 0 
+  number & object: 0005 0 
+  number cmp object: 80020008 
+  number + array: 0005 0 
+  number - array: 0005 0 
+  number \ array: 0005 0 
+  number and array: 0005 0 
+  number & array: 0005 0 
+  number cmp array: 80020005 
+  number + record: 0005 0 
+  number - record: 0005 0 
+  number \ record: 0005 0 
+  number and record: 0005 0 
+  number & record: 0005 0 
+  number cmp record: 80020005 
+  number + number: 0000 3 
+  number - number: 0000 3 
+  number \ number: 0000 3 
+  number and number: 0000 3 
+  number & number: 0000 8 
+  number cmp number: 00000001 
+  number + none: 0005 0 
+  number - none: 0005 0 
+  number \ none: 0005 0 
+  number and none: 0005 0 
+  number & none: 0005 0 
+  number cmp none: 80020005 
+  none + asks: 0005 0 
+  none - asks: 0005 0 
+  none \ asks: 0005 0 
+  none and asks: 0005 0 
+  none & asks: 0005 0 
+  none cmp asks: 80020005 
+  none + other: 0005 0 
+  none - other: 0005 0 
+  none \ other: 0005 0 
+  none and other: 0005 0 
+  none & other: 0005 0 
+  none cmp other: 80020005 
+  none + null: 0000 1 
+  none - null: 0000 1 
+  none \ null: 0005 0 
+  none and null: 0005 0 
+  none & null: 0005 0 
+  none cmp null: 80020005 
+  none + empty: 0005 0 
+  none - empty: 0005 0 
+  none \ empty: 0005 0 
+  none and empty: 0005 0 
+  none & empty: 0005 0 
+  none cmp empty: 80020005 
+  none + x: 0005 0 
+  none - x: 0005 0 
+  none \ x: 0005 0 
+  none and x: 0005 0 
+  none & x: 0005 0 
+  none cmp x: 80020005 
+  none + 3: 0005 0 
+  none - 3: 0005 0 
+  none \ 3: 0005 0 
+  none and 3: 0005 0 
+  none & 3: 0005 0 
+  none cmp 3: 80020005 
+  none + object: 0008 0 
+  none - object: 0008 0 
+  none \ object: 0005 0 
+  none and object: 0005 0 
+  none & object: 0005 0 
+  none cmp object: 80020008 
+  none + array: 0005 0 
+  none - array: 0005 0 
+  none \ array: 0005 0 
+  none and array: 0005 0 
+  none & array: 0005 0 
+  none cmp array: 80020005 
+  none + record: 0005 0 
+  none - record: 0005 0 
+  none \ record: 0005 0 
+  none and record: 0005 0 
+  none & record: 0005 0 
+  none cmp record: 80020005 
+  none + number: 0005 0 
+  none - number: 0005 0 
+  none \ number: 0005 0 
+  none and number: 0005 0 
+  none & number: 0005 0 
+  none cmp number: 80020005 
+  none + none: 0005 0 
+  none - none: 0005 0 
+  none \ none: 0005 0 
+  none and none: 0005 0 
+  none & none: 0005 0 
+  none cmp none: 80020005 
+the property is an object
+  asks + asks: 0008 0 asks? two-
+  asks - asks: 0008 0 asks? two-
+  asks \ asks: 0005 0 asks? two-
+  asks and asks: 0005 0 asks? two-
+  asks & asks: 0005 0 asks?
+  asks cmp asks: 80020008 asks? two-
+  asks + other: 0008 0 asks? two-
+  asks - other: 0008 0 asks? two-
+  asks \ other: 0005 0 asks? two-
+  asks and other: 0005 0 asks? two-
+  asks & other: 0005 0 asks?
+  asks cmp other: 80020008 asks? two-
+  asks + null: 0000 1 
+  asks - null: 0000 1 
+  asks \ null: 0005 0 asks? two-
+  asks and null: 0005 0 asks? two-
+  asks & null: 0005 0 asks?
+  asks cmp null: 80020008 asks? two-
+  asks + empty: 0008 0 asks? two-
+  asks - empty: 0008 0 asks? two-
+  asks \ empty: 0005 0 asks? two-
+  asks and empty: 0005 0 asks? two-
+  asks & empty: 0005 0 asks?
+  asks cmp empty: 80020008 asks? two-
+  asks + x: 0008 0 asks? two-
+  asks - x: 0008 0 asks? two-
+  asks \ x: 0005 0 asks? two-
+  asks and x: 0005 0 asks? two-
+  asks & x: 0005 0 asks?
+  asks cmp x: 80020008 asks? two-
+  asks + 3: 0008 0 asks? two-
+  asks - 3: 0008 0 asks? two-
+  asks \ 3: 0005 0 asks? two-
+  asks and 3: 0005 0 asks? two-
+  asks & 3: 0005 0 asks?
+  asks cmp 3: 80020008 asks? two-
+  asks + object: 0008 0 
+  asks - object: 0008 0 
+  asks \ object: 0005 0 asks? two-
+  asks and object: 0005 0 asks? two-
+  asks & object: 0005 0 asks?
+  asks cmp object: 80020008 
+  asks + array: 0005 0 
+  asks - array: 0005 0 
+  asks \ array: 0005 0 asks? two-
+  asks and array: 0005 0 asks? two-
+  asks & array: 0005 0 asks?
+  asks cmp array: 80020005 
+  asks + record: 0005 0 
+  asks - record: 0005 0 
+  asks \ record: 0005 0 asks? two-
+  asks and record: 0005 0 asks? two-
+  asks & record: 0005 0 asks?
+  asks cmp record: 80020005 
+  asks + number: 0008 0 asks? two-
+  asks - number: 0008 0 asks? two-
+  asks \ number: 0005 0 asks? two-
+  asks and number: 0005 0 asks? two-
+  asks & number: 0005 0 asks?
+  asks cmp number: 80020008 asks? two-
+  asks + none: 0008 0 asks? two-
+  asks - none: 0008 0 asks? two-
+  asks \ none: 0005 0 asks? two-
+  asks and none: 0005 0 asks? two-
+  asks & none: 0005 0 asks?
+  asks cmp none: 80020008 asks? two-
+  other + asks: 0008 0 other? two-
+  other - asks: 0008 0 other? two-
+  other \ asks: 0005 0 other? two-
+  other and asks: 0005 0 other? two-
+  other & asks: 0005 0 other?
+  other cmp asks: 80020008 other? two-
+  other + other: 0008 0 other? two-
+  other - other: 0008 0 other? two-
+  other \ other: 0005 0 other? two-
+  other and other: 0005 0 other? two-
+  other & other: 0005 0 other?
+  other cmp other: 80020008 other? two-
+  other + null: 0000 1 
+  other - null: 0000 1 
+  other \ null: 0005 0 other? two-
+  other and null: 0005 0 other? two-
+  other & null: 0005 0 other?
+  other cmp null: 80020008 other? two-
+  other + empty: 0008 0 other? two-
+  other - empty: 0008 0 other? two-
+  other \ empty: 0005 0 other? two-
+  other and empty: 0005 0 other? two-
+  other & empty: 0005 0 other?
+  other cmp empty: 80020008 other? two-
+  other + x: 0008 0 other? two-
+  other - x: 0008 0 other? two-
+  other \ x: 0005 0 other? two-
+  other and x: 0005 0 other? two-
+  other & x: 0005 0 other?
+  other cmp x: 80020008 other? two-
+  other + 3: 0008 0 other? two-
+  other - 3: 0008 0 other? two-
+  other \ 3: 0005 0 other? two-
+  other and 3: 0005 0 other? two-
+  other & 3: 0005 0 other?
+  other cmp 3: 80020008 other? two-
+  other + object: 0008 0 
+  other - object: 0008 0 
+  other \ object: 0005 0 other? two-
+  other and object: 0005 0 other? two-
+  other & object: 0005 0 other?
+  other cmp object: 80020008 
+  other + array: 0005 0 
+  other - array: 0005 0 
+  other \ array: 0005 0 other? two-
+  other and array: 0005 0 other? two-
+  other & array: 0005 0 other?
+  other cmp array: 80020005 
+  other + record: 0005 0 
+  other - record: 0005 0 
+  other \ record: 0005 0 other? two-
+  other and record: 0005 0 other? two-
+  other & record: 0005 0 other?
+  other cmp record: 80020005 
+  other + number: 0008 0 other? two-
+  other - number: 0008 0 other? two-
+  other \ number: 0005 0 other? two-
+  other and number: 0005 0 other? two-
+  other & number: 0005 0 other?
+  other cmp number: 80020008 other? two-
+  other + none: 0008 0 other? two-
+  other - none: 0008 0 other? two-
+  other \ none: 0005 0 other? two-
+  other and none: 0005 0 other? two-
+  other & none: 0005 0 other?
+  other cmp none: 80020008 other? two-
+  null + asks: 0000 1 
+  null - asks: 0000 1 
+  null \ asks: 0005 0 asks? two-
+  null and asks: 0005 0 asks? two-
+  null & asks: 0005 0 asks?
+  null cmp asks: 80020008 asks? two-
+  null + other: 0000 1 
+  null - other: 0000 1 
+  null \ other: 0005 0 other? two-
+  null and other: 0005 0 other? two-
+  null & other: 0005 0 other?
+  null cmp other: 80020008 other? two-
+  empty + asks: 0008 0 asks? two-
+  empty - asks: 0008 0 asks? two-
+  empty \ asks: 0005 0 asks? two-
+  empty and asks: 0005 0 asks? two-
+  empty & asks: 0005 0 asks?
+  empty cmp asks: 80020008 asks? two-
+  empty + other: 0008 0 other? two-
+  empty - other: 0008 0 other? two-
+  empty \ other: 0005 0 other? two-
+  empty and other: 0005 0 other? two-
+  empty & other: 0005 0 other?
+  empty cmp other: 80020008 other? two-
+  x + asks: 0008 0 asks? two-
+  x - asks: 0005 0 
+  x \ asks: 0005 0 
+  x and asks: 0005 0 
+  x & asks: 0005 0 asks?
+  x cmp asks: 80020008 asks? two-
+  x + other: 0008 0 other? two-
+  x - other: 0005 0 
+  x \ other: 0005 0 
+  x and other: 0005 0 
+  x & other: 0005 0 other?
+  x cmp other: 80020008 other? two-
+  3 + asks: 0008 0 asks? two-
+  3 - asks: 0008 0 asks? two-
+  3 \ asks: 0005 0 asks? two-
+  3 and asks: 0005 0 asks? two-
+  3 & asks: 0005 0 asks?
+  3 cmp asks: 80020008 asks? two-
+  3 + other: 0008 0 other? two-
+  3 - other: 0008 0 other? two-
+  3 \ other: 0005 0 other? two-
+  3 and other: 0005 0 other? two-
+  3 & other: 0005 0 other?
+  3 cmp other: 80020008 other? two-
+  object + asks: 0008 0 
+  object - asks: 0008 0 
+  object \ asks: 0005 0 
+  object and asks: 0005 0 
+  object & asks: 0005 0 
+  object cmp asks: 80020008 
+  object + other: 0008 0 
+  object - other: 0008 0 
+  object \ other: 0005 0 
+  object and other: 0005 0 
+  object & other: 0005 0 
+  object cmp other: 80020008 
+  array + asks: 0005 0 
+  array - asks: 0005 0 
+  array \ asks: 0005 0 
+  array and asks: 0005 0 
+  array & asks: 0005 0 
+  array cmp asks: 80020005 
+  array + other: 0005 0 
+  array - other: 0005 0 
+  array \ other: 0005 0 
+  array and other: 0005 0 
+  array & other: 0005 0 
+  array cmp other: 80020005 
+  record + asks: 0005 0 
+  record - asks: 0005 0 
+  record \ asks: 0005 0 
+  record and asks: 0005 0 
+  record & asks: 0005 0 
+  record cmp asks: 80020005 
+  record + other: 0005 0 
+  record - other: 0005 0 
+  record \ other: 0005 0 
+  record and other: 0005 0 
+  record & other: 0005 0 
+  record cmp other: 80020005 
+  number + asks: 0008 0 asks? two-
+  number - asks: 0008 0 asks? two-
+  number \ asks: 0005 0 asks? two-
+  number and asks: 0005 0 asks? two-
+  number & asks: 0005 0 asks?
+  number cmp asks: 80020008 asks? two-
+  number + other: 0008 0 other? two-
+  number - other: 0008 0 other? two-
+  number \ other: 0005 0 other? two-
+  number and other: 0005 0 other? two-
+  number & other: 0005 0 other?
+  number cmp other: 80020008 other? two-
+  none + asks: 0005 0 
+  none - asks: 0005 0 
+  none \ asks: 0005 0 
+  none and asks: 0005 0 
+  none & asks: 0005 0 
+  none cmp asks: 80020005 
+  none + other: 0005 0 
+  none - other: 0005 0 
+  none \ other: 0005 0 
+  none and other: 0005 0 
+  none & other: 0005 0 
+  none cmp other: 80020005 
+the property fails
+  asks + asks: 0003 0 asks?
+  asks - asks: 0003 0 asks?
+  asks \ asks: 0003 0 asks?
+  asks and asks: 0003 0 asks?
+  asks & asks: 0003 0 asks?
+  asks cmp asks: 80020003 asks?
+  asks + other: 0003 0 asks?
+  asks - other: 0003 0 asks?
+  asks \ other: 0003 0 asks?
+  asks and other: 0003 0 asks?
+  asks & other: 0003 0 asks?
+  asks cmp other: 80020003 asks?
+  asks + null: 0000 1 
+  asks - null: 0000 1 
+  asks \ null: 0003 0 asks?
+  asks and null: 0003 0 asks?
+  asks & null: 0003 0 asks?
+  asks cmp null: 80020003 asks?
+  asks + empty: 0003 0 asks?
+  asks - empty: 0003 0 asks?
+  asks \ empty: 0003 0 asks?
+  asks and empty: 0003 0 asks?
+  asks & empty: 0003 0 asks?
+  asks cmp empty: 80020003 asks?
+  asks + x: 0003 0 asks?
+  asks - x: 0003 0 asks?
+  asks \ x: 0003 0 asks?
+  asks and x: 0003 0 asks?
+  asks & x: 0003 0 asks?
+  asks cmp x: 80020003 asks?
+  asks + 3: 0003 0 asks?
+  asks - 3: 0003 0 asks?
+  asks \ 3: 0003 0 asks?
+  asks and 3: 0003 0 asks?
+  asks & 3: 0003 0 asks?
+  asks cmp 3: 80020003 asks?
+  asks + object: 0008 0 
+  asks - object: 0008 0 
+  asks \ object: 0003 0 asks?
+  asks and object: 0003 0 asks?
+  asks & object: 0003 0 asks?
+  asks cmp object: 80020008 
+  asks + array: 0005 0 
+  asks - array: 0005 0 
+  asks \ array: 0003 0 asks?
+  asks and array: 0003 0 asks?
+  asks & array: 0003 0 asks?
+  asks cmp array: 80020005 
+  asks + record: 0005 0 
+  asks - record: 0005 0 
+  asks \ record: 0003 0 asks?
+  asks and record: 0003 0 asks?
+  asks & record: 0003 0 asks?
+  asks cmp record: 80020005 
+  asks + number: 0003 0 asks?
+  asks - number: 0003 0 asks?
+  asks \ number: 0003 0 asks?
+  asks and number: 0003 0 asks?
+  asks & number: 0003 0 asks?
+  asks cmp number: 80020003 asks?
+  asks + none: 0003 0 asks?
+  asks - none: 0003 0 asks?
+  asks \ none: 0003 0 asks?
+  asks and none: 0003 0 asks?
+  asks & none: 0003 0 asks?
+  asks cmp none: 80020003 asks?
+  other + asks: 0003 0 other?
+  other - asks: 0003 0 other?
+  other \ asks: 0003 0 other?
+  other and asks: 0003 0 other?
+  other & asks: 0003 0 other?
+  other cmp asks: 80020003 other?
+  other + other: 0003 0 other?
+  other - other: 0003 0 other?
+  other \ other: 0003 0 other?
+  other and other: 0003 0 other?
+  other & other: 0003 0 other?
+  other cmp other: 80020003 other?
+  other + null: 0000 1 
+  other - null: 0000 1 
+  other \ null: 0003 0 other?
+  other and null: 0003 0 other?
+  other & null: 0003 0 other?
+  other cmp null: 80020003 other?
+  other + empty: 0003 0 other?
+  other - empty: 0003 0 other?
+  other \ empty: 0003 0 other?
+  other and empty: 0003 0 other?
+  other & empty: 0003 0 other?
+  other cmp empty: 80020003 other?
+  other + x: 0003 0 other?
+  other - x: 0003 0 other?
+  other \ x: 0003 0 other?
+  other and x: 0003 0 other?
+  other & x: 0003 0 other?
+  other cmp x: 80020003 other?
+  other + 3: 0003 0 other?
+  other - 3: 0003 0 other?
+  other \ 3: 0003 0 other?
+  other and 3: 0003 0 other?
+  other & 3: 0003 0 other?
+  other cmp 3: 80020003 other?
+  other + object: 0008 0 
+  other - object: 0008 0 
+  other \ object: 0003 0 other?
+  other and object: 0003 0 other?
+  other & object: 0003 0 other?
+  other cmp object: 80020008 
+  other + array: 0005 0 
+  other - array: 0005 0 
+  other \ array: 0003 0 other?
+  other and array: 0003 0 other?
+  other & array: 0003 0 other?
+  other cmp array: 80020005 
+  other + record: 0005 0 
+  other - record: 0005 0 
+  other \ record: 0003 0 other?
+  other and record: 0003 0 other?
+  other & record: 0003 0 other?
+  other cmp record: 80020005 
+  other + number: 0003 0 other?
+  other - number: 0003 0 other?
+  other \ number: 0003 0 other?
+  other and number: 0003 0 other?
+  other & number: 0003 0 other?
+  other cmp number: 80020003 other?
+  other + none: 0003 0 other?
+  other - none: 0003 0 other?
+  other \ none: 0003 0 other?
+  other and none: 0003 0 other?
+  other & none: 0003 0 other?
+  other cmp none: 80020003 other?
+  null + asks: 0000 1 
+  null - asks: 0000 1 
+  null \ asks: 0003 0 asks?
+  null and asks: 0003 0 asks?
+  null & asks: 0003 0 asks?
+  null cmp asks: 80020003 asks?
+  null + other: 0000 1 
+  null - other: 0000 1 
+  null \ other: 0003 0 other?
+  null and other: 0003 0 other?
+  null & other: 0003 0 other?
+  null cmp other: 80020003 other?
+  empty + asks: 0003 0 asks?
+  empty - asks: 0003 0 asks?
+  empty \ asks: 0003 0 asks?
+  empty and asks: 0003 0 asks?
+  empty & asks: 0003 0 asks?
+  empty cmp asks: 80020003 asks?
+  empty + other: 0003 0 other?
+  empty - other: 0003 0 other?
+  empty \ other: 0003 0 other?
+  empty and other: 0003 0 other?
+  empty & other: 0003 0 other?
+  empty cmp other: 80020003 other?
+  x + asks: 0003 0 asks?
+  x - asks: 0005 0 
+  x \ asks: 0005 0 
+  x and asks: 0005 0 
+  x & asks: 0003 0 asks?
+  x cmp asks: 80020003 asks?
+  x + other: 0003 0 other?
+  x - other: 0005 0 
+  x \ other: 0005 0 
+  x and other: 0005 0 
+  x & other: 0003 0 other?
+  x cmp other: 80020003 other?
+  3 + asks: 0003 0 asks?
+  3 - asks: 0003 0 asks?
+  3 \ asks: 0003 0 asks?
+  3 and asks: 0003 0 asks?
+  3 & asks: 0003 0 asks?
+  3 cmp asks: 80020003 asks?
+  3 + other: 0003 0 other?
+  3 - other: 0003 0 other?
+  3 \ other: 0003 0 other?
+  3 and other: 0003 0 other?
+  3 & other: 0003 0 other?
+  3 cmp other: 80020003 other?
+  object + asks: 0008 0 
+  object - asks: 0008 0 
+  object \ asks: 0005 0 
+  object and asks: 0005 0 
+  object & asks: 0005 0 
+  object cmp asks: 80020008 
+  object + other: 0008 0 
+  object - other: 0008 0 
+  object \ other: 0005 0 
+  object and other: 0005 0 
+  object & other: 0005 0 
+  object cmp other: 80020008 
+  array + asks: 0005 0 
+  array - asks: 0005 0 
+  array \ asks: 0005 0 
+  array and asks: 0005 0 
+  array & asks: 0005 0 
+  array cmp asks: 80020005 
+  array + other: 0005 0 
+  array - other: 0005 0 
+  array \ other: 0005 0 
+  array and other: 0005 0 
+  array & other: 0005 0 
+  array cmp other: 80020005 
+  record + asks: 0005 0 
+  record - asks: 0005 0 
+  record \ asks: 0005 0 
+  record and asks: 0005 0 
+  record & asks: 0005 0 
+  record cmp asks: 80020005 
+  record + other: 0005 0 
+  record - other: 0005 0 
+  record \ other: 0005 0 
+  record and other: 0005 0 
+  record & other: 0005 0 
+  record cmp other: 80020005 
+  number + asks: 0003 0 asks?
+  number - asks: 0003 0 asks?
+  number \ asks: 0003 0 asks?
+  number and asks: 0003 0 asks?
+  number & asks: 0003 0 asks?
+  number cmp asks: 80020003 asks?
+  number + other: 0003 0 other?
+  number - other: 0003 0 other?
+  number \ other: 0003 0 other?
+  number and other: 0003 0 other?
+  number & other: 0003 0 other?
+  number cmp other: 80020003 other?
+  none + asks: 0005 0 
+  none - asks: 0005 0 
+  none \ asks: 0005 0 
+  none and asks: 0005 0 
+  none & asks: 0005 0 
+  none cmp asks: 80020005 
+  none + other: 0005 0 
+  none - other: 0005 0 
+  none \ other: 0005 0 
+  none and other: 0005 0 
+  none & other: 0005 0 
+  none cmp other: 80020005 
+pairs: ok
+-- bad-places
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+joined to a page that is read only: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+changed to nowhere: CRASHED (c0000005 in OLEAUT32.dll)
+it-crashed: ok
+observe nothing-lost: no
+bad-places: ok
+failures: 0

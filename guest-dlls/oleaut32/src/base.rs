@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use com::hr;
 use guest_common::object::{self, Answer, Com, Item, OK};
-use guest_common::ptr::{self, addr_of};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::Ptr;
 use nt_types::abi::ISequentialStreamVtbl;
 
@@ -58,6 +58,25 @@ pub fn with_nul(s: &[u16]) -> Result<Vector<u16>, u32> {
     let mut v = copied(s)?;
     push(&mut v, 0)?;
     Ok(v)
+}
+
+/// Find a bad address of an out-parameter before there is something that nobody
+/// would free. `GuestPtr::probe_write` is for memory that others write meanwhile:
+/// its two locked instructions take longer than most of what is done here.
+pub fn touch<T>(out: GuestPtr<T>) {
+    let first = out.cast::<u8>();
+    for byte in [first, first.add(size_of::<T>().saturating_sub(1))] {
+        ptr::write_u8(byte.addr(), ptr::read_u8(byte.addr()));
+    }
+}
+
+/// Clear the program's out-parameter; `E_POINTER` for none.
+pub fn cleared<T>(out: GuestPtr<GuestPtr<T>>) -> Result<(), u32> {
+    if out.is_null() {
+        return Err(hr::E_POINTER);
+    }
+    out.write(GuestPtr::null());
+    Ok(())
 }
 
 /// `out`, NULL until there is something to give; `E_POINTER` for none.

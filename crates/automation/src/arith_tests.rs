@@ -190,6 +190,7 @@ fn powers_and_order() {
     assert_eq!(compare(Val::Bool(-1), Val::Bool(0)), Ok(Some(Ordering::Less)));
     assert_eq!(compare(Val::Bool(-1), i(200, vt::UI1)), Ok(Some(Ordering::Greater)));
     assert_eq!(compare(i(7, vt::INT), i(7, vt::I4)), Ok(Some(Ordering::Equal)));
+    assert_eq!(compare(i(7, vt::I4), i(7, vt::INT)), Err(hr::DISP_E_BADVARTYPE));
     assert_eq!(compare(i(7, vt::UINT), i(7, vt::I4)), Err(hr::DISP_E_BADVARTYPE));
     assert_eq!(compare(Val::R4(0.1), Val::R8(0.1)), Ok(Some(Ordering::Equal)));
     assert_eq!(compare(Val::R8(f64::NAN), Val::R8(0.1)), Err(hr::DISP_E_OVERFLOW));

@@ -2866,3 +2866,6 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for a callback that an ending thread runs, and each value gets one callback; `TryEnterCriticalSection` of a
   32-bit program no longer gets a held section; section flags, run-once statuses and wrong releases answer as
   native runs show. Cases `m11_ntdll_locks` and `m11_wow64_ntdll_locks`.
+- Automation's strings, VARIANTs and arrays (oleaut32; D1489), in both widths: a VARIANT is empty before its object is
+  released; threads can lock one array at once; the arithmetic functions ask objects for their default property in
+  Windows' order, with Windows' errors. Cases `m11_typed_oleaut32` and `m11_wow64_typed_oleaut32`.
