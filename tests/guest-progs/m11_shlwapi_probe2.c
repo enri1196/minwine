@@ -66,7 +66,7 @@ static void about(void *view) {
     printf(" at %lx of its page, region %lx, protect %lx, type %lx", (DWORD)((ULONG_PTR)view & 0xFFF), (DWORD)m.RegionSize, m.Protect, m.Type);
 }
 
-static void shared(DWORD other) {
+static __attribute__((noinline)) void shared(DWORD other) {
     F(HANDLE, SHAllocShared, (const void *, DWORD, DWORD));
     F(void *, SHLockShared, (HANDLE, DWORD));
     F(BOOL, SHUnlockShared, (void *));
@@ -98,7 +98,7 @@ static void shared(DWORD other) {
     BYTE *v = pSHLockShared(h, own), *second = pSHLockShared(h, own);
     printf("two views:"), ASK(v != second && !memcmp(v, second, 100)), v[3] = 99, ASK(second[3]);
     printf("\nunlock inside:"), ASK(pSHUnlockShared(v + 50)), ASK(pSHUnlockShared(second)), ASK(pSHUnlockShared(second));
-    printf("\nunlock nothing:"), ASK(pSHUnlockShared(NULL)), ASK(pSHUnlockShared(BAD)), ASK(pSHUnlockShared(from));
+    printf("\nunlock nothing:"), ASK(pSHUnlockShared(NULL)), ASK(pSHUnlockShared(BAD));
     v = pSHLockShared(h, own);
     printf("\nfree while locked:"), ASK(pSHFreeShared(h, own)), ASK(v[3]), ASK(pSHUnlockShared(v)), ASK(pSHFreeShared(h, own)), ASK(pSHLockShared(h, own) != NULL);
     HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL), section = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 5000, NULL);

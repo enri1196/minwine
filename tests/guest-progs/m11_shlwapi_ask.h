@@ -80,12 +80,16 @@ static __attribute__((unused)) void hex(const void *b, int n) {
     for (int i = 0; i < n; i++) printf(" %02x", ((const BYTE *)b)[i]);
 }
 
+/// Windows wants each exception frame of 32-bit code below the one before it on the stack,
+/// which only a call makes sure of.
+static __attribute__((noinline)) void run(void (*volatile f)(void)) { f(); }
+
 /// A part of the program, after which the others still run.
 #define PART(f)                                                                                                        \
     ({                                                                                                                 \
         printf("== " #f "\n");                                                                                         \
         ended = 0;                                                                                                     \
-        GUARDED((f(), ended = 1));                                                                                     \
+        GUARDED((run(f), ended = 1));                                                                                    \
         if (!ended) printf("\n!! " #f " ended by %lx\n", fault);                                                        \
     })
 #endif
