@@ -389,6 +389,147 @@ static void value_lengths(void) {
     }
 }
 
+// ------------------------------------------------------- answers (native run 52290304004)
+
+NT(LONG, RtlEnumProcessHeaps, LONG(NTAPI *)(HANDLE, void *), void *);
+NT(LONG, RtlSetEnvironmentVar, void **, const WCHAR *, SIZE_T, const WCHAR *, SIZE_T);
+NT(LONG, RtlExpandEnvironmentStrings, void *, const WCHAR *, SIZE_T, WCHAR *, SIZE_T, SIZE_T *);
+NT(LONG, RtlCreateEnvironmentEx, const void *, void **, ULONG);
+NT(LONG, RtlDestroyEnvironment, void *);
+NT(ULONG, RtlDosSearchPath_U, const WCHAR *, const WCHAR *, const WCHAR *, ULONG, WCHAR *, WCHAR **);
+NT(LONG, RtlDosSearchPath_Ustr, ULONG, STRING16 *, STRING16 *, STRING16 *, STRING16 *, STRING16 *, STRING16 **, SIZE_T *, SIZE_T *);
+NT(LONG, RtlNtPathNameToDosPathName, ULONG, void *, ULONG *, WCHAR **);
+NT(LONG, RtlIsApiSetImplemented, const char *);
+
+/// The kind of heap `h`, and what a set of it to `to` answers.
+static BOOL kind_is(HANDLE h, ULONG kind) {
+    ULONG got = 77;
+    return HeapQueryInformation(h, HeapCompatibilityInformation, &got, sizeof got, NULL) && got == kind;
+}
+static BOOL sets_kind(HANDLE h, ULONG to) { return HeapSetInformation(h, HeapCompatibilityInformation, &to, sizeof to); }
+
+static LONG NTAPI answers_at(HANDLE h, void *left) {
+    (void)h;
+    return --*(int *)left ? 0 : (LONG)0x80000005;
+}
+
+static void answers_heap(void) {
+    HANDLE h = HeapCreate(0, 0, 0), alone = HeapCreate(HEAP_NO_SERIALIZE, 0, 0), fixed = HeapCreate(0, 0, 0x10000);
+    check(kind_is(GetProcessHeap(), 2) && kind_is(h, 0) && kind_is(alone, 0) && kind_is(fixed, 0), "heap.kind-new");
+    check(sets_kind(h, 2) && kind_is(h, 2) && sets_kind(h, 2), "heap.kind-set");
+    check(!sets_kind(h, 0) && !sets_kind(h, 1) && !sets_kind(h, 3) && kind_is(h, 2), "heap.kind-other");
+    check(!sets_kind(alone, 2) && !sets_kind(fixed, 2) && kind_is(alone, 0) && kind_is(fixed, 0), "heap.kind-never");
+    GET(RtlEnumProcessHeaps);
+    int left = 2;
+    LONG s = RtlEnumProcessHeaps(answers_at, &left);
+    SAY(s == (LONG)0x80000005 && !left, "%#lx with %d left", s, left);
+    check(s == (LONG)0x80000005 && !left, "heap.enumeration-ends");
+}
+
+static void answers_environment(void) {
+    GET(RtlQueryEnvironmentVariable_U); GET(RtlSetEnvironmentVar); GET(RtlExpandEnvironmentStrings);
+    GET(RtlExpandEnvironmentStrings_U); GET(RtlCreateEnvironmentEx); GET(RtlDestroyEnvironment);
+    SetEnvironmentVariableW(L"m11state", L"0123456789");
+    for (USHORT room = 0; room < 26; room++) {
+        WCHAR b[14] = L"#############";
+        STRING16 name, value = {77, room, b};
+        set(&name, variable);
+        LONG s = RtlQueryEnvironmentVariable_U(NULL, &name, &value);
+        BOOL ok = value.Length == 20 && (room < 22 ? s == (LONG)0xC0000023 && (room < 2 ? b[0] == '#' : !b[0]) : !s && !wcscmp(b, L"0123456789"));
+        SAY(ok, "room for %u bytes: %#lx, length %u", room, s, value.Length);
+        check(ok, "value.counted");
+    }
+    STRING16 name, value = {77, 20, (WCHAR[10]){0}};
+    set(&name, L"m11none");
+    check(RtlQueryEnvironmentVariable_U(NULL, &name, &value) == (LONG)0xC0000100 && !value.Length, "value.none");
+
+    // Nothing of a value that does not fit whole, and nothing after it.
+    static const struct { SIZE_T room; const WCHAR *there; } rooms[] = {
+        {1, L""}, {2, L"<"}, {5, L"<"}, {11, L"<"}, {12, L"<0123456789"}, {13, L"<0123456789>"},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(rooms); i++) {
+        WCHAR b[16] = L"###############", c[16] = L"###############";
+        SIZE_T n = 77;
+        ULONG un = 77;
+        STRING16 from, to = {77, (USHORT)(2 * rooms[i].room), c};
+        LONG wanted = rooms[i].room > 12 ? 0 : (LONG)0xC0000023;
+        LONG s = RtlExpandEnvironmentStrings(NULL, L"<%m11state%>", 12, b, rooms[i].room, &n);
+        BOOL ok = s == wanted && n == 13 && !wcscmp(b, rooms[i].there);
+        set(&from, L"<%m11state%>");
+        s = RtlExpandEnvironmentStrings_U(NULL, &from, &to, &un);
+        ok = ok && s == wanted && un == 26 && to.Length == (wanted ? 77 : 24) && !wcscmp(c, rooms[i].there);
+        SAY(ok, "room for %d: %#lx, \"%ls\", \"%ls\"", (int)rooms[i].room, s, b, c);
+        check(ok, "expand.part");
+    }
+
+    check(RtlSetEnvironmentVar(NULL, L"m11end", 6, L"a\0b", 3) == (LONG)0xC000000D && !GetEnvironmentVariableW(L"m11end", NULL, 0), "set.end-inside");
+    SetEnvironmentVariableW(L"m11up", L"a"), SetEnvironmentVariableW(L"M11UP", L"b");
+    WCHAR *all = GetEnvironmentStringsW();
+    int kept = 0;
+    for (WCHAR *at = all; *at; at += wcslen(at) + 1) kept += !wcscmp(at, L"m11up=b");
+    check(kept == 1, "set.name-kept");
+    FreeEnvironmentStringsW(all);
+
+    static const struct { ULONG flags; LONG status; } made[] = {{0, 0}, {1, 0}, {3, 0}, {2, 0xC00000F1}, {4, 0xC0000030}, {5, 0xC00000F1}, {8, 0xC00000F1}};
+    for (size_t i = 0; i < ARRAYSIZE(made); i++) {
+        void *e = NULL;
+        LONG s = RtlCreateEnvironmentEx("a=1\0b=2\0\0\0\0\0\0\0", &e, made[i].flags);
+        SAY(s == made[i].status, "flags %lu: %#lx", made[i].flags, s);
+        check(s == made[i].status && !e == !!s, "create.flags");
+        if (e) RtlDestroyEnvironment(e);
+    }
+}
+
+static void answers_paths(void) {
+    GET(RtlGetFullPathName_UstrEx); GET(RtlDosSearchPath_U); GET(RtlDosSearchPath_Ustr);
+    GET(RtlNtPathNameToDosPathName); GET(RtlIsApiSetImplemented);
+    SetCurrentDirectoryW(L"C:\\Windows");
+    static const struct { const WCHAR *name; LONG status; ULONG type; int needs, prefix; } names[] = {
+        {L"win.ini", 0, 5, 36, 11}, {L"C:\\", 0, 2, 6, 0}, {L"NUL", 0, 0, 14, 0}, {L"", 0xC0000033, 0, 0, 0}, {L" ", 0xC0000033, 0, 0, 0},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(names); i++)
+        for (int room = 0; room < 3; room++) {
+            // Neither string, a short one, one with room.
+            STRING16 name, fixed = {77, room == 2 ? 80 : 4, (WCHAR[40]){0}}, *used;
+            SIZE_T prefix = 77, needs = 77;
+            BOOLEAN invalid = 77;
+            ULONG type = 77;
+            set(&name, (WCHAR *)names[i].name);
+            LONG s = RtlGetFullPathName_UstrEx(&name, room ? &fixed : NULL, NULL, &used, &prefix, &invalid, &type, &needs);
+            BOOL full = !names[i].status, fits = full && room == 2;
+            BOOL ok = s == (fits ? 0 : full ? (LONG)0xC0000023 : names[i].status) && prefix == (SIZE_T)(fits ? names[i].prefix : 0) && !invalid &&
+                      type == names[i].type && needs == (SIZE_T)(fits || !full ? 0 : names[i].needs + 2 * room);
+            SAY(ok, "\"%ls\", string %d: %#lx, prefix %d, invalid %d, type %lu, needs %d", names[i].name, room, s, (int)prefix, invalid, type, (int)needs);
+            check(ok, "path.answers");
+        }
+
+    // `.\` is the current directory's with 2, else the path's; an empty path is the
+    // current directory for one of the functions.
+    WCHAR b[40];
+    check(RtlDosSearchPath_U(L"", L"win.ini", NULL, sizeof b, b, NULL) == 36 && !_wcsicmp(b, L"C:\\Windows\\win.ini"), "search.empty-path");
+    for (ULONG flags = 0; flags < 4; flags += 2) {
+        STRING16 path, name, fixed = {0, sizeof b, b}, *used;
+        SIZE_T prefix = 77, needs = 77;
+        set(&path, L"C:\\"), set(&name, L".\\win.ini");
+        LONG s = RtlDosSearchPath_Ustr(flags, &path, &name, NULL, &fixed, NULL, &used, &prefix, &needs);
+        BOOL ok = s == (flags ? 0 : (LONG)0xC000000F) && prefix == (flags ? 11u : 0u);
+        SAY(ok, "flags %lu: %#lx, prefix %d", flags, s, (int)prefix);
+        check(ok, "search.dot");
+    }
+
+    // An RTL_UNICODE_STRING_BUFFER.
+    struct { STRING16 string; void *bytes[8]; } path = {.string = {8, sizeof b, b}};
+    WCHAR *part = b + 4;
+    ULONG kind = 77;
+    wcscpy(b, L"\\??\\");
+    path.bytes[0] = path.bytes[1] = b, path.bytes[2] = path.bytes[3] = (void *)sizeof b;
+    check(RtlNtPathNameToDosPathName(0, &path, &kind, &part) == (LONG)0xC000000D && !kind && path.string.Length == 8, "dos-form.nothing");
+    wcscpy(b, L"\\??\\C:\\x"), path.string.Length = 16, part = NULL;
+    check(!RtlNtPathNameToDosPathName(0, &path, &kind, &part) && kind == 3 && !part && !wcscmp(b, L"C:\\x"), "dos-form.null-part");
+
+    check(!RtlIsApiSetImplemented("api-ms-win-core-file-l1-1-0") && RtlIsApiSetImplemented("api-ms-win-core-file-l1-1-0.dll") == (LONG)0xC000000D, "api-set.dll");
+}
+
 // ------------------------------------------------------- what a bad pointer leaves
 
 static int blocks(void) {
@@ -472,6 +613,9 @@ int main(int argc, char **argv) {
         {"relative-name", relative_name, FALSE},
         {"path-type", path_type, FALSE},
         {"value-lengths", value_lengths, FALSE},
+        {"answers-heap", answers_heap, FALSE},
+        {"answers-environment", answers_environment, FALSE},
+        {"answers-paths", answers_paths, FALSE},
         {"leaves-part", leaves_part, FALSE},
         {"leaves-result", leaves_result, TRUE},
     };

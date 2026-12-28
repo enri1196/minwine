@@ -155,7 +155,7 @@ pub(crate) struct FullPath {
     /// Where the file name starts, if the path names one.
     pub file_part: Option<usize>,
     /// The path is a DOS device (`\\.\NUL`).
-    device: bool,
+    pub device: bool,
 }
 
 impl FullPath {

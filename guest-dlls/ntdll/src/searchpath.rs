@@ -324,7 +324,8 @@ pub(crate) fn find(path: &[u16], name: &[u16], extension: &[u16]) -> Result<Opti
 /// ULONG BufferLength, PWSTR Buffer, PWSTR *FilePart)`: lengths in bytes; the
 /// bytes the full path needs with its terminator when they do not fit, 0 when
 /// no directory has the file. A name that is no relative one is taken as it
-/// is, without the extension (inferred, from what Wine expects).
+/// is, without the extension. An empty path is the current directory, but not for
+/// `RtlDosSearchPath_Ustr` (native run 52290304004).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosSearchPath_U(
     path: GuestPtr<u16>,
@@ -338,6 +339,7 @@ pub extern "system" fn RtlDosSearchPath_U(
         let relative = path_type(&name) == PathType::Relative;
         let found = match name.is_empty() {
             true => None,
+            false if relative && path.is_empty() => find(&[u16::from(b'.')], &name, &extension)?,
             false if relative => find(&path, &name, &extension)?,
             false => exists(&[], &name, &[])?,
         };

@@ -74,7 +74,8 @@ pub fn set_len(block: &[u8], name: &[u16], value: Option<&[u16]>) -> usize {
 
 /// A copy of `block` with `name` set to `value` (or removed when `None`)
 /// into `out` (at least [`set_len`] units, as bytes). A new variable goes
-/// where it sorts (case-insensitively), as Windows keeps blocks sorted.
+/// where it sorts (case-insensitively), as Windows keeps blocks sorted; one that
+/// is there keeps its name as it is written there (native run 52290304004).
 /// Returns the units written.
 pub fn set(block: &[u8], name: &[u16], value: Option<&[u16]>, out: &mut [u8]) -> usize {
     let mut w = 0;
@@ -83,22 +84,28 @@ pub fn set(block: &[u8], name: &[u16], value: Option<&[u16]>, out: &mut [u8]) ->
         w += 1;
     };
     let mut done = value.is_none();
-    let write_new = |out: &mut [u8], put: &mut dyn FnMut(&mut [u8], u16)| {
-        for &c in name {
-            put(out, c);
-        }
+    let write_value = |out: &mut [u8], put: &mut dyn FnMut(&mut [u8], u16)| {
         put(out, EQ);
         for &c in value.unwrap_or(&[]) {
             put(out, c);
         }
         put(out, 0);
     };
+    let write_new = |out: &mut [u8], put: &mut dyn FnMut(&mut [u8], u16)| {
+        for &c in name {
+            put(out, c);
+        }
+        write_value(out, put);
+    };
     for (s, e) in entries(block) {
         let sep = separator(block, s, e).unwrap_or(e);
         if name_eq(block, s, sep, name) {
-            // Replaced (or removed): the new entry takes its place.
+            // The new value (or nothing) takes the entry's place.
             if !done {
-                write_new(out, &mut put);
+                for i in s..sep {
+                    put(out, unit(block, i));
+                }
+                write_value(out, &mut put);
                 done = true;
             }
             continue;
@@ -124,15 +131,24 @@ pub fn set(block: &[u8], name: &[u16], value: Option<&[u16]>, out: &mut [u8]) ->
 
 /// `%NAME%` references in `src` expanded with `lookup`, into `out`. A
 /// reference to a missing variable, or a `%` without a closing one, stays
-/// as it is. Returns the units the full result needs; `out` gets as much as
-/// fits.
-pub fn expand(src: &[u16], lookup: impl Fn(&[u16]) -> Option<(usize, usize)>, block: &[u8], out: &mut [u16]) -> usize {
-    let mut n = 0;
-    let mut push = |c: u16| {
-        if n < out.len() {
-            out[n] = c;
+/// as it is. Returns the units the full result needs, and how many are in `out`:
+/// those before the first value, or unit of `src`, that does not fit whole
+/// (native run 52290304004).
+pub fn expand(
+    src: &[u16],
+    lookup: impl Fn(&[u16]) -> Option<(usize, usize)>,
+    block: &[u8],
+    out: &mut [u16],
+) -> (usize, usize) {
+    let (mut n, mut written) = (0, 0);
+    let mut push = |len: usize, at: &dyn Fn(usize) -> u16| {
+        if n == written
+            && let Some(to) = out.get_mut(n..n + len)
+        {
+            to.iter_mut().enumerate().for_each(|(i, u)| *u = at(i));
+            written += len;
         }
-        n += 1;
+        n += len;
     };
     let mut i = 0;
     while i < src.len() {
@@ -142,16 +158,14 @@ pub fn expand(src: &[u16], lookup: impl Fn(&[u16]) -> Option<(usize, usize)>, bl
             && len > 0
             && let Some((vs, vl)) = lookup(&src[i + 1..i + 1 + len])
         {
-            for k in vs..vs + vl {
-                push(unit(block, k));
-            }
+            push(vl, &|i| unit(block, vs + i));
             i += len + 2;
             continue;
         }
-        push(c);
+        push(1, &|_| c);
         i += 1;
     }
-    n
+    (n, written)
 }
 
 #[cfg(test)]
@@ -207,7 +221,7 @@ mod tests {
             out
         };
         assert_eq!(names(&run("b", Some("2"))), ["A=1", "b=2", "C=3"]);
-        assert_eq!(names(&run("a", Some("x"))), ["a=x", "C=3"]);
+        assert_eq!(names(&run("a", Some("x"))), ["A=x", "C=3"]);
         assert_eq!(names(&run("Z", Some(""))), ["A=1", "C=3", "Z="]);
         assert_eq!(names(&run("C", None)), ["A=1"]);
         assert_eq!(names(&run("Q", None)), ["A=1", "C=3"], "removing a missing variable");
@@ -223,9 +237,16 @@ mod tests {
         let b = block(&["HOME=C:\\work", "X=%Y%"]);
         let src = w("%home%\\a;%missing%;%;100%;%X%");
         let mut out = std::vec![0u16; 64];
-        let n = expand(&src, |name| find(&b, name), &b, &mut out);
+        let (n, written) = expand(&src, |name| find(&b, name), &b, &mut out);
+        assert_eq!(n, written);
         assert_eq!(String::from_utf16(&out[..n]).unwrap(), "C:\\work\\a;%missing%;%;100%;%Y%");
         let mut small = [0u16; 4];
-        assert_eq!(expand(&src, |name| find(&b, name), &b, &mut small), n, "the needed size");
+        assert_eq!(expand(&src, |name| find(&b, name), &b, &mut small), (n, 0), "the needed size");
+        // A value is there whole or not at all, and nothing comes after it then.
+        for (room, there) in [(0, ""), (1, "<"), (4, "<"), (8, "<C:\\work"), (9, "<C:\\work>")] {
+            let mut out = std::vec![0u16; room];
+            let (n, written) = expand(&w("<%HOME%>"), |name| find(&b, name), &b, &mut out);
+            assert_eq!((n, String::from_utf16(&out[..written]).unwrap().as_str()), (9, there));
+        }
     }
 }

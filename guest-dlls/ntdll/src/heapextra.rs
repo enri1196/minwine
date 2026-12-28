@@ -14,8 +14,8 @@ use crate::stubs;
 
 /// `NTSTATUS RtlEnumProcessHeaps(PRTL_ENUM_HEAPS_ROUTINE EnumRoutine, PVOID
 /// Parameter)`: the routine's last answer, which ends it when it is no success
-/// (native run 52290304004). The routine may make and destroy heaps (native run
-/// A22).
+/// (native run 52290304004); in 32 bits a success is always `STATUS_SUCCESS` (the
+/// same run). The routine may make and destroy heaps (native run A22).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnumProcessHeaps(routine: FnPtr<HeapRoutine>, parameter: GuestPtr<u8>) -> NtStatus {
     // NULL is called too, as Windows does: an access violation.
@@ -24,10 +24,10 @@ pub extern "system" fn RtlEnumProcessHeaps(routine: FnPtr<HeapRoutine>, paramete
     for h in heaps() {
         last = routine.call((h, parameter));
         if (last.to_raw() as i32).is_negative() {
-            break;
+            return last;
         }
     }
-    last
+    if cfg!(target_pointer_width = "64") { last } else { NtStatus::SUCCESS }
 }
 
 /// `PRTL_ENUM_HEAPS_ROUTINE`: a heap, and the caller's parameter.

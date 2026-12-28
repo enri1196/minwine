@@ -232,9 +232,10 @@ impl Out<'_> {
 
 /// `RtlGetFullPathName_U`: `name` made absolute against the current
 /// directory `cwd` (a DOS path ending in `\`, as
-/// `RTL_USER_PROCESS_PARAMETERS.CurrentDirectory` holds it), into `out`.
+/// `RTL_USER_PROCESS_PARAMETERS.CurrentDirectory` holds it), into `out`. A name
+/// of spaces is as bad as an empty one (native run 52290304004).
 pub fn full_path(name: &[u16], cwd: &[u16], out: &mut [u16]) -> Result<Full, PathError> {
-    if name.is_empty() {
+    if trim_spaces(name).is_empty() {
         return Err(PathError::Invalid);
     }
     if out.len() < name.len() + cwd.len() + FULL_SLACK {
@@ -728,6 +729,7 @@ mod tests {
         let cwd = w(CWD);
         let mut out = [0u16; 64];
         assert_eq!(full_path(&[], &cwd, &mut out), Err(PathError::Invalid));
+        assert_eq!(full_path(&w("  "), &cwd, &mut out), Err(PathError::Invalid));
         assert_eq!(nt_path(&[], &cwd, &mut out), Err(PathError::Invalid));
         let long = w(&"x".repeat(100));
         assert_eq!(full_path(&long, &cwd, &mut out), Err(PathError::Scratch));

@@ -62,12 +62,16 @@ pub extern "system" fn ApiSetQueryApiSetPresenceEx(
 }
 
 /// `NTSTATUS RtlIsApiSetImplemented(PCSTR ApiSetName)`: `STATUS_NOT_FOUND`
-/// for a contract that is not here (inferred; phnt says only "an errant
-/// status").
+/// for a contract that is not here, `STATUS_INVALID_PARAMETER` for what is no
+/// contract's name, which one with `.dll` is not (native run 52290304004).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsApiSetImplemented(name: GuestPtr<u8>) -> NtStatus {
     let n = strlen(name.addr()); // raw-address: `strlen` has numbers
-    match presence(n, GuestSlice::new(name, n).iter().map(u16::from)) {
+    let units = GuestSlice::new(name, n).iter().map(u16::from);
+    if units.clone().any(|u| u == u16::from(b'.')) {
+        return NtStatus::INVALID_PARAMETER;
+    }
+    match presence(n, units) {
         Some((_, true)) => NtStatus::SUCCESS,
         Some(_) => NtStatus::NOT_FOUND,
         None => NtStatus::INVALID_PARAMETER,

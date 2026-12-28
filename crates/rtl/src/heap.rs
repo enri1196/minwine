@@ -1430,7 +1430,8 @@ mod tests {
         for p in &blocks[..100] {
             assert!(h.free(&mut m, *p));
         }
-        m.write_u64(blocks[200] - 8, 0);
+        let stamp = blocks[200] - 8;
+        m.write_u64(stamp, 0);
         assert_eq!(h.alloc(&mut m, 0, 5000), None);
         assert!(h.validate(&m, 0));
         assert_eq!(h.alloc(&mut m, 0, 100), Some(blocks[99]));

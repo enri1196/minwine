@@ -108,8 +108,9 @@ fn value_in(environment: GuestPtr<u16>, name: Text) -> Result<Text, NtStatus> {
 }
 
 /// `NTSTATUS RtlQueryEnvironmentVariable_U(PVOID Environment, PCUNICODE_STRING Name,
-/// PUNICODE_STRING Value)`: `STATUS_BUFFER_TOO_SMALL` with `Value->Length`
-/// set to what is needed.
+/// PUNICODE_STRING Value)`: `Value->Length` is the value's, 0 without one. A
+/// buffer without room for the value and a NUL is `STATUS_BUFFER_TOO_SMALL`, and
+/// has an empty text then (native run 52290304004).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryEnvironmentVariable_U(
     environment: GuestPtr<u16>,
@@ -117,19 +118,14 @@ pub extern "system" fn RtlQueryEnvironmentVariable_U(
     value: GuestPtr<UnicodeString>,
 ) -> NtStatus {
     let found = copied(counted(name.read())).and_then(|name| value_in(environment, name));
+    if found.is_err() {
+        field!(value, UnicodeString.length).write(0);
+    }
     let give = |text: &mut Text| {
         let to = value.read();
         let length = u16::try_from(2 * text.len()).map_err(|_| NtStatus::BUFFER_TOO_SMALL)?;
         field!(value, UnicodeString.length).write(length);
-        if length > to.maximum_length {
-            return Err(NtStatus::BUFFER_TOO_SMALL);
-        }
-        let buffer = GuestPtr::from(to.buffer);
-        GuestSlice::new(buffer, text.len()).copy_from(text);
-        if to.maximum_length - length >= 2 {
-            buffer.add(text.len()).write(0);
-        }
-        Ok(())
+        give_text(to.buffer.into(), usize::from(to.maximum_length) / 2, text)
     };
     status(found.and_then(|text| ptr::keeping(text, give).1))
 }
@@ -157,17 +153,22 @@ pub extern "system" fn RtlQueryEnvironmentVariable(
         if !ret.is_null() {
             ret.write(text.len() + usize::from(!fits));
         }
-        if !fits {
-            if value_len != 0 {
-                value.write(0);
-            }
-            return Err(NtStatus::BUFFER_TOO_SMALL);
-        }
-        GuestSlice::new(value, text.len()).copy_from(text);
-        value.add(text.len()).write(0);
-        Ok(())
+        give_text(value, value_len, text)
     };
     status(found.and_then(|text| ptr::keeping(text, give).1))
+}
+
+/// Write `text` and a NUL to the `room` units at `to`; an empty text if they are
+/// too few.
+fn give_text(to: GuestPtr<u16>, room: usize, text: &[u16]) -> Result<(), NtStatus> {
+    if text.len() < room {
+        write_text(to, text);
+        return Ok(());
+    }
+    if room != 0 {
+        to.write(0);
+    }
+    Err(NtStatus::BUFFER_TOO_SMALL)
 }
 
 fn status(r: Result<(), NtStatus>) -> NtStatus {
@@ -227,7 +228,8 @@ pub extern "system" fn RtlSetEnvironmentVar(
 }
 
 /// Set the variable `name` to `value`, or remove it for `None`, in the block
-/// `*environment`, or in the process's for NULL.
+/// `*environment`, or in the process's for NULL. A NUL in either is refused
+/// (native run 52290304004, for a value).
 fn set_variable(
     environment: GuestPtr<GuestPtr<u16>>,
     name: GuestSlice<u16>,
@@ -235,7 +237,7 @@ fn set_variable(
 ) -> Result<(), NtStatus> {
     let is_set = value.is_some();
     let texts = copied_all([value.unwrap_or(GuestSlice::new(GuestPtr::null(), 0)), name])?;
-    if !env::valid_name(&texts[1]) {
+    if !env::valid_name(&texts[1]) || texts[0].contains(&0) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     if environment.is_null() {
@@ -296,22 +298,36 @@ fn set_in_process(name: &[u16], value: Option<&[u16]>) -> Result<(), NtStatus> {
 }
 
 /// `source` with its `%NAME%` references replaced from the block `environment`,
-/// or from the process's for NULL, as far as it goes in `room` units; and how
-/// many units all of it has.
+/// or from the process's for NULL, as far as it goes in `room` units with a NUL
+/// after it; and how many units all of it has.
 fn expanded(environment: GuestPtr<u16>, source: GuestSlice<u16>, room: usize) -> Result<(Text, usize), NtStatus> {
     let source = copied(source)?;
     let expand = |source: &[u16], block: GuestSlice<u16>, out: &mut [u16]| {
         let block = view(block);
         env::expand(source, |name| env::find(block, name), block, out)
     };
-    let mut out = text::zeroed(room)?;
-    if environment.is_null() {
+    let out = text::zeroed(room.saturating_sub(1))?;
+    let (mut out, (n, written)) = if environment.is_null() {
+        let mut out = out;
         let _peb = hold_peb();
-        let n = expand(&source, process_block(), &mut out);
-        return Ok((out, n));
-    }
-    let ((_, out), n) = ptr::keeping((source, out), |(source, out)| expand(source, whole(environment), out));
+        let ends = expand(&source, process_block(), &mut out);
+        (out, ends)
+    } else {
+        let expand = |(source, out): &mut (Text, Text)| expand(source, whole(environment), out);
+        let ((_, out), ends) = ptr::keeping((source, out), expand);
+        (out, ends)
+    };
+    out.truncate(written);
     Ok((out, n))
+}
+
+/// Give the program what [`expanded`] made, `room` units with the NUL at `to`: is
+/// it all? A part of it stays there if not (native run 52290304004).
+fn give_expanded(to: GuestPtr<u16>, room: usize, (out, n): (&[u16], usize)) -> Result<(), NtStatus> {
+    if room != 0 && !to.is_null() {
+        write_text(to, out);
+    }
+    if n < room && !to.is_null() { Ok(()) } else { Err(NtStatus::BUFFER_TOO_SMALL) }
 }
 
 /// `NTSTATUS RtlExpandEnvironmentStrings_U(PVOID Environment, PCUNICODE_STRING Source,
@@ -331,10 +347,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
             if !ret.is_null() {
                 ret.write(2 * (n as u32 + 1));
             }
-            if n + 1 > room || 2 * n > 0xFFFE {
-                return Err(NtStatus::BUFFER_TOO_SMALL);
-            }
-            write_text(to.buffer.into(), &out[..n]);
+            give_expanded(to.buffer.into(), room, (out, n))?;
             field!(dest, UnicodeString.length).write(2 * n as u16);
             Ok(())
         };
@@ -367,11 +380,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings(
             if !ret.is_null() {
                 ret.write(n + 1);
             }
-            if n + 1 > room || dest.is_null() {
-                return Err(NtStatus::BUFFER_TOO_SMALL);
-            }
-            write_text(dest, &out[..n]);
-            Ok(())
+            give_expanded(dest, room, (out, n))
         };
         ptr::keeping(out, write).1
     };
@@ -394,20 +403,30 @@ pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: GuestPtr<Gue
 const CREATE_TRANSLATE: u32 = 1;
 /// `RTL_CREATE_ENVIRONMENT_TRANSLATE_FROM_OEM`: with it, OEM ones.
 const CREATE_FROM_OEM: u32 = 2;
+const CREATE_TRANSLATED_OEM: u32 = CREATE_TRANSLATE | CREATE_FROM_OEM;
 /// `RTL_CREATE_ENVIRONMENT_EMPTY`.
 const CREATE_EMPTY: u32 = 4;
 
 /// `NTSTATUS RtlCreateEnvironmentEx(PVOID SourceEnvironment, PVOID
 /// *Environment, ULONG Flags)`: a copy of the source, or of the process's
-/// block for NULL. phnt has the flags; an unknown one and
-/// `TRANSLATE_FROM_OEM` without `TRANSLATE` are taken (run 52106714478, D1416),
-/// and change nothing (inferred). The process's own block is never translated.
+/// block for NULL. phnt has the flags. With a source, an unknown one,
+/// `TRANSLATE_FROM_OEM` without `TRANSLATE` and `TRANSLATE` with `EMPTY` are
+/// `STATUS_INVALID_PARAMETER_3`, `EMPTY` alone `STATUS_INVALID_PARAMETER_MIX`
+/// (native run 52290304004). Without one they are taken (run 52106714478, D1416),
+/// and change nothing (inferred): the process's own block is never translated.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironmentEx(
     source: GuestPtr<u16>,
     environment: GuestPtr<GuestPtr<u16>>,
     flags: u32,
 ) -> NtStatus {
+    if !source.is_null() {
+        match flags {
+            0 | CREATE_TRANSLATE | CREATE_TRANSLATED_OEM => {}
+            CREATE_EMPTY => return NtStatus::INVALID_PARAMETER_MIX,
+            _ => return NtStatus::INVALID_PARAMETER_3,
+        }
+    }
     let made = if flags & CREATE_EMPTY != 0 {
         allocate(2)
     } else if source.is_null() {

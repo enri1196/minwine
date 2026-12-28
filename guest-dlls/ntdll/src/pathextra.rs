@@ -28,8 +28,9 @@ pub(crate) struct Output {
     dynamic: GuestPtr<UnicodeString>,
     /// The string used is stored here.
     used: GuestPtr<GuestPtr<UnicodeString>>,
-    /// The bytes needed, with the terminator, are stored here when no string
-    /// has them; 0 otherwise.
+    /// The bytes needed are stored here when no string has them: with the
+    /// terminator, but for the call without a string (native run 52290304004); 0
+    /// otherwise.
     required: GuestPtr<usize>,
 }
 
@@ -64,11 +65,19 @@ impl Output {
         ptr::keeping(text, write).1
     }
 
+    /// [`Output::put`] of a path, with its prefix ([`give_prefix`]).
+    fn put_path(self, path: FullPath, prefix: GuestPtr<usize>) -> Result<(), NtStatus> {
+        self.put(path.text)?;
+        give_prefix(prefix, path.file_part.unwrap_or(0));
+        Ok(())
+    }
+
     fn write(self, text: &[u16]) -> Result<(), NtStatus> {
         let bytes = 2 * (text.len() + 1);
         let refuse = |s: NtStatus| {
             if !self.required.is_null() {
-                self.required.write(bytes);
+                let no_string = self.fixed.is_null() && self.dynamic.is_null();
+                self.required.write(if no_string { bytes - 2 } else { bytes });
             }
             Err(s)
         };
@@ -116,9 +125,10 @@ pub(crate) fn status(r: Result<(), NtStatus>) -> NtStatus {
 /// PUNICODE_STRING StaticString, PUNICODE_STRING DynamicString,
 /// PUNICODE_STRING *StringUsed, SIZE_T *FilePartPrefixCch, PBOOLEAN
 /// NameInvalid, RTL_PATH_TYPE *InputPathType, SIZE_T *BytesRequired)`: a
-/// short buffer without a dynamic string is `STATUS_BUFFER_TOO_SMALL`
-/// (inferred). The prefix of a name without a file part, and `BytesRequired`
-/// of one that fits, are 0: inferred, from what Wine expects.
+/// short buffer without a dynamic string is `STATUS_BUFFER_TOO_SMALL`. The prefix
+/// is 0 on a failure and without a file part, and so is `BytesRequired` when the
+/// path fits. A device has no type, and neither has a name that is none, which is
+/// not said to be invalid (native run 52290304004).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlGetFullPathName_UstrEx(
@@ -132,27 +142,26 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
     required: GuestPtr<usize>,
 ) -> NtStatus {
     let out = Output::new(fixed, dynamic, used, required);
+    give_prefix(prefix, 0);
+    if !invalid.is_null() {
+        invalid.write(0);
+    }
     let made = copied(counted(name.read())).map(|name| (path_type(&name), FullPath::new(&name)));
     let Ok((of, path)) = made else { return NtStatus::NO_MEMORY };
-    let answers = |is_invalid: bool| {
-        if !kind.is_null() {
-            kind.write(of as u32);
-        }
-        if !invalid.is_null() {
-            invalid.write(is_invalid.into());
-        }
+    let has_type = match &path {
+        Ok(path) => !path.device,
+        Err(s) => *s != NtStatus::OBJECT_NAME_INVALID,
     };
-    match path {
-        Ok(path) => status(out.put_with(path.text, |_| {
-            answers(false);
-            if !prefix.is_null() {
-                prefix.write(path.file_part.unwrap_or(0));
-            }
-        })),
-        Err(s) => {
-            answers(s == NtStatus::OBJECT_NAME_INVALID);
-            s
-        }
+    if !kind.is_null() {
+        kind.write(if has_type { of } else { PathType::Unknown } as u32);
+    }
+    status(path.and_then(|path| out.put_path(path, prefix)))
+}
+
+/// Store where the file part starts, `FilePartPrefixCch`, if the program asks.
+fn give_prefix(prefix: GuestPtr<usize>, at: usize) {
+    if !prefix.is_null() {
+        prefix.write(at);
     }
 }
 
@@ -161,11 +170,11 @@ pub extern "system" fn RtlGetFullPathName_UstrEx(
 /// PUNICODE_STRING StaticString, PUNICODE_STRING DynamicString,
 /// PCUNICODE_STRING *FullFileNameOut, SIZE_T *FilePartPrefixCch, SIZE_T
 /// *BytesRequired)`: `RtlDosSearchPath_U` with counted strings. Flag 1 asks
-/// for the activation context's redirection, which finds no file here; 2
-/// refuses a name that starts with `.` or `..` as a relative one. A name that
-/// is no relative one is tried as it is, then with the extension if it has
-/// none (inferred, from what Wine expects) or 4 asks for it all the same. A
-/// file that is not there is `STATUS_NO_SUCH_FILE` (inferred).
+/// for the activation context's redirection, which finds no file here; with 2 a
+/// name that starts with `.\` or `..\` is one of the current directory. Such a
+/// name, and one that is no relative one, is tried as it is, then with the
+/// extension if it has none or 4 asks for it all the same (native run
+/// 52290304004, but for the last).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlDosSearchPath_Ustr(
@@ -180,34 +189,29 @@ pub extern "system" fn RtlDosSearchPath_Ustr(
     required: GuestPtr<usize>,
 ) -> NtStatus {
     let out = Output::new(fixed, dynamic, out, required);
+    give_prefix(prefix, 0);
     if flags & !7 != 0 || path.is_null() || name.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
     let found = copied_all([path, name, extension].map(optional))
         .and_then(|[path, name, extension]| search(flags, &path, &name, &extension));
-    status(found.and_then(|found| {
-        out.put_with(found.text, |_| {
-            if !prefix.is_null() {
-                prefix.write(found.file_part.unwrap_or(0));
-            }
-        })
-    }))
+    status(found.and_then(|found| out.put_path(found, prefix)))
 }
 
 /// The full path of the file `name` that `RtlDosSearchPath_Ustr` finds along
 /// `path`.
 fn search(flags: u32, path: &[u16], name: &[u16], extension: &[u16]) -> Result<FullPath, NtStatus> {
-    const NO_DOT_RELATIVE: u32 = 2;
+    const DOTS_ARE_CURRENT: u32 = 2;
     const ALWAYS_EXTEND: u32 = 4;
-    let relative = path_type(name) == PathType::Relative;
     let dotted = || {
         let dots = name.iter().take_while(|&&u| u == u16::from(b'.')).count();
         (1..=2).contains(&dots) && name.get(dots).is_some_and(|&u| searchpath::separates(u))
     };
-    if name.is_empty() || (relative && flags & NO_DOT_RELATIVE != 0 && dotted()) {
+    if name.is_empty() {
         return Err(NtStatus::NO_SUCH_FILE);
     }
-    let found = if relative {
+    let along_path = path_type(name) == PathType::Relative && !(flags & DOTS_ARE_CURRENT != 0 && dotted());
+    let found = if along_path {
         searchpath::find(path, name, extension)?
     } else {
         match searchpath::exists(&[], name, &[])? {
@@ -310,8 +314,9 @@ pub extern "system" fn RtlGetLengthWithoutTrailingPathSeperators(
 /// DOS form takes the NT path's place in the buffer, which it never outgrows.
 /// The disposition is no `RTL_PATH_TYPE`: what each number says is inferred,
 /// from what Wine expects. `FilePart` goes in as well: Windows refused every
-/// call whose `FilePart` pointed elsewhere (run 52106714478, D1416). That it is
-/// this, and that NULL there is taken, is inferred.
+/// call whose `FilePart` pointed elsewhere (run 52106714478, D1416), and leaves a
+/// NULL there as it is. A `\??\` alone, whose part is asked for, is refused
+/// (native run 52290304004).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNtPathNameToDosPathName(
     flags: u32,
@@ -327,12 +332,14 @@ pub extern "system" fn RtlNtPathNameToDosPathName(
     if flags != 0 || buffer.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
+    if !disposition.is_null() {
+        disposition.write(0);
+    }
     let s = buffer.read();
-    if !file_part.is_null() {
-        let (at, start) = (file_part.read_once().addr(), s.buffer.addr()); // raw-address: compared as numbers
-        if at != 0 && !(start..=start + u64::from(s.length)).contains(&at) {
-            return NtStatus::INVALID_PARAMETER;
-        }
+    let part = if file_part.is_null() { GuestPtr::null() } else { file_part.read_once() };
+    let (at, start) = (part.addr(), s.buffer.addr()); // raw-address: compared as numbers
+    if at != 0 && !(start..=start + u64::from(s.length)).contains(&at) {
+        return NtStatus::INVALID_PARAMETER;
     }
     let convert = |text: &mut Text| {
         let mut was = match path_type(text) {
@@ -342,6 +349,9 @@ pub extern "system" fn RtlNtPathNameToDosPathName(
         if let Some((slash, rest)) = pathtext::dos_form(text) {
             was = if slash { FROM_UNC } else { FROM_NT };
             let (n, from) = (rest.len(), text.len() - rest.len());
+            if n == 0 && !part.is_null() {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
             let lead = usize::from(slash);
             text.copy_within(from.., lead);
             if slash {
@@ -356,12 +366,13 @@ pub extern "system" fn RtlNtPathNameToDosPathName(
         if !disposition.is_null() {
             disposition.write(was);
         }
-        if !file_part.is_null() {
+        if !part.is_null() {
             let at = text.iter().rposition(|&u| searchpath::separates(u)).map_or(0, |i| i + 1);
             file_part.write(if at < text.len() { s.buffer.add(at).into() } else { GuestPtr::null() });
         }
+        Ok(())
     };
-    status(copied(counted(s)).map(|text| ptr::keeping(text, convert).1))
+    status(copied(counted(s)).and_then(|text| ptr::keeping(text, convert).1))
 }
 
 /// `NTSTATUS RtlReplaceSystemDirectoryInPath(PUNICODE_STRING Destination, USHORT
