@@ -234,7 +234,10 @@ impl<S: Scan> State<'_, S> {
             b'n' => {
                 if !suppress {
                     let addr = self.s.arg();
-                    self.s.store(addr, self.i as u64, int_size::<S>(size));
+                    let size = int_size::<S>(size);
+                    // msvcrt has no count for a 64-bit variable, and clears it (native run C24).
+                    let count = if S::MSVCRT && size == 8 { 0 } else { self.i as u64 };
+                    self.s.store(addr, count, size);
                 }
                 Ok(())
             }

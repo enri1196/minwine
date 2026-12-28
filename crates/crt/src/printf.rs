@@ -682,9 +682,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             env.seek(slots[n - 1].into());
         }
         match conv {
-            // Nothing may stand between the two for ucrtbase's `_s` and `_p` functions (native
+            // Nothing may stand between the two for the CRTs' `_s` and `_p` functions (native
             // runs C18 and C19).
-            b'%' if cfg.t_size && !cfg.lenient && p != start + step => return Err(Error::Invalid),
+            b'%' if (cfg.t_size || cfg.msvcrt) && !cfg.lenient && p != start + step => return Err(Error::Invalid),
             b'%' => w.unit(C::from_u32(u32::from(b'%'))),
             b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
                 // `0X` before a pointer is msvcrt's alone.
@@ -765,6 +765,9 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             }
             // Learn, "Format specification syntax": such a character is copied.
             _ if cfg.lenient => w.unit(C::from_u32(c)),
+            // So are the ones that would have been a size, by msvcrt's `_s` functions too (native
+            // run C18).
+            b'I' | b'z' | b't' if cfg.msvcrt => w.unit(C::from_u32(c)),
             _ => return Err(Error::Invalid),
         }
     }
@@ -959,6 +962,8 @@ fn floating<C: Unit, O: Out<C>>(
         prefix[0] = b' ';
         plen = 1;
     }
+    // msvcrt fills with zeros in front of the `0x` too (native run C24).
+    let sign = if cfg.msvcrt { plen } else { prefix.len() };
     let x = f64::from_bits(bits & !(1u64 << 63));
     let style = Style {
         hash: flags.hash,
@@ -976,7 +981,9 @@ fn floating<C: Unit, O: Out<C>>(
             plen += 2;
         }
         let body = float::legacy_nonfinite(bits, lower, prec, style);
-        return padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+        let (sign, base) = prefix[..plen].split_at(sign.min(plen));
+        return padded(w, flags, width, sign, base.len() + body.len(), |w| {
+            w.ascii(base);
             w.ascii(body.head());
             w.repeat(b'0', body.zeros);
             w.ascii(body.tail());
@@ -1000,13 +1007,12 @@ fn floating<C: Unit, O: Out<C>>(
             prefix[plen] = b'0';
             prefix[plen + 1] = if upper { b'X' } else { b'x' };
             plen += 2;
-            // msvcrt cuts the digits it drops here: `%.0a` of 1.5 is `0x1p+0`,
-            // though `%.2a` rounds (r1).
-            let cut = if cfg.msvcrt && prec == Some(0) { bits & !((1u64 << 52) - 1) } else { bits };
-            float::hex(cut, prec, style)
+            if cfg.msvcrt { float::old_hex(bits, prec, style) } else { float::hex(bits, prec, style) }
         }
     };
-    padded(w, flags, width, &prefix[..plen], body.len(), |w| {
+    let (sign, base) = prefix[..plen].split_at(sign.min(plen));
+    padded(w, flags, width, sign, base.len() + body.len(), |w| {
+        w.ascii(base);
         w.ascii(body.head());
         w.repeat(b'0', body.zeros);
         w.ascii(body.tail());
@@ -1266,7 +1272,12 @@ mod tests {
         assert_eq!(r("%k|%5k|%-05y|%hq|%d", &[I(7)]), "k|k|y|q|7");
         assert_eq!(r("%I0d|%Iq|%I|%z|%jq|%1$d|%b", &[]), "I0d|Iq|I|z|q|$d|b");
         assert_eq!(r("[%j] %d %d", &[I(41), I(42)]), "[] 41 42");
-        assert_eq!(r("%.2a|%.0a|%.0a", &[F(1.999), F(1.5), F(-1.999)]), "0x2.00p+0|0x1p+0|-0x1p+0");
+        assert_eq!(r("%.2a|%.0a|%.0a", &[F(1.999), F(1.5), F(-1.999)]), "0x2.00p+0|0x1p+0|-0x2p+0");
+        // A dropped 8 does not round, zeros come before the `0x`, and the 17 digits there are
+        // round once more (run C24).
+        assert_eq!(r("%.1a|%012.0A", &[F(1.03125 + 1.0 / 64.0), F(-1.0)]), "0x1.1p+0|-000000X1P+0");
+        assert_eq!(r("%.1a", &[F(1.0 + 143.0 / 4096.0)]), "0x1.0p+0");
+        assert_eq!(r("%.15E", &[F(f64::from_bits(0x1162_06ea_7837_420b))]), "6.087753697439500E-225");
         assert_eq!(r("%Ts|%P", &[]), "Ts|P");
         // The end of the format ends the output.
         for f in ["ab%", "ab%5", "ab%h", "ab%I64", "ab%w"] {
@@ -1280,9 +1291,11 @@ mod tests {
         );
         // The functions that check the format.
         let strict = Config { lenient: false, ..cfg };
-        for f in ["%k", "%I0d", "%F", "%", "%h", "%1$d", "%\u{e9}"] {
+        for f in ["%k", "%F", "%", "%h", "%1$d", "%\u{e9}", "%5%", "%-%", "%.3%", "%h%"] {
             assert_eq!(run8(f, &[I(1)], strict), Err(Error::Invalid), "{f}");
         }
+        // Sizes that nothing follows are text there too (run C18).
+        assert_eq!(run8("%I6 %I3 %Ild %zs %ts %I", &[], strict).unwrap(), "I6 I3 Ild zs ts I");
     }
 
     /// Native run r1 (51923981536), section `printf-text`.
