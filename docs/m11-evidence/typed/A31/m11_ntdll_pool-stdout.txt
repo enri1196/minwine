@@ -1,0 +1,26 @@
+  part pool-closed-early does not end
+part pool-closed-early: exit code 0x1
+  part pool-threads-end does not end
+part pool-threads-end: exit code 0x1
+check heap-held.timer yes
+check heap-held.wait yes
+check heap-held.work yes
+check wait.armed-by-two yes
+check wait.armed-again yes
+check group.closed yes
+check leaves.pool yes
+check leaves.cleanup-group yes
+check leaves.work yes
+check leaves.timer-queue yes
+check leaves.timer yes
+check leaves.registered-wait yes
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.user-stack no
+part leaves: exit code 0x1
+  exception 0xc000000d in ntdll.dll
+part queue-and-its-timers: exit code 0x1
+check queue.threads-end yes
+  exception 0xc000000d in ntdll.dll
+part queue-timers-set: exit code 0x1
+check wait.unregistered yes
+done failures=5
