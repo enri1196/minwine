@@ -17,8 +17,10 @@
 // process heap has no more blocks after them than before.
 //
 // Without an argument: the checks that Windows passes too, those of `windows`
-// (native runs A25 and A26). With `own`: the others, for Windows leaves an object
-// or a copy in the heap at each such call. With the name of a part: all of it.
+// (native runs A25 and A26). With `own`: the others. Windows leaves an object or a
+// copy in the heap at each such call, but for three: it answers resolve-provider
+// and register-aliases before it reads the bad pointer, and it does not give the
+// list before the size in kept.contexts. With the name of a part: all of it.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <bcrypt.h>
@@ -37,7 +39,8 @@ static const char *windows[] = {
     "new.hash-kmac-own-buffer", "new.multi-hash-own-buffer", "new.change-notify",
     "list.algorithms",          "list.providers",            "list.algorithms-count",
     "texts.gcm-data",           "texts.chacha20-data",       "texts.hkdf-salt",
-    "texts.open-provider",      "texts.pbkdf2-salt-race",
+    "texts.open-provider",      "texts.query-function",      "texts.add-function",
+    "texts.pbkdf2-salt-race",   "list.contexts-size",        "list.contexts",
 };
 /// What is asked for: those, the others, or all.
 static BOOL own, all;
@@ -543,12 +546,12 @@ int main(int argc, char **argv) {
 #endif
     };
     const char *part = argc > 1 ? argv[1] : "";
-    own = !strcmp(part, "own"), all = !own; // native run A26 asks for all of them
+    own = !strcmp(part, "own"), all = *part && !own;
     AddVectoredExceptionHandler(1, handler);
     page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     make_all();
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-        if (!*part || own || !strcmp(part, "all") || !strcmp(part, parts[i].name)) parts[i].run();
+        if (!all || !strcmp(part, "all") || !strcmp(part, parts[i].name)) parts[i].run();
     printf("done failures=%d\n", failures);
     return failures ? 1 : 0;
 }

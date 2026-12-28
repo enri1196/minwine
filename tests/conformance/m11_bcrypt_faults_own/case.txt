@@ -1,0 +1,12 @@
+# M11, D1435: what a call of bcrypt.dll leaves in the process when one of the
+# program's pointers is bad (tests/guest-progs/m11_bcrypt_faults.c).
+# These are the checks that Windows fails: it leaves the new object, or its copy of
+# what it had read, in the heap (native runs 52276107463 and 52278967522,
+# docs/m11-evidence/typed/A25 and A26). Self-checking, no golden.
+exe = m11_bcrypt_faults.exe
+files = m9_bcrypt_testprov.dll
+args = own
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

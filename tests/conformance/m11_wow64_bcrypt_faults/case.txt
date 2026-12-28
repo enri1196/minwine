@@ -1,0 +1,9 @@
+# M11, D1435: the 32-bit form of m11_bcrypt_faults.
+# Self-checking, no golden: Windows passes the same checks (native runs 52276107463
+# and 52278967522, docs/m11-evidence/typed/A25 and A26). What Windows fails is in
+# m11_wow64_bcrypt_faults_own.
+exe = m11_wow64_bcrypt_faults.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
