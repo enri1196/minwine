@@ -175,47 +175,6 @@ impl<T> Drop for SpinGuard<'_, T> {
     }
 }
 
-/// The busy word at `addr` in guest memory, held: the lock of an object
-/// that lives where the guest reaches it (a key or hash object in the
-/// caller's buffer, bcrypt's D593), so it cannot be a [`SpinLock`] that
-/// owns its value. Taken as a `SpinLock` is (1 is held, 0 free); dropping
-/// the guard releases it, on every path.
-#[must_use = "the word is released when the guard drops"]
-pub struct BusyWord {
-    word: GuestPtr<u32>,
-}
-
-impl BusyWord {
-    /// Take `word`, yielding while another thread holds it; `None` once
-    /// `there` says that its object is gone, whose memory may hold anything
-    /// by then. `there` is asked again when the word is held.
-    pub fn lock_while(word: GuestPtr<u32>, there: impl Fn() -> bool) -> Option<BusyWord> {
-        while there() {
-            no_stop_enter();
-            if word.compare_exchange(0, 1) {
-                let held = BusyWord { word };
-                return there().then_some(held);
-            }
-            no_stop_leave();
-            yield_now();
-        }
-        None
-    }
-}
-
-impl fmt::Debug for BusyWord {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "BusyWord({:#x})", self.word.addr())
-    }
-}
-
-impl Drop for BusyWord {
-    fn drop(&mut self) {
-        self.word.store(0);
-        no_stop_leave();
-    }
-}
-
 // ------------------------------------------------------------ mutexes in guest objects (D1331)
 
 /// One kind of Windows lock, through the functions that one DLL imports for
