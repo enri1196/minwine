@@ -16,10 +16,9 @@
 //!   them (D585, D592).
 
 use crate::handle::{HBcryptAlg, HBcryptKey};
-use crate::object::{Contents, Header, NewObject, Object, Retired, block_of, probe_place};
+use crate::object::{Contents, Header, NewObject, Object, block_of, probe_place};
 use crate::ptr::{self, Answer, GuestPtr, GuestSlice};
 use crate::{Get, Set, algorithm, fault, router, units};
-use alloc::vec::Vec;
 use cng::hash::{self as ch, object_flag, object_kind};
 use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, KdfKey, List, Param, Prf, SetKey};
 use cng::prop::Prop;
@@ -81,32 +80,23 @@ pub fn generate(
         Ok(b) => b,
         Err(e) => return e,
     };
-    let key = match NewObject::<KdfKey>::new(place, buffer, object_length) {
+    let key = match NewObject::<KdfKey>::new(place, buffer, object_length, block) {
         Ok(o) => o,
         Err(e) => return e,
     };
-    key.describe(Header {
-        kind: object_kind::KDF_KEY,
-        alg: s.alg as u32,
-        flags: key.allocated(),
-        used: KdfKey::USED,
-        provider,
-        block,
-        count: ptr::cb(secret),
-        extra: 0,
+    key.give(out, |key| {
+        key.describe(Header {
+            kind: object_kind::KDF_KEY,
+            alg: s.alg as u32,
+            flags: key.allocated(),
+            used: KdfKey::USED,
+            provider,
+            count: ptr::cb(secret),
+            extra: 0,
+        });
+        key.zero_body();
     });
-    key.zero_body();
-    out.write(key.publish());
     SUCCESS
-}
-
-/// `BCryptDestroyKey`'s work on a KDF key whose handle is gone (D581 items 5
-/// and 7): the secret's block and the bytes the key used are wiped, and a
-/// provider object freed.
-pub fn destroy(key: Retired<KdfKey>) {
-    drop(key.take_block());
-    let used = key.used();
-    key.free(used);
 }
 
 /// The `ObjectLength` of a KDF key's algorithm (for duplication).
@@ -204,22 +194,26 @@ pub extern "system" fn BCryptKeyDerivation(
     let key_len = if from_object { prk_len } else { key.count } as usize;
     // One scratch buffer (bcrypt.dll's heap, wiped when it is freed): the
     // key, then the parameters the plan reads, in order.
-    let mut scratch = Vec::new();
-    if scratch.try_reserve_exact(key_len + params_len).is_err() {
-        return NO_MEMORY;
-    }
-    scratch.resize(key_len + params_len, 0);
-    let (key_bytes, mut rest) = scratch.split_at_mut(key_len);
-    let mut params: [&[u8]; 5] = [&[]; 5];
-    for (slot, &p) in params.iter_mut().zip(plan.reads.iter()) {
-        if let Some(p) = p
-            && p.cb != 0
-        {
-            let (bytes, tail) = core::mem::take(&mut rest).split_at_mut(p.cb as usize);
-            param(p).read_into(bytes);
-            *slot = bytes;
+    let scratch = match ptr::zeros(key_len + params_len) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let (mut scratch, ()) = ptr::keeping(scratch, |scratch| {
+        let mut rest = &mut scratch[key_len..];
+        for &p in plan.reads.iter().flatten() {
+            let (bytes, tail) = rest.split_at_mut(p.cb as usize);
+            if p.cb != 0 {
+                param(p).read_into(bytes);
+            }
             rest = tail;
         }
+    });
+    let (key_bytes, mut rest) = scratch.split_at_mut(key_len);
+    let mut params: [&[u8]; 5] = [&[]; 5];
+    for (slot, p) in params.iter_mut().zip(&plan.reads) {
+        let (bytes, tail) = rest.split_at_mut(p.map_or(0, |p| p.cb as usize));
+        *slot = bytes;
+        rest = tail;
     }
     let mut answer = match Answer::new(plan.out_len as usize) {
         Ok(a) => a,
@@ -287,11 +281,7 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
     ptr::probe_read(salt);
     ptr::probe_write(out);
     // Copies in bcrypt.dll's heap, wiped when they are freed (D623).
-    let pw = match ptr::copy_in(password) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    let sl = match ptr::copy_in(salt) {
+    let [pw, sl] = match ptr::copies([password, salt]) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -369,12 +359,13 @@ fn set_hkdf(key: Object<KdfKey>, prop: Prop, set: &Set) -> Option<u32> {
         Ok(SetKey::Prk) => commit(&|state| add(state, object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET)),
         Ok(SetKey::Salt) => {
             let Some(prf) = hk.prf else { return Some(INVALID_PARAMETER) };
-            let ikm = match key.look(|_| ()) {
-                Ok((v, ())) => v,
-                Err(e) => return Some(e),
-            };
+            // The program's memory first, while there is no copy of the secret.
             let salt = match ptr::copy_in(set.input) {
                 Ok(v) => v,
+                Err(e) => return Some(e),
+            };
+            let ikm = match key.look(|_| ()) {
+                Ok((v, ())) => v,
                 Err(e) => return Some(e),
             };
             let mut prk = [0u8; 64];

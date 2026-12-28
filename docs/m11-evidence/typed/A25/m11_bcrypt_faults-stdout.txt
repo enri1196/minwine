@@ -1,0 +1,75 @@
+  64 calls leave 128
+check new.algorithm no
+  64 calls leave 64
+check new.hash no
+  64 calls leave 64
+check new.hash-hmac no
+  64 calls leave 64
+check new.hash-kmac no
+check new.hash-kmac-own-buffer yes
+  64 calls leave 64
+check new.hash-copy no
+  64 calls leave 64
+check new.multi-hash no
+check new.multi-hash-own-buffer yes
+  64 calls leave 64
+check new.key no
+  64 calls leave 64
+check new.key-imported no
+  64 calls leave 64
+check new.key-copy no
+  64 calls leave 128
+check new.kdf-key no
+  64 calls leave 64
+check new.kdf-key-own-buffer no
+  64 calls leave 128
+check new.kdf-key-imported no
+  64 calls leave 128
+check new.kdf-key-copy no
+  64 calls leave 64
+check new.kdf-key-copy-own-buffer no
+  64 calls leave 128
+check new.key-pair no
+  64 calls leave 192
+check new.key-pair-imported no
+  64 calls leave 128
+check new.secret no
+check new.change-notify yes
+check list.algorithms yes
+check list.providers yes
+check list.algorithms-count yes
+  64 calls leave 64
+check texts.hash-input no
+  64 calls leave 64
+check texts.hash-output no
+  64 calls leave 64
+check texts.verify-signature no
+  64 calls leave 64
+check texts.sign-output no
+  64 calls leave 64
+check texts.oaep-input no
+  64 calls leave 64
+check texts.oaep-output no
+  64 calls leave 192
+check texts.derive-list no
+check texts.gcm-data yes
+check texts.chacha20-data yes
+check texts.hkdf-salt yes
+check texts.open-provider yes
+  0 of 64 calls raise, status 0xc0000023
+check texts.resolve-provider no
+  0 of 64 calls raise, status 0xc000000d
+check texts.register-aliases no
+  64 calls leave 64
+check list.contexts-size no
+  0 of 12 calls raise
+check texts.pbkdf2-salt-race yes
+  64 calls leave 192
+check new.routed-algorithm no
+  64 calls leave 128
+check new.routed-hash no
+  64 calls leave 64
+check new.routed-hash-own-buffer no
+  64 calls leave 128
+check new.routed-hash-copy no
+done failures=31

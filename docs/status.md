@@ -2834,6 +2834,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   leaves no copy of the private key in the heap. The same cases.
 - A bad output pointer leaves no plaintext, private key or derived key of bcrypt.dll's in the heap, and nothing is
   written to a key's buffer once `BCryptDestroyKey` has returned (D1434), in both widths. The same cases.
+- A bad pointer leaves nothing of bcrypt.dll's in the heap (D1435), in both widths: no algorithm, hash, key, key pair
+  or secret whose handle could not be written, no list, and no copy of what the call had read. Windows itself leaves
+  most of them. Cases `m11_bcrypt_faults`, `m11_bcrypt_faults_own` and their `m11_wow64_` forms.
 - C++ exceptions leave the program's code as native runs show (D1462): which destructors run for a structured
   exception, what a copy constructor or destructor that throws does, and a `throw;` of nothing, which reaches the
   unhandled-exception filter.

@@ -1,0 +1,11 @@
+# M11, D1435: what a call of bcrypt.dll leaves in the process when one of the
+# program's pointers is bad (tests/guest-progs/m11_bcrypt_faults.c).
+# Self-checking, no golden: Windows passes the same checks (native runs 52276107463
+# and 52278967522, docs/m11-evidence/typed/A25 and A26). What Windows fails is in
+# m11_bcrypt_faults_own.
+exe = m11_bcrypt_faults.exe
+files = m9_bcrypt_testprov.dll
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

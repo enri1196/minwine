@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1347 entries: 1334 active, 13 superseded.
+1348 entries: 1335 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1353,7 +1353,8 @@ is in `claude.md`, section "Decisions".
 | D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
 | D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
-| D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | — | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
+| D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | D1435 | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
+| D1435 | M11: a bad pointer leaves no object and no copy in bcrypt's heap | active | M11 | — | — | [D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md](D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md) |
 | D1440 | M11: thirteen small system DLLs are typed, and a thread's MMCSS association is its own | active | M11 | D1442 | — | [D1440-m11-thirteen-small-system-dlls-are-typed.md](D1440-m11-thirteen-small-system-dlls-are-typed.md) |
 | D1441 | M11: ws2_32 is typed, its overlapped calls wait in the order they were made, and it answers as Windows was seen to | active | M11 | — | — | [D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md](D1441-m11-ws2-32-is-typed-and-its-overlapped-calls-wait-in-order.md) |
 | D1442 | M11: the small system DLLs answer as Windows was seen to, and an MMCSS association is not its thread's own | active | M11 | — | — | [D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md](D1442-m11-the-small-system-dlls-answer-as-windows-was-seen-to.md) |

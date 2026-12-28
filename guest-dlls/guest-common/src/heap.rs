@@ -443,6 +443,11 @@ impl<F: Family> Block<F> {
         self.raw.get()
     }
 
+    /// The start of a fixed block, which a `T` is at.
+    pub fn start<T>(&self) -> ptr::GuestPtr<T> {
+        ptr::GuestPtr::new(self.addr())
+    }
+
     /// Resize the block to `len` bytes with `flags`; false, and the block
     /// unchanged, when it cannot be.
     pub fn reallocate(&mut self, flags: u32, len: u64) -> bool {
@@ -523,6 +528,11 @@ impl<I: Imports> SecretBlock<I> {
     /// The block's guest address.
     pub fn addr(&self) -> u64 {
         self.block.addr()
+    }
+
+    /// The start of the block, which a `T` is at.
+    pub fn start<T>(&self) -> ptr::GuestPtr<T> {
+        self.block.start()
     }
 
     /// Hand the block to the object that owns it.
