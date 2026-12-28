@@ -108,7 +108,8 @@ enum Key {
 }
 
 impl Key {
-    /// Is it `want`, names compared case-insensitively?
+    /// Is it `want`, names compared case-insensitively? The text ends at its NUL: a name with
+    /// one inside is no text's.
     fn matches(self, want: KeyArg) -> bool {
         match (self, want.as_id()) {
             (Key::Id(id), Some(want)) => id == u32::from(want),
@@ -118,8 +119,11 @@ impl Key {
                     field!(name, ImageResourceDirStringU.length).read().into(),
                 );
                 let want = want.text();
-                units.iter().enumerate().all(|(i, u)| rtl::case::upcase(u) == rtl::case::upcase(want.add(i).read()))
-                    && want.add(units.len()).read() == 0
+                let is = |(i, unit)| {
+                    let own = want.add(i).read();
+                    own != 0 && rtl::case::upcase(unit) == rtl::case::upcase(own)
+                };
+                units.iter().enumerate().all(is) && want.add(units.len()).read() == 0
             }
             _ => false,
         }

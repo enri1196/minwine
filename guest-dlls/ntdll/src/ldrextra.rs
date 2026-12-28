@@ -57,7 +57,8 @@ pub extern "system" fn LdrGetProcedureAddressForCaller(
 }
 
 /// Write the module that `pick` finds to `out`, with a reference of the caller's. One that
-/// `is` does not know again once the reference keeps it is looked for anew.
+/// `is` does not know again once the reference keeps it is looked for anew, so `pick` may only
+/// find what `is` knows.
 fn referenced(
     pick: impl Fn() -> Option<HModule>,
     is: impl Fn(HModule) -> bool,
@@ -108,7 +109,9 @@ pub extern "system" fn LdrGetDllHandleByMapping(mapping: HModule, out: GuestPtr<
     let image = without_flat(mapping);
     let Some(like) = identity(image) else { return NtStatus::INVALID_IMAGE_FORMAT };
     let is = |module| identity(module) == Some(like);
-    let pick = || module_entry(image).or_else(|| find(|e| is(base_of(e)))).map(base_of);
+    // Its own place first: only what `is` knows, or there would be no end to the search once
+    // what was mapped there is another (D1428).
+    let pick = || module_entry(image).map(base_of).filter(|m| is(*m)).or_else(|| find(|e| is(base_of(e))).map(base_of));
     status(referenced(pick, is, out))
 }
 

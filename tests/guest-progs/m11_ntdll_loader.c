@@ -205,6 +205,34 @@ static void reference_by_mapping(void) {
     NO_REFERENCE("by-mapping", LdrGetDllHandleByMapping(m, no_page()));
     no_files();
 }
+/// The time stamp of a loaded DLL, which is another each time it is looked at.
+static DWORD WINAPI stamps(void *stamp) {
+    for (DWORD n = 1; !over; n++) *(volatile DWORD *)stamp = n;
+    return 0;
+}
+static volatile LONG rounds;
+static DWORD WINAPI maps(void *m) {
+    GET(LdrGetDllHandleByMapping);
+    for (void *h = NULL; rounds < 5000; rounds++)
+        if (!LdrGetDllHandleByMapping(m, &h)) FreeLibrary(h);
+    return 0;
+}
+/// The search ends although what is mapped there is not what it was.
+static void changed_mapping(void) {
+    GET(LdrGetDllHandleByMapping);
+    copies();
+    HMODULE m = LoadLibraryW(file(L"m11ldra.dll"));
+    DWORD old, *stamp = (DWORD *)((BYTE *)m + pr32((BYTE *)m, 0x3C) + 8);
+    check(VirtualProtect(stamp, 4, PAGE_READWRITE, &old), "mapping.written");
+    HANDLE changes = start(stamps, stamp), t = start(maps, m);
+    BOOL ended = ends(t, 30000);
+    over = 1;
+    SAY(ended, "the search does not end, after %ld that did", rounds);
+    check(ended && ends(changes, 5000), "mapping.ends");
+    void *h = NULL;
+    check(!LdrGetDllHandleByMapping(m, &h) && h == m, "mapping.found-again");
+    no_files();
+}
 static void CALLBACK hears(ULONG reason, const void *data, void *context) { (void)reason, (void)data, ++*(int *)context; }
 /// The function is registered although its cookie cannot be written, as on Windows (run A35).
 static void notified(void) {
@@ -470,6 +498,32 @@ static void large_ids(void) {
     check(!raised && status == (LONG)0xC000008A, "resource.large-id");
 }
 
+/// A name with a NUL inside is not the text that ends there, and nothing behind the text is read.
+static void nul_in_a_name(void) {
+    GET(LdrFindResource_U);
+    static const WCHAR long_name[] = L"AXBC";
+    pw_res r[] = {{long_name, 0, NULL, 1, 0, "one", 3}};
+    pw_build(0, 0x180000000ull, r, 1);
+    int patched = 0;
+    for (unsigned i = 0; i + 8 <= pw_len; i++)
+        if (!memcmp(pw_file + i, long_name, 8)) pw_file[i + 2] = 0, patched++;
+    check(patched == 1, "resource.name-written");
+    BYTE *b = VirtualAlloc(NULL, pw_len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memcpy(b, pw_file, pw_len);
+    BYTE *end = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    VirtualProtect(end + 4096, 4096, PAGE_NOACCESS, &old);
+    WCHAR *text = (WCHAR *)(end + 4096) - 2;
+    text[0] = 'A', text[1] = 0;
+    const ULONG_PTR behind[] = {(ULONG_PTR)L"A\0BC", 1, 0}, last[] = {(ULONG_PTR)text, 1, 0};
+    void *at;
+    LONG status = 0;
+    check(LdrFindResource_U(b + 1, behind, 3, &at) != 0, "resource.nul-in-a-name");
+    CAUGHT(status = LdrFindResource_U(b + 1, last, 3, &at));
+    SAY(!raised && status, "status %#lx, raises %#lx", status, raised);
+    check(!raised && status, "resource.ends-with-its-text");
+}
+
 // ------------------------------------------------------- places
 
 /// What is asked for a place that is not all there.
@@ -611,12 +665,12 @@ int main(int argc, char **argv) {
         {"modules-listed", modules_listed, FALSE}, {"modules-told", modules_told, FALSE}, {"modules-told-size", modules_told_size, FALSE},
         {"found-by-name", found_by_name, FALSE}, {"reference-ex", reference_ex, TRUE},
         {"reference-by-name", reference_by_name, TRUE}, {"reference-by-mapping", reference_by_mapping, TRUE},
-        {"notified", notified, FALSE},
+        {"changed-mapping", changed_mapping, FALSE}, {"notified", notified, FALSE},
         {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, TRUE},
         {"verified-cut", verified_cut, TRUE},
         {"delay-loaded", delay_loaded, TRUE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
         {"contexts", contexts, FALSE}, {"contexts-made", contexts_made, FALSE}, {"context-stacks", context_stacks, TRUE},
-        {"large-ids", large_ids, FALSE}, {"places", places, FALSE}, {"flat-exports", flat_exports, TRUE},
+        {"large-ids", large_ids, FALSE}, {"nul-in-a-name", nul_in_a_name, FALSE}, {"places", places, FALSE}, {"flat-exports", flat_exports, TRUE},
     };
     return run_parts(parts, ARRAYSIZE(parts), argc, argv);
 }
