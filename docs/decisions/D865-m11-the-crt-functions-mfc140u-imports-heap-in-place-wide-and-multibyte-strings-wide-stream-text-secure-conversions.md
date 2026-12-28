@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** D1328, D1329, D1418
+- **Amended by:** D1328, D1329, D1418, D1463
 - **Superseded by:** —
 
 **Decision.** ucrtbase.dll gains the 33 functions Microsoft's mfc140u.dll

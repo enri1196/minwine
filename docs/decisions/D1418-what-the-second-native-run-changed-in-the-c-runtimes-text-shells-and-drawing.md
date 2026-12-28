@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1462
+- **Amended by:** D1462, D1463
 - **Superseded by:** —
 
 minwine follows what native run 52106714478 (r2) showed of Windows in msvcrt and ucrtbase (D1271, D1322, D1323, D1328, D1329, D1402, and D178, D764, D838, D865, D889, D894 and D895 before them), in calendars and formats (D1136, D1279, D1280, D1404), in shlwapi and shcore (D1324) and in gdi32 (D1200, D1310, D1312, D1313, D1404). Where the run contradicts one of them, this entry holds; where it and Learn disagree, the run holds. Whatever this entry calls *inferred* was not shown by the run.

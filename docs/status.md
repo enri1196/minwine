@@ -2864,3 +2864,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for a callback that an ending thread runs, and each value gets one callback; `TryEnterCriticalSection` of a
   32-bit program no longer gets a held section; section flags, run-once statuses and wrong releases answer as
   native runs show. Cases `m11_ntdll_locks` and `m11_wow64_ntdll_locks`.
+- The C runtime of today's programs (ucrtbase; D1463), in both widths: several threads can use one descriptor or
+  stream, and close or reopen it; `exit` runs every function that is left; the DLL can be unloaded; `setlocale` takes the
+  names Windows takes, `en-US.UTF-8` too. Errors, open modes, wide and multibyte text, code page 932, `printf` and
+  `scanf` answer as native runs C8 to C30 show; the decision lists what stays different. Cases `m11_crt_io_races`,
+  `m11_crt_unload`, `m11_crt_repairs` and their 32-bit twins.

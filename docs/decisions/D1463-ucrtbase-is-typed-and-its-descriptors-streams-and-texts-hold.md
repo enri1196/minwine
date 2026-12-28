@@ -9,7 +9,7 @@
 **Decision.** ucrtbase is converted as `docs/plans/typed-guest-dlls.md` says, with the parts of
 crt-text that only it used, and `guest_common::{stdexcept, typeinfo}`. The defects that this found
 are repaired, in what it shares with msvcrt for both. Where nobody had asked Windows, native runs
-C8 and C11 to C29 did (`docs/m11-evidence/typed/`). It amends D104, D105, D106, D177, D192, D203,
+C8 and C11 to C30 did (`docs/m11-evidence/typed/`). It amends D104, D105, D106, D177, D192, D203,
 D435, D864, D865, D890, D893 to D897, D1329, D1402, D1418 and D1461.
 
 **Types.**
@@ -20,8 +20,9 @@ D435, D864, D865, D890, D893 to D897, D1329, D1402, D1418 and D1461.
   `Search`, the copy of a spawned program's arguments and the pipe of `_popen` free what they own.
 - A text of a program goes from the program into a block once, and is then worked on there.
 
-**Races and memory, each shown on the old DLL** (`m11_crt_io_races`, 5 of 5 runs a width;
-`m11_crt_unload`; `m11_crt_repairs`):
+**Races and memory, shown on the old DLL** by `m11_crt_io_races`, `m11_crt_unload` and
+`m11_crt_repairs`. The races fail there in 5 of 5 runs a width (`_setmode` in 4 of 5 in 32 bits), but for `freopen`
+beside `fclose`, which failed in 1 of 10 and was found by reading:
 1. Descriptors had no lock. Two `_write` in text mode mixed their bytes, `_read` lost what it had
    read ahead, `_filelength`, `_eof`, `_chsize_s` and `_locking` moved another thread's position,
    `_setmode` lost changes, `_dup2` left a moment without a file, and two `_close` closed the handle
@@ -56,7 +57,8 @@ D435, D864, D865, D890, D893 to D897, D1329, D1402, D1418 and D1461.
   the sign alone; D1418 had the sign for good.
 - *Multibyte text.* The case of a byte goes by the page of `_setmbcp`, which is the ANSI one at first, and not by the
   locale. Page 932 has its own letters' case and refuses characters that it has not; half a character is handled
-  as Windows does in each function.
+  as Windows does in each function. The `_ismbb` functions answer 1, and `_ismbc` ones have the classes of
+  every character of page 932, the vendors' included.
 
 **What stays different.**
 - *Ours answers where Windows faults or ends the program*: NULL in the `_itoa` family, `bsearch`, `_findclose`,
@@ -74,11 +76,11 @@ D435, D864, D865, D890, D893 to D897, D1329, D1402, D1418 and D1461.
 - Two things that Windows has too: the table that `__getmainargs` gave can be freed by a later `_putenv`, and memory
   that runs out under the environment's lock calls the program's new handler there.
 
-**Speed and size.** Old and new in turns: `printf` and `scanf` within 5 %, `strcmp` 15.9 and 18.1 ns, `_itoa` 10.7 and
-11.8, `getenv` 13.6 and 19.2, because the name is copied before the lock; `strcpy_s` 12.7 and 19.8, because it
-fills the buffer as Windows does.
+**Speed and size.** Old and new in turns: `printf` and `scanf` within 11 %, most text functions as before or faster,
+`mbstowcs` in a quarter of the time. In 64 bits `getenv` went from 14.7 to 19.4 ns, because the name is copied before the
+lock, and `strcpy_s` from 12.7 to 19.8. The 64-bit DLL's code grew from 887,702 to 950,406 bytes.
 
-**Tests.** `m11_crt_io_races`, `m11_crt_unload` and `m11_crt_repairs`, with their 32-bit forms; every line holds on
-Windows (C28). 383,232 random calls a width are compared with Windows' answers (C24): ours differ in about 12,300,
-the old DLLs in 32,261, and nearly all of ours are the differences above.
+**Tests.** `m11_crt_io_races`, `m11_crt_unload` and `m11_crt_repairs`, with their 32-bit forms; every line of the last holds on
+Windows (C30). 383,232 random calls a width are compared with Windows' answers (C24): ours differ in 12,290
+(13,732 in 32 bits), the old DLLs in 32,261 (37,973), and nearly all of ours are the differences above.
 `m11_crt_io_races` runs for ucrtbase alone until msvcrt is converted (D1464).
