@@ -62,29 +62,33 @@ fn sep(c: u16) -> bool {
     c == BS || c == FS
 }
 
-fn at(p: &[u16], i: usize) -> u16 {
-    p.get(i).copied().unwrap_or(0)
+/// The type of the path `p`.
+pub fn path_type(p: &[u16]) -> PathType {
+    type_of(p.iter().copied())
 }
 
-/// `RtlDetermineDosPathNameType_U`.
-pub fn path_type(p: &[u16]) -> PathType {
-    let (c0, c1, c2, c3) = (at(p, 0), at(p, 1), at(p, 2), at(p, 3));
-    if sep(c0) {
-        if !sep(c1) {
+/// `RtlDetermineDosPathNameType_U`: the type of the path that starts with
+/// `units`, of which it takes no more than it needs. They may end, or go on
+/// after a NUL.
+pub fn type_of(units: impl IntoIterator<Item = u16>) -> PathType {
+    let mut units = units.into_iter().take_while(|&u| u != 0);
+    let mut next = || units.next().unwrap_or(0);
+    let first = next();
+    if sep(first) {
+        if !sep(next()) {
             return PathType::Rooted;
         }
-        if c2 == DOT || c2 == QM {
-            if sep(c3) {
-                return PathType::LocalDevice;
-            }
-            if c3 == 0 {
-                return PathType::RootLocalDevice;
+        if matches!(next(), DOT | QM) {
+            match next() {
+                0 => return PathType::RootLocalDevice,
+                u if sep(u) => return PathType::LocalDevice,
+                _ => {}
             }
         }
         return PathType::UncAbsolute;
     }
-    if c0 != 0 && c1 == COLON {
-        return if sep(c2) { PathType::DriveAbsolute } else { PathType::DriveRelative };
+    if first != 0 && next() == COLON {
+        return if sep(next()) { PathType::DriveAbsolute } else { PathType::DriveRelative };
     }
     PathType::Relative
 }
@@ -448,6 +452,31 @@ mod tests {
             ("", Relative),
         ] {
             assert_eq!(path_type(&w(p)), t, "{p}");
+        }
+    }
+
+    /// As native run A26 has it (`docs/m11-evidence/typed`): `true` where Windows
+    /// reads the unit after `p`.
+    #[test]
+    fn a_type_takes_no_more_units_than_it_needs() {
+        for (p, more) in [
+            ("a", true),
+            (r"\\", true),
+            (r"\\?", true),
+            (r"\\.\", false),
+            (r"\\a", false),
+            ("C:", true),
+            ("C:a", false),
+            (r"C:\", false),
+            ("ab", false),
+        ] {
+            let after = core::cell::Cell::new(false);
+            let units = w(p).into_iter().chain(core::iter::from_fn(|| {
+                after.set(true);
+                None
+            }));
+            type_of(units);
+            assert_eq!(after.get(), more, "{p}");
         }
     }
 
