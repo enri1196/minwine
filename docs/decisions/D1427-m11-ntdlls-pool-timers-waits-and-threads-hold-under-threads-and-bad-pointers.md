@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** D1428
+- **Amended by:** D1428, D1430
 - **Superseded by:** —
 
 **Decision.** The thread pool, timer queues, registered waits, user threads, stacks and processes, event tracing and debug texts of ntdll.dll take and give typed pointers, handles, callbacks and statuses. It is the third of eight groups of ntdll (D1425 to D1432). It amends D75, D1277, D1400 and D1416.
