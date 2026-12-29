@@ -11484,3 +11484,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # image checksums, delayed loads, satellites, resources, messages and activation contexts, under threads and with bad
 # pointers: conformance:m11_ntdll_loader, conformance:m11_ntdll_loader_own, conformance:m11_wow64_ntdll_loader,
 # conformance:m11_wow64_ntdll_loader_own.
+
+# Typed DLLs, agent A (D1429): ntdll's lines above stand. New cases over SIDs, access lists, security descriptors, object
+# security, tokens, boundary descriptors, names, growing strings and registry queries, with memory that changes during a
+# call and with bad pointers: conformance:m11_ntdll_security, conformance:m11_ntdll_security_own,
+# conformance:m11_wow64_ntdll_security, conformance:m11_wow64_ntdll_security_own.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1274, D1300, D1401, D1417
+- **Amended by:** D1274, D1300, D1401, D1417, D1429
 - **Superseded by:** —
 
 ntdll exports 107 of the 108 functions of package P02 of the base API plan:

@@ -2951,3 +2951,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   thread is unloading gives no reference; satellites stay while they are read, any number of them; a bad pointer leaves no
   reference, view, context or lock behind; unusual arguments are answered as native runs A35 to A38 show, and the
   decision lists what stays different. Cases `m11_ntdll_loader`, `m11_ntdll_loader_own` and their 32-bit twins.
+- ntdll's SIDs, access lists, security descriptors, object security, token helpers, boundary descriptors, names and
+  registry queries (D1429), in both widths: a SID, list, descriptor or text that another thread changes during a call
+  writes nothing past the end of a block; a bad pointer or a query routine that raises leaves no block, key or token
+  handle behind; `RtlValidSid`, `RtlValidAcl` and `RtlValidSecurityDescriptor` answer FALSE for memory that is not there;
+  damaged lists and descriptors are answered as native runs A40 to A43 show. Cases `m11_ntdll_security`,
+  `m11_ntdll_security_own` and their 32-bit twins.

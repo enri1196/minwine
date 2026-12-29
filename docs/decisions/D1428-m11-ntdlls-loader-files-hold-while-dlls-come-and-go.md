@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1429
 - **Superseded by:** —
 
 **Decision.** The images, loader helpers, load notices, delayed loads, resources, messages, activation contexts, unload trace and debug information of ntdll.dll take and give typed pointers, module handles, contexts, cookies, callbacks and statuses. It is the fourth of eight groups of ntdll (D1425 to D1432). It amends D315, D1078, D1277, D1400 and D1416, and completes D1427.
