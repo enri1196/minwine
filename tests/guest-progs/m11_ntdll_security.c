@@ -393,6 +393,43 @@ static void sd_relative(void) {
     check(ok, "sd.relative-that-grows");
 }
 
+/// Descriptors whose parts are not all there: what a call needs of them is there.
+static void sd_partly(void) {
+    typedef struct { BYTE revision, rm; WORD control; DWORD owner, group, sacl, dacl; } OFFSETS;
+    // A list of 31 bytes with one entry, and nothing behind it.
+    BYTE *at = at_end(sizeof(OFFSETS) + 31), to[256];
+    OFFSETS *sd = (OFFSETS *)at;
+    *sd = (OFFSETS){.revision = 1, .control = SE_SELF_RELATIVE | SE_DACL_PRESENT, .dacl = sizeof *sd};
+    ACL list = {.AclRevision = 2, .AclSize = 31, .AceCount = 1};
+    ACCESS_ALLOWED_ACE entry = {.Header.AceSize = 20, .Mask = 1};
+    memcpy(at + 20, &list, 8), memcpy(at + 28, &entry, 8), make_sid(at + 36, 1, 18);
+    // The same with a list of 28.
+    BYTE *whole = at_end(48);
+    memcpy(whole, at, 48), ((ACL *)(whole + 20))->AclSize = 28;
+    volatile LONG r = 0;
+    CAUGHT(r = F(RtlValidRelativeSecurityDescriptor, P, ULONG, ULONG)(whole, 4096, 0) & 0xFF);
+    SAY(r == 1 && !raised, "%#lx, raises %#lx", r, raised);
+    check(r == 1 && !raised, "sd.more-room-than-pages");
+    ULONG n = 0;
+    CAUGHT(r = F(RtlQuerySecurityObject, P, ULONG, P, ULONG, ULONG *)(sd, 7, to, sizeof to, &n));
+    BOOL ok = !r && !raised && n >= 51 && n <= 52;
+    SAY(ok, "%#lx, raises %#lx, %lu bytes", r, raised, n);
+    check(ok, "sd.list-of-31-bytes");
+    // No more than the header of the owner can be read.
+    at = at_end(28), sd = (OFFSETS *)at;
+    *sd = (OFFSETS){.revision = 1, .control = SE_SELF_RELATIVE, .owner = 20};
+    make_sid(to, 5, 1), memcpy(at + 20, to, 8), n = 0;
+    CAUGHT(r = F(RtlMakeSelfRelativeSD, P, P, ULONG *)(sd, to, &n));
+    ok = r == (LONG)0xC0000023 && !raised && n == 48;
+    SAY(ok, "%#lx, raises %#lx, %lu bytes", r, raised, n);
+    check(ok, "sd.length-by-headers");
+    n = sizeof to;
+    CAUGHT(r = F(RtlAbsoluteToSelfRelativeSD, P, P, ULONG *)(sd, to, &n));
+    ok = r == (LONG)0xC00000E7 && !raised;
+    SAY(ok, "%#lx, raises %#lx", r, raised);
+    check(ok, "sd.form-first");
+}
+
 /// The program's own buffer, for as many bytes as the function asked.
 static void sd_query(void) {
     SECURITY_DESCRIPTOR sd;
@@ -628,6 +665,7 @@ static const Part parts[] = {
     {"sd-copy", sd_copy, TRUE},
     {"sd-relative", sd_relative, FALSE},
     {"sd-query", sd_query, FALSE},
+    {"sd-partly", sd_partly, FALSE},
     {"sd-new", sd_new, FALSE},
     {"sd-set", sd_set, TRUE},
     {"sd-convert", sd_convert, FALSE},

@@ -187,10 +187,6 @@ impl SdCopy {
         }
     }
 
-    fn is_relative(&self) -> bool {
-        self.control & SE_SELF_RELATIVE != 0
-    }
-
     /// The self-relative form, of the same revision.
     fn to_relative(&self) -> Result<Bytes, NtStatus> {
         built(|put| {
@@ -390,12 +386,36 @@ pub extern "system" fn RtlValidSecurityDescriptor(p: Sd) -> u8 {
     (from.sids().all(|p| sid::RtlValidSid(p) != 0) && from.lists().all(|p| acl::RtlValidAcl(p) != 0)).into()
 }
 
+/// How far the self-relative descriptor at `p`, of `len` bytes, goes by what it says:
+/// the bytes behind that are not read.
+fn extent(p: Sd, len: usize) -> usize {
+    fn end<T: Headed>(p: Sd, len: usize, offset: u32) -> usize {
+        let at = offset as usize;
+        if at == 0 || at.saturating_add(size_of::<T>()) > len {
+            return 0;
+        }
+        at + p.cast::<u8>().add(at).cast::<T>().read_once().length()
+    }
+    if len < RELATIVE {
+        return len;
+    }
+    let (start, h) = (Start::of(p), head(p).read_once());
+    let list = |present: u16, offset| if start.control & present != 0 { end::<Acl>(p, len, offset) } else { 0 };
+    let ends = [
+        end::<Sid>(p, len, h.owner),
+        end::<Sid>(p, len, h.group),
+        list(rules::SE_SACL_PRESENT, h.sacl),
+        list(rules::SE_DACL_PRESENT, h.dacl),
+    ];
+    ends.into_iter().fold(RELATIVE, usize::max).min(len)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlValidRelativeSecurityDescriptor(p: Sd, len: u32, required: u32) -> u8 {
     if p.is_null() {
         return 0;
     }
-    copied(GuestSlice::new(p.cast::<u8>(), len as usize))
+    copied(GuestSlice::new(p.cast::<u8>(), extent(p, len as usize)))
         .is_ok_and(|copy| descriptor::valid_relative(&copy, required))
         .into()
 }
@@ -409,32 +429,41 @@ pub extern "system" fn RtlLengthSecurityDescriptor(p: Sd) -> u32 {
     (header + Places::of(p, start).length()) as u32
 }
 
-/// The self-relative form of `from` into the caller's buffer. The length is stored
-/// only when the buffer is short (run A41).
-fn make_relative(from: &SdCopy, out: Sd, len: GuestPtr<u32>) -> Result<(), NtStatus> {
-    let need = (RELATIVE + from.parts().length()) as u32;
-    if len.read_once() < need || out.is_null() {
-        len.write(need);
-        return Err(NtStatus::BUFFER_TOO_SMALL);
-    }
-    put(out.cast(), from.to_relative()?);
-    Ok(())
+/// The self-relative form of the descriptor `from` into the caller's buffer. The
+/// length is stored only when the buffer is short (run A41); nothing is copied then.
+fn make_relative(from: &Places, out: Sd, len: GuestPtr<u32>) -> Result<(), NtStatus> {
+    let fits = |parts: usize| {
+        let need = (RELATIVE + parts) as u32;
+        if len.read_once() < need || out.is_null() {
+            len.write(need);
+            return Err(NtStatus::BUFFER_TOO_SMALL);
+        }
+        Ok(())
+    };
+    fits(from.length())?;
+    let answer = |copy: &mut SdCopy| {
+        // The parts may be longer than they were.
+        fits(copy.parts().length())?;
+        put(out.cast(), copy.to_relative()?);
+        Ok(())
+    };
+    ptr::keeping(SdCopy::of(from)?, answer).1
 }
 
 /// Either form is converted (phnt's note), of any revision (run A41).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlMakeSelfRelativeSD(p: Sd, out: Sd, len: GuestPtr<u32>) -> NtStatus {
-    code(SdCopy::of_any_revision(p).and_then(|copy| ptr::keeping(copy, |copy| make_relative(copy, out, len)).1))
+    code(make_relative(&Places::of(p, Start::of(p)), out, len))
 }
 
 /// A self-relative descriptor is `STATUS_BAD_DESCRIPTOR_FORMAT`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAbsoluteToSelfRelativeSD(p: Sd, out: Sd, len: GuestPtr<u32>) -> NtStatus {
-    match SdCopy::of_any_revision(p) {
-        Err(s) => s,
-        Ok(copy) if copy.is_relative() => NtStatus::BAD_DESCRIPTOR_FORMAT,
-        Ok(copy) => code(ptr::keeping(copy, |copy| make_relative(copy, out, len)).1),
+    let start = Start::of(p);
+    if start.is_relative() {
+        return NtStatus::BAD_DESCRIPTOR_FORMAT;
     }
+    code(make_relative(&Places::of(p, start), out, len))
 }
 
 /// The places of a new absolute descriptor's parts.
@@ -571,9 +600,8 @@ pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Sd, size: GuestPtr<u32>) 
     if size.is_null() {
         return NtStatus::INVALID_PARAMETER_2;
     }
-    let from = match SdCopy::of_any_revision(p) {
+    let from = match SdCopy::relative(p) {
         Err(s) => return s,
-        Ok(from) if !from.is_relative() => return NtStatus::BAD_DESCRIPTOR_FORMAT,
         Ok(from) => from,
     };
     code(ptr::keeping((from, copies::none()), |both| convert(both, p, size)).1)

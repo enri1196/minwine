@@ -105,28 +105,30 @@ pub(crate) fn whole<T: Headed>(p: GuestPtr<T>) -> Result<Bytes, NtStatus> {
     Ok(all)
 }
 
+/// Make `all` at least `len` bytes, the new ones 0.
+fn grown(all: &mut Bytes, len: usize) -> Result<(), NtStatus> {
+    let more = len.saturating_sub(all.len());
+    all.try_reserve(more).map_err(|_| NtStatus::NO_MEMORY)?;
+    all.resize(all.len() + more, 0);
+    Ok(())
+}
+
 /// What one of `rtl`'s builders writes through `put(offset, bytes)`; it answers the
-/// size.
+/// size. What it leaves out, such as the room up to a multiple of 4, is 0.
 pub(crate) fn built(
     write: impl FnOnce(&mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus>,
 ) -> Result<Bytes, NtStatus> {
     let mut all = none();
-    let mut full = false;
+    let mut done = Ok(());
     let size = write(&mut |at, bytes| {
         let end = at + bytes.len();
-        if end > all.len() {
-            match all.try_reserve(end - all.len()) {
-                Ok(()) => all.resize(end, 0),
-                Err(_) => full = true,
-            }
-        }
-        if let Some(to) = all.get_mut(at..end) {
+        done = done.and_then(|()| grown(&mut all, end));
+        if let (Ok(()), Some(to)) = (done, all.get_mut(at..end)) {
             to.copy_from_slice(bytes);
         }
     })?;
-    if full || size > all.len() {
-        return Err(NtStatus::NO_MEMORY);
-    }
+    done?;
+    grown(&mut all, size)?;
     all.truncate(size);
     Ok(all)
 }

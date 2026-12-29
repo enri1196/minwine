@@ -23,7 +23,9 @@ pub extern "system" fn RtlCreateBoundaryDescriptor(
             return Err(NtStatus::INVALID_PARAMETER);
         }
         let name = name.read();
-        // An odd length is refused, so the bytes are not taken as units.
+        if !name.length.is_multiple_of(2) {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
         let name = copies::copied(ptr::GuestSlice::new(GuestPtr::<u16>::from(name.buffer).cast(), name.length.into()))?;
         let made = built(|put| boundary::create(&name, flags, put))?;
         HeapBlock::from_bytes(&made).ok_or(NtStatus::NO_MEMORY)

@@ -71,8 +71,8 @@ pub extern "system" fn RtlStringFromGUIDEx(guid: GuestPtr<Guid>, s: Str, allocat
 /// Do two strings hold the same name, whatever its case? An empty string is
 /// no name, and equal to none (native run 51923981536, D1400).
 fn same_name(a: Str, b: Str) -> u8 {
-    let (a, b) = (text_at(a), text_at(b));
-    (!a.is_empty() && compare_unicode(a.iter(), b.iter(), 1) == 0).into()
+    let (a, b) = (a.read(), b.read());
+    (a.length != 0 && compare_unicode(counted(a).iter(), counted(b).iter(), 1) == 0).into()
 }
 
 /// `BOOLEAN RtlEqualComputerName(PCUNICODE_STRING ComputerName1,
