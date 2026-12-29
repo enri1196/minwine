@@ -1,0 +1,100 @@
+part chain_ring: exit code 0xe0000042
+part chain_bad: exit code 0xe0000042
+part chain_outside: exit code 0xe0000042
+header.bad-place raises 0xc0000005
+header.null-place raises 0xc0000005
+header.no-image gives 0
+  base NULL
+vectored.plain: 123c
+  the next exception: 123c
+vectored.remove-the-next: 1r3c
+  the next exception: 13c
+vectored.add-at-the-end: 1a23c
+  the next exception: 123c
+vectored.remove-itself: 1r23c
+  the next exception: 23c
+vectored.add-at-the-front: 1a23c
+  the next exception: L123c
+vectored.remove-from-the-other-list gives 0
+vectored.remove gives 0x1
+vectored.remove-null gives 0
+vectored.remove-no-handle gives 0
+vectored.null-handler gives 0x1
+vectored.remove-null-handler gives 0x1
+vectored.many: 300 of 300
+vectored.remove-while-it-runs: does not wait
+  the handler's thread ends
+  removed: 1
+get.self.no-place gives 0xc0000005
+get.self.read-only gives 0xc0000005
+get.self.null gives 0xc0000005
+get.other.no-place gives 0xc0000005
+get.other.read-only gives 0xc0000005
+get.bad-handle.no-place gives 0xc0000008
+set.self.no-context gives 0xc0000005
+set.self.null gives 0xc0000005
+set.other.no-context gives 0xc0000005
+continue.no-context gives 0xc0000005
+continue.null gives 0xc0000005
+raise.no-record gives 0xc0000005
+raise.no-context gives 0xc0000005
+rtl-raise.no-record raises 0xc0000005
+rtl-raise.read-only-record raises 0xc0000005
+rtl-raise.16-parameters raises 0xe0000042
+copy.control gives 0
+  flags 0x1000f; changed: 0xb4-0xcc
+copy.integer gives 0
+  flags 0x1000f; changed: 0x9c-0xb4
+copy.segments gives 0
+  flags 0x1000f; changed: 0x8c-0x9c
+copy.floating gives 0
+  flags 0x1000f; changed: 0x1c-0x8c
+copy.debug gives 0
+  flags 0x1001f; changed: 0x4-0x1c
+copy.all gives 0
+  flags 0x1001f; changed: 0x4-0xcc
+copy.not-in-the-target gives 0
+  flags 0x10003; changed: 0x9c-0xcc
+copy.none gives 0
+  flags 0x1000f; changed:
+copy.other-architecture gives 0xc000000d
+  flags 0x1000f; changed:
+copy.short-source gives 0
+copy.short-target gives 0
+copy.no-source raises 0xc0000005
+copy.no-target raises 0xc0000005
+length.no-place raises 0xc0000005
+length gives 0
+  length 0x2ef
+length.bad-flags gives 0xc000000d
+  length 0x77
+initialize.no-buffer raises 0xc0000005
+  context is as it was
+initialize.no-place raises 0xc0000005
+initialize.bad-flags gives 0xc000000d
+  context is as it was
+initialize gives 0
+legacy gives 0x1
+  length 0xcc
+legacy.no-place gives 0x1
+legacy.bad-place raises 0xc0000005
+legacy.no-context raises 0xc0000005
+feature.0 gives 0
+  length 0x77
+feature.1 gives 0
+  length 0x77
+feature.2 gives 0
+  length 0x77
+feature.no-context gives 0
+mask raises 0xc0000005
+mask.no-context raises 0xc0000005
+mask.set.no-context raises 0xc0000005
+copy-extended.no-source raises 0xc0000005
+copy-extended.no-target raises 0xc0000005
+copy-extended gives 0
+frame.push.bad raises 0xc0000005
+frame.after-bad gives 0
+frame.pop.bad raises 0xc0000005
+  the first is ours: yes
+jump-target.no-place raises 0xc0000005
+done failures=3

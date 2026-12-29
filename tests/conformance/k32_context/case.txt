@@ -1,5 +1,7 @@
 # M7: the calling thread's context, the stack walk from a function to its
 # caller, and the extended context's legacy part
-# (tests/guest-progs/k32_context.c).
+# (tests/guest-progs/k32_context.c). Windows' length has room to align a buffer that lies anywhere
+# (D1431, native run A49), Wine's one that is a multiple of 8.
 exe = k32_context.exe
 since = M7
+golden-line = length 0x4f7 => length 0x4ff

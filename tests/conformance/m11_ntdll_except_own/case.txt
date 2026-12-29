@@ -1,0 +1,10 @@
+# M11, D1431: the checks of m11_ntdll_except that ask for more than Windows gives: it reads a function
+# table after its delete, leaves a block behind, and does not end when the table or the unwind information
+# of a fault cannot be read (docs/m11-evidence/typed/A48, A49); and of what Windows was not asked: an
+# exception while the runtime loads a DLL. Self-checking, no golden.
+exe = m11_ntdll_except.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

@@ -23,9 +23,11 @@
 //!                                                               from the same program's x64 build; a 32-bit
 //!                                                               twin must print what it does, D1150)
 //!                                        golden-line = stride 48 => stride 32
-//!                                                              (optional, repeatable, with `golden-of`: a line
-//!                                                               of that golden stdout which the pointer's size
-//!                                                               changes, and what the twin prints for it)
+//!                                                              (optional, repeatable: a line of the golden
+//!                                                               stdout, without its indentation, and what is
+//!                                                               printed for it: with `golden-of` where the
+//!                                                               pointer's size changes it, else where a native
+//!                                                               run shows that Windows is not Wine, D1431)
 //!                                        profiles = nested-wayland native-windows
 //!                                                              (optional, default `no-display`: the M9 host
 //!                                                               profiles the case is valid under, see
@@ -154,7 +156,7 @@ pub struct Case {
     /// The case whose goldens this one's output is compared with
     /// (`golden-of`, D1150) when it has none of its own.
     pub golden_of: Option<PathBuf>,
-    /// The lines of that golden stdout that differ here (`golden-line`).
+    /// The lines of the golden stdout that differ here (`golden-line`).
     pub golden_lines: Vec<(String, String)>,
     /// More files of the source that go next to the exe in `C:\app` (test
     /// DLLs, corpus companions), at their own relative paths.
@@ -235,9 +237,11 @@ impl Case {
         for (from, to) in &self.golden_lines {
             let mut found = false;
             for line in &mut lines {
-                let end = line.iter().rposition(|b| !b"\r\n".contains(b)).map_or(0, |i| i + 1);
-                if line[..end] == *from.as_bytes() {
-                    line.splice(..end, to.bytes());
+                // An indented line keeps its indentation.
+                let start = line.iter().take_while(|&&b| b == b' ').count();
+                let end = line.iter().rposition(|b| !b"\r\n".contains(b)).map_or(0, |i| i + 1).max(start);
+                if line[start..end] == *from.as_bytes() {
+                    line.splice(start..end, to.bytes());
                     found = true;
                 }
             }
@@ -700,8 +704,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         if golden_of.is_some() && (!use_oracle || dir.join("expected").exists()) {
             return Err(format!("{name}/case.txt: golden-of is for a case with neither goldens nor oracle = no"));
         }
-        if golden_of.is_none() && !golden_lines.is_empty() {
-            return Err(format!("{name}/case.txt: golden-line needs golden-of"));
+        if !use_oracle && !golden_lines.is_empty() {
+            return Err(format!("{name}/case.txt: golden-line needs a golden"));
         }
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
@@ -1015,12 +1019,13 @@ mod tests {
     fn a_case_can_have_another_ones_goldens() {
         let base = "exe = a.exe\nsince = M1\n";
         assert!(load("g-none", &format!("{base}golden-of = missing\n")).is_err());
-        assert!(load("g-line", &format!("{base}golden-line = a => b\n")).is_err());
+        assert!(load("g-line", &format!("{base}oracle = no\ngolden-line = a => b\n")).is_err());
         assert!(load("g-no", &format!("{base}oracle = no\ngolden-of = c\n")).is_err());
         let c = load("g", &format!("{base}golden-of = c\ngolden-line = size 8 => size 4\n")).unwrap().remove(0);
         assert_eq!(c.expected_dir(), c.dir.join("expected"));
         assert_eq!(c.golden_stdout(b"x\r\nsize 8\r\nsize 80\r\n".to_vec()).unwrap(), b"x\r\nsize 4\r\nsize 80\r\n");
         assert_eq!(c.golden_stdout(b"size 8".to_vec()).unwrap(), b"size 4");
+        assert_eq!(c.golden_stdout(b"  size 8\n \n".to_vec()).unwrap(), b"  size 4\n \n");
         assert!(c.golden_stdout(b"x\r\n".to_vec()).is_err());
     }
 
