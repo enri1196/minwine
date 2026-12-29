@@ -32,7 +32,7 @@ Working name: `minwine` (rename freely).
 **Non-goals (for now)**
 - Reusing Wine code, DLLs or Wine-derived data. Wine is a test oracle and a benchmark baseline only.
 - Non-x86 hosts, non-Linux hosts, emulation backends. (32-bit guests were moved to "Later", D444, and are scheduled in M11, D875.)
-- .NET other than the .NET Framework. .NET Framework programs are in scope through the pinned Wine Mono, the one exception to the rule above, and minwine's own `mscoree.dll`, which is not written yet (D1620).
+- .NET other than the .NET Framework. .NET Framework programs are in scope through the pinned Wine Mono, the one exception to the rule above, and minwine's own `mscoree.dll` (D1620, D1621).
 - Kernel-mode anti-cheat and drivers. Games that need them are out of the target set.
 - Security isolation of any kind (D89). No feature is designed around a guest being hostile, and none is held back to keep a split possible.
 

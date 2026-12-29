@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1625
 - **Superseded by:** —
 
 **Decision.** Four additions let the redistributables that games of 2007 to

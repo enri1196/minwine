@@ -1495,6 +1495,23 @@ impl Gdi {
         }
     }
 
+    /// A copy of a bitmap's pixels, a DIB section's too, as those of a device
+    /// bitmap of 1 bit (black 0, white 1) or 32 bits a pixel: its rows from
+    /// the top. `None` without a bitmap, or with one whose memory is gone.
+    pub fn device_copy(&self, mem: &dyn GuestMemory, bitmap: Handle, mono: bool) -> Option<Vec<u8>> {
+        let b = self.bitmap(bitmap)?;
+        let (width, height) = (b.layout.width, b.layout.height);
+        let pixel = if mono { Pixel::Indexed { bpp: 1, table: vec![0, 0xFFFFFF] } } else { Pixel::Rgb32 };
+        let layout = Layout { width, height, stride: ddb_stride(width, pixel.bpp())?, top_down: true };
+        let plan = Plan::copy(0, 0, width as i32, height as i32, 0, 0);
+        let area = plan.dest;
+        let from = self.gather_bitmap(b, mem, &plan, &pixel, area).ok()?;
+        let mut rows = vec![0u8; layout.size() as usize];
+        let mut to = Surface { layout, pixel: &pixel, bits: &mut rows };
+        blit::apply(&mut to, area, &[area], 0xCC, &Brush::Null, Some(&from)).ok()?;
+        Some(rows)
+    }
+
     fn gather_bitmap(
         &self,
         b: &Bitmap,

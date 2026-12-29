@@ -13,18 +13,29 @@
 //! - `codec.rs` copies an HBITMAP, lists the PNG encoder and saves a bitmap
 //!   as PNG (encoded by the host, written here through kernelbase).
 //!
+//! - What Windows Forms calls through System.Drawing (D1623): `region.rs` has
+//!   regions, clips and saved settings, `matrix.rs` matrices and the world
+//!   transform, `font.rs` families, collections, fonts and string formats, and
+//!   `image.rs` pictures, pixels and drawing them, with `attributes.rs`.
+//!
 //! Every other gdiplus export is absent (D54, D735).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod attributes;
 mod bridge;
+mod brush;
 mod codec;
 mod draw;
+mod font;
 mod handle;
+mod image;
 mod imports;
+mod matrix;
 mod objects;
 mod ptr;
+mod region;
 mod status;
 
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -32,13 +43,13 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::atomic::Atomic;
 use guest_common::field;
 use nt_types::Ptr;
-use nt_types::abi::{GdiplusStartupInput, GdiplusStartupOutput, LogFontA, LogFontW};
+use nt_types::abi::{GdiplusStartupInput, GdiplusStartupOutput};
 use nt_types::window::GpTarget;
 
-use handle::HDc;
+use handle::{HBitmap, HDc, Hwnd};
 use imports::HeapBlock;
-use objects::{Argb, Block, Brush, Font, Format, Gp, Graphics, Image, Pen, PixelFormat, Unit};
-use ptr::{GuestPtr, start_of_mut};
+use objects::{Argb, Block, Brush, Format, Gp, Graphics, Image, Pen, PixelFormat, Unit};
+use ptr::GuestPtr;
 use status::Status;
 
 guest_common::dll_entry!();
@@ -51,11 +62,18 @@ const BITMAP_DPI: f32 = 96.0;
 static STARTS: AtomicU32 = AtomicU32::new(0);
 /// GDI+'s generic default string format, made at its first request.
 static GENERIC: Atomic<GuestPtr<Block<Format>>> = Atomic::zero();
+/// The generic typographic one.
+static TYPOGRAPHIC: Atomic<GuestPtr<Block<Format>>> = Atomic::zero();
 
 /// The limits logged once per process.
 static LOGGED: guest_common::log::Once = guest_common::log::Once::new();
 const LIMIT_FORMATS: u64 = 1;
 const LIMIT_GAMMA: u64 = 2;
+const LIMIT_DRAWN: u64 = 4;
+const LIMIT_FRAMES: u64 = 8;
+const LIMIT_WRAP: u64 = 16;
+const LIMIT_GRAYS: u64 = 32;
+const LIMIT_PENS: u64 = 64;
 
 /// Log a limit's line (D66) the first time `flag` is asked for.
 fn limit(flag: u64, text: &[u8]) {
@@ -128,12 +146,12 @@ pub extern "system" fn GdipAlloc(size: Ptr) -> GuestPtr<u8> {
     if !started() {
         return GuestPtr::null();
     }
-    HeapBlock::new(nt_types::wide(size).max(1)).map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw()))
+    HeapBlock::new(nt_types::wide(size).max(1)).map_or(GuestPtr::null(), HeapBlock::into_ptr)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipFree(block: GuestPtr<u8>) {
-    drop(HeapBlock::from_raw(block.addr()));
+    drop(HeapBlock::from_ptr(block));
 }
 
 // ------------------------------------------------------------ bitmaps
@@ -152,27 +170,24 @@ pub extern "system" fn GdipCreateBitmapFromScan0(
             return Err(Status::InvalidParameter);
         }
         need_start()?;
-        let Some(bytes) = format.bytes() else {
+        if !format.is_known() {
             limit(
                 LIMIT_FORMATS,
-                b"limit gdiplus-pixel-formats: GdipCreateBitmapFromScan0 takes 24bppRGB and the 32 bpp formats only (D744)",
+                b"limit gdiplus-pixel-formats: bitmaps of 16 bpp gray, 48, 64 and extended pixel formats are not there (D744, D1623)",
             );
             return Err(Status::NotImplemented);
-        };
-        let row = i64::from(width) * i64::from(bytes);
+        }
         let (width, height) = (width as u32, height as u32);
         let image = if scan0.is_null() {
-            let stride = (row + 3) / 4 * 4;
-            let size = stride.checked_mul(i64::from(height)).and_then(|s| u64::try_from(s).ok());
-            let size = size.filter(|&s| s <= 1 << 31);
-            let rows = size.and_then(HeapBlock::new_zeroed).ok_or(Status::OutOfMemory)?;
-            Image::owning(rows, format, width, height, stride)?
+            Image::blank(format, width, height)?
         } else {
             let stride = i64::from(stride);
+            let row = (i64::from(width) * i64::from(format.bits()) + 7) / 8;
             if stride == 0 || stride % 4 != 0 || stride.abs() < row {
                 return Err(Status::InvalidParameter);
             }
-            Gp::create(Image { format, width, height, stride, rows: scan0, own: GuestPtr::null() })?
+            let image = Gp::create(Image::over(scan0, format, width, height, stride))?;
+            image::with_colours(image)?
         };
         bitmap.write(image);
         Ok(())
@@ -182,8 +197,10 @@ pub extern "system" fn GdipCreateBitmapFromScan0(
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipDisposeImage(image: Gp<Image>) -> Status {
     Status::of(|| {
-        let own = image.get()?.read().own;
-        drop(HeapBlock::from_raw(own.addr()));
+        let Image { own, palette, lock, .. } = image.get()?.read();
+        drop(HeapBlock::from_ptr(own));
+        drop(HeapBlock::from_ptr(palette));
+        drop(HeapBlock::from_ptr(lock.copy));
         image.destroy();
         Ok(())
     })
@@ -196,7 +213,19 @@ impl Graphics {
     fn over(target: GpTarget, dpi: f32) -> Graphics {
         // The world transform starts as the identity (D746, inferred).
         let target = GpTarget { scale: 1.0, m11: 1.0, m22: 1.0, ..target };
-        Graphics { target, dpi, unit: Unit::DISPLAY, quality: 0 }
+        Graphics {
+            target,
+            dpi,
+            unit: Unit::DISPLAY,
+            page_scale: 1.0,
+            quality: 0,
+            states: 0,
+            saved: GuestPtr::null(),
+            out: HDc::NULL,
+            behind: HBitmap::NULL,
+            window: Hwnd::NULL,
+            of_window: 0,
+        }
     }
 }
 
@@ -207,8 +236,16 @@ pub extern "system" fn GdipGetImageGraphicsContext(image: Gp<Image>, graphics: G
             return Err(Status::InvalidParameter);
         }
         let image = image.get()?.read();
+        if image.format.is_indexed() {
+            // Learn, `Graphics.FromImage`: no graphics on an indexed bitmap.
+            return Err(Status::OutOfMemory);
+        }
+        if !image.format.is_drawn() {
+            limit(LIMIT_DRAWN, b"limit gdiplus-drawn-formats: a graphics on a bitmap of 16 bpp is not there (D1623)");
+            return Err(Status::NotImplemented);
+        }
         let target = GpTarget {
-            bits: image.rows.addr(),
+            bits: bridge::slot(image.rows),
             stride: image.stride,
             width: image.width,
             height: image.height,
@@ -230,18 +267,56 @@ pub extern "system" fn GdipCreateFromHDC(hdc: HDc, graphics: GuestPtr<Gp<Graphic
             return Err(Status::OutOfMemory);
         }
         need_start()?;
+        graphics.write(Gp::create(Graphics::on(hdc))?);
+        Ok(())
+    })
+}
+
+impl Graphics {
+    /// A graphics that draws into a device context.
+    fn on(hdc: HDc) -> Graphics {
         let dpi = match imports::GetDeviceCaps(hdc, LOGPIXELSX) {
             d if d > 0 => d as f32,
             _ => BITMAP_DPI,
         };
-        graphics.write(Gp::create(Graphics::over(GpTarget { hdc: hdc.wide(), ..GpTarget::default() }, dpi))?);
+        Graphics::over(GpTarget { hdc: hdc.wide(), ..GpTarget::default() }, dpi)
+    }
+}
+
+/// A graphics on a window's client area, or on the screen without one.
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipCreateFromHWND(window: Hwnd, graphics: GuestPtr<Gp<Graphics>>) -> Status {
+    Status::of(|| {
+        if graphics.is_null() {
+            return Err(Status::InvalidParameter);
+        }
+        need_start()?;
+        let hdc = imports::GetDC(window);
+        if hdc.is_null() {
+            return Err(Status::Win32Error);
+        }
+        let made = Gp::create(Graphics { window, of_window: 1, ..Graphics::on(hdc) });
+        if made.is_err() {
+            imports::ReleaseDC(window, hdc);
+        }
+        graphics.write(made?);
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipDeleteGraphics(graphics: Gp<Graphics>) -> Status {
-    Status::of(|| graphics.get().map(|_| graphics.destroy()))
+    Status::of(|| {
+        let g = graphics.get()?;
+        image::put_away(g)?;
+        region::drop_states(g);
+        let Graphics { target, window, of_window, .. } = g.read();
+        if of_window != 0 {
+            imports::ReleaseDC(window, HDc::from_wide(target.hdc));
+        }
+        graphics.destroy();
+        Ok(())
+    })
 }
 
 // Each of a graphics' settings is stored by itself, so that a thread that sets
@@ -286,112 +361,103 @@ pub extern "system" fn GdipSetTextRenderingHint(graphics: Gp<Graphics>, hint: u3
 pub extern "system" fn GdipSetPageUnit(graphics: Gp<Graphics>, unit: Unit) -> Status {
     Status::of(|| {
         let g = graphics.get()?;
+        let target = graphics.target()?;
         // World is no page unit.
-        let scale = unit.pixels(field!(g, Graphics.dpi).read()).ok_or(Status::InvalidParameter)?;
+        let pixels = unit.pixels(field!(g, Graphics.dpi).read()).ok_or(Status::InvalidParameter)?;
         field!(g, Graphics.unit).write(unit);
-        field!(field!(g, Graphics.target), GpTarget.scale).store(scale);
+        field!(target, GpTarget.scale).store(pixels * field!(g, Graphics.page_scale).read());
         Ok(())
     })
 }
 
-// ------------------------------------------------------------ world transforms
-
-/// GDI+'s row-vector matrix: m11, m12, m21, m22, dx, dy.
-#[derive(Clone, Copy)]
-struct Matrix([f64; 6]);
-
-impl Matrix {
-    /// This one, then `next`.
-    fn then(self, next: Matrix) -> Matrix {
-        let (a, b) = (self.0, next.0);
-        Matrix([
-            a[0] * b[0] + a[1] * b[2],
-            a[0] * b[1] + a[1] * b[3],
-            a[2] * b[0] + a[3] * b[2],
-            a[2] * b[1] + a[3] * b[3],
-            a[4] * b[0] + a[5] * b[2] + b[4],
-            a[4] * b[1] + a[5] * b[3] + b[5],
-        ])
-    }
-}
-
-/// `MatrixOrder` (Learn).
-const PREPEND: u32 = 0;
-const APPEND: u32 = 1;
-
-impl Gp<Graphics> {
-    /// Multiply the world transform by `m` (D746): Prepend puts `m` on the
-    /// left (applied first), Append on the right. Another order, or a factor
-    /// or result that is not a finite REAL, is `InvalidParameter` and changes
-    /// nothing (inferred).
-    fn transform(self, m: [f32; 6], order: u32) -> Result<(), Status> {
-        let target = self.target()?;
-        if m.iter().any(|v| !v.is_finite()) {
-            return Err(Status::InvalidParameter);
-        }
-        let t = target.read();
-        let world = Matrix([t.m11, t.m12, t.m21, t.m22, t.dx, t.dy].map(f64::from));
-        let m = Matrix(m.map(f64::from));
-        let new = match order {
-            PREPEND => m.then(world),
-            APPEND => world.then(m),
-            _ => return Err(Status::InvalidParameter),
-        };
-        let new = new.0.map(|v| v as f32);
-        if new.iter().any(|v| !v.is_finite()) {
-            return Err(Status::InvalidParameter);
-        }
-        let elements = [
-            field!(target, GpTarget.m11),
-            field!(target, GpTarget.m12),
-            field!(target, GpTarget.m21),
-            field!(target, GpTarget.m22),
-            field!(target, GpTarget.dx),
-            field!(target, GpTarget.dy),
-        ];
-        for (element, v) in elements.into_iter().zip(new) {
-            element.store(v);
-        }
-        Ok(())
-    }
-}
-
+/// `PageScale`: how much larger a page unit is drawn. It is above zero and at
+/// most 1,000,000,032 (Learn, `Graphics.PageScale`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipScaleWorldTransform(graphics: Gp<Graphics>, sx: f32, sy: f32, order: u32) -> Status {
-    Status::of(|| graphics.transform([sx, 0.0, 0.0, sy, 0.0, 0.0], order))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipTranslateWorldTransform(graphics: Gp<Graphics>, dx: f32, dy: f32, order: u32) -> Status {
-    Status::of(|| graphics.transform([1.0, 0.0, 0.0, 1.0, dx, dy], order))
-}
-
-// ------------------------------------------------------------ brushes and pens
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateSolidFill(colour: Argb, brush: GuestPtr<Gp<Brush>>) -> Status {
+pub extern "system" fn GdipSetPageScale(graphics: Gp<Graphics>, scale: f32) -> Status {
     Status::of(|| {
-        if brush.is_null() {
+        let g = graphics.get()?;
+        let target = graphics.target()?;
+        if !(scale > 0.0 && scale <= 1_000_000_032.0) {
             return Err(Status::InvalidParameter);
         }
-        need_start()?;
-        brush.write(Gp::create(Brush { colour })?);
+        let Graphics { dpi, unit, .. } = g.read();
+        field!(g, Graphics.page_scale).write(scale);
+        field!(target, GpTarget.scale).store(unit.pixels(dpi).unwrap_or(1.0) * scale);
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipSetSolidFillColor(brush: Gp<Brush>, colour: Argb) -> Status {
+pub extern "system" fn GdipSetInterpolationMode(graphics: Gp<Graphics>, mode: u32) -> Status {
     Status::of(|| {
-        brush.get()?.write(Brush { colour });
+        field!(graphics.target()?, GpTarget.interpolation).store(up_to(7, mode)?);
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteBrush(brush: Gp<Brush>) -> Status {
-    Status::of(|| brush.get().map(|_| brush.destroy()))
+pub extern "system" fn GdipSetPixelOffsetMode(graphics: Gp<Graphics>, mode: u32) -> Status {
+    Status::of(|| {
+        field!(graphics.target()?, GpTarget.pixel_offset).store(up_to(4, mode)?);
+        Ok(())
+    })
 }
+
+/// A function that gives one of an object's settings.
+macro_rules! getters {
+    ($($(#[$doc:meta])* $name:ident($object:ty) -> $value:ty = |$o:ident| $body:expr;)*) => {$(
+        $(#[$doc])*
+        #[unsafe(no_mangle)]
+        pub extern "system" fn $name(object: $crate::objects::Gp<$object>, out: $crate::ptr::GuestPtr<$value>) -> $crate::status::Status {
+            $crate::status::Status::of(|| {
+                let $o = object.get()?.read();
+                if out.is_null() {
+                    return Err($crate::status::Status::InvalidParameter);
+                }
+                out.write($body);
+                Ok(())
+            })
+        }
+    )*};
+}
+pub(crate) use getters;
+
+getters! {
+    GdipGetDpiX(Graphics) -> f32 = |g| g.dpi;
+    GdipGetDpiY(Graphics) -> f32 = |g| g.dpi;
+    GdipGetPageUnit(Graphics) -> Unit = |g| g.unit;
+    GdipGetPageScale(Graphics) -> f32 = |g| g.page_scale;
+    GdipGetSmoothingMode(Graphics) -> u32 = |g| match g.target.smoothing {
+        // A quality is answered as what it stands for (Learn, `SmoothingMode`;
+        // inferred: Default and HighSpeed are None, HighQuality AntiAlias).
+        0 | 1 => 3,
+        2 => 4,
+        mode => mode,
+    };
+    GdipGetCompositingMode(Graphics) -> u32 = |g| g.target.compositing;
+    GdipGetCompositingQuality(Graphics) -> u32 = |g| g.quality;
+    GdipGetTextRenderingHint(Graphics) -> u32 = |g| g.target.text_hint;
+    /// Default and LowQuality are Bilinear, HighQuality is HighQualityBicubic
+    /// (Learn, `InterpolationMode`: the qualities; which they are is inferred).
+    GdipGetInterpolationMode(Graphics) -> u32 = |g| match g.target.interpolation {
+        0 | 1 => 3,
+        2 => 7,
+        mode => mode,
+    };
+    GdipGetPixelOffsetMode(Graphics) -> u32 = |g| g.target.pixel_offset;
+    GdipGetPenColor(Pen) -> Argb = |p| p.colour;
+    GdipGetPenWidth(Pen) -> f32 = |p| p.width;
+    GdipGetPenUnit(Pen) -> Unit = |p| p.unit;
+}
+
+/// `GdipFlush`: what is drawn is drawn at once, so there is nothing to wait
+/// for. `intention` is a `FlushIntention`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipFlush(graphics: Gp<Graphics>, intention: u32) -> Status {
+    Status::of(|| graphics.get().and(up_to(1, intention)).map(drop))
+}
+
+// ------------------------------------------------------------ pens
 
 impl Pen {
     /// A new pen object (D744, D746).
@@ -421,7 +487,12 @@ pub extern "system" fn GdipCreatePen2(brush: Gp<Brush>, width: f32, unit: Unit, 
         if pen.is_null() {
             return Err(Status::InvalidParameter);
         }
-        pen.write(Pen::create(brush.get()?.read().colour, width, unit)?);
+        let brush = brush.get()?.read();
+        if !brush.image.is_null() {
+            limit(LIMIT_PENS, b"limit gdiplus-texture-pens: a pen that draws with a texture is not there (D1623)");
+            return Err(Status::NotImplemented);
+        }
+        pen.write(Pen::create(brush.colour, width, unit)?);
         Ok(())
     })
 }
@@ -431,74 +502,17 @@ pub extern "system" fn GdipDeletePen(pen: Gp<Pen>) -> Status {
     Status::of(|| pen.get().map(|_| pen.destroy()))
 }
 
-// ------------------------------------------------------------ fonts
-
-/// An ANSI face name as UTF-16, at most 31 units and a NUL.
-fn wide_face(mut face: [u8; 32]) -> [u16; 32] {
-    let n = face.iter().position(|&c| c == 0).unwrap_or(31).min(31) as u32;
-    let mut units = [0u16; 32];
-    let mut written = 0u32;
-    if n != 0 {
-        imports::RtlMultiByteToUnicodeN(
-            start_of_mut(&mut units),
-            62,
-            GuestPtr::of(&mut written),
-            start_of_mut(&mut face),
-            n,
-        );
-    }
-    units[((written / 2) as usize).min(31)..].fill(0);
-    units
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipCreateFontFromLogfontA(
-    _hdc: HDc,
-    logfont: GuestPtr<LogFontA>,
-    font: GuestPtr<Gp<Font>>,
-) -> Status {
-    Status::of(|| {
-        if logfont.is_null() || font.is_null() {
-            return Err(Status::InvalidParameter);
-        }
-        need_start()?;
-        let a = logfont.read();
-        let logfont = LogFontW {
-            height: a.height,
-            width: a.width,
-            escapement: a.escapement,
-            orientation: a.orientation,
-            weight: a.weight,
-            italic: a.italic,
-            underline: a.underline,
-            strike_out: a.strike_out,
-            char_set: a.char_set,
-            out_precision: a.out_precision,
-            clip_precision: a.clip_precision,
-            quality: a.quality,
-            pitch_and_family: a.pitch_and_family,
-            face_name: wide_face(a.face_name),
-        };
-        font.write(Gp::create(Font { logfont })?);
-        Ok(())
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipDeleteFont(font: Gp<Font>) -> Status {
-    Status::of(|| font.get().map(|_| font.destroy()))
-}
-
 // ------------------------------------------------------------ string formats
 
-/// The one generic default format, made by the first thread that asks.
-fn generic_default() -> Result<Gp<Format>, Status> {
-    let there = GENERIC.load();
+/// The one generic format that `place` holds, made by the first thread that
+/// asks.
+fn generic(place: &'static Atomic<GuestPtr<Block<Format>>>, format: Format) -> Result<Gp<Format>, Status> {
+    let there = place.load();
     if !there.is_null() {
         return Ok(Gp::from_block(there));
     }
-    let new = Gp::create(Format::GENERIC)?;
-    match GENERIC.compare_exchange(GuestPtr::null(), new.block()) {
+    let new = Gp::create(format)?;
+    match place.compare_exchange(GuestPtr::null(), new.block()) {
         Ok(()) => Ok(new),
         Err(first) => {
             new.destroy();
@@ -514,7 +528,50 @@ pub extern "system" fn GdipStringFormatGetGenericDefault(format: GuestPtr<Gp<For
             return Err(Status::InvalidParameter);
         }
         need_start()?;
-        format.write(generic_default()?);
+        format.write(generic(&GENERIC, Format::GENERIC)?);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipStringFormatGetGenericTypographic(format: GuestPtr<Gp<Format>>) -> Status {
+    Status::of(|| {
+        if format.is_null() {
+            return Err(Status::InvalidParameter);
+        }
+        need_start()?;
+        format.write(generic(&TYPOGRAPHIC, Format::TYPOGRAPHIC)?);
+        Ok(())
+    })
+}
+
+/// `flags` are `StringFormatFlags`; the rest is as in the generic default one
+/// (Learn, `StringFormat::StringFormat`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipCreateStringFormat(flags: u32, language: u32, format: GuestPtr<Gp<Format>>) -> Status {
+    Status::of(|| {
+        if format.is_null() {
+            return Err(Status::InvalidParameter);
+        }
+        need_start()?;
+        let language = language & 0xFFFF;
+        format.write(Gp::create(Format { flags, language, generic: 0, ..Format::GENERIC })?);
+        Ok(())
+    })
+}
+
+getters! {
+    GdipGetStringFormatFlags(Format) -> u32 = |f| f.flags;
+    GdipGetStringFormatAlign(Format) -> u32 = |f| f.align;
+    GdipGetStringFormatLineAlign(Format) -> u32 = |f| f.line_align;
+    GdipGetStringFormatTrimming(Format) -> u32 = |f| f.trimming;
+    GdipGetStringFormatHotkeyPrefix(Format) -> u32 = |f| f.hotkey;
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipSetStringFormatHotkeyPrefix(format: Gp<Format>, prefix: u32) -> Status {
+    Status::of(|| {
+        field!(format.get()?, Format.hotkey).store(up_to(2, prefix)?);
         Ok(())
     })
 }

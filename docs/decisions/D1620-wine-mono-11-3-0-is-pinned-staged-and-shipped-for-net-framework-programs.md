@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-29
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1621
 - **Superseded by:** —
 
 **Decision.** minwine ships Wine Mono 11.3.0, the .NET Framework runtime and

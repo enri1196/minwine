@@ -161,7 +161,7 @@ fn build(src: &mut HostSource<'_>) -> Result<Vec<u8>, Error> {
 /// `<exe>.manifest` (D314, run r1). A 32-bit (`wow64`) process has the
 /// store's x86 assemblies (D1153).
 pub fn process_context(files: &dyn Files, image_path: &str, exe: &[u8], wow64: bool) -> Result<Option<Vec<u8>>, Error> {
-    let (bytes, manifest_path) = match pe::resource_file::resource(exe, 24, 1) {
+    let (bytes, manifest_path) = match pe::resource_file::resource(exe, RT_MANIFEST, 1) {
         Ok(Some(b)) => (b.to_vec(), image_path.to_string()),
         _ => {
             let path = format!("{image_path}.manifest");
@@ -171,12 +171,33 @@ pub fn process_context(files: &dyn Files, image_path: &str, exe: &[u8], wow64: b
             }
         }
     };
-    let text = decode(&bytes)?;
+    context(files, image_path, manifest_path, &bytes, wow64).map(Some)
+}
+
+/// The compiled context of a DLL's own `manifest`, its `RT_MANIFEST` ID
+/// [`DLL_MANIFEST`] resource, for its static imports and its entry point
+/// (D1625). Private assemblies are looked for beside the DLL.
+pub fn dll_context(files: &dyn Files, path: &str, manifest: &[u8], wow64: bool) -> Result<Vec<u8>, Error> {
+    context(files, path, path.to_string(), manifest, wow64)
+}
+
+/// `RT_MANIFEST` and `ISOLATIONAWARE_MANIFEST_RESOURCE_ID`.
+pub const RT_MANIFEST: u32 = 24;
+pub const DLL_MANIFEST: u32 = 2;
+
+fn context(
+    files: &dyn Files,
+    image_path: &str,
+    manifest_path: String,
+    manifest: &[u8],
+    wow64: bool,
+) -> Result<Vec<u8>, Error> {
+    let text = decode(manifest)?;
     let app_dir = image_path.rsplit_once('\\').map_or(String::new(), |(d, _)| d.to_string());
     let arch = if wow64 { store::X86 } else { store::AMD64 };
     let mut src = HostSource { files, app_dir: app_dir.clone(), arch, items: Vec::new() };
     src.items.push(Item { text, dir: app_dir, manifest: manifest_path, flags: 0 });
-    build(&mut src).map(Some)
+    build(&mut src)
 }
 
 /// The path a compiled context gives the DLL `name` (D1198): that of an

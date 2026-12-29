@@ -622,14 +622,28 @@ enum Generic {
 /// an unknown face goes by lfPitchAndFamily (FIXED_PITCH or FF_MODERN:
 /// monospace, FF_ROMAN: serif, else sans serif).
 fn generic_of(face: &str, pitch_family: u8) -> Generic {
+    if let Some(known) = known(face) {
+        return known;
+    }
+    if pitch_family & 3 == 1 || pitch_family & 0xF0 == 0x30 {
+        Generic::Mono
+    } else if pitch_family & 0xF0 == 0x10 {
+        Generic::Serif
+    } else {
+        Generic::Sans
+    }
+}
+
+/// The generic family that a face of Windows' own stands for.
+fn known(face: &str) -> Option<Generic> {
     let f = face.to_ascii_lowercase();
     let mono = ["courier new", "courier", "consolas", "lucida console", "fixedsys", "terminal", "cascadia mono"];
     let serif = ["times new roman", "ms serif", "georgia", "cambria", "times", "garamond"];
     if mono.contains(&f.as_str()) {
-        return Generic::Mono;
+        return Some(Generic::Mono);
     }
     if serif.contains(&f.as_str()) {
-        return Generic::Serif;
+        return Some(Generic::Serif);
     }
     let known_sans = [
         "",
@@ -644,17 +658,11 @@ fn generic_of(face: &str, pitch_family: u8) -> Generic {
         "system",
         "calibri",
     ];
-    if known_sans.contains(&f.as_str()) {
-        return Generic::Sans;
-    }
-    if pitch_family & 3 == 1 || pitch_family & 0xF0 == 0x30 {
-        Generic::Mono
-    } else if pitch_family & 0xF0 == 0x10 {
-        Generic::Serif
-    } else {
-        Generic::Sans
-    }
+    known_sans.contains(&f.as_str()).then_some(Generic::Sans)
 }
+
+/// The em in font units that [`Engine::family`] measures at.
+pub const FAMILY_EM: i32 = 2048;
 
 /// A face's tables, in font units.
 struct Tables {
@@ -876,6 +884,21 @@ impl Engine {
             font.metrics.pitch_and_family |= 1;
         }
         Some(font)
+    }
+
+    /// The font family `name` as GDI+ finds it (D1623): its name as the font
+    /// has it, and the metrics of its regular face at [`FAMILY_EM`] pixels. A
+    /// family of the process's own is found though it is not enumerated, and
+    /// one of Windows' own though another stands in for it.
+    pub fn family(&mut self, name: &str) -> Option<(String, TextMetrics)> {
+        let want = name.to_lowercase();
+        let installed = self.system().db().faces().flat_map(|f| f.families.iter());
+        let found = installed.map(|(n, _)| n).find(|n| n.to_lowercase() == want).cloned();
+        let own = || (!name.is_empty() && known(name).is_some()).then(|| name.to_string());
+        let family = found.or_else(own)?;
+        let face = family.encode_utf16().collect();
+        let lf = LogFont { height: -FAMILY_EM, charset: DEFAULT_CHARSET, face, ..LogFont::default() };
+        Some((family, self.realize(&lf)?.metrics))
     }
 
     /// AddFontResourceExW's font file `data` (D439): the number of faces

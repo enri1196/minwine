@@ -31,6 +31,18 @@ fn rects(g: &Gdi, h: Handle) -> Vec<Rect> {
 }
 
 #[test]
+fn a_bitmap_is_copied_as_a_device_bitmap_of_either_depth() {
+    let (mut g, m) = (Gdi::new(), VecMemory::new());
+    let deep = g.create_bitmap(3, 2, 1, 32, None).unwrap();
+    let (black, white) = ([0u8; 4], [0xFF, 0xFF, 0xFF, 0x80]);
+    let rows = [white, black, white, black, black, white].concat();
+    g.set_bitmap_bits(deep, &rows);
+    assert_eq!(g.device_copy(&m, deep, false), Some(rows));
+    assert_eq!(g.device_copy(&m, deep, true), Some(vec![0xA0, 0, 0x20, 0]));
+    assert_eq!(g.device_copy(&m, 0, true), None);
+}
+
+#[test]
 fn regions_are_made_moved_compared_and_read() {
     let mut g = Gdi::new();
     let tri = g.create_poly_rgn(&[vec![(0, 0), (4, 0), (0, 4)]], 1).unwrap();

@@ -107,7 +107,7 @@ GpStatus WINAPI GdipSaveImageToFile(P, const WCHAR *, const CLSID *, const void 
 #define NOT_INITIALIZED 18
 #define ARGB32 0x26200A
 #define PARGB32 0xE200B
-#define RGB565 0x21005
+#define RGB555 0x21005
 
 static int fails;
 
@@ -158,7 +158,9 @@ static void tier_a(void) {
     expect("scan0 width 0", GdipCreateBitmapFromScan0(0, 8, 32, ARGB32, buf, &bmp), INVALID_PARAMETER);
     expect("scan0 stride 30", GdipCreateBitmapFromScan0(8, 8, 30, ARGB32, buf, &bmp), INVALID_PARAMETER);
     expect("scan0 null out", GdipCreateBitmapFromScan0(8, 8, 32, ARGB32, buf, NULL), INVALID_PARAMETER);
-    expect("scan0 565 (minwine's limit)", GdipCreateBitmapFromScan0(8, 8, 16, RGB565, buf, &bmp), NOT_IMPLEMENTED);
+    // A limit until D1623.
+    expect("scan0 555", GdipCreateBitmapFromScan0(8, 8, 16, RGB555, buf, &bmp), OK);
+    expect("dispose 555", GdipDisposeImage(bmp), OK);
     expect("scan0 argb", GdipCreateBitmapFromScan0(8, 8, 32, ARGB32, buf, &bmp), OK);
     P g = NULL;
     expect("graphics of null image", GdipGetImageGraphicsContext(NULL, &g), INVALID_PARAMETER);

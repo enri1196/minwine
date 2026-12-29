@@ -2037,8 +2037,8 @@ fn menu_item_info_keeps_its_sdk_bytes_in_both_forms() {
 /// struct, at `winuser.h`'s literal offsets): CreateIconIndirect reads
 /// `fIcon` 0, the hot spot at 4 and 8, `hbmMask` 16 and `hbmColor` 24;
 /// GetIconInfo writes all 32 bytes (the hole at 12 zero, new bitmaps) and
-/// nothing past them. A NULL mask is 0 with no error, a mask that is not
-/// monochrome ERROR_NOT_SUPPORTED.
+/// nothing past them. A NULL mask is 0 with no error; a mask that is not
+/// monochrome is made so (D1623, inferred).
 #[test]
 fn icon_info_keeps_its_sdk_bytes() {
     use nt_types::window::cursor as cu;
@@ -2076,7 +2076,10 @@ fn icon_info_keeps_its_sdk_bytes() {
     write(1, 0, 0, 0, color);
     assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 0), "no mask");
     write(1, 0, 0, color, 0);
-    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 50), "a colour mask");
+    let (h, e) = win(&t, op::CURSOR, &[cu::INDIRECT, info]);
+    assert!(h != 0 && e == 0, "a colour mask");
+    write(1, 0, 0, 0x7777, 0);
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 87), "no bitmap");
     assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, 0x7000_0000]), (0, 998));
 }
 

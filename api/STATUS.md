@@ -72,7 +72,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | dwmapi.dll | 41 | 2 | 0 | 4 | 0 | 35 | 0 | 4.9% |
 | faultrep.dll | 11 | 0 | 0 | 1 | 0 | 10 | 0 | 0.0% |
 | gdi32.dll | 971 | 185 | 0 | 160 | 17 | 609 | 0 | 19.1% |
-| gdiplus.dll | 630 | 0 | 0 | 40 | 0 | 590 | 0 | 0.0% |
+| gdiplus.dll | 630 | 0 | 0 | 222 | 0 | 408 | 0 | 0.0% |
 | hid.dll | 44 | 22 | 0 | 4 | 0 | 18 | 0 | 50.0% |
 | imagehlp.dll | 148 | 0 | 0 | 3 | 0 | 145 | 0 | 0.0% |
 | imm32.dll | 137 | 24 | 3 | 14 | 0 | 96 | 0 | 17.5% |
@@ -91,6 +91,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | ntdsapi.dll | 123 | 2 | 0 | 1 | 0 | 120 | 0 | 1.6% |
 | ole32.dll | 530 | 85 | 2 | 108 | 0 | 335 | 0 | 16.0% |
+| oleacc.dll | 21 | 0 | 0 | 0 | 1 | 20 | 0 | 0.0% |
 | oleaut32.dll | 412 | 325 | 0 | 53 | 0 | 34 | 0 | 78.9% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
@@ -128,7 +129,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14693 | 2978 | 152 | 2246 | 120 | 9197 | 666 | 20.3% |
+| **total** | 14714 | 2978 | 152 | 2428 | 121 | 9035 | 666 | 20.2% |
 
 ### Later tier by target milestone
 
@@ -137,14 +138,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 129 | 6 | 30 | 0 | 0 |
 | M9 | 1337 | 344 | 99 | 894 | 0 | 0 |
 | M10 | 110 | 36 | 1 | 58 | 15 | 0 |
-| M11 | 3319 | 2127 | 23 | 964 | 80 | 125 |
-| later | 9090 | 342 | 23 | 300 | 25 | 8400 |
+| M11 | 3502 | 2127 | 23 | 1146 | 81 | 125 |
+| later | 8928 | 342 | 23 | 300 | 25 | 8238 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 666 | 0 | 0 | 0 | 0 | 666 |
 
 ## Out of scope
 
-792 DLLs / API set families with 73503 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
+791 DLLs / API set families with 73482 exports are tracked in the reference but out of scope; 8 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

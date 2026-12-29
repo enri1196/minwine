@@ -11,6 +11,8 @@ use crate::image::tests::{fixture, loader_file, page_aligned, u32_at};
 use crate::testing::MockHost;
 use crate::vm::{MemType, State};
 
+type ReadFile = fn(&str) -> Result<Vec<u8>, NtStatus>;
+
 struct Env {
     vm: Vm<MockHost>,
     /// By NT path.
@@ -20,6 +22,8 @@ struct Env {
     misses: Vec<String>,
     /// Give every file as an open file of the `--system32` overlay (D1064).
     overlay: bool,
+    /// What a DLL's manifest and its assemblies are read from.
+    manifests: Option<ReadFile>,
 }
 
 impl ModuleEnv for Env {
@@ -31,6 +35,9 @@ impl ModuleEnv for Env {
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<MockHost>) -> R) -> R {
         f(&mut self.vm)
+    }
+    fn files(&self) -> Option<&dyn crate::actctx::Files> {
+        self.manifests.as_ref().map(|f| f as &dyn crate::actctx::Files)
     }
     fn log(&mut self, msg: &str) {
         self.logs.push(msg.to_string());
@@ -114,10 +121,56 @@ fn env() -> Env {
         logs: Vec::new(),
         misses: Vec::new(),
         overlay: false,
+        manifests: None,
     };
     e.sys("fixdll.dll", fixture("fixdll.dll"));
     e.sys("ntdll.dll", plain_dll());
     e
+}
+
+/// The PE32+ `image` with one more section, which the data directory `index`
+/// names whole: `data` makes its bytes from its RVA.
+fn with_directory(mut image: Vec<u8>, index: usize, data: impl Fn(u32) -> Vec<u8>) -> Vec<u8> {
+    let nt = u32_at(&image, 0x3C);
+    let opt = nt + 24;
+    let count = image[nt + 6] as usize;
+    let header = opt + u16::from_le_bytes([image[nt + 20], image[nt + 21]]) as usize + 40 * count;
+    let rva = (u32_at(&image, opt + 56) as u32).next_multiple_of(0x1000);
+    let mut bytes = data(rva);
+    let len = bytes.len() as u32;
+    bytes.resize(bytes.len().next_multiple_of(0x200), 0);
+    image.resize(image.len().next_multiple_of(0x200), 0);
+    let (raw, size) = (image.len() as u32, bytes.len() as u32);
+    image.extend(bytes);
+    let mut put = |at: usize, v: u32| image[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    // The name stays zero: VirtualSize, VirtualAddress, SizeOfRawData,
+    // PointerToRawData, and initialized data that is read.
+    for (i, v) in [len, rva, size, raw].into_iter().enumerate() {
+        put(header + 8 + 4 * i, v);
+    }
+    put(header + 36, 0x4000_0040);
+    put(opt + 56, rva + 0x1000);
+    put(opt + 112 + 8 * index, rva);
+    put(opt + 116 + 8 * index, len);
+    image[nt + 6] = count as u8 + 1;
+    image
+}
+
+fn dwords(v: &[u32]) -> Vec<u8> {
+    v.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// `image` with `manifest` as its RT_MANIFEST resource ID 2.
+fn with_manifest(image: Vec<u8>, manifest: &str) -> Vec<u8> {
+    with_directory(image, 2, |rva| {
+        const ONE_ID: u32 = 1 << 16;
+        let below = 0x8000_0000;
+        let level = |id: u32, at: u32| [0, 0, 0, ONE_ID, id, at];
+        let mut b = dwords(&[level(24, below | 24), level(2, below | 48), level(1033, 72)].concat());
+        b.extend(dwords(&[rva + 88, manifest.len() as u32, 0, 0]));
+        b.extend(manifest.as_bytes());
+        b
+    })
 }
 
 /// A committed read-write page to stand in for the TEB.
@@ -153,6 +206,92 @@ fn loads_a_dll_once_and_answers_ldr_queries() {
     // synthesizes it.
     assert_eq!(p(&mut m, &mut e, Symbol::Name("fix_fwd_k32".into())), Err(NtStatus::DLL_NOT_FOUND));
     assert!(e.reads.contains(&format!("{SYSTEM32}kernel32.dll")));
+}
+
+const NEEDS_LIB: &str = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><dependency>\
+    <dependentAssembly><assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\"/></dependentAssembly>\
+    </dependency></assembly>";
+
+/// D1625: the imports of a DLL with a manifest of its own come from the
+/// assemblies that it names, and its entry point runs in that context.
+#[test]
+fn a_dlls_own_manifest_says_where_its_imports_are() {
+    let outer = || {
+        let mut b = fixture("fixexe.exe");
+        let chars = u32_at(&b, 0x3C) + 4 + 18;
+        b[chars + 1] |= 0x20;
+        with_manifest(b, NEEDS_LIB)
+    };
+    let set = |e: &mut Env| {
+        e.sys("kernel32.dll", plain_dll());
+        e.sys("kernelbase.dll", plain_dll());
+        e.app("outer.dll", outer());
+        e.app(r"Vendor.Lib\fixdll.dll", fixture("fixdll.dll"));
+    };
+    let (mut e, mut m) = (env(), modules());
+    set(&mut e);
+    e.manifests = Some(|p| match p {
+        r"\??\C:\app\Vendor.Lib\Vendor.Lib.manifest" => Ok(b"<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" \
+            manifestVersion=\"1.0\"><assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"1.2.0.0\"/>\
+            <file name=\"fixdll.dll\"/></assembly>"
+            .to_vec()),
+        _ => Err(NtStatus::OBJECT_NAME_NOT_FOUND),
+    });
+    let base = m.load_dll(&mut e, "outer.dll", "").unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\app\Vendor.Lib\fixdll.dll", "{:?}", e.logs);
+    assert!(m.entry_context(base).is_some());
+    // What it imports has its context, for want of one of its own; another
+    // DLL does not.
+    assert_eq!(m.entry_context(m.get("fixdll.dll").unwrap().base), m.entry_context(base));
+    e.app("other.dll", plain_dll());
+    let other = m.load_dll(&mut e, "other.dll", "").unwrap();
+    assert_eq!(m.entry_context(other), None);
+
+    // Without the assembly the DLL is loaded as one that has no manifest,
+    // and the log says so.
+    let (mut e, mut m) = (env(), modules());
+    set(&mut e);
+    e.manifests = Some(|_| Err(NtStatus::OBJECT_NAME_NOT_FOUND));
+    let base = m.load_dll(&mut e, "outer.dll", "").unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\Windows\System32\fixdll.dll");
+    assert_eq!(m.entry_context(base), None);
+    assert!(e.logs.iter().any(|l| l.contains("side-by-side configuration does not hold")), "{:?}", e.logs);
+}
+
+/// D1621: a managed program starts in mscoree.dll, and does not without it.
+#[test]
+fn a_managed_program_starts_in_mscoree() {
+    // An IL-only COR20 header of version 2.5.
+    let exe = with_directory(fixture("min.exe"), 14, |_| {
+        let mut header = [0; 18];
+        (header[0], header[1], header[4]) = (72, 2 | 5 << 16, 1);
+        dwords(&header)
+    });
+    // An export directory with one name.
+    let mscoree = with_directory(plain_dll(), 0, |rva| {
+        let mut b = dwords(&[0, 0, 0, rva + 52, 1, 1, 1, rva + 40, rva + 44, rva + 48, 0x1000, rva + 64, 0]);
+        b.extend(b"mscoree.dll\0_CorExeMain\0");
+        b
+    });
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    let err = m.load_exe(&mut e, r"C:\app\main.exe", &exe).unwrap_err();
+    assert!(err.to_string().contains("mscoree.dll"), "{err}");
+
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    e.sys("mscoree.dll", mscoree);
+    m.load_exe(&mut e, r"C:\app\main.exe", &exe).unwrap();
+    assert_eq!(m.exe_entry(), Some(m.get("mscoree.dll").unwrap().base + 0x1000));
+
+    // A native program does not load it.
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    m.load_exe(&mut e, r"C:\app\main.exe", &fixture("min.exe")).unwrap();
+    assert!(!e.reads.iter().any(|r| r.contains("mscoree")), "{:?}", e.reads);
 }
 
 /// D769: a Windows KnownDLL named without a path never comes from the

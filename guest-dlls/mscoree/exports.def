@@ -1,0 +1,6 @@
+; Exports of our mscoree.dll (M11, D1621): what starts managed images.
+LIBRARY mscoree.dll
+EXPORTS
+CorExitProcess
+_CorDllMain
+_CorExeMain

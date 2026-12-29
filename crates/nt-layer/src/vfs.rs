@@ -386,6 +386,8 @@ pub struct Vfs {
     system32: Option<File>,
     /// The 32-bit DLLs beside `system32`: `C:\Windows\SysWOW64` (D1140).
     syswow64: Option<File>,
+    /// The .NET runtime beside `system32`: `C:\Windows\mono` (D1622).
+    mono: Option<File>,
     work: Option<File>,
     names: Mutex<HashMap<(u64, u64), NameCache>>,
     /// `<prefix>/named-pipes/`, made on first use (D284).
@@ -468,7 +470,8 @@ struct NameCache {
 pub struct Roots<'a> {
     pub drive_c: &'a Path,
     /// `C:\Windows\System32`; a `syswow64` beside it is
-    /// `C:\Windows\SysWOW64` (D1140).
+    /// `C:\Windows\SysWOW64` (D1140), and a `mono` beside it, the .NET
+    /// runtime, is `C:\Windows\mono` (D1622).
     pub system32: Option<&'a Path>,
     pub work: Option<&'a Path>,
 }
@@ -492,6 +495,10 @@ fn is_system_folder(w: &str, s: &str) -> bool {
     eq_fold(w, "Windows") && (eq_fold(s, "System32") || eq_fold(s, "SysWOW64"))
 }
 
+/// The .NET runtime's folder in `C:\Windows` (D1622): not in the listing of
+/// `C:\Windows`, so only what knows the name finds it.
+const MONO: &str = "mono";
+
 const DISPOSITIONS: std::ops::RangeInclusive<u32> = 0..=5;
 
 impl Vfs {
@@ -503,16 +510,15 @@ impl Vfs {
             }
             Ok(f)
         };
+        let beside = |name: &str| {
+            roots.system32.map(|s| s.with_file_name(name)).filter(|s| s.is_dir()).map(|s| dir(&s)).transpose()
+        };
         Ok(Vfs {
             drive_c: dir(roots.drive_c)?,
             host: dir(Path::new("/"))?,
             system32: roots.system32.map(dir).transpose()?,
-            syswow64: roots
-                .system32
-                .map(|s| s.with_file_name("syswow64"))
-                .filter(|s| s.is_dir())
-                .map(|s| dir(&s))
-                .transpose()?,
+            syswow64: beside("syswow64")?,
+            mono: beside("mono")?,
             work: roots.work.map(dir).transpose()?,
             names: Mutex::new(HashMap::new()),
             pipes: std::sync::OnceLock::new(),
@@ -581,16 +587,24 @@ impl Vfs {
     }
 
     /// The overlay `components` (below `root`) are in, and the name of its
-    /// folder in `C:\Windows`: `System32`, or `SysWOW64` (D1140).
+    /// folder in `C:\Windows`: `System32`, `SysWOW64` (D1140) or `mono`
+    /// (D1622).
     fn overlay(&self, root: Root, components: &[String]) -> Option<(&File, &'static str)> {
         let (Root::C, [w, s, ..]) = (root, components) else { return None };
         if !eq_fold(w, "Windows") {
             return None;
         }
-        [(&self.system32, "System32"), (&self.syswow64, "SysWOW64")].into_iter().find_map(|(d, n)| {
+        let overlays = [(&self.system32, "System32"), (&self.syswow64, "SysWOW64"), (&self.mono, MONO)];
+        overlays.into_iter().find_map(|(d, n)| {
             let dir = d.as_ref()?;
             eq_fold(s, n).then_some((dir, n))
         })
+    }
+
+    /// Is `components` in the .NET runtime's folder, which programs only read
+    /// (D1622)?
+    fn read_only(&self, root: Root, components: &[String]) -> bool {
+        self.overlay(root, components).is_some_and(|(_, folder)| folder == MONO)
     }
 
     /// Under a `--system32` overlay, the prefix's own folder of an overlay
@@ -892,6 +906,9 @@ impl Vfs {
         if self.hidden(*root, components) {
             return Err(if creates { NtStatus::ACCESS_DENIED } else { NtStatus::OBJECT_NAME_NOT_FOUND });
         }
+        if (creates || truncates || mode.write || mode.keep_name) && self.read_only(*root, components) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
         if creates {
             self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
         }
@@ -1115,6 +1132,9 @@ impl Vfs {
     /// for an absent DLL (D1215).
     fn target_parent(&self, root: Root, components: &[String], replace: bool) -> Result<File, NtStatus> {
         let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
+        if self.read_only(root, components) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
         let walked = self.walk(root, parents)?;
         let Some(own) = self.prefix_folder(root, components) else { return Ok(walked) };
         if !replace && self.find(&walked, last)?.is_some_and(|n| !self.stands_in(root, components, &n)) {
@@ -1438,6 +1458,7 @@ impl Vfs {
             .as_ref()
             .and_then(|s| under(s, r"C:\Windows\System32"))
             .or_else(|| self.syswow64.as_ref().and_then(|s| under(s, r"C:\Windows\SysWOW64")))
+            .or_else(|| self.mono.as_ref().and_then(|m| under(m, r"C:\Windows\mono")))
             .or_else(|| self.work.as_ref().and_then(|w| under(w, r"C:\work")))
             .or_else(|| under(&self.drive_c, "C:"));
         let s = found.unwrap_or_else(|| format!("Z:{}", String::from_utf8_lossy(host).replace('/', "\\")));
@@ -1613,6 +1634,53 @@ mod tests {
         assert!(own.join("new.txt").is_file() && !d.join("guest/syswow64/new.txt").exists());
         let host = d.join("guest/syswow64/a.dll").canonicalize().unwrap();
         assert_eq!(vfs.dos_path(host.as_os_str().as_encoded_bytes()), r"C:\Windows\SysWOW64\a.dll");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// D1622: the .NET runtime beside the DLL set is `C:\Windows\mono`, read
+    /// only and not listed; without it the name is an ordinary one.
+    #[test]
+    fn the_runtime_beside_the_dll_set_is_read_only() {
+        use nt_types::file::disposition::*;
+        let d = std::env::temp_dir().join(format!("minwine-vfs-mono-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for dir in ["c/Windows", "guest/system32", "guest/mono/bin"] {
+            std::fs::create_dir_all(d.join(dir)).unwrap();
+        }
+        std::fs::write(d.join("guest/mono/bin/a.dll"), b"mono").unwrap();
+        let mode = |disposition, write, keep_name| OpenMode {
+            disposition,
+            directory: false,
+            non_directory: false,
+            read: true,
+            write,
+            keep_name,
+        };
+        let a = file(Root::C, &["Windows", "Mono", "BIN", "A.dll"]);
+        let new = file(Root::C, &["Windows", "mono", "bin", "new.dll"]);
+        let roots = Roots { drive_c: &d.join("c"), system32: Some(&d.join("guest/system32")), work: None };
+        let vfs = Vfs::new(&roots).unwrap();
+        assert_eq!(vfs.stat(&a).unwrap().len(), 4);
+        vfs.open(&a, &mode(FILE_OPEN, false, false)).unwrap();
+        for (path, m) in [
+            (&a, mode(FILE_OPEN, true, false)),
+            (&a, mode(FILE_OPEN, false, true)),
+            (&a, mode(FILE_OVERWRITE, false, false)),
+            (&new, mode(FILE_CREATE, true, false)),
+        ] {
+            assert_eq!(vfs.open(path, &m).unwrap_err(), NtStatus::ACCESS_DENIED, "{m:?}");
+        }
+        assert!(Vfs::list(&File::open(d.join("c/Windows")).unwrap()).unwrap().is_empty());
+        let own = file(Root::C, &["Windows", "own.dll"]);
+        let host = vfs.open(&own, &mode(FILE_CREATE, true, true)).unwrap().host.unwrap();
+        assert_eq!(vfs.rename(&host, &new, false).unwrap_err(), NtStatus::ACCESS_DENIED);
+        assert_eq!(vfs.link(&host, &new, false).unwrap_err(), NtStatus::ACCESS_DENIED);
+        let host = d.join("guest/mono/bin/a.dll").canonicalize().unwrap();
+        assert_eq!(vfs.dos_path(host.as_os_str().as_encoded_bytes()), r"C:\Windows\mono\bin\a.dll");
+
+        std::fs::remove_dir_all(d.join("guest/mono")).unwrap();
+        let vfs = Vfs::new(&roots).unwrap();
+        assert_eq!(vfs.stat(&a).unwrap_err(), NtStatus::OBJECT_PATH_NOT_FOUND);
         std::fs::remove_dir_all(d).unwrap();
     }
 

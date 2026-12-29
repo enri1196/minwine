@@ -1,0 +1,21 @@
+[package]
+name = "mscoree"
+description = "Our mscoree.dll (M11, D1621): starts .NET Framework programs in the Wine Mono that ships with minwine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+pe-core.workspace = true
+shell.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

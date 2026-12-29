@@ -1,0 +1,5 @@
+; Exports of our oleacc.dll (D1624). Every other function of Microsoft Active
+; Accessibility is absent (D54).
+LIBRARY oleacc.dll
+EXPORTS
+CreateStdAccessibleObject

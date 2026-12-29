@@ -578,8 +578,10 @@ Requirements
 
 - A 64-bit x86 PC (x86-64). minwine runs 64-bit and 32-bit Windows programs.
   32-bit ones can use Direct3D 8 to 11 and OpenGL, but not Direct3D 12, and
-  need no 32-bit libraries or drivers on your system. Programs that need .NET
-  are not supported.
+  need no 32-bit libraries or drivers on your system. Support for
+  programs made for the .NET Framework is new: console programs and simple
+  windows run, with the Wine Mono that comes with minwine, and others can stop
+  at a function that is missing. .NET 5 and newer are not tested.
 - A recent desktop Linux distribution with:
   - glibc {major}.{minor} or newer (`ldd --version` shows yours). bin/minwine
     checks this and stops with a message on an older one;

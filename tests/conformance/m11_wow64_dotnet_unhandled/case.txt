@@ -1,0 +1,12 @@
+# M11 (D1621): a .NET Framework console program, for x86,
+# that ends by an exception that nothing catches: exit code 0xE0434352
+# (tests/guest-progs/m11_dotnet_console.cs, built by Wine Mono's compiler under
+# minwine: `cargo xtask mono-stage` and `guest-dlls` first). Checked by the
+# program itself (D49): its values are Learn's; no native run.
+exe = m11_wow64_dotnet_console.exe
+files = m11_dotnet_library.dll m11_wow64_dotnet_console.exe.config
+arg = unhandled
+since = M11
+oracle = no
+expect-exit = 0xE0434352
+timeout-seconds = 120

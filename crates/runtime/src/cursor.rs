@@ -276,7 +276,10 @@ impl<H: Host> Runtime<H> {
 
     /// CreateIconIndirect: the bitmaps are copied (run r3
     /// icon-info-indirect-after-delete-bitmaps); a monochrome mask is
-    /// required (icon-indirect-no-mask: 0, no error).
+    /// required (icon-indirect-no-mask: 0, no error). A colour DIB section of
+    /// 32 bits with alpha makes an alpha-blended icon (Learn, "Creating an
+    /// alpha-blended cursor or icon"); a deeper mask is made monochrome,
+    /// inferred: its white hides (D1623).
     fn icon_indirect(&self, at: u64) -> R {
         let i = self.mem.read_pod(GuestPtr::<IconInfo>::new(at)).map_err(|_| BAD_POINTER)?;
         let (icon, hx, hy, mask, color) = (i.icon != 0, i.x_hotspot as i32, i.y_hotspot as i32, i.mask, i.color);
@@ -284,22 +287,17 @@ impl<H: Host> Runtime<H> {
             return Ok(0);
         }
         let g = lock(&self.gdi);
-        let owned = |h: u64| -> Option<(u32, u32, u32, Vec<u8>)> {
+        let copied = |h: u64, mono: bool| {
             let bm = g.bitmap(h)?;
-            let gdi::objects::Store::Owned(data) = &bm.store else { return None };
-            Some((bm.layout.width, bm.layout.height, bm.pixel.bpp(), data.clone()))
+            let deep = bm.section.is_some() && bm.pixel.bpp() == 32;
+            Some((bm.layout.width, bm.layout.height, deep, g.device_copy(&*self.mem, h, mono)?))
         };
-        let (mw, mh, mbpp, mbits) = owned(mask).ok_or(INVALID_PARAMETER)?;
-        if mbpp != 1 {
-            return Err(NOT_SUPPORTED);
-        }
+        let (mw, mh, _, mbits) = copied(mask, true).ok_or(INVALID_PARAMETER)?;
         let img = if color != 0 {
-            let (cw, ch, cbpp, cbits) = owned(color).ok_or(INVALID_PARAMETER)?;
-            if cbpp != 32 {
-                return Err(NOT_SUPPORTED);
-            }
+            let (cw, ch, deep, cbits) = copied(color, false).ok_or(INVALID_PARAMETER)?;
+            let alpha = deep && cbits.as_chunks::<4>().0.iter().any(|&[.., a]| a != 0);
             let (width, height) = (cw as i32, ch as i32);
-            Image { icon, hot: (hx, hy), width, height, mask: mbits, color: Some(cbits), alpha: false }
+            Image { icon, hot: (hx, hy), width, height, mask: mbits, color: Some(cbits), alpha }
         } else {
             let (width, height) = (mw as i32, mh as i32 / 2);
             Image { icon, hot: (hx, hy), width, height, mask: mbits, color: None, alpha: false }

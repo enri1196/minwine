@@ -622,6 +622,37 @@ pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: 
     ptr::keeping(InitFrame::push(), |_| entry.get().map_or(1, |entry| entry.call((base, reason, reserved)))).1
 }
 
+/// `BOOL minwine_module_context(PVOID Data, ULONG Enter, PVOID Reserved)`:
+/// minwine's private export, no Windows API (D1625). The runtime calls it
+/// around the entry points of a module that was loaded with the manifest of a
+/// DLL, whose compiled context is at `Data` for the rest of the process:
+/// `Enter` 1 makes that the calling thread's active context, 0 takes it off
+/// again, with what the module left above it.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_module_context(data: GuestPtr<u8>, enter: u32, _reserved: GuestPtr<c_void>) -> u32 {
+    let data = data.addr(); // raw-address: an ActCtxObject has its blob as a number
+    if enter == 0 {
+        let is = |f: &FramePtr| {
+            ActCtx::from_handle(f.context()).is_some_and(|c| field!(c.0, ActCtxObject.blob).read() == data)
+        };
+        if let Some(stack) = Stack::current()
+            && let Some(frame) = stack.frames().find(is)
+        {
+            stack.pop_through(frame);
+        }
+        return 1;
+    }
+    let len = ptr::activation_context_total(data) as usize;
+    let Some(object) = new_object(data, len, false, 0) else { return 0 };
+    // The frame's from now on, released with it.
+    let context = into_handle(object);
+    if push(ptr::this_teb(), context, true).is_none() {
+        release_handle(context);
+        return 0;
+    }
+    1
+}
+
 // ------------------------------------------------------------ exports
 
 /// `NTSTATUS RtlCreateActivationContext(ULONG Flags, PVOID ActivationContextData,

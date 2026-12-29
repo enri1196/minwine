@@ -16,7 +16,9 @@
 ; kernelbase's LoadLibraryEx has LdrGetDllPath's directories from it as a
 ; list, for a data file (D1277). minwine_dos_devices is a seventh: kernelbase
 ; and kernel32 ask it for the DOS device names programs define and the mounted
-; folders (D1304). Each `ZwX = NtX` line is also
+; folders (D1304). minwine_module_context is an eighth: the runtime makes the
+; context of a DLL's own manifest the active one around the DLL's entry points
+; with it (D1625). Each `ZwX = NtX` line is also
 ; a system call export (D1029): guest-build gives both names one 32-byte
 ; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
 ; function NtX, numbered in byte order of the Zw* names (D953's numbers).
@@ -552,6 +554,7 @@ minwine_call_tls_callback
 minwine_dll_directories
 minwine_dll_notification
 minwine_dos_devices
+minwine_module_context
 minwine_raw_syscall
 minwine_report_unhandled
 ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken

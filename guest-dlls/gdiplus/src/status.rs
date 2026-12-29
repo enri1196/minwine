@@ -8,11 +8,17 @@ pub enum Status {
     GenericError = 1,
     InvalidParameter = 2,
     OutOfMemory = 3,
+    ObjectBusy = 4,
+    InsufficientBuffer = 5,
     NotImplemented = 6,
     Win32Error = 7,
+    WrongState = 8,
+    FileNotFound = 10,
     UnknownImageFormat = 13,
+    FontFamilyNotFound = 14,
     UnsupportedGdiplusVersion = 17,
     GdiplusNotInitialized = 18,
+    PropertyNotFound = 19,
 }
 
 impl Status {
