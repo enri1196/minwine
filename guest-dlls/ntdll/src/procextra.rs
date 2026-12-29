@@ -10,7 +10,7 @@ use nt_types::sync::SESSION_OBJECTS;
 use nt_types::{NtStatus, narrow};
 
 use crate::ptr::{self, GuestPtr, addr_of};
-use crate::secabi::SidHead;
+use crate::secabi::Sid;
 use crate::strings::RtlCreateUnicodeString;
 use crate::{stubs, text};
 
@@ -165,28 +165,28 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtSt
         Ok(image) => image,
         Err(s) => return s,
     };
-    let at = narrow(image.as_mut_ptr() as u64);
+    let at = ptr::start_of_mut(&mut image);
     let s = stubs::NtQueryInformationProcess(
         narrow(process.wide()),
         nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32,
-        at,
+        at.arg(),
         2 * image.len() as u32,
         0,
     );
     if s != 0 {
         return NtStatus(s);
     }
-    let mut option = b"GlobalFlag\0".map(u16::from);
+    let option = b"GlobalFlag\0".map(u16::from);
     let mut flags = 0u32;
     let found = crate::regkeys::LdrQueryImageFileExecutionOptions(
-        at,
-        narrow(addr_of(&mut option)),
+        at.cast(),
+        ptr::start_of(&option),
         REG_DWORD,
-        narrow(addr_of(&mut flags)),
+        GuestPtr::of(&mut flags).cast(),
         4,
-        0,
+        GuestPtr::null(),
     );
-    if found != 0 || flags & MONITOR_SILENT_PROCESS_EXIT == 0 {
+    if found != NtStatus::SUCCESS || flags & MONITOR_SILENT_PROCESS_EXIT == 0 {
         return NtStatus::SUCCESS;
     }
     log(&[b"ntdll: RtlReportSilentProcessExit: there is no monitor to report the exit to"]);
@@ -195,7 +195,7 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtSt
 
 /// Is there a package's SID at `sid`? They are `S-1-15-2-` and seven more
 /// numbers.
-fn package_sid(sid: GuestPtr<SidHead>) -> bool {
+fn package_sid(sid: GuestPtr<Sid>) -> bool {
     const PACKAGE: [u8; 12] = [1, 8, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0];
     // One with fewer numbers may end before the first.
     sid.cast::<[u8; 2]>().read() == PACKAGE[..2] && sid.cast::<[u8; 12]>().read() == PACKAGE
@@ -213,7 +213,7 @@ const APP_CONTAINER_OBJECTS: &str = r"\Sessions\1\AppContainerNamedObjects\";
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetTokenNamedObjectPath(
     token: Handle,
-    sid: GuestPtr<SidHead>,
+    sid: GuestPtr<Sid>,
     out: GuestPtr<UnicodeString>,
 ) -> NtStatus {
     // The token is only checked: every process is in the one session there is.
@@ -245,9 +245,9 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(
         let at = path[n..].as_mut_ptr() as u64;
         let mut text =
             UnicodeString { length: 0, maximum_length: 2 * (path.len() - n) as u16, buffer: BuffPtr::new(at) };
-        let s = crate::sid::RtlConvertSidToUnicodeString(narrow(addr_of(&mut text)), sid.arg(), 0);
-        if s != 0 {
-            return NtStatus(s);
+        let s = crate::sid::RtlConvertSidToUnicodeString(GuestPtr::of(&mut text), sid, 0);
+        if s != NtStatus::SUCCESS {
+            return s;
         }
     }
     if RtlCreateUnicodeString(out.arg(), ptr::start_of(&path).arg()) == 0 {

@@ -21,7 +21,7 @@ pub const INTEGRITY_LABEL: u32 = 3;
 /// The one flag, `CREATE_BOUNDARY_DESCRIPTOR_ADD_APPCONTAINER_SID`.
 pub const VALID_FLAGS: u32 = 1;
 /// The largest descriptor (inferred).
-const MAXIMUM: usize = 0x7FFF;
+pub const MAXIMUM: usize = 0x7FFF;
 
 /// An entry's bytes with its padding.
 const fn entry_size(data: usize) -> usize {

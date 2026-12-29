@@ -3,7 +3,7 @@
 use core::sync::atomic::AtomicU64;
 
 use nt_types::{Handle, NtStatus, SPtr, narrow};
-use rtl::mem::{Heap, Memory, Pages};
+use rtl::mem::{Heap, Pages};
 
 use crate::heap::{HeapBlock, VirtualRegion};
 use crate::ptr::{self, addr_of};
@@ -13,40 +13,48 @@ use crate::sync::{RtlAcquireSRWLockExclusive, RtlReleaseSRWLockExclusive};
 /// This process. A bad address faults here, as in Windows' functions.
 pub(crate) struct Guest;
 
-impl Memory for Guest {
-    type Ptr = nt_types::Ptr;
+/// `rtl`'s [`Memory`] for a type that stands for this process.
+macro_rules! this_process {
+    ($type:ty) => {
+        impl rtl::mem::Memory for $type {
+            type Ptr = nt_types::Ptr;
 
-    fn read_u8(&self, at: u64) -> u8 {
-        ptr::read_u8(at)
-    }
-    fn read_u16(&self, at: u64) -> u16 {
-        ptr::read_u16(at)
-    }
-    fn read_u32(&self, at: u64) -> u32 {
-        ptr::read_u32(at)
-    }
-    fn read_u64(&self, at: u64) -> u64 {
-        ptr::read_u64(at)
-    }
-    fn write_u8(&mut self, at: u64, v: u8) {
-        ptr::write_u8(at, v)
-    }
-    fn write_u16(&mut self, at: u64, v: u16) {
-        ptr::write_u16(at, v)
-    }
-    fn write_u32(&mut self, at: u64, v: u32) {
-        ptr::write_u32(at, v)
-    }
-    fn write_u64(&mut self, at: u64, v: u64) {
-        ptr::write_u64(at, v)
-    }
-    fn copy(&mut self, dst: u64, src: u64, len: u64) {
-        ptr::copy(dst, src, len)
-    }
-    fn fill(&mut self, at: u64, len: u64, byte: u8) {
-        ptr::fill(at, len, byte)
-    }
+            fn read_u8(&self, at: u64) -> u8 {
+                $crate::ptr::read_u8(at)
+            }
+            fn read_u16(&self, at: u64) -> u16 {
+                $crate::ptr::read_u16(at)
+            }
+            fn read_u32(&self, at: u64) -> u32 {
+                $crate::ptr::read_u32(at)
+            }
+            fn read_u64(&self, at: u64) -> u64 {
+                $crate::ptr::read_u64(at)
+            }
+            fn write_u8(&mut self, at: u64, v: u8) {
+                $crate::ptr::write_u8(at, v)
+            }
+            fn write_u16(&mut self, at: u64, v: u16) {
+                $crate::ptr::write_u16(at, v)
+            }
+            fn write_u32(&mut self, at: u64, v: u32) {
+                $crate::ptr::write_u32(at, v)
+            }
+            fn write_u64(&mut self, at: u64, v: u64) {
+                $crate::ptr::write_u64(at, v)
+            }
+            fn copy(&mut self, dst: u64, src: u64, len: u64) {
+                $crate::ptr::copy(dst, src, len)
+            }
+            fn fill(&mut self, at: u64, len: u64, byte: u8) {
+                $crate::ptr::fill(at, len, byte)
+            }
+        }
+    };
 }
+pub(crate) use this_process;
+
+this_process!(Guest);
 
 impl Heap for Guest {
     fn allocate(&mut self, len: u64) -> u64 {

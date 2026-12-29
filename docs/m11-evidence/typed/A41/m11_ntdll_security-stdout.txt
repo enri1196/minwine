@@ -1,0 +1,20 @@
+check sid.text-that-grows yes
+check sid.level-that-grows yes
+check bad-place.RtlValidSid yes
+check bad-place.RtlValidAcl yes
+check bad-place.RtlValidSecurityDescriptor yes
+check bad-place.acl-entries yes
+check bad-place.owner yes
+check bad-place.length-of-no-descriptor yes
+check acl.entry-that-changes yes
+check acl.count-that-changes yes
+check leaves.acl.no-place-for-length yes
+check handles.acl.no-place-for-length yes
+check leaves.acl.no-list yes
+check handles.acl.no-list yes
+check acl.nothing-added yes
+check sd.relative-that-grows yes
+check sd.query-that-grows yes
+check sd.new-that-grows yes
+check sd.convert-that-grows yes
+done failures=0

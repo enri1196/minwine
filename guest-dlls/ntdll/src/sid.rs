@@ -1,56 +1,111 @@
 //! SIDs, LUIDs and access masks (M11, D1273). The rules are `rtl::sid`'s
-//! and `rtl::sidstr`'s; this module reads and writes the program's memory.
+//! and `rtl::sidstr`'s; this module reads and writes the program's memory, each
+//! byte of a SID once (D1429).
 
 use guest_common::field;
 use nt_types::abi::UnicodeString;
-use nt_types::{NtStatus, Ptr, wide};
+use nt_types::{NtStatus, Ptr};
 use rtl::acl::Error;
 use rtl::secdesc::{Mapping, map_generic};
-use rtl::sid;
+use rtl::sid::{self, MAX_SUB_AUTHORITIES};
 
-use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, read_u32, write_u8, write_u32};
-use crate::secabi::{GenericMapping, HASH_WORDS, SidEntry, SidHash, SidHead};
+use crate::copies::{Headed, move_to, touch};
+use crate::heap::{self, HeapBlock};
+use crate::ptr::{self, GuestPtr, GuestSlice, attempt};
+use crate::secabi::{GenericMapping, HASH_WORDS, Luid, Privilege, Sid, SidEntry, SidHash};
+use crate::text;
 
-/// The bytes of the SID at `p`; `None` for NULL or a header that is not
-/// valid. The caller must not write them while the slice is alive.
-pub(crate) fn at<'a>(p: u64) -> Option<&'a [u8]> {
-    if p == 0 {
+/// The most bytes that a valid SID has.
+const MOST: usize = sid::length(MAX_SUB_AUTHORITIES);
+
+/// A valid SID of the program's, read once: what becomes of the program's
+/// changes neither its bytes here nor how many they are.
+#[derive(Clone)]
+pub(crate) struct SidCopy {
+    bytes: [u8; MOST],
+    length: usize,
+}
+
+impl SidCopy {
+    /// The SID at `p`; `None` for one that is not valid by `RtlValidSid`: that is
+    /// NULL, a bad header, and what cannot be read, without an exception (run A41).
+    pub(crate) fn read(p: GuestPtr<Sid>) -> Option<SidCopy> {
+        attempt(|| SidCopy::present(p)).flatten()
+    }
+
+    /// The same, but what cannot be read raises.
+    pub(crate) fn present(p: GuestPtr<Sid>) -> Option<SidCopy> {
+        let head = valid_head(p)?;
+        touch(rest(p, &head));
+        // The program can have another one there after the fault that the touch may
+        // make.
+        let head = valid_head(p)?;
+        let mut copy = SidCopy { bytes: [0; MOST], length: head.length() };
+        ptr::start_of_mut(&mut copy.bytes).cast().write(head);
+        rest(p, &head).read_into(&mut copy.bytes[size_of::<Sid>()..copy.length]);
+        Some(copy)
+    }
+
+    /// The same, but NULL raises too.
+    pub(crate) fn there(p: GuestPtr<Sid>) -> Option<SidCopy> {
+        touch(GuestSlice::new(p, 1));
+        SidCopy::present(p)
+    }
+
+    /// [`read`](Self::read), with ntdll's error for a bad one.
+    pub(crate) fn checked(p: GuestPtr<Sid>) -> Result<SidCopy, Error> {
+        SidCopy::read(p).ok_or(Error::InvalidSid)
+    }
+
+    /// The bytes at `p`, as many as this SID has, with nothing of them checked.
+    pub(crate) fn of_this_length(&self, p: GuestPtr<Sid>) -> SidCopy {
+        let mut copy = self.clone();
+        GuestSlice::new(p.cast(), copy.length).read_into(&mut copy.bytes[..copy.length]);
+        copy
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+}
+
+/// The header of the SID at `p`; `None` for NULL or one that is not valid.
+fn valid_head(p: GuestPtr<Sid>) -> Option<Sid> {
+    if p.is_null() {
         return None;
     }
-    let h = GuestPtr::<SidHead>::new(p).read();
-    sid::well_formed(h.revision, h.sub_authority_count).then(|| whole(p))
+    Some(p.read_once()).filter(|h| sid::well_formed(h.revision, h.sub_authority_count))
 }
 
-/// The bytes of the SID at `p` as its count says, its header not checked.
-/// The same condition holds.
-pub(crate) fn whole<'a>(p: u64) -> &'a [u8] {
-    ptr::bytes(p, sid::length(GuestPtr::<SidHead>::new(p).read().sub_authority_count))
-}
-
-/// [`at`], with ntdll's error for a bad one.
-pub(crate) fn checked<'a>(p: u64) -> Result<&'a [u8], Error> {
-    at(p).ok_or(Error::InvalidSid)
+/// The bytes that follow the header of the SID at `p`, as many as `head` says.
+fn rest(p: GuestPtr<Sid>, head: &Sid) -> GuestSlice<u8> {
+    GuestSlice::new(p.add(1).cast(), head.length() - size_of::<Sid>())
 }
 
 /// An `rtl` result as an NTSTATUS.
-pub(crate) fn status(r: Result<(), Error>) -> u32 {
-    r.map_or_else(Error::status, |()| NtStatus::SUCCESS.0)
+pub(crate) fn status(r: Result<(), Error>) -> NtStatus {
+    r.map_or_else(failure, |()| NtStatus::SUCCESS)
 }
 
-/// Entry `i` of the `SID_AND_ATTRIBUTES` array at `p`.
-fn entry(p: Ptr, i: usize) -> GuestPtr<SidEntry> {
-    GuestPtr::new(wide(p)).add(i)
+/// An `rtl` error as an NTSTATUS.
+pub(crate) fn failure(e: Error) -> NtStatus {
+    NtStatus(e.status())
 }
 
 /// The sub-authorities of the SID at `p`.
-fn sub_authorities(p: u64) -> GuestPtr<u32> {
-    GuestPtr::<SidHead>::new(p).add(1).cast()
+fn sub_authorities(p: GuestPtr<Sid>) -> GuestPtr<u32> {
+    p.add(1).cast()
+}
+
+/// Copy the SID at `from`, whose header is `head`, to `to`.
+fn copy(to: GuestPtr<Sid>, from: GuestPtr<Sid>, head: Sid) {
+    move_to(to.add(1).cast(), rest(from, &head));
+    to.write(head);
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLengthSid(p: Ptr) -> u32 {
-    whole(wide(p)).len() as u32
+pub extern "system" fn RtlLengthSid(p: GuestPtr<Sid>) -> u32 {
+    sid::length(field!(p, Sid.sub_authority_count).read_once()) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -59,38 +114,50 @@ pub extern "system" fn RtlLengthRequiredSid(count: u32) -> u32 {
 }
 
 /// phnt's shallow check: any revision with a low nibble of 1. NULL is not
-/// valid; an unreadable address raises (inferred).
+/// valid, nor is one that cannot be read, which raises no exception (D1429).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidSid(p: Ptr) -> u8 {
-    at(wide(p)).is_some().into()
+pub extern "system" fn RtlValidSid(p: GuestPtr<Sid>) -> u8 {
+    SidCopy::read(p).is_some().into()
 }
 
-/// The revision and count first, then the rest of as many bytes; the
-/// headers are not checked (Learn's `EqualSid`).
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualSid(a: Ptr, b: Ptr) -> u8 {
-    let (a, b) = (wide(a), wide(b));
-    let same = ptr::bytes(a, 2) == ptr::bytes(b, 2);
-    let a = whole(a);
-    (same && a == ptr::bytes(b, a.len())).into()
+/// Whether two SIDs have the same bytes: the revision and count first, then the
+/// rest of as many; the headers are not checked (Learn's `EqualSid`).
+fn equal(a: GuestPtr<Sid>, b: GuestPtr<Sid>) -> bool {
+    let start = a.cast::<[u8; 2]>().read_once();
+    // Every SID's length is a number of words.
+    let words = |p: GuestPtr<Sid>| GuestSlice::<u32>::new(p.cast(), sid::length(start[1]) / 4).iter();
+    start == b.cast::<[u8; 2]>().read_once() && words(a).eq(words(b))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualPrefixSid(a: Ptr, b: Ptr) -> u8 {
-    match (at(wide(a)), at(wide(b))) {
-        (Some(a), Some(b)) => sid::equal_prefix(a, b).into(),
-        _ => 0,
+pub extern "system" fn RtlEqualSid(a: GuestPtr<Sid>, b: GuestPtr<Sid>) -> u8 {
+    equal(a, b).into()
+}
+
+fn bytes_of(head: Sid) -> [u8; size_of::<Sid>()] {
+    let mut bytes = [0; size_of::<Sid>()];
+    ptr::start_of_mut(&mut bytes).cast().write(head);
+    bytes
+}
+
+/// Whether two valid SIDs are the same but for the last sub-authority, which is not read
+/// (run A40).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlEqualPrefixSid(a: GuestPtr<Sid>, b: GuestPtr<Sid>) -> u8 {
+    let (Some(head), Some(other)) = (valid_head(a), valid_head(b)) else { return 0 };
+    let first = |p| GuestSlice::new(sub_authorities(p), usize::from(head.sub_authority_count).saturating_sub(1)).iter();
+    let (all, others) = (bytes_of(head), bytes_of(other));
+    (all == others && first(a).eq(first(b))).into()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlCopySid(len: u32, dst: GuestPtr<Sid>, src: GuestPtr<Sid>) -> NtStatus {
+    let head = src.read_once();
+    if head.length() > len as usize {
+        return NtStatus::BUFFER_TOO_SMALL;
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlCopySid(len: u32, dst: Ptr, src: Ptr) -> u32 {
-    let need = RtlLengthSid(src);
-    if need > len {
-        return NtStatus::BUFFER_TOO_SMALL.0;
-    }
-    ptr::copy(wide(dst), wide(src), need.into());
-    NtStatus::SUCCESS.0
+    copy(dst, src, head);
+    NtStatus::SUCCESS
 }
 
 /// The entries' SIDs go one after another into the area. Entries copied
@@ -99,74 +166,78 @@ pub extern "system" fn RtlCopySid(len: u32, dst: Ptr, src: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCopySidAndAttributesArray(
     count: u32,
-    src: Ptr,
+    src: GuestPtr<SidEntry>,
     area_size: u32,
-    dst: Ptr,
-    area: Ptr,
-    remaining: Ptr,
-    remaining_size: Ptr,
-) -> u32 {
-    let (mut area, mut left) = (wide(area), area_size);
+    dst: GuestPtr<SidEntry>,
+    area: GuestPtr<Sid>,
+    remaining: GuestPtr<GuestPtr<Sid>>,
+    remaining_size: GuestPtr<u32>,
+) -> NtStatus {
+    let (mut area, mut left) = (area, area_size);
     for i in 0..count as usize {
-        let from = entry(src, i).read();
-        let len = RtlLengthSid(from.sid);
-        if len > left {
-            return NtStatus::BUFFER_TOO_SMALL.0;
+        let from = src.add(i).read();
+        let head = from.sid.read_once();
+        let len = head.length();
+        if len > left as usize {
+            return NtStatus::BUFFER_TOO_SMALL;
         }
-        entry(dst, i).write(SidEntry { sid: nt_types::narrow(area), ..from });
-        ptr::copy(area, wide(from.sid), len.into());
-        area += u64::from(len);
-        left -= len;
+        dst.add(i).write(SidEntry { sid: area, ..from });
+        copy(area, from.sid, head);
+        area = area.cast::<u8>().add(len).cast();
+        left -= len as u32;
     }
-    ptr::write_ptr(wide(remaining), area);
-    write_u32(wide(remaining_size), left);
-    NtStatus::SUCCESS.0
+    remaining.write(area);
+    remaining_size.write(left);
+    NtStatus::SUCCESS
 }
 
-/// Write a SID's 8-byte header.
-fn write_header(p: u64, authority: u64, count: u8) {
-    let identifier_authority = GuestPtr::new(authority).read();
-    GuestPtr::new(p).write(SidHead { revision: 1, sub_authority_count: count, identifier_authority });
+/// The header of a new SID.
+const fn new_head(identifier_authority: [u8; 6], count: u8) -> Sid {
+    Sid { revision: 1, sub_authority_count: count, identifier_authority }
 }
 
 /// The header only: the caller stores the sub-authorities.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeSid(p: Ptr, authority: Ptr, count: u8) -> u32 {
-    if count > sid::MAX_SUB_AUTHORITIES {
-        return NtStatus::INVALID_PARAMETER.0;
+pub extern "system" fn RtlInitializeSid(p: GuestPtr<Sid>, authority: GuestPtr<[u8; 6]>, count: u8) -> NtStatus {
+    if count > MAX_SUB_AUTHORITIES {
+        return NtStatus::INVALID_PARAMETER;
     }
-    write_header(wide(p), wide(authority), count);
-    NtStatus::SUCCESS.0
+    p.write(new_head(authority.read(), count));
+    NtStatus::SUCCESS
 }
 
 /// `RtlInitializeSidEx`, which is C-variadic: `ptr.rs`'s thunk passes the
 /// address of its first variadic argument, one per pointer-sized slot.
 #[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, which is Windows-only
-pub(crate) extern "C" fn initialize_sid_va(p: Ptr, authority: Ptr, count: u8, args: Ptr) -> u32 {
+pub(crate) extern "C" fn initialize_sid_va(
+    p: GuestPtr<Sid>,
+    authority: GuestPtr<[u8; 6]>,
+    count: u8,
+    args: GuestPtr<Ptr>,
+) -> NtStatus {
     let s = RtlInitializeSid(p, authority, count);
-    if s == 0 {
+    if s == NtStatus::SUCCESS {
         for i in 0..count.into() {
-            sub_authorities(wide(p)).add(i).write(GuestPtr::<Ptr>::new(wide(args)).add(i).read() as u32);
+            // A slot's lower half.
+            sub_authorities(p).add(i).write(args.cast::<[u32; size_of::<Ptr>() / 4]>().add(i).read()[0]);
         }
     }
     s
 }
 
-/// A process heap block holding S-1-`authority`-`subs`, its address stored
-/// at `out`.
-fn allocate(authority: u64, subs: &[u32], out: u64) -> u32 {
-    let Some(b) = HeapBlock::new(sid::length(subs.len() as u8) as u64) else { return NtStatus::NO_MEMORY.0 };
-    write_header(b.addr(), authority, subs.len() as u8);
-    for (i, &v) in subs.iter().enumerate() {
-        sub_authorities(b.addr()).add(i).write(v);
-    }
-    ptr::write_ptr(out, b.into_raw());
-    NtStatus::SUCCESS.0
+/// Give the program S-1-`authority`-`subs` at `out`, in a process heap block.
+fn allocate(authority: GuestPtr<[u8; 6]>, subs: &[u32], out: GuestPtr<GuestPtr<Sid>>) -> NtStatus {
+    let head = new_head(authority.read(), subs.len() as u8);
+    let Some(block) = HeapBlock::new(head.length() as u64) else { return NtStatus::NO_MEMORY };
+    block.start().write(head);
+    GuestSlice::new(sub_authorities(block.start()), subs.len()).copy_from(subs);
+    heap::give(out, block);
+    NtStatus::SUCCESS
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAllocateAndInitializeSid(
-    authority: Ptr,
+    authority: GuestPtr<[u8; 6]>,
     count: u8,
     s0: u32,
     s1: u32,
@@ -176,158 +247,165 @@ pub extern "system" fn RtlAllocateAndInitializeSid(
     s5: u32,
     s6: u32,
     s7: u32,
-    out: Ptr,
-) -> u32 {
+    out: GuestPtr<GuestPtr<Sid>>,
+) -> NtStatus {
     if count > sid::MAX_ALLOCATE_SUB_AUTHORITIES {
-        return NtStatus::INVALID_SID.0;
+        return NtStatus::INVALID_SID;
     }
-    allocate(wide(authority), &[s0, s1, s2, s3, s4, s5, s6, s7][..count.into()], wide(out))
+    allocate(authority, &[s0, s1, s2, s3, s4, s5, s6, s7][..count.into()], out)
 }
 
 /// The same from an array, of up to 15; more is `STATUS_INVALID_PARAMETER`,
 /// unlike the fixed form's error (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAllocateAndInitializeSidEx(authority: Ptr, count: u8, subs: Ptr, out: Ptr) -> u32 {
-    if count > sid::MAX_SUB_AUTHORITIES {
-        return NtStatus::INVALID_PARAMETER.0;
+pub extern "system" fn RtlAllocateAndInitializeSidEx(
+    authority: GuestPtr<[u8; 6]>,
+    count: u8,
+    subs: GuestPtr<u32>,
+    out: GuestPtr<GuestPtr<Sid>>,
+) -> NtStatus {
+    if count > MAX_SUB_AUTHORITIES {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let mut v = [0u32; sid::MAX_SUB_AUTHORITIES as usize];
-    for (i, s) in v[..count.into()].iter_mut().enumerate() {
-        *s = GuestPtr::new(wide(subs)).add(i).read();
-    }
-    allocate(wide(authority), &v[..count.into()], wide(out))
+    let mut all = [0u32; MAX_SUB_AUTHORITIES as usize];
+    let all = &mut all[..count.into()];
+    GuestSlice::new(subs, all.len()).read_into(all);
+    allocate(authority, all, out)
 }
 
 /// NULL, as documented.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeSid(p: Ptr) -> u64 {
-    drop(HeapBlock::from_raw(wide(p)));
-    0
+pub extern "system" fn RtlFreeSid(p: GuestPtr<Sid>) -> GuestPtr<Sid> {
+    drop(HeapBlock::from_ptr(p));
+    GuestPtr::null()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIdentifierAuthoritySid(p: Ptr) -> u64 {
-    field!(GuestPtr::<SidHead>::new(wide(p)), SidHead.identifier_authority).addr()
+pub extern "system" fn RtlIdentifierAuthoritySid(p: GuestPtr<Sid>) -> GuestPtr<[u8; 6]> {
+    field!(p, Sid.identifier_authority)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSubAuthoritySid(p: Ptr, i: u32) -> u64 {
-    sub_authorities(wide(p)).add(i as usize).addr()
+pub extern "system" fn RtlSubAuthoritySid(p: GuestPtr<Sid>, i: u32) -> GuestPtr<u32> {
+    sub_authorities(p).add(i as usize)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSubAuthorityCountSid(p: Ptr) -> u64 {
-    field!(GuestPtr::<SidHead>::new(wide(p)), SidHead.sub_authority_count).addr()
+pub extern "system" fn RtlSubAuthorityCountSid(p: GuestPtr<Sid>) -> GuestPtr<u8> {
+    field!(p, Sid.sub_authority_count)
 }
+
+/// More units than a SID's text has: 183 with 15 sub-authorities.
+const TEXT_UNITS: usize = 256;
 
 /// The string and its terminator into the caller's buffer, or into one
 /// `RtlFreeUnicodeString` frees.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlConvertSidToUnicodeString(s: Ptr, p: Ptr, allocate: u8) -> u32 {
-    let Some(sid) = at(wide(p)) else { return NtStatus::INVALID_SID.0 };
-    let mut n = 0u16;
-    if rtl::sidstr::format(sid, &mut |_| n += 2).is_err() {
-        return NtStatus::INVALID_SID.0;
-    }
-    let s = GuestPtr::<UnicodeString>::new(wide(s));
-    let maximum = if allocate != 0 { n + 2 } else { field!(s, UnicodeString.maximum_length).read() };
-    if maximum < n + 2 {
-        return NtStatus::BUFFER_OVERFLOW.0;
-    }
-    let buffer = if allocate != 0 {
-        let Some(b) = crate::strings::caller_buffer(maximum.into()) else { return NtStatus::NO_MEMORY.0 };
-        b
-    } else {
-        s.read().buffer.addr()
-    };
-    let mut to = buffer;
-    let _ = rtl::sidstr::format(sid, &mut |u| {
-        ptr::write_u16(to, u);
-        to += 2;
+pub extern "system" fn RtlConvertSidToUnicodeString(
+    s: GuestPtr<UnicodeString>,
+    p: GuestPtr<Sid>,
+    allocate: u8,
+) -> NtStatus {
+    let Some(sid) = SidCopy::read(p) else { return NtStatus::INVALID_SID };
+    let (mut units, mut n) = ([0u16; TEXT_UNITS], 0);
+    let format = rtl::sidstr::format(sid.bytes(), &mut |u| {
+        units[n] = u;
+        n += 1;
     });
-    ptr::write_u16(to, 0);
-    let buffer = nt_types::abi::BuffPtr::new(buffer);
-    crate::strings::set(s, UnicodeString { length: n, maximum_length: maximum, buffer });
-    NtStatus::SUCCESS.0
+    if format.is_err() {
+        return NtStatus::INVALID_SID;
+    }
+    text::answer(s, &units[..n], allocate != 0, NtStatus::BUFFER_OVERFLOW).err().unwrap_or(NtStatus::SUCCESS)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLengthSidAsUnicodeString(p: Ptr, out: Ptr) -> u32 {
-    let Some(sid) = at(wide(p)) else { return NtStatus::INVALID_SID.0 };
-    write_u32(wide(out), sid.first_chunk().map_or(0, sid::string_capacity));
-    NtStatus::SUCCESS.0
+pub extern "system" fn RtlLengthSidAsUnicodeString(p: GuestPtr<Sid>, out: GuestPtr<u32>) -> NtStatus {
+    let Some(sid) = SidCopy::read(p) else { return NtStatus::INVALID_SID };
+    let head = sid.bytes().first_chunk().expect("a SID has a header");
+    out.write(sid::string_capacity(head));
+    NtStatus::SUCCESS
 }
 
 /// A SID of a name: the size is published whether or not it fits.
-fn derived(name: u64, base: u32, out: u64, len: u64) -> u32 {
+fn derived(name: GuestPtr<UnicodeString>, base: u32, out: GuestPtr<Sid>, len: GuestPtr<u32>) -> NtStatus {
     let need = sid::SERVICE_SID_LENGTH as u32;
-    let room = read_u32(len);
-    write_u32(len, need);
+    let room = len.read_once();
+    len.write(need);
     if room < need {
-        return NtStatus::BUFFER_TOO_SMALL.0;
+        return NtStatus::BUFFER_TOO_SMALL;
     }
-    let name = GuestPtr::<UnicodeString>::new(name).read();
-    let (b, n) = sid::service(crate::strings::us_units(name), base);
-    ptr::write_bytes(GuestPtr::new(out), &b[..n]);
-    NtStatus::SUCCESS.0
+    let (bytes, n) = sid::service(text::counted(name.read()).iter(), base);
+    ptr::write_bytes(out.cast(), &bytes[..n]);
+    NtStatus::SUCCESS
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateServiceSid(name: Ptr, out: Ptr, len: Ptr) -> u32 {
-    derived(wide(name), sid::SERVICE_BASE, wide(out), wide(len))
+pub extern "system" fn RtlCreateServiceSid(
+    name: GuestPtr<UnicodeString>,
+    out: GuestPtr<Sid>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
+    derived(name, sid::SERVICE_BASE, out, len)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateVirtualAccountSid(name: Ptr, base: u32, out: Ptr, len: Ptr) -> u32 {
+pub extern "system" fn RtlCreateVirtualAccountSid(
+    name: GuestPtr<UnicodeString>,
+    base: u32,
+    out: GuestPtr<Sid>,
+    len: GuestPtr<u32>,
+) -> NtStatus {
     if !(sid::SERVICE_BASE..=sid::MAX_BASE).contains(&base) {
-        return NtStatus::INVALID_PARAMETER.0;
+        return NtStatus::INVALID_PARAMETER;
     }
-    derived(wide(name), base, wide(out), wide(len))
+    derived(name, base, out, len)
 }
 
 /// Compare two mandatory labels' levels; the answer is FALSE with
 /// `STATUS_INVALID_PARAMETER` for a SID that is none.
-fn compare_levels(a: Ptr, b: Ptr, out: Ptr, holds: fn(u32, u32) -> bool) -> u32 {
-    let level = |p: Ptr| at(wide(p)).and_then(sid::label_level);
-    answer(level(a).zip(level(b)).map(|(a, b)| holds(a, b)), wide(out))
+fn compare_levels(a: GuestPtr<Sid>, b: GuestPtr<Sid>, out: GuestPtr<u8>, holds: fn(u32, u32) -> bool) -> NtStatus {
+    let level = |p| SidCopy::read(p).and_then(|s| sid::label_level(s.bytes()));
+    answer(level(a).zip(level(b)).map(|(a, b)| holds(a, b)), out)
 }
 
 /// Store a BOOLEAN answer; none is FALSE and `STATUS_INVALID_PARAMETER`.
-fn answer(v: Option<bool>, out: u64) -> u32 {
-    write_u8(out, v.unwrap_or(false).into());
-    if v.is_some() { NtStatus::SUCCESS.0 } else { NtStatus::INVALID_PARAMETER.0 }
+fn answer(v: Option<bool>, out: GuestPtr<u8>) -> NtStatus {
+    out.write(v.unwrap_or(false).into());
+    if v.is_some() { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSidDominates(a: Ptr, b: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn RtlSidDominates(a: GuestPtr<Sid>, b: GuestPtr<Sid>, out: GuestPtr<u8>) -> NtStatus {
     compare_levels(a, b, out, |a, b| a >= b)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSidEqualLevel(a: Ptr, b: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn RtlSidEqualLevel(a: GuestPtr<Sid>, b: GuestPtr<Sid>, out: GuestPtr<u8>) -> NtStatus {
     compare_levels(a, b, out, |a, b| a == b)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSidIsHigherLevel(a: Ptr, b: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn RtlSidIsHigherLevel(a: GuestPtr<Sid>, b: GuestPtr<Sid>, out: GuestPtr<u8>) -> NtStatus {
     compare_levels(a, b, out, |a, b| a > b)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSidDominatesForTrust(a: Ptr, b: Ptr, out: Ptr) -> u32 {
+pub extern "system" fn RtlSidDominatesForTrust(a: GuestPtr<Sid>, b: GuestPtr<Sid>, out: GuestPtr<u8>) -> NtStatus {
     // NULL is "no label"; a bad SID is not.
-    let label = |p: Ptr| if p == 0 { Some(None) } else { at(wide(p)).map(Some) };
-    let v = label(a).zip(label(b)).and_then(|(a, b)| sid::trust_dominates(a, b));
-    answer(v, wide(out))
+    let label = |p: GuestPtr<Sid>| if p.is_null() { Some(None) } else { SidCopy::read(p).map(Some) };
+    let yes = label(a)
+        .zip(label(b))
+        .and_then(|(a, b)| sid::trust_dominates(a.as_ref().map(SidCopy::bytes), b.as_ref().map(SidCopy::bytes)));
+    answer(yes, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsElevatedRid(p: Ptr) -> u8 {
-    if p == 0 {
+pub extern "system" fn RtlIsElevatedRid(p: GuestPtr<SidEntry>) -> u8 {
+    if p.is_null() {
         return 0;
     }
-    let e = entry(p, 0).read();
-    at(wide(e.sid)).is_some_and(|s| sid::is_elevated(s, e.attributes)).into()
+    let e = p.read();
+    SidCopy::read(e.sid).is_some_and(|s| sid::is_elevated(s.bytes(), e.attributes)).into()
 }
 
 /// The entries a word of a `SID_AND_ATTRIBUTES_HASH` has bits for; later
@@ -335,66 +413,83 @@ pub extern "system" fn RtlIsElevatedRid(p: Ptr) -> u8 {
 const HASHED: usize = Ptr::BITS as usize;
 const _: () = assert!(HASH_WORDS == sid::HASH_SIZE);
 
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlSidHashInitialize(entries: Ptr, count: u32, hash: Ptr) -> u32 {
-    if hash == 0 {
-        return NtStatus::INVALID_PARAMETER.0;
+/// The two words of the hash for the SID at `p`, whose header is not checked: they
+/// go by its last sub-authority.
+fn hash_slots(p: GuestPtr<Sid>) -> [usize; 2] {
+    const HEAD: usize = size_of::<Sid>();
+    let mut end = [0; HEAD + size_of::<u32>()];
+    let count = usize::from(p.read_once().sub_authority_count);
+    if count == 0 {
+        return sid::hash_slots(&end[..HEAD]);
     }
-    let mut h = SidHash { sid_count: 0, _pad: Default::default(), sid_attr: 0, hash: [0; HASH_WORDS] };
-    if count != 0 && entries != 0 {
+    end[HEAD..].copy_from_slice(&sub_authorities(p).add(count - 1).read().to_le_bytes());
+    sid::hash_slots(&end)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlSidHashInitialize(
+    entries: GuestPtr<SidEntry>,
+    count: u32,
+    hash: GuestPtr<SidHash>,
+) -> NtStatus {
+    if hash.is_null() {
+        return NtStatus::INVALID_PARAMETER;
+    }
+    let mut h = SidHash { sid_count: 0, _pad: Default::default(), sid_attr: GuestPtr::null(), hash: [0; HASH_WORDS] };
+    if count != 0 && !entries.is_null() {
         (h.sid_count, h.sid_attr) = (count, entries);
         for i in 0..HASHED.min(count as usize) {
-            for slot in sid::hash_slots(whole(wide(entry(entries, i).read().sid))) {
+            for slot in hash_slots(entries.add(i).read().sid) {
                 h.hash[slot] |= 1 << i;
             }
         }
     }
-    GuestPtr::new(wide(hash)).write(h);
-    NtStatus::SUCCESS.0
+    hash.write(h);
+    NtStatus::SUCCESS
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSidHashLookup(hash: Ptr, p: Ptr) -> u64 {
-    if hash == 0 || p == 0 {
-        return 0;
+pub extern "system" fn RtlSidHashLookup(hash: GuestPtr<SidHash>, p: GuestPtr<Sid>) -> GuestPtr<SidEntry> {
+    if hash.is_null() || p.is_null() {
+        return GuestPtr::null();
     }
-    let h = GuestPtr::<SidHash>::new(wide(hash)).read();
-    let candidates = sid::hash_slots(whole(wide(p))).into_iter().fold(Ptr::MAX, |c, slot| c & h.hash[slot]);
+    let h = hash.read();
+    let candidates = hash_slots(p).into_iter().fold(Ptr::MAX, |c, slot| c & h.hash[slot]);
     (0..h.sid_count as usize)
         .filter(|&i| i >= HASHED || candidates >> i & 1 != 0)
-        .map(|i| entry(h.sid_attr, i))
-        .find(|e| RtlEqualSid(e.read().sid, p) != 0)
-        .map_or(0, GuestPtr::addr)
+        .map(|i| h.sid_attr.add(i))
+        .find(|e| equal(e.read().sid, p))
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
 // LUIDs and access masks.
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyLuid(dst: Ptr, src: Ptr) {
-    ptr::copy(wide(dst), wide(src), 8);
+pub extern "system" fn RtlCopyLuid(dst: GuestPtr<Luid>, src: GuestPtr<Luid>) {
+    dst.write(src.read());
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualLuid(a: Ptr, b: Ptr) -> u8 {
-    (ptr::read_u64(wide(a)) == ptr::read_u64(wide(b))).into()
+pub extern "system" fn RtlEqualLuid(a: GuestPtr<Luid>, b: GuestPtr<Luid>) -> u8 {
+    (a.read() == b.read()).into()
 }
 
 /// `LUID_AND_ATTRIBUTES` is 12 bytes in both widths.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyLuidAndAttributesArray(count: u32, src: Ptr, dst: Ptr) {
-    ptr::copy(wide(dst), wide(src), 12 * u64::from(count));
+pub extern "system" fn RtlCopyLuidAndAttributesArray(count: u32, src: GuestPtr<Privilege>, dst: GuestPtr<Privilege>) {
+    move_to(dst, GuestSlice::new(src, count as usize));
 }
 
 /// The `GENERIC_MAPPING` at `p`.
-pub(crate) fn mapping(p: u64) -> Mapping {
-    let m = GuestPtr::<GenericMapping>::new(p).read();
+pub(crate) fn mapping(p: GuestPtr<GenericMapping>) -> Mapping {
+    let m = p.read();
     Mapping { read: m.generic_read, write: m.generic_write, execute: m.generic_execute, all: m.generic_all }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMapGenericMask(mask: Ptr, m: Ptr) {
-    write_u32(wide(mask), map_generic(read_u32(wide(mask)), &mapping(wide(m))));
+pub extern "system" fn RtlMapGenericMask(mask: GuestPtr<u32>, m: GuestPtr<GenericMapping>) {
+    mask.write(map_generic(mask.read(), &mapping(m)));
 }
 
 #[unsafe(no_mangle)]

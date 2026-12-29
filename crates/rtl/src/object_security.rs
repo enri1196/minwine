@@ -122,6 +122,17 @@ impl<'p> Writer<'p> {
         self.revision = self.revision.max(acl.first().copied().unwrap_or(0));
     }
 
+    /// Be no smaller than the list `acl`, whose room behind its entries Windows keeps
+    /// (run A42).
+    fn room_of(&mut self, acl: &[u8]) {
+        let size = acl::header(acl).map_or(0, |h| h.acl_size.into());
+        while self.at < size {
+            let n = (size - self.at).min(64);
+            (self.put)(self.base + self.at, &[0; 64][..n]);
+            self.at += n;
+        }
+    }
+
     /// Write the header; the ACL's size.
     pub fn finish(self) -> Result<usize, Error> {
         let acl_size = u16::try_from(self.at).map_err(|_| Error::InvalidAcl)?;
@@ -605,6 +616,10 @@ pub fn set_object(s: &Set, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, N
             continue;
         }
         replace(&mut w, acls, modes, wanted, &child).map_err(status)?;
+        if let Some(list) = acls.1.filter(|_| there && whole && !auto) {
+            // Without automatic inheritance the list is the caller's (run A42).
+            w.room_of(list);
+        }
         if there || w.count() != 0 {
             *offset = place(Made::List(false), w, &mut at, (0, 0), &mut 0)?;
             swap(present, present);
@@ -620,10 +635,12 @@ pub fn set_object(s: &Set, put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, N
     Ok(finish(put, at, control, rm, (owner, group), offsets))
 }
 
-/// `list` whole, as it is.
+/// `list` whole, as it is, with the room that it has.
 fn assign_copy(w: &mut Writer, list: &[u8]) -> Result<(), Error> {
     w.revision_of(list);
-    acl::entries(list).try_for_each(|e| e.and_then(|(_, ace)| w.copied(ace, ace[1])))
+    acl::entries(list).try_for_each(|e| e.and_then(|(_, ace)| w.copied(ace, ace[1])))?;
+    w.room_of(list);
+    Ok(())
 }
 
 /// `RtlQuerySecurityObject`: the parts `info` names. A system ACL has the

@@ -1,196 +1,370 @@
 //! Access control lists (M11, D1273). The rules are `rtl::acl`'s; this
-//! module reads and writes the program's memory.
+//! module reads and writes the program's memory. What needs a list's entries whole
+//! has a copy of it, and what only finds their places reads each header once
+//! (D1429).
 
-use nt_types::abi::{Acl, Plain};
-use nt_types::{NtStatus, Ptr, wide};
+use nt_types::NtStatus;
+use nt_types::abi::{AceHeader, Acl, Plain};
 use rtl::acl::{self, Ace, Error};
 use rtl::claims::{self, Value};
 
-use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, read_u32, write_u32};
-use crate::secabi::{AclSizeInformation, Claim, Claims, OctetString};
-use crate::sid::{checked, status};
+use crate::copies::{self, Bytes, Things, copied, move_to, none, push};
+use crate::ptr::{self, Building, GuestPtr, GuestSlice, attempt};
+use crate::secabi::{AclSizeInformation, Claim, ClaimValues, Claims, Guid, OctetString, Sid};
+use crate::secdesc::code;
+use crate::sid::{SidCopy, failure, status};
+use crate::text;
 
-/// The bytes of the ACL at `p`: its header's `AclSize` of them, the header
-/// alone when that is less. The caller must not write them while the slice
-/// is alive.
-pub(crate) fn at<'a>(p: u64) -> &'a [u8] {
-    if p == 0 {
-        return &[];
+/// What [`Copying::of`] copies of a list.
+#[derive(Clone, Copy)]
+struct Copying {
+    /// What cannot be read raises; else the list is one that is not valid.
+    raises: bool,
+    /// The entries whole, not only what `acl::valid` looks at.
+    whole: bool,
+}
+
+impl Copying {
+    /// A list as `RtlValidAcl` sees it.
+    const CHECKED: Copying = Copying { raises: false, whole: false };
+
+    /// The entry at `offset`, whose header is `ace`, into its bytes in the copy.
+    fn entry(self, p: GuestPtr<Acl>, offset: usize, ace: AceHeader, to: &mut [u8]) {
+        let read = |offset, to: &mut [u8]| GuestSlice::new(p.cast::<u8>().add(offset), to.len()).read_into(to);
+        /// Up to the flags of an object entry.
+        const FIRST: usize = 12;
+        ptr::start_of_mut(to).cast().write(ace);
+        let first = if self.whole { to.len() } else { to.len().min(FIRST) };
+        read(offset + AceHeader::SIZE, &mut to[AceHeader::SIZE..first]);
+        // The revision and the count of its SIDs.
+        let sids = if self.whole { 0 } else { 1 + usize::from(ace.ace_type == acl::ALLOWED_COMPOUND) };
+        let mut at = acl::sid_offset(to);
+        for _ in 0..sids {
+            let Some(start) = at.and_then(|at| to.get_mut(at..at + 2)) else { break };
+            read(offset + at.unwrap_or_default(), start);
+            at = at.map(|at| at + rtl::sid::length(to[at + 1]));
+        }
     }
-    ptr::bytes(p, header(p).map_or(0, |h| h.acl_size.into()).max(Acl::SIZE))
+
+    /// A copy of the list at `p`, with zeroes for what is not copied, that behind its
+    /// entries too: the program need not have it (run A40). Nothing for NULL, a size
+    /// less than a header's, and what cannot be read, which are no valid lists.
+    fn of(self, p: GuestPtr<Acl>) -> Result<Bytes, NtStatus> {
+        if self.raises { self.copy(p) } else { attempt(|| self.copy(p)).unwrap_or_else(|| Ok(none())) }
+    }
+
+    fn copy(self, p: GuestPtr<Acl>) -> Result<Bytes, NtStatus> {
+        let Some(list) = List::at(p) else { return Ok(none()) };
+        let (all, ()) = ptr::keeping(copies::zeroed(list.head.acl_size.into())?, |all| {
+            ptr::start_of_mut(all).cast().write(list.head);
+            let entries = list.entries().map_while(Result::ok);
+            entries.for_each(|(at, ace)| self.entry(p, at, ace, &mut all[at..at + usize::from(ace.ace_size)]));
+        });
+        Ok(all)
+    }
 }
 
-/// The header of the ACL at `p`.
-fn header(p: u64) -> Option<Acl> {
-    Acl::read_from(ptr::bytes(p, Acl::SIZE))
+/// The entries of the list at `p` with their headers, up to a malformed one.
+pub(crate) fn places(p: GuestPtr<Acl>) -> impl Iterator<Item = (GuestPtr<AceHeader>, AceHeader)> {
+    let entries = List::at(p).map(|list| (list, list.entries()));
+    entries
+        .into_iter()
+        .flat_map(|(list, entries)| entries.map_while(Result::ok).map(move |(offset, ace)| (list.place(offset), ace)))
 }
 
-fn write_header(p: u64, h: &Acl) {
-    let mut b = [0u8; Acl::SIZE];
-    h.write_to(&mut b);
-    ptr::write_bytes(GuestPtr::new(p), &b);
+/// A list of the program's by the header that it had once.
+#[derive(Clone, Copy)]
+struct List {
+    at: GuestPtr<Acl>,
+    head: Acl,
+}
+
+impl List {
+    /// `None` for NULL and a size that is less than a header's.
+    fn at(at: GuestPtr<Acl>) -> Option<List> {
+        if at.is_null() {
+            return None;
+        }
+        Some(List { at, head: at.read_once() }).filter(|list| usize::from(list.head.acl_size) >= Acl::SIZE)
+    }
+
+    fn has_revision(&self) -> bool {
+        (acl::MIN_ACL_REVISION..=acl::MAX_ACL_REVISION).contains(&self.head.acl_revision.into())
+    }
+
+    fn place(self, offset: usize) -> GuestPtr<AceHeader> {
+        self.at.cast::<u8>().add(offset).cast()
+    }
+
+    /// The offset and the header of each entry; an `Err` ends a malformed list.
+    fn entries(self) -> impl Iterator<Item = Result<(usize, AceHeader), Error>> {
+        acl::places(self.head, move |offset| self.place(offset).read_once())
+    }
+
+    /// Can the entries' headers be read? A list of which they cannot is one that is not
+    /// valid where an entry is added (run A42).
+    fn are_there(self) -> bool {
+        attempt(|| self.entries().all(|e| e.is_ok())).is_some()
+    }
+
+    /// `AceSize` of the entry at `offset`, whatever it is.
+    fn size_at(&self, offset: usize) -> u16 {
+        self.place(offset).read_once().ace_size
+    }
+
+    /// The bytes the header and the entries take; `None` for a malformed list.
+    fn used(self) -> Option<usize> {
+        self.entries().try_fold(Acl::SIZE, |_, e| e.ok().map(|(at, ace)| at + usize::from(ace.ace_size)))
+    }
+
+    /// Where the entry `ace` goes at the end of the list, and the header that the
+    /// list has then.
+    fn room(self, revision: u32, ace: &Ace) -> Result<(usize, Acl), Error> {
+        let mut head = [0; Acl::SIZE];
+        self.head.write_to(&mut head);
+        let bytes = self.at.cast::<u8>();
+        acl::append(&|i| head.get(i).copied().unwrap_or_else(|| bytes.add(i).read_once()), revision, ace.size())
+    }
+
+    /// Write `ace` where [`room`](Self::room) is for it.
+    fn put(self, (offset, head): (usize, Acl), ace: &Ace) -> Result<(), Error> {
+        let to = self.at.cast::<u8>().add(offset);
+        ace.write(&mut |at, bytes| ptr::write_bytes(to.add(at), bytes))?;
+        self.at.write(head);
+        Ok(())
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateAcl(p: Ptr, len: u32, revision: u32) -> u32 {
-    status(acl::init_acl(len, revision).map(|h| write_header(wide(p), &h)))
+pub extern "system" fn RtlCreateAcl(p: GuestPtr<Acl>, len: u32, revision: u32) -> NtStatus {
+    status(acl::init_acl(len, revision).map(|head| p.write(head)))
 }
 
+/// FALSE for a list that cannot be read, which raises no exception (D1429).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidAcl(p: Ptr) -> u8 {
-    acl::valid(at(wide(p))).into()
+pub extern "system" fn RtlValidAcl(p: GuestPtr<Acl>) -> u8 {
+    Copying::CHECKED.of(p).is_ok_and(|list| acl::valid(&list)).into()
 }
 
 /// `BOOLEAN RtlOwnerAcesPresent(PACL pAcl)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlOwnerAcesPresent(p: Ptr) -> u8 {
-    acl::has_owner_rights(at(wide(p))).into()
+pub extern "system" fn RtlOwnerAcesPresent(p: GuestPtr<Acl>) -> u8 {
+    Copying { raises: true, whole: true }.of(p).is_ok_and(|list| acl::has_owner_rights(&list)).into()
 }
 
-/// Append `ace` to the ACL at `p`.
-fn append(p: Ptr, revision: u32, ace: &Ace) -> Result<(), Error> {
-    let p = wide(p);
-    acl::add(&|i| GuestPtr::new(p).add(i).read(), revision, ace, &mut |o, b| {
-        ptr::write_bytes(GuestPtr::new(p + o as u64), b)
-    })
+/// The end of a list of the program's, where an entry goes.
+#[derive(Clone, Copy)]
+struct End {
+    list: GuestPtr<Acl>,
+    /// `AceRevision`: the list's becomes the larger of the two.
+    revision: u32,
 }
 
-/// Append an entry of the plain shape, its flags checked against the
-/// inheritance ones and `extra`.
-fn plain(p: Ptr, revision: u32, ty: u8, (flags, extra): (u32, u32), mask: u32, s: Ptr) -> u32 {
-    status((|| {
-        let s = checked(wide(s))?;
-        append(p, revision, &Ace::plain(ty, acl::check_flags(flags, extra)?, mask, s))
-    })())
+impl End {
+    fn append(self, ace: &Ace) -> Result<(), Error> {
+        // A list that is too short for a header is malformed, or of no revision.
+        let list = List { at: self.list, head: self.list.read_once() };
+        if !list.are_there() {
+            return Err(Error::InvalidAcl);
+        }
+        list.put(list.room(self.revision, ace)?, ace)
+    }
+
+    /// Append an entry of the plain shape.
+    fn plain(self, ty: u8, flags: Flags, mask: u32, sid: GuestPtr<Sid>) -> NtStatus {
+        status((|| {
+            let sid = SidCopy::checked(sid)?;
+            self.append(&Ace::plain(ty, flags.checked()?, mask, sid.bytes()))
+        })())
+    }
+
+    /// Append an object entry, or with neither GUID the plain one (phnt's
+    /// note). An object entry needs revision 4 (`ACL_REVISION_DS`, Learn).
+    fn object(self, types: Types, flags: Flags, mask: u32, guids: Guids, sid: GuestPtr<Sid>) -> NtStatus {
+        if guids.object.is_null() && guids.inherited.is_null() {
+            return self.plain(types.plain, flags, mask, sid);
+        }
+        let guid = |g: GuestPtr<Guid>| (!g.is_null()).then(|| g.read());
+        status((|| {
+            let sid = SidCopy::checked(sid)?;
+            if self.revision != acl::MAX_ACL_REVISION {
+                return Err(Error::RevisionMismatch);
+            }
+            let flags = flags.checked()?;
+            let (object, inherited) = (guid(guids.object), guid(guids.inherited));
+            self.append(&Ace::object(types.object, flags, mask, object.as_ref(), inherited.as_ref(), sid.bytes()))
+        })())
+    }
+}
+
+/// `AceFlags`, and those that the entry may have besides the inheritance ones.
+#[derive(Clone, Copy)]
+struct Flags {
+    given: u32,
+    extra: u32,
+}
+
+impl Flags {
+    fn checked(self) -> Result<u8, Error> {
+        acl::check_flags(self.given, self.extra)
+    }
+
+    /// The audit flags of the two BOOLEANs and those given with the entry's.
+    fn audit(given: u32, success: u8, failure: u8) -> Flags {
+        let bit = |on: u8, f: u32| if on != 0 { f } else { 0 };
+        Flags {
+            given: given | bit(success, acl::AUDIT_SUCCESS) | bit(failure, acl::AUDIT_FAILURE),
+            extra: acl::AUDIT_SUCCESS | acl::AUDIT_FAILURE,
+        }
+    }
+}
+
+/// The type of an entry without object types and of the one with them.
+struct Types {
+    plain: u8,
+    object: u8,
+}
+
+/// The two types of an object entry, NULL for one it lacks.
+struct Guids {
+    object: GuestPtr<Guid>,
+    inherited: GuestPtr<Guid>,
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAccessAllowedAce(p: Ptr, revision: u32, mask: u32, s: Ptr) -> u32 {
-    RtlAddAccessAllowedAceEx(p, revision, 0, mask, s)
+pub extern "system" fn RtlAddAccessAllowedAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    mask: u32,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    RtlAddAccessAllowedAceEx(list, revision, 0, mask, sid)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAccessAllowedAceEx(p: Ptr, revision: u32, flags: u32, mask: u32, s: Ptr) -> u32 {
-    plain(p, revision, acl::ACCESS_ALLOWED_ACE_TYPE, (flags, acl::CRITICAL), mask, s)
+pub extern "system" fn RtlAddAccessAllowedAceEx(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    flags: u32,
+    mask: u32,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    let flags = Flags { given: flags, extra: acl::CRITICAL };
+    End { list, revision }.plain(acl::ACCESS_ALLOWED_ACE_TYPE, flags, mask, sid)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAccessDeniedAce(p: Ptr, revision: u32, mask: u32, s: Ptr) -> u32 {
-    RtlAddAccessDeniedAceEx(p, revision, 0, mask, s)
+pub extern "system" fn RtlAddAccessDeniedAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    mask: u32,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    RtlAddAccessDeniedAceEx(list, revision, 0, mask, sid)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAccessDeniedAceEx(p: Ptr, revision: u32, flags: u32, mask: u32, s: Ptr) -> u32 {
-    plain(p, revision, acl::ACCESS_DENIED, (flags, 0), mask, s)
-}
-
-/// The audit flags of the two BOOLEANs and those given with the entry's.
-fn audit_flags(flags: u32, success: u8, failure: u8) -> (u32, u32) {
-    let bit = |on: u8, f: u32| if on != 0 { f } else { 0 };
-    let both = acl::AUDIT_SUCCESS | acl::AUDIT_FAILURE;
-    (flags | bit(success, acl::AUDIT_SUCCESS) | bit(failure, acl::AUDIT_FAILURE), both)
+pub extern "system" fn RtlAddAccessDeniedAceEx(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    flags: u32,
+    mask: u32,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    End { list, revision }.plain(acl::ACCESS_DENIED, Flags { given: flags, extra: 0 }, mask, sid)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAuditAccessAce(p: Ptr, revision: u32, mask: u32, s: Ptr, success: u8, failure: u8) -> u32 {
-    RtlAddAuditAccessAceEx(p, revision, 0, mask, s, success, failure)
+pub extern "system" fn RtlAddAuditAccessAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    mask: u32,
+    sid: GuestPtr<Sid>,
+    success: u8,
+    failure: u8,
+) -> NtStatus {
+    RtlAddAuditAccessAceEx(list, revision, 0, mask, sid, success, failure)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAuditAccessAceEx(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    s: Ptr,
+    sid: GuestPtr<Sid>,
     success: u8,
     failure: u8,
-) -> u32 {
-    plain(p, revision, acl::SYSTEM_AUDIT, audit_flags(flags, success, failure), mask, s)
-}
-
-/// Append an object entry, or with neither GUID the plain one (phnt's
-/// note). An object entry needs revision 4 (`ACL_REVISION_DS`, Learn).
-fn object(
-    p: Ptr,
-    revision: u32,
-    types: (u8, u8),
-    (flags, extra): (u32, u32),
-    mask: u32,
-    guids: (Ptr, Ptr),
-    s: Ptr,
-) -> u32 {
-    if guids == (0, 0) {
-        return plain(p, revision, types.0, (flags, extra), mask, s);
-    }
-    let guid = |g: Ptr| ptr::bytes(wide(g), if g == 0 { 0 } else { 16 }).first_chunk::<16>();
-    status((|| {
-        let s = checked(wide(s))?;
-        if revision != acl::MAX_ACL_REVISION {
-            return Err(Error::RevisionMismatch);
-        }
-        let flags = acl::check_flags(flags, extra)?;
-        append(p, revision, &Ace::object(types.1, flags, mask, guid(guids.0), guid(guids.1), s))
-    })())
+) -> NtStatus {
+    End { list, revision }.plain(acl::SYSTEM_AUDIT, Flags::audit(flags, success, failure), mask, sid)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAccessAllowedObjectAce(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    ty: Ptr,
-    inherited: Ptr,
-    s: Ptr,
-) -> u32 {
-    let types = (acl::ACCESS_ALLOWED_ACE_TYPE, acl::ALLOWED_OBJECT);
-    object(p, revision, types, (flags, acl::CRITICAL), mask, (ty, inherited), s)
+    object: GuestPtr<Guid>,
+    inherited: GuestPtr<Guid>,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    let types = Types { plain: acl::ACCESS_ALLOWED_ACE_TYPE, object: acl::ALLOWED_OBJECT };
+    let flags = Flags { given: flags, extra: acl::CRITICAL };
+    End { list, revision }.object(types, flags, mask, Guids { object, inherited }, sid)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAccessDeniedObjectAce(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    ty: Ptr,
-    inherited: Ptr,
-    s: Ptr,
-) -> u32 {
-    object(p, revision, (acl::ACCESS_DENIED, acl::DENIED_OBJECT), (flags, 0), mask, (ty, inherited), s)
+    object: GuestPtr<Guid>,
+    inherited: GuestPtr<Guid>,
+    sid: GuestPtr<Sid>,
+) -> NtStatus {
+    let types = Types { plain: acl::ACCESS_DENIED, object: acl::DENIED_OBJECT };
+    End { list, revision }.object(types, Flags { given: flags, extra: 0 }, mask, Guids { object, inherited }, sid)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAuditAccessObjectAce(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    ty: Ptr,
-    inherited: Ptr,
-    s: Ptr,
+    object: GuestPtr<Guid>,
+    inherited: GuestPtr<Guid>,
+    sid: GuestPtr<Sid>,
     success: u8,
     failure: u8,
-) -> u32 {
-    let flags = audit_flags(flags, success, failure);
-    object(p, revision, (acl::SYSTEM_AUDIT, acl::AUDIT_OBJECT), flags, mask, (ty, inherited), s)
+) -> NtStatus {
+    let types = Types { plain: acl::SYSTEM_AUDIT, object: acl::AUDIT_OBJECT };
+    let flags = Flags::audit(flags, success, failure);
+    End { list, revision }.object(types, flags, mask, Guids { object, inherited }, sid)
 }
 
 /// A compound entry (type 4): the server's SID, then the client's. The
 /// ACL's revision must be 3 or more (inferred from `ACL_REVISION3`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddCompoundAce(p: Ptr, revision: u32, kind: u8, mask: u32, server: Ptr, client: Ptr) -> u32 {
+pub extern "system" fn RtlAddCompoundAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    kind: u8,
+    mask: u32,
+    server: GuestPtr<Sid>,
+    client: GuestPtr<Sid>,
+) -> NtStatus {
     status((|| {
-        let (server, client) = (checked(wide(server))?, checked(wide(client))?);
+        let (server, client) = (SidCopy::checked(server)?, SidCopy::checked(client)?);
         if kind != acl::COMPOUND_IMPERSONATION {
             return Err(Error::InvalidParameter);
         }
         if revision < acl::ACL_REVISION3 {
             return Err(Error::RevisionMismatch);
         }
-        append(p, revision, &Ace::compound(kind, mask, server, client))
+        End { list, revision }.append(&Ace::compound(kind, mask, server.bytes(), client.bytes()))
     })())
 }
 
@@ -199,15 +373,22 @@ pub extern "system" fn RtlAddCompoundAce(p: Ptr, revision: u32, kind: u8, mask: 
 /// `SYSTEM_MANDATORY_LABEL_NO_*_UP` bits. The SID is read last: a wrong type
 /// or mask with a SID that is none is refused, not a fault (D1401).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddMandatoryAce(p: Ptr, revision: u32, flags: u32, s: Ptr, ty: u8, mask: u32) -> u32 {
+pub extern "system" fn RtlAddMandatoryAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    flags: u32,
+    sid: GuestPtr<Sid>,
+    ty: u8,
+    mask: u32,
+) -> NtStatus {
     if ty != acl::MANDATORY_LABEL || mask & !acl::LABEL_MASK != 0 {
-        return NtStatus::INVALID_PARAMETER.0;
+        return NtStatus::INVALID_PARAMETER;
     }
-    match checked(wide(s)) {
-        Err(e) => e.status(),
-        Ok(sid) if rtl::sid::label_level(sid).is_none() => NtStatus::INVALID_PARAMETER.0,
-        Ok(_) => plain(p, revision, ty, (flags, 0), mask, s),
-    }
+    status((|| {
+        let sid = SidCopy::checked(sid)?;
+        rtl::sid::label_level(sid.bytes()).ok_or(Error::InvalidParameter)?;
+        End { list, revision }.append(&Ace::plain(ty, acl::check_flags(flags, 0)?, mask, sid.bytes()))
+    })())
 }
 
 /// The access filter's entry (type 0x15): `buffer`, the condition, follows
@@ -215,165 +396,270 @@ pub extern "system" fn RtlAddMandatoryAce(p: Ptr, revision: u32, flags: u32, s: 
 /// `TRUST_PROTECTED_FILTER_ACE_FLAG` is refused (run 52106714478, D1417).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddAccessFilterAce(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
-    s: Ptr,
+    sid: GuestPtr<Sid>,
     ty: u8,
     mask: u32,
-    buffer: Ptr,
+    buffer: GuestPtr<u8>,
     len: u16,
-) -> u32 {
-    status((|| {
-        let s = checked(wide(s))?;
-        if ty != acl::ACCESS_FILTER || mask & !acl::FILTER_MASK != 0 || buffer == 0 || len == 0 {
-            return Err(Error::InvalidParameter);
-        }
-        let flags = acl::check_flags(flags, 0)?;
-        append(p, revision, &Ace::plain(ty, flags, mask, s).with_tail(ptr::bytes(wide(buffer), len.into())))
-    })())
-}
-
-/// The UTF-16 string at `p` as its bytes, without the terminator.
-fn text<'a>(p: u64) -> &'a [u8] {
-    if p == 0 { &[] } else { ptr::bytes(p, 2 * ptr::wcslen(p)) }
-}
-
-/// The relative form of the claim `info` describes: one attribute of
-/// version 1 (Learn's `AddResourceAttributeAce`), with its size.
-fn claim(info: u64) -> Result<(HeapBlock, usize), u32> {
-    let bad = NtStatus::INVALID_PARAMETER.0;
-    if info == 0 {
-        return Err(bad);
-    }
-    let all = GuestPtr::<Claims>::new(info).read();
-    if all.attribute == 0 || all.version != 1 || all.attribute_count != 1 {
-        return Err(bad);
-    }
-    let c = GuestPtr::<Claim>::new(wide(all.attribute)).read();
-    let (name, ty, flags, count) = (text(wide(c.name)), c.value_type, c.flags, c.value_count);
-    let values = wide(c.values);
-    let value = |i: u32| {
-        let i = i as usize;
-        match ty {
-            claims::STRING => Value::Text(text(wide(GuestPtr::<Ptr>::new(values).add(i).read()))),
-            claims::SID | claims::OCTETS => {
-                let e = GuestPtr::<OctetString>::new(values).add(i).read();
-                Value::Counted(ptr::bytes(wide(e.value), e.length as usize))
-            }
-            _ => Value::Number(GuestPtr::new(values).add(i).read()),
-        }
+) -> NtStatus {
+    let sid = match SidCopy::checked(sid) {
+        Ok(sid) => sid,
+        Err(e) => return failure(e),
     };
-    // Learn gives a fully qualified binary name's relative form as the offset
-    // of its structure, whose name is an address, and not how the name is
-    // stored; [MS-DTYP] 2.4.10.1 lacks the type. Windows refuses the probe's
-    // with this status, and so is every one here (D1274, D1417).
-    if ty == claims::FQBN {
-        return Err(bad);
+    if ty != acl::ACCESS_FILTER || mask & !acl::FILTER_MASK != 0 || buffer.is_null() || len == 0 {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let known = [claims::INT64, claims::UINT64, claims::STRING, claims::SID, claims::BOOLEAN, claims::OCTETS];
-    if !known.contains(&ty) || values == 0 {
-        return Err(bad);
+    let flags = match acl::check_flags(flags, 0) {
+        Ok(flags) => flags,
+        Err(e) => return failure(e),
+    };
+    let condition = match copied(GuestSlice::new(buffer, len.into())) {
+        Ok(condition) => condition,
+        Err(s) => return s,
+    };
+    let (_, done) = ptr::keeping(condition, |condition| {
+        End { list, revision }.append(&Ace::plain(ty, flags, mask, sid.bytes()).with_tail(condition))
+    });
+    status(done)
+}
+
+/// A claim's value, copied.
+enum Own {
+    Number(u64),
+    Text(Bytes),
+    Counted(Bytes),
+}
+
+impl Own {
+    fn value(&self) -> Value<'_> {
+        match self {
+            Own::Number(v) => Value::Number(*v),
+            Own::Text(text) => Value::Text(text),
+            Own::Counted(bytes) => Value::Counted(bytes),
+        }
     }
-    let n = claims::relative(name, ty, flags, count, &value, &mut |_, _| {}).map_err(Error::status)?;
-    let b = HeapBlock::new(n as u64).ok_or(NtStatus::NO_MEMORY.0)?;
-    let put = &mut |o: usize, x: &[u8]| ptr::write_bytes(GuestPtr::new(b.addr() + o as u64), x);
-    claims::relative(name, ty, flags, count, &value, put).map_err(Error::status)?;
-    Ok((b, n))
+
+    /// The bytes it takes at least.
+    fn size(&self) -> usize {
+        match self {
+            Own::Number(v) => size_of_val(v),
+            Own::Text(bytes) | Own::Counted(bytes) => bytes.len(),
+        }
+    }
+}
+
+/// `CLAIM_SECURITY_ATTRIBUTE_V1`, copied.
+struct OwnClaim {
+    head: Claim,
+    name: Bytes,
+    values: Things<Own>,
+}
+
+/// More bytes than an entry can have, in one part of a claim.
+const TOO_MUCH: usize = u16::MAX as usize;
+
+/// `bytes`, copied; what no entry has room for is refused.
+fn part(bytes: GuestSlice<u8>) -> Result<Bytes, NtStatus> {
+    if bytes.len() > TOO_MUCH { Err(NtStatus::INVALID_PARAMETER) } else { copied(bytes) }
+}
+
+/// The bytes of the UTF-16 text at `p`, without the terminator.
+fn text_part(p: GuestPtr<u16>) -> Result<Bytes, NtStatus> {
+    let units = text::terminated(p);
+    part(GuestSlice::new(units.ptr().cast(), units.byte_len()))
+}
+
+impl OwnClaim {
+    /// Value `i` of the ones at `values`.
+    fn value(&self, values: GuestPtr<ClaimValues>, i: usize) -> Result<Own, NtStatus> {
+        Ok(match self.head.value_type {
+            claims::STRING => Own::Text(text_part(values.cast::<GuestPtr<u16>>().add(i).read())?),
+            claims::SID | claims::OCTETS => {
+                let e = values.cast::<OctetString>().add(i).read();
+                Own::Counted(part(GuestSlice::new(e.value, e.length as usize))?)
+            }
+            _ => Own::Number(values.cast::<u64>().add(i).read()),
+        })
+    }
+
+    /// Copy the name and the values.
+    fn fill(claim: &mut Building<OwnClaim>) -> Result<(), NtStatus> {
+        let head = claim.head;
+        let name = text_part(head.name)?;
+        claim.change(|claim| claim.name = name);
+        // No entry has room for more offsets.
+        if head.value_count == 0 || head.value_count as usize > TOO_MUCH / 4 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let mut size = 0;
+        for i in 0..head.value_count as usize {
+            let value = claim.value(head.values, i)?;
+            size += value.size();
+            if size > TOO_MUCH {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            claim.change(|claim| push(&mut claim.values, value))?;
+        }
+        Ok(())
+    }
+
+    /// The claim `info` describes: one attribute of version 1 (Learn's
+    /// `AddResourceAttributeAce`).
+    fn read(info: GuestPtr<Claims>) -> Result<OwnClaim, NtStatus> {
+        const BAD: NtStatus = NtStatus::INVALID_PARAMETER;
+        if info.is_null() {
+            return Err(BAD);
+        }
+        let all = info.read();
+        if all.attribute.is_null() || all.version != 1 || all.attribute_count != 1 {
+            return Err(BAD);
+        }
+        let head = all.attribute.read();
+        // Learn gives a fully qualified binary name's relative form as the offset
+        // of its structure, whose name is an address, and not how the name is
+        // stored; [MS-DTYP] 2.4.10.1 lacks the type. Windows refuses the probe's
+        // with this status, and so is every one here (D1274, D1417).
+        let known = [claims::INT64, claims::UINT64, claims::STRING, claims::SID, claims::BOOLEAN, claims::OCTETS];
+        if !known.contains(&head.value_type) || head.values.is_null() {
+            return Err(BAD);
+        }
+        let (claim, done) = ptr::building(OwnClaim { head, name: none(), values: none() }, OwnClaim::fill);
+        done.map(|()| claim)
+    }
+
+    /// Its relative form, which an entry has.
+    fn relative(&self) -> Result<Bytes, NtStatus> {
+        let Claim { value_type, flags, value_count, .. } = self.head;
+        let value = |i: u32| self.values[i as usize].value();
+        copies::built(|put| claims::relative(&self.name, value_type, flags, value_count, &value, put).map_err(failure))
+    }
 }
 
 /// The resource attribute's entry (type 0x12): the mask is 0 and the SID
 /// Everyone's (Learn). `ReturnLength` is what the ACL uses, or needs when
 /// there is no room, which is `STATUS_ALLOTTED_SPACE_EXCEEDED` (run
 /// 52106714478, D1417; Learn's `ERROR_INSUFFICIENT_BUFFER` for the Win32 form
-/// is not what that status gives).
+/// is not what that status gives). It is 0 for another refusal, and needs a place
+/// (run A41).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddResourceAttributeAce(
-    p: Ptr,
+    list: GuestPtr<Acl>,
     revision: u32,
     flags: u32,
     mask: u32,
-    s: Ptr,
-    info: Ptr,
-    out: Ptr,
-) -> u32 {
-    let sid = match checked(wide(s)) {
-        Err(e) => return e.status(),
-        Ok(s) => s,
-    };
-    let flags = acl::check_flags(flags, 0).map_err(Error::status);
-    let (Ok(flags), 0, true) = (flags, mask, sid == rtl::sid::EVERYONE) else {
-        return NtStatus::INVALID_PARAMETER.0;
-    };
-    let (c, len) = match claim(wide(info)) {
-        Err(e) => return e,
-        Ok(c) => c,
-    };
-    let ace = Ace::plain(acl::RESOURCE_ATTRIBUTE, flags, 0, sid).with_tail(ptr::bytes(c.addr(), len));
-    let Some(used) = acl::used(at(wide(p))) else { return NtStatus::INVALID_ACL.0 };
-    let r = append(p, revision, &ace);
-    if matches!(r, Ok(()) | Err(Error::AllottedSpaceExceeded)) {
-        write_u32(wide(out), (used + ace.size()) as u32);
+    sid: GuestPtr<Sid>,
+    info: GuestPtr<Claims>,
+    out: GuestPtr<u32>,
+) -> NtStatus {
+    if out.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    status(r)
+    out.write(0);
+    let sid = match SidCopy::checked(sid) {
+        Err(e) => return failure(e),
+        Ok(sid) => sid,
+    };
+    let flags = acl::check_flags(flags, 0);
+    let (Ok(flags), 0, true) = (flags, mask, sid.bytes() == rtl::sid::EVERYONE) else {
+        return NtStatus::INVALID_PARAMETER;
+    };
+    let claim = match OwnClaim::read(info).and_then(|claim| claim.relative()) {
+        Err(s) => return s,
+        Ok(claim) => claim,
+    };
+    let (_, done) = ptr::keeping(claim, |claim| {
+        let ace = Ace::plain(acl::RESOURCE_ATTRIBUTE, flags, 0, sid.bytes()).with_tail(claim);
+        let list = List::at(list).ok_or(Error::InvalidAcl)?;
+        let used = list.used().ok_or(Error::InvalidAcl)?;
+        let room = list.room(revision, &ace);
+        if matches!(room, Ok(_) | Err(Error::AllottedSpaceExceeded)) {
+            out.write((used + ace.size()) as u32);
+        }
+        list.put(room?, &ace)
+    });
+    status(done)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddAce(p: Ptr, revision: u32, index: u32, list: Ptr, len: u32) -> u32 {
-    let (p, list, len) = (wide(p), wide(list), len as usize);
-    status(acl::insert(at(p), revision, index, ptr::bytes(list, len)).map(|i| {
-        let to = p + i.tail.0 as u64;
-        ptr::copy(to + len as u64, to, i.tail.1 as u64);
-        ptr::copy(to, list, len as u64);
-        write_header(p, &i.header);
-    }))
+pub extern "system" fn RtlAddAce(
+    list: GuestPtr<Acl>,
+    revision: u32,
+    index: u32,
+    entries: GuestPtr<AceHeader>,
+    len: u32,
+) -> NtStatus {
+    let added = match copied(GuestSlice::new(entries.cast(), len as usize)) {
+        Err(s) => return s,
+        Ok(added) => added,
+    };
+    let (_, done) = ptr::keeping(added, |added| {
+        let place = acl::insert(&Copying::CHECKED.of(list)?, revision, index, added).map_err(failure)?;
+        let (from, n) = place.tail;
+        let to = list.cast::<u8>().add(from);
+        move_to(to.add(added.len()), GuestSlice::new(to, n));
+        ptr::write_bytes(to, added);
+        list.write(place.header);
+        Ok(())
+    });
+    code(done)
 }
 
 /// The bytes the entry took at the end of the list become zero.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteAce(p: Ptr, index: u32) -> u32 {
-    let p = wide(p);
-    status(acl::delete(at(p), index).map(|((from, len), end)| {
-        let (from, len, end) = (from as u64, len as u64, end as u64);
-        ptr::copy(p + from, p + from + len, end - from - len);
-        ptr::fill(p + end - len, len, 0);
-        if let Some(h) = header(p) {
-            write_header(p, &Acl { ace_count: h.ace_count - 1, ..h });
-        }
-    }))
+pub extern "system" fn RtlDeleteAce(list: GuestPtr<Acl>, index: u32) -> NtStatus {
+    let copy = match Copying::CHECKED.of(list) {
+        Err(s) => return s,
+        Ok(copy) => copy,
+    };
+    let (Ok(((from, len), end)), Some(head)) = (acl::delete(&copy, index), acl::header(&copy)) else {
+        return NtStatus::INVALID_PARAMETER;
+    };
+    drop(copy);
+    let (to, after) = (list.cast::<u8>().add(from), end - from - len);
+    move_to(to, GuestSlice::new(to.add(len), after));
+    GuestSlice::new(to.add(after), len).fill(0);
+    list.write(Acl { ace_count: head.ace_count - 1, ..head });
+    NtStatus::SUCCESS
 }
 
+/// The place is stored for an entry behind the list's end too, which is refused, and
+/// so is a list of an unknown revision (runs A41 and A42).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetAce(p: Ptr, index: u32, out: Ptr) -> u32 {
-    let a = at(wide(p));
-    match acl::entries(a).nth(index as usize) {
-        Some(Ok((o, _))) if acl::header(a).is_some() => {
-            ptr::write_ptr(wide(out), wide(p) + o as u64);
-            NtStatus::SUCCESS.0
-        }
-        _ => NtStatus::INVALID_PARAMETER.0,
-    }
+pub extern "system" fn RtlGetAce(p: GuestPtr<Acl>, index: u32, out: GuestPtr<GuestPtr<AceHeader>>) -> NtStatus {
+    let Some(list) = List::at(p).filter(List::has_revision) else { return NtStatus::INVALID_PARAMETER };
+    let Some((offset, there)) = acl::nth(list.head, index, |at| list.size_at(at)) else {
+        return NtStatus::INVALID_PARAMETER;
+    };
+    out.write(list.place(offset));
+    if there { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER }
 }
 
 /// The first entry of type `ty` from `*index` on, whose index is stored;
 /// NULL without one.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFindAceByType(p: Ptr, ty: u8, index: Ptr) -> u64 {
-    let from = if index == 0 { 0 } else { read_u32(wide(index)) as usize };
-    let found = acl::entries(at(wide(p))).map_while(Result::ok).enumerate().skip(from).find(|(_, (_, a))| a[0] == ty);
-    let Some((i, (o, _))) = found else { return 0 };
-    if index != 0 {
-        write_u32(wide(index), i as u32);
+pub extern "system" fn RtlFindAceByType(p: GuestPtr<Acl>, ty: u8, index: GuestPtr<u32>) -> GuestPtr<AceHeader> {
+    let from = if index.is_null() { 0 } else { index.read_once() as usize };
+    let Some(list) = List::at(p) else { return GuestPtr::null() };
+    let found = list.entries().map_while(Result::ok).enumerate().skip(from).find(|(_, (_, ace))| ace.ace_type == ty);
+    let Some((i, (offset, _))) = found else { return GuestPtr::null() };
+    if !index.is_null() {
+        index.write(i as u32);
     }
-    wide(p) + o as u64
+    list.place(offset)
 }
 
-/// NULL and FALSE for a malformed ACL; the address after the ACL for a full
-/// one (Learn's `FindFirstFreeAce`).
+/// Behind the last entry: the address after the ACL for a full one (Learn's
+/// `FindFirstFreeAce`), NULL when that entry ends behind the ACL. FALSE, and NULL, for
+/// one that starts there (runs A41 and A42).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFirstFreeAce(p: Ptr, out: Ptr) -> u8 {
-    let free = acl::free_offset(at(wide(p)));
-    ptr::write_ptr(wide(out), free.map_or(0, |o| wide(p) + o as u64));
+pub extern "system" fn RtlFirstFreeAce(p: GuestPtr<Acl>, out: GuestPtr<GuestPtr<AceHeader>>) -> u8 {
+    let list = List::at(p);
+    let free = list.and_then(|list| acl::free(list.head, |at| list.size_at(at)));
+    let place = |list: List| Some(list.place(free.filter(|end| *end <= list.head.acl_size.into())?));
+    out.write(list.and_then(place).unwrap_or_default());
     free.is_some().into()
 }
 
@@ -382,43 +668,47 @@ pub extern "system" fn RtlFirstFreeAce(p: Ptr, out: Ptr) -> u8 {
 const REVISION: u32 = 1;
 const SIZE: u32 = 2;
 
+/// `info` is what `class` says: a revision or an `ACL_SIZE_INFORMATION`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryInformationAcl(p: Ptr, out: Ptr, len: u32, class: u32) -> u32 {
-    let (a, out) = (at(wide(p)), wide(out));
-    let (Some(h), true) = (acl::header(a), acl::valid(a)) else { return NtStatus::INVALID_PARAMETER.0 };
-    let need = match class {
-        REVISION => 4,
-        SIZE => 12,
-        _ => return NtStatus::INVALID_INFO_CLASS.0,
+pub extern "system" fn RtlQueryInformationAcl(p: GuestPtr<Acl>, info: GuestPtr<u8>, len: u32, class: u32) -> NtStatus {
+    let (head, used) = match (Copying { raises: true, whole: false }).of(p) {
+        Err(s) => return s,
+        Ok(list) if !acl::valid(&list) => return NtStatus::INVALID_PARAMETER,
+        Ok(list) => (acl::header(&list).unwrap_or_default(), acl::used(&list).unwrap_or_default() as u32),
     };
-    if len < need {
-        return NtStatus::BUFFER_TOO_SMALL.0;
+    let need = match class {
+        REVISION => size_of::<u32>(),
+        SIZE => size_of::<AclSizeInformation>(),
+        _ => return NtStatus::INVALID_INFO_CLASS,
+    };
+    if (len as usize) < need {
+        return NtStatus::BUFFER_TOO_SMALL;
     }
     if class == REVISION {
-        write_u32(out, h.acl_revision.into());
+        info.cast::<u32>().write(head.acl_revision.into());
     } else {
-        let used = acl::used(a).unwrap_or_default() as u32;
-        GuestPtr::new(out).write(AclSizeInformation {
-            ace_count: h.ace_count.into(),
+        info.cast::<AclSizeInformation>().write(AclSizeInformation {
+            ace_count: head.ace_count.into(),
             acl_bytes_in_use: used,
-            acl_bytes_free: u32::from(h.acl_size) - used,
+            acl_bytes_free: u32::from(head.acl_size) - used,
         });
     }
-    NtStatus::SUCCESS.0
+    NtStatus::SUCCESS
 }
 
-/// Only the revision can be set, to any (run 52106714478, D1417).
+/// Only the revision can be set, to any (run 52106714478, D1417), and of the list only
+/// its header is looked at (run A42).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetInformationAcl(p: Ptr, info: Ptr, len: u32, class: u32) -> u32 {
-    if !acl::valid(at(wide(p))) {
-        return NtStatus::INVALID_PARAMETER.0;
+pub extern "system" fn RtlSetInformationAcl(p: GuestPtr<Acl>, info: GuestPtr<u32>, len: u32, class: u32) -> NtStatus {
+    if List::at(p).filter(List::has_revision).is_none() {
+        return NtStatus::INVALID_PARAMETER;
     }
     if class != REVISION {
-        return NtStatus::INVALID_INFO_CLASS.0;
+        return NtStatus::INVALID_INFO_CLASS;
     }
-    if len < 4 {
-        return NtStatus::BUFFER_TOO_SMALL.0;
+    if (len as usize) < size_of::<u32>() {
+        return NtStatus::BUFFER_TOO_SMALL;
     }
-    ptr::write_u8(wide(p), read_u32(wide(info)) as u8);
-    NtStatus::SUCCESS.0
+    guest_common::field!(p, Acl.acl_revision).write(info.read() as u8);
+    NtStatus::SUCCESS
 }

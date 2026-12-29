@@ -1,0 +1,140 @@
+observe RtlValidSid(NULL): 0
+observe RtlValidSid(no page): 0
+observe RtlValidSid(whole): 0x1
+observe RtlValidSid(1 byte): 0
+observe RtlValidSid(2 bytes): 0
+observe RtlValidSid(8 bytes): 0
+observe RtlValidSid(8 bytes, no sub-authority): 0x1
+observe RtlValidSid(all but the last sub-authority): 0
+observe RtlValidAcl(NULL): 0
+observe RtlValidAcl(no page): 0
+observe RtlValidAcl(whole): 0x1
+observe RtlValidAcl(4 bytes): 0
+observe RtlValidAcl(the header): 0
+observe RtlValidAcl(the header, no entry): 0x1
+observe RtlValidAcl(the entry, not the rest): 0x1
+observe RtlValidAcl(half of the entry's SID): 0x1
+observe RtlValidSecurityDescriptor(NULL): 0
+observe RtlValidSecurityDescriptor(no page): 0
+observe RtlValidSecurityDescriptor(empty): 0x1
+observe RtlValidSecurityDescriptor(owner without a page): 0
+observe RtlValidSecurityDescriptor(DACL without a page): 0
+observe RtlValidSecurityDescriptor(DACL without a page, not present): 0x1
+observe RtlValidRelativeSecurityDescriptor(no page): raises 0xc0000005
+observe RtlLengthSecurityDescriptor(NULL): raises 0xc0000005
+observe RtlLengthSid(NULL): raises 0xc0000005
+observe RtlLengthSid(2 bytes): 0x10
+observe RtlLengthSidAsUnicodeString(8 bytes): 0xc0000078, 77
+observe RtlEqualSid(different counts, 8 bytes): 0
+observe RtlEqualSid(the same, 8 bytes): raises 0xc0000005
+observe RtlEqualPrefixSid(all but the last): 0x1
+observe RtlGetAce(the header): 0
+observe RtlGetAce(index 1 of 1, the header): 0xc000000d
+observe RtlFirstFreeAce(no entry, the header): 0x1
+observe RtlCopySid(no page): raises 0xc0000005
+observe RtlCopySid(8 bytes, too short a place): 0xc0000023
+observe RtlCheckTokenMembershipEx(8 bytes): 0xc0000005, 0
+observe RtlAdjustPrivilege(off, no page): raises 0xc0000005, enabled then 0
+observe RtlAdjustPrivilege(a thread without a token, no page): 0xc000007c
+observe RtlAdjustPrivilege(one that is not held, no page): 0xc0000061
+observe RtlAcquirePrivilege(no page): raises 0xc0000005
+observe RtlAcquirePrivilege(one that is not held, no page): 0xc0000061
+observe 50 of RtlAdjustPrivilege(no page): 0 more handles
+observe 50 of RtlOpenCurrentUser(no page): 0 more handles
+observe RtlAddResourceAttributeAce(no page for the length): raises 0xc0000005, 0 entries
+observe RtlAddResourceAttributeAce(NULL for the length): 0xc000000d, 0 entries
+observe RtlAddResourceAttributeAce(no SID, no page for the length): raises 0xc0000005
+observe RtlAddResourceAttributeAce(ACL of revision 9): 0xc0000059, length 0
+observe RtlCopySecurityDescriptor(NULL): raises 0xc0000005
+observe RtlConvertSidToUnicodeString(NULL): raises 0xc0000005
+observe RtlSelfRelativeToAbsoluteSD2(absolute, NULL): 0xc00000f0
+observe RtlMakeSelfRelativeSD(NULL, NULL): raises 0xc0000005
+observe RtlMakeSelfRelativeSD(revision 2): 0xc0000023, length 20
+observe RtlGetAce(0, a first entry of 0 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 0 bytes): 0, at 8
+observe RtlGetAce(2, a first entry of 0 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 0 bytes): 0x1, at 8
+observe RtlValidAcl(a first entry of 0 bytes): 0
+observe RtlGetAce(0, a first entry of 2 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 2 bytes): 0, at 10
+observe RtlGetAce(2, a first entry of 2 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 2 bytes): 0x1, at 10
+observe RtlValidAcl(a first entry of 2 bytes): 0
+observe RtlGetAce(0, a first entry of 4 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 4 bytes): 0, at 12
+observe RtlGetAce(2, a first entry of 4 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 4 bytes): 0x1, at 12
+observe RtlValidAcl(a first entry of 4 bytes): 0
+observe RtlGetAce(0, a first entry of 6 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 6 bytes): 0, at 14
+observe RtlGetAce(2, a first entry of 6 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 6 bytes): 0x1, at 14
+observe RtlValidAcl(a first entry of 6 bytes): 0
+observe RtlGetAce(0, a first entry of 20 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 20 bytes): 0, at 28
+observe RtlGetAce(2, a first entry of 20 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 20 bytes): 0x1, at 48
+observe RtlValidAcl(a first entry of 20 bytes): 0
+observe RtlGetAce(0, a first entry of 24 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 24 bytes): 0, at 32
+observe RtlGetAce(2, a first entry of 24 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 24 bytes): 0x1, at 32
+observe RtlValidAcl(a first entry of 24 bytes): 0
+observe RtlGetAce(0, a first entry of 200 bytes): 0, at 8
+observe RtlGetAce(1, a first entry of 200 bytes): 0xc000000d, at 208
+observe RtlGetAce(2, a first entry of 200 bytes): 0xc000000d, at 0
+observe RtlFirstFreeAce(a first entry of 200 bytes): 0, at 0
+observe RtlValidAcl(a first entry of 200 bytes): 0
+observe RtlQueryInformationAcl(the entry, not the rest): 0
+observe RtlDeleteAce(the entry, not the rest): 0
+observe RtlOwnerAcesPresent(the entry, not the rest): 0
+observe RtlQueryInformationAcl(the header): raises 0xc0000005
+observe RtlDeleteAce(the header): 0xc000000d
+observe RtlConvertSidToUnicodeString(8 bytes): 0xc0000078, 0 bytes
+observe RtlEqualPrefixSid(8 bytes): raises 0xc0000005
+observe RtlEqualPrefixSid(8 bytes, one sub-authority): 0x1
+observe RtlAddAccessAllowedAce(8 bytes): 0xc0000078
+observe RtlAddAccessDeniedObjectAce(8 bytes): 0xc0000078
+observe RtlAddCompoundAce(8 bytes): 0xc0000078
+observe RtlAddMandatoryAce(8 bytes): 0xc0000078
+observe RtlSidDominates(8 bytes): 0xc000000d, 0
+observe RtlSidHashInitialize(8 bytes): raises 0xc0000005
+observe RtlAddSIDToBoundaryDescriptor(8 bytes): 0xc000000d
+observe RtlReplaceSidInSd(8 bytes): raises 0xc0000005
+observe RtlCopySecurityDescriptor(an owner of 8 bytes): 0
+observe RtlLengthSecurityDescriptor(an owner of 8 bytes): 0x38
+observe RtlReplaceSidInSd(an owner of 8 bytes): raises 0xc0000005
+observe RtlCheckTokenMembershipEx(no page): 0xc0000005, 0
+observe RtlCheckTokenMembershipEx(NULL): 0xc0000079, 0
+observe RtlCheckTokenMembershipEx(revision 2): 0xc0000078, 0
+observe RtlMakeSelfRelativeSD(absolute): 0, length 256, revision 1, control 0x8000
+observe RtlMakeSelfRelativeSD(self-relative): 0, length 256, revision 1, control 0x8000
+observe RtlAbsoluteToSelfRelativeSD(NULL): raises 0xc0000005, length 256, revision 0, control 0
+observe RtlCopySecurityDescriptor(no descriptor): raises 0xc0000005
+observe RtlMakeSelfRelativeSD(absolute, revision 2): 0, length 256, revision 2, control 0x8000
+observe RtlMakeSelfRelativeSD(self-relative, revision 2): 0, length 256, revision 2, control 0x8000
+observe RtlAbsoluteToSelfRelativeSD(revision 2): 0, length 256, revision 2, control 0x8000
+observe RtlCopySecurityDescriptor(revision 2): 0
+observe RtlLengthSecurityDescriptor(absolute, revision 2): 0x34
+observe RtlLengthSecurityDescriptor(self-relative, revision 2): 0x20
+observe RtlSelfRelativeToAbsoluteSD2(self-relative, revision 2): 0
+observe RtlSelfRelativeToAbsoluteSD2(absolute): 0xc00000e7
+observe RtlSelfRelativeToAbsoluteSD2(no descriptor): 0xc00000ef
+observe RtlSelfRelativeToAbsoluteSD2(NULL, NULL): 0xc00000ef
+observe a copy of an absolute descriptor: control 0x4
+observe RtlSetSecurityObject(absolute change): 0xc00000e7
+observe RtlSetSecurityObject(self-relative change): 0xc00000e7
+observe RtlSetSecurityObject(absolute change, no token): 0xc00000e7
+observe RtlSetSecurityObject(self-relative change, no token): 0xc00000e7
+observe RtlSetSecurityObject(absolute object): 0xc00000e7
+observe RtlOpenCurrentUser(no page): 0xc0000005
+observe RtlCheckPortableOperatingSystem(no page): 0xc0000225
+observe LdrOpenImageFileOptionsKey(no page): raises 0xc0000005
+observe RtlFormatCurrentUserKeyPath(no page): raises 0xc0000005
+observe RtlAppendPathElement(a long one): 0, 4106 bytes
+observe RtlAppendPathElement(a page that is missing): raises 0xc0000005, 4106 bytes
+observe RtlImpersonateSelfEx(no page): raises 0xc0000005
+observe RtlAddResourceAttributeAce(no SID, NULL for the length): 0xc000000d
+observe RtlAddResourceAttributeAce(no SID): 0xc0000078, length 0
+observe RtlAddResourceAttributeAce(claims of version 2): 0xc000000d, length 0
+done

@@ -7992,7 +7992,7 @@ ntdll.dll RtlSetSecurityObject                       tested   tests=conformance:
 ntdll.dll RtlQuerySecurityObject                     tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::object_security   # D1273
 ntdll.dll RtlDeleteSecurityObject                    tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::object_security   # D1273
 ntdll.dll RtlConvertToAutoInheritSecurityObject      tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::object_security   # D1273
-ntdll.dll RtlCreateAndSetSD                          tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::descriptor   # D1273
+ntdll.dll RtlCreateAndSetSD                          tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,conformance:m11_ntdll_security,conformance:m11_wow64_ntdll_security,rtl::descriptor   # D1273, D1429
 ntdll.dll RtlCreateUserSecurityObject                tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::descriptor,rtl::object_security   # D1273
 ntdll.dll RtlCreateBoundaryDescriptor                tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::boundary   # D1273
 ntdll.dll RtlAddSIDToBoundaryDescriptor              tested   tests=conformance:m11_b_p02_sd_checks,conformance:m11_b_p02_wow64_sd_checks,rtl::boundary   # D1273
@@ -11486,3 +11486,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # image checksums, delayed loads, satellites, resources, messages and activation contexts, under threads and with bad
 # pointers: conformance:m11_ntdll_loader, conformance:m11_ntdll_loader_own, conformance:m11_wow64_ntdll_loader,
 # conformance:m11_wow64_ntdll_loader_own.
+
+# Typed DLLs, agent A (D1429): ntdll's lines above stand. New cases over SIDs, access lists, security descriptors, object
+# security, tokens, boundary descriptors, names, growing strings and registry queries, with memory that changes during a
+# call and with bad pointers: conformance:m11_ntdll_security, conformance:m11_ntdll_security_own,
+# conformance:m11_wow64_ntdll_security, conformance:m11_wow64_ntdll_security_own.
