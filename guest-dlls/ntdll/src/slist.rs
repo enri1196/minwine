@@ -74,7 +74,7 @@ impl Header {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeSListHead(head: HeadPtr) {
     if !head.addr().is_multiple_of(16) {
-        RtlRaiseStatus(NtStatus::DATATYPE_MISALIGNMENT.0);
+        RtlRaiseStatus(NtStatus::DATATYPE_MISALIGNMENT);
     }
     field!(head, SlistHeader.alignment).store(0);
     field!(head, SlistHeader.region).store(0);

@@ -117,6 +117,38 @@ mod paths {
     unsafe impl Pod for RelativeName {}
 }
 
+/// The `Pod` impls of the exceptions' types (D1431).
+mod exceptions {
+    use super::Pod;
+    #[cfg(target_arch = "x86")]
+    use crate::{
+        except::{EbpFrame, Registration},
+        seh32::{Cookies, Scope},
+    };
+
+    // The structures are `#[repr(C)]` with fields of one size each, a pointer or a
+    // 32-bit integer, so none has padding.
+
+    // SAFETY: as above, no padding, and every bit pattern of each field is
+    // a value.
+    unsafe impl Pod for crate::except::ExceptionPointers {}
+    // SAFETY: as above; its size assert says that the smaller fields leave no padding.
+    #[cfg(not(target_arch = "x86"))]
+    unsafe impl Pod for crate::functable::Table {}
+    // SAFETY: as above.
+    #[cfg(target_arch = "x86")]
+    unsafe impl Pod for Registration {}
+    // SAFETY: as above.
+    #[cfg(target_arch = "x86")]
+    unsafe impl Pod for EbpFrame {}
+    // SAFETY: as above.
+    #[cfg(target_arch = "x86")]
+    unsafe impl Pod for Scope {}
+    // SAFETY: as above.
+    #[cfg(target_arch = "x86")]
+    unsafe impl Pod for Cookies {}
+}
+
 /// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
 mod boxes {
     use super::*;
@@ -185,8 +217,21 @@ mod boxes {
 /// around the load as well, and through every other one.
 mod loads {
     use super::*;
+    use core::mem::MaybeUninit;
+    #[cfg(not(target_arch = "x86"))]
+    use nt_types::abi::RuntimeFunction;
 
+    #[cfg(not(target_arch = "x86"))]
     unsafe extern "C" {
+        fn minwine_search_functions(
+            table: GuestPtr<RuntimeFunction>,
+            count: u32,
+            offset: u32,
+            found: *mut GuestPtr<RuntimeFunction>,
+        ) -> u32;
+    }
+    unsafe extern "C" {
+        fn minwine_load_bytes(to: GuestPtr<u8>, from: GuestPtr<u8>, bytes: usize) -> u32;
         fn minwine_load_1(from: GuestPtr<u8>, to: *mut u64) -> u32;
         fn minwine_load_2(from: GuestPtr<u8>, to: *mut u64) -> u32;
         fn minwine_load_4(from: GuestPtr<u8>, to: *mut u64) -> u32;
@@ -231,7 +276,66 @@ mod loads {
         (unsafe { load(p, &mut v) } != 0).then_some(v)
     }
 
-    /// Where a fault at `pc` goes on, if it is one of [`try_load`]'s.
+    /// Copy `bytes` bytes from `from` to `to`; false if some of them cannot be read or
+    /// written, and then a part may be at `to`. The two do not overlap.
+    pub(crate) fn try_copy(to: GuestPtr<u8>, from: GuestPtr<u8>, bytes: usize) -> bool {
+        // SAFETY: the function reads `bytes` bytes at `from` and writes them at `to`, which
+        // may be any addresses under the guest-pointer contract, and returns 1; or, if an
+        // access faults, returns 0. It uses no stack.
+        unsafe { minwine_load_bytes(to, from, bytes) != 0 }
+    }
+
+    /// The entry of the code at `offset` in a sorted table: `None` if there is none, or
+    /// if the table cannot be read. One call for the whole search, which each frame of an
+    /// unwind makes.
+    #[cfg(not(target_arch = "x86"))]
+    pub(crate) fn search_functions(
+        table: GuestPtr<RuntimeFunction>,
+        count: u32,
+        offset: u32,
+    ) -> Option<GuestPtr<RuntimeFunction>> {
+        let mut found = GuestPtr::null();
+        // SAFETY: the function reads some of the `count` entries at `table`, which may be
+        // any address, writes the found one's address to the last argument, a local, and
+        // returns 1; or, if there is none or a read faults, returns 0. It uses no stack.
+        (unsafe { minwine_search_functions(table, count, offset, &mut found) } != 0).then_some(found)
+    }
+
+    /// Entry `n` of the array at `to`, whose length nobody knows; false if it cannot be
+    /// written. That costs a call only for an entry that starts or crosses into a page.
+    pub(crate) fn try_give<T: Pod>(to: GuestPtr<T>, n: usize, v: &mut T) -> bool {
+        const PAGE: u64 = 0x1000;
+        let (at, bytes) = (to.add(n), size_of::<T>() as u64);
+        // raw-address: its place in the page.
+        if n != 0 && at.addr().wrapping_add(bytes - 1) % PAGE >= bytes {
+            at.write(*v);
+            return true;
+        }
+        try_write(at, v)
+    }
+
+    /// The `T` at `p`, as the program has it now; `None` if it cannot be read.
+    pub(crate) fn try_read<T: Pod>(p: GuestPtr<T>) -> Option<T> {
+        let mut v = MaybeUninit::<T>::uninit();
+        // raw-address: a local that holds no `T` yet.
+        let to = GuestPtr::new(v.as_mut_ptr() as u64);
+        // SAFETY: the copy filled `v`, and every bit pattern is a `T` (`Pod`).
+        try_copy(to, p.cast(), size_of::<T>()).then(|| unsafe { v.assume_init() })
+    }
+
+    /// `v` to `p`; false if it cannot be written.
+    pub(crate) fn try_write<T: Pod>(p: GuestPtr<T>, v: &mut T) -> bool {
+        try_copy(p.cast(), GuestPtr::of(v).cast(), size_of::<T>())
+    }
+
+    /// Can the `T` at `p` be read? A `T` lies in two pages at most.
+    pub(crate) fn can_read<T>(p: GuestPtr<T>) -> bool {
+        const { assert!(size_of::<T>() != 0 && size_of::<T>() <= 0x1000) };
+        let first = p.cast::<u8>();
+        [first, first.add(size_of::<T>() - 1)].iter().all(|b| try_load(*b, LoadSize::One).is_some())
+    }
+
+    /// Where a fault at `pc` goes on, if it is one of [`try_load`]'s or [`try_copy`]'s.
     pub(crate) fn failed_load(pc: u64) -> Option<u64> {
         let of = |f: *const ()| f as usize as u64;
         // The loads come one after another, and this right after them.
@@ -243,7 +347,8 @@ mod loads {
 #[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(
     "    .text",
-    "    .globl minwine_load_1, minwine_load_2, minwine_load_4, minwine_load_8, minwine_load_failed",
+    "    .globl minwine_load_1, minwine_load_2, minwine_load_4, minwine_load_8, minwine_load_bytes",
+    "    .globl minwine_search_functions, minwine_load_failed",
     "    .p2align 4",
     "minwine_load_1:",
     "    movzx eax, byte ptr [rcx]",
@@ -266,6 +371,98 @@ core::arch::global_asm!(
     "    mov [rdx], rax",
     "    mov eax, 1",
     "    ret",
+    // rcx to, rdx from, r8 bytes: the last piece overlaps the one before it.
+    "    .p2align 4",
+    "minwine_load_bytes:",
+    "    cmp r8, 16",
+    "    jb 3f",
+    "    cmp r8, 64",
+    "    jb 1f",
+    "0:",
+    "    movups xmm0, [rdx]",
+    "    movups xmm1, [rdx + 16]",
+    "    movups xmm2, [rdx + 32]",
+    "    movups xmm3, [rdx + 48]",
+    "    movups [rcx], xmm0",
+    "    movups [rcx + 16], xmm1",
+    "    movups [rcx + 32], xmm2",
+    "    movups [rcx + 48], xmm3",
+    "    add rdx, 64",
+    "    add rcx, 64",
+    "    sub r8, 64",
+    "    cmp r8, 64",
+    "    jae 0b",
+    "    cmp r8, 16",
+    "    jb 3f",
+    "1:",
+    "    movups xmm1, [rdx + r8 - 16]",
+    "    lea r9, [rcx + r8 - 16]",
+    "2:",
+    "    movups xmm0, [rdx]",
+    "    movups [rcx], xmm0",
+    "    add rdx, 16",
+    "    add rcx, 16",
+    "    cmp rcx, r9",
+    "    jb 2b",
+    "    movups [r9], xmm1",
+    "    mov eax, 1",
+    "    ret",
+    "3:",
+    "    cmp r8, 8",
+    "    jb 4f",
+    "    mov rax, [rdx]",
+    "    mov r9, [rdx + r8 - 8]",
+    "    mov [rcx], rax",
+    "    mov [rcx + r8 - 8], r9",
+    "    mov eax, 1",
+    "    ret",
+    "4:",
+    "    cmp r8, 4",
+    "    jb 5f",
+    "    mov eax, [rdx]",
+    "    mov r9d, [rdx + r8 - 4]",
+    "    mov [rcx], eax",
+    "    mov [rcx + r8 - 4], r9d",
+    "    mov eax, 1",
+    "    ret",
+    "5:",
+    "    test r8, r8",
+    "    je 6f",
+    "    movzx eax, byte ptr [rdx]",
+    "    mov [rcx], al",
+    "    inc rdx",
+    "    inc rcx",
+    "    dec r8",
+    "    jmp 5b",
+    "6:",
+    "    mov eax, 1",
+    "    ret",
+    // rcx table, edx count, r8d offset, r9 where the entry's address goes. The entries from
+    // rcx on, edx of them, are the ones that may have it; r10 is the middle one.
+    "    .p2align 4",
+    "minwine_search_functions:",
+    "2:",
+    "    test edx, edx",
+    "    je minwine_load_failed",
+    "    mov eax, edx",
+    "    shr eax, 1",
+    "    lea r10, [rax + 2*rax]",
+    "    lea r10, [rcx + 4*r10]",
+    "    cmp r8d, [r10]",
+    "    jb 3f",
+    "    cmp r8d, [r10 + 4]",
+    "    jb 4f",
+    "    lea rcx, [r10 + 12]",
+    "    sub edx, eax",
+    "    dec edx",
+    "    jmp 2b",
+    "3:",
+    "    mov edx, eax",
+    "    jmp 2b",
+    "4:",
+    "    mov [r9], r10",
+    "    mov eax, 1",
+    "    ret",
     "minwine_load_failed:",
     "    xor eax, eax",
     "    ret",
@@ -273,7 +470,7 @@ core::arch::global_asm!(
 #[cfg(all(windows, target_arch = "x86"))]
 core::arch::global_asm!(
     "    .text",
-    "    .globl _minwine_load_1, _minwine_load_2, _minwine_load_4, _minwine_load_8, _minwine_load_failed",
+    "    .globl _minwine_load_1, _minwine_load_2, _minwine_load_4, _minwine_load_8, _minwine_load_bytes, _minwine_load_failed",
     "    .p2align 4",
     "_minwine_load_1:",
     "    mov ecx, [esp + 4]",
@@ -300,6 +497,46 @@ core::arch::global_asm!(
     "    movq qword ptr [edx], xmm0",
     "    mov eax, 1",
     "    ret",
+    "    .p2align 4",
+    "_minwine_load_bytes:",
+    "    mov ecx, [esp + 4]",
+    "    mov edx, [esp + 8]",
+    "    mov eax, [esp + 12]",
+    "    sub eax, 16",
+    "    jb 3f",
+    "2:",
+    "    movups xmm0, [edx]",
+    "    movups [ecx], xmm0",
+    "    add edx, 16",
+    "    add ecx, 16",
+    "    sub eax, 16",
+    "    jae 2b",
+    "3:",
+    "    add eax, 16",
+    "    sub eax, 4",
+    "    jb 5f",
+    "4:",
+    "    movd xmm0, dword ptr [edx]",
+    "    movd dword ptr [ecx], xmm0",
+    "    add edx, 4",
+    "    add ecx, 4",
+    "    sub eax, 4",
+    "    jae 4b",
+    "5:",
+    "    add eax, 4",
+    "    je 7f",
+    // The count's argument slot is this function's to use.
+    "    mov [esp + 12], eax",
+    "6:",
+    "    mov al, [edx]",
+    "    mov [ecx], al",
+    "    inc edx",
+    "    inc ecx",
+    "    dec dword ptr [esp + 12]",
+    "    jne 6b",
+    "7:",
+    "    mov eax, 1",
+    "    ret",
     "_minwine_load_failed:",
     "    xor eax, eax",
     "    ret",
@@ -308,7 +545,7 @@ core::arch::global_asm!(
 /// What Windows does in a `__try` with `__except (EXCEPTION_EXECUTE_HANDLER)` (D1429).
 mod attempts {
     use super::*;
-    #[cfg(any(windows, target_arch = "x86"))]
+    #[cfg(target_arch = "x86")]
     use nt_types::Ptr;
     #[cfg(any(windows, target_arch = "x86"))]
     use nt_types::abi::{ExceptionRecord, disposition};
@@ -348,28 +585,30 @@ mod attempts {
     }
 
     /// The handler of the frame that [`attempt`] calls in: the call ends there.
-    #[cfg(any(windows, target_arch = "x86"))]
-    #[cfg_attr(not(windows), allow(dead_code))]
-    extern "system" fn ended(record: Ptr, frame: Ptr, context: Ptr, _dispatcher: Ptr) -> u32 {
-        let r = GuestPtr::<ExceptionRecord>::new(nt_types::wide(record));
-        if guest_common::field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
+    #[cfg(target_arch = "x86")]
+    extern "system" fn ended(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
+        // raw-address: guest-common's `guarded_call32` has numbers.
+        if crate::except::unwinding(GuestPtr::<ExceptionRecord>::new(record.into())) {
             return disposition::CONTINUE_SEARCH;
         }
-        #[cfg(target_arch = "x86")]
-        {
-            let _ = context;
-            rtl_unwind32(frame);
-            guarded_caught32(nt_types::wide(frame), 0)
+        rtl_unwind32(GuestPtr::new(frame.into()));
+        guarded_caught32(frame.into(), 0)
+    }
+
+    /// The handler of the frame that [`attempt`] calls in: the call ends there.
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    extern "system" fn ended(
+        record: GuestPtr<ExceptionRecord>,
+        frame: GuestPtr<crate::except::StackFrame>,
+        context: GuestPtr<crate::except::ThreadContext>,
+        _dispatcher: GuestPtr<rtl::except::DispatcherContext>,
+    ) -> u32 {
+        if !crate::except::unwinding(record) {
+            // raw-address: a label's.
+            let landing = GuestPtr::new(minwine_attempt_ended as *const () as u64);
+            crate::except::RtlUnwindEx(frame, landing, record, 0, context, GuestPtr::null());
         }
-        #[cfg(not(target_arch = "x86"))]
-        {
-            #[cfg(windows)]
-            let landing = minwine_attempt_ended as *const () as u64;
-            #[cfg(not(windows))]
-            let landing = 0;
-            crate::except::RtlUnwindEx(frame, landing, record, 0, context, 0);
-            disposition::CONTINUE_SEARCH
-        }
+        disposition::CONTINUE_SEARCH
     }
 
     // void minwine_attempt(f, work): f(work), under a frame whose handler is `ended`.
@@ -411,18 +650,37 @@ minwine_attempt_ended:
 #[cfg(not(target_arch = "x86"))]
 mod x64 {
     use super::*;
+    use crate::except::{Code, ConsolidateCallback, FrameHandler, StackFrame};
+    use nt_types::abi::ExceptionRecord;
+    use rtl::except::DispatcherContext;
     use rtl::unwind::Context;
 
     unsafe extern "system" {
         fn RtlCaptureContext(context: *mut Context);
-        fn minwine_load_context(context: *const Context) -> !;
-        fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
-        fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
+        fn minwine_load_context(context: GuestPtr<Context>) -> !;
+        fn minwine_execute_handler_for_exception(
+            record: GuestPtr<ExceptionRecord>,
+            frame: GuestPtr<StackFrame>,
+            context: GuestPtr<Context>,
+            dc: GuestPtr<DispatcherContext>,
+            handler: FnPtr<FrameHandler>,
+        ) -> u32;
+        fn minwine_execute_handler_for_unwind(
+            record: GuestPtr<ExceptionRecord>,
+            frame: GuestPtr<StackFrame>,
+            context: GuestPtr<Context>,
+            dc: GuestPtr<DispatcherContext>,
+            handler: FnPtr<FrameHandler>,
+        ) -> u32;
         fn minwine_copy_mapped_done();
         fn minwine_tls_callback_done();
         fn minwine_call_tls_callback(callback: unsafe extern "system" fn(), dll: u64, reason: u32, reserved: u64);
         fn DbgBreakPoint();
-        fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
+        fn minwine_consolidate(
+            target: *const Context,
+            record: GuestPtr<ExceptionRecord>,
+            callback: FnPtr<ConsolidateCallback>,
+        ) -> GuestPtr<Code>;
         fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
         fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
         fn DbgUiRemoteBreakin(context: u64) -> !;
@@ -456,7 +714,11 @@ mod x64 {
     /// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind
     /// information restores `target` (except.rs, D168); returns where to
     /// continue.
-    pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
+    pub(crate) fn consolidate(
+        target: &Context,
+        record: GuestPtr<ExceptionRecord>,
+        callback: FnPtr<ConsolidateCallback>,
+    ) -> GuestPtr<Code> {
         // SAFETY: `minwine_consolidate` copies the CONTEXT at a 16-byte
         // aligned address and calls `callback(record)` with the Win64
         // convention, restoring every register it changes. The callback is
@@ -476,14 +738,16 @@ mod x64 {
     }
 
     /// Where `RtlCopyMappedMemory` returns its status (except.rs).
-    pub fn copy_mapped_done() -> u64 {
-        minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64
+    pub fn copy_mapped_done() -> GuestPtr<Code> {
+        // raw-address: a label's.
+        GuestPtr::new(minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64)
     }
 
     /// Where `minwine_call_tls_callback` resumes after an exception ended the
     /// callback (except.rs, D981).
-    pub fn tls_callback_done() -> u64 {
-        minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
+    pub fn tls_callback_done() -> GuestPtr<Code> {
+        // raw-address: a label's.
+        GuestPtr::new(minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64)
     }
 
     /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
@@ -526,7 +790,7 @@ mod x64 {
     }
 
     /// Load every register from `c` and continue there (`iretq`).
-    pub fn load_context(c: &Context) -> ! {
+    pub fn load_context(c: GuestPtr<Context>) -> ! {
         // SAFETY: `minwine_load_context` reads the CONTEXT at a 16-byte aligned
         // address and never returns. Where it continues is guest-controlled, as
         // `NtContinue` is on Windows: the guest-pointer contract.
@@ -536,7 +800,14 @@ mod x64 {
     /// Call a language handler through `RtlpExecuteHandlerForException` or
     /// `...ForUnwind`, whose frames mark a nested exception or a collided
     /// unwind (D77).
-    pub fn execute_handler(unwinding: bool, record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32 {
+    pub fn execute_handler(
+        unwinding: bool,
+        record: GuestPtr<ExceptionRecord>,
+        frame: GuestPtr<StackFrame>,
+        context: GuestPtr<Context>,
+        dc: GuestPtr<DispatcherContext>,
+        handler: FnPtr<FrameHandler>,
+    ) -> u32 {
         // SAFETY: both stubs call `handler` with the Win64 convention and the
         // four arguments; the handler is guest code the image's unwind data
         // names, called under the guest-pointer contract.
@@ -548,35 +819,39 @@ mod x64 {
             }
         }
     }
-
-    /// The `CONTEXT` at `addr`, copied (its 0x4D0 bytes).
-    pub fn read_context(addr: u64) -> Context {
-        GuestPtr::<Context>::new(addr).read()
-    }
-
-    /// Write `c` to the `CONTEXT` at `addr` (its 0x4D0 bytes).
-    pub fn write_context(addr: u64, c: &Context) {
-        GuestPtr::<Context>::new(addr).write(*c)
-    }
 }
 
 /// The x86 half: calls into the 32-bit exception assembly (except32.rs,
 /// D1131).
 #[cfg(target_arch = "x86")]
 mod x86 {
-    use nt_types::abi::Context32;
+    use super::{FnPtr, GuestPtr};
+    use crate::except::{ChainHandler, Code, Registration};
+    use nt_types::abi::{Context32, ExceptionRecord};
 
     unsafe extern "C" {
-        fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
-        fn minwine_load_context32(context: u32) -> !;
+        fn minwine_call_handler32(
+            record: GuestPtr<ExceptionRecord>,
+            frame: GuestPtr<Registration>,
+            context: GuestPtr<Context32>,
+            dc: GuestPtr<GuestPtr<Registration>>,
+            handler: FnPtr<ChainHandler>,
+            guard: ChainHandler,
+        ) -> u32;
+        fn minwine_load_context32(context: GuestPtr<Context32>) -> !;
         fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
         fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
         fn minwine_guarded_break32();
     }
     unsafe extern "system" {
-        fn RtlRaiseException(record: u32);
+        fn RtlRaiseException(record: GuestPtr<ExceptionRecord>);
         fn RtlCaptureContext(context: *mut Context32);
-        fn RtlUnwind(target: u32, target_ip: u32, record: u32, value: u32);
+        fn RtlUnwind(
+            target: GuestPtr<Registration>,
+            target_ip: GuestPtr<Code>,
+            record: GuestPtr<ExceptionRecord>,
+            value: u32,
+        );
         fn DbgUiRemoteBreakin(context: u32) -> !;
     }
 
@@ -599,7 +874,14 @@ mod x86 {
 
     /// Call an x86 exception handler, `handler(record, frame, context, dc)`,
     /// behind a registration whose handler is `guard` (D1131).
-    pub fn call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32 {
+    pub(crate) fn call_handler32(
+        record: GuestPtr<ExceptionRecord>,
+        frame: GuestPtr<Registration>,
+        context: GuestPtr<Context32>,
+        dc: GuestPtr<GuestPtr<Registration>>,
+        handler: FnPtr<ChainHandler>,
+        guard: ChainHandler,
+    ) -> u32 {
         // SAFETY: the assembly calls `handler` with the four arguments and
         // takes ESP back from EBP, so either calling convention returns; it
         // restores `fs:[0]` and the registers cdecl keeps. The handler is
@@ -646,26 +928,26 @@ mod x86 {
 
     /// Load the integer and control registers of the x86 `CONTEXT` at
     /// `context` and continue there (`iretd`).
-    pub fn load_context32(context: u64) -> ! {
+    pub(crate) fn load_context32(context: GuestPtr<Context32>) -> ! {
         // SAFETY: the assembly reads the CONTEXT and never returns. Where it
         // continues is guest-controlled, as `NtContinue` is on Windows: the
         // guest-pointer contract.
-        unsafe { minwine_load_context32(context as u32) }
+        unsafe { minwine_load_context32(context) }
     }
 
     /// `RtlUnwind(target, NULL, NULL, 0)` through the export, which continues
     /// at this caller: every frame inside `target` unwound, and `target` at
     /// the head of the chain (D1150).
-    pub fn rtl_unwind32(target: u32) {
+    pub(crate) fn rtl_unwind32(target: GuestPtr<Registration>) {
         // SAFETY: the export takes four stdcall arguments and comes back as a
         // call does, its registers restored; the handlers it calls are guest
         // code under the guest-pointer contract.
-        unsafe { RtlUnwind(target, 0, 0, 0) }
+        unsafe { RtlUnwind(target, GuestPtr::null(), GuestPtr::null(), 0) }
     }
 
     /// `RtlRaiseException(record)` through the export, which captures this
     /// caller's context and returns if a handler continues execution.
-    pub fn raise_exception32(record: u32) {
+    pub(crate) fn raise_exception32(record: GuestPtr<ExceptionRecord>) {
         // SAFETY: the export takes one stdcall argument, the record's
         // address, which the caller owns; it returns as a call when a
         // handler continues execution, its registers restored.

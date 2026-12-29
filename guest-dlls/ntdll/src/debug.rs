@@ -16,10 +16,12 @@ use nt_types::{NtStatus, Ptr, Sysno, narrow, wide};
 use guest_common::field;
 use guest_common::handle::Handle;
 
+use crate::except::{ExceptionPointers, ThreadContext};
 use crate::ntbase::debugobj;
 use crate::ownhandle::OwnedHandle;
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, GuestPtr};
 use crate::stubs::{self, call};
+use crate::vectored;
 
 // ------------------------------------------------------------ the debuggee
 
@@ -37,17 +39,18 @@ pub(crate) fn being_debugged() -> bool {
 /// Report the exception to the debugger. True: it dealt with it, and the
 /// thread goes on with `context` as it is now.
 #[cold]
-fn ask(record: u64, context: u64, flags: u32) -> bool {
-    call(Sysno::MinwineDebugReport, &[record, context, flags.into()]) == NtStatus::DBG_CONTINUE.0
+fn ask(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>, flags: u32) -> bool {
+    // raw-address: a system call has numbers.
+    call(Sysno::MinwineDebugReport, &[record.addr(), context.addr(), flags.into()]) == NtStatus::DBG_CONTINUE.0
 }
 
 /// A fault's first chance, before any handler.
 #[inline(always)]
-pub(crate) fn fault(record: u64, context: u64) -> bool {
+pub(crate) fn fault(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>) -> bool {
     if !debugged() {
         return false;
     }
-    let code = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read();
+    let code = field!(record, ExceptionRecord.exception_code).read();
     let after = if code == NtStatus::BREAKPOINT.0 { how::AFTER_BREAKPOINT } else { 0 };
     ask(record, context, how::FIRST_CHANCE | after)
 }
@@ -57,7 +60,7 @@ pub(crate) fn fault(record: u64, context: u64) -> bool {
 /// `NtRaiseException` does not, and a 32-bit program's exceptions reach the
 /// debugger whatever its PEB says (native run 52106714478, D1417).
 #[inline(always)]
-pub(crate) fn raised(record: u64, context: u64, by_nt: bool) -> bool {
+pub(crate) fn raised(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>, by_nt: bool) -> bool {
     debugged() && (by_nt || NARROW || being_debugged()) && ask_raised(record, context, by_nt)
 }
 
@@ -69,18 +72,18 @@ const SOFTWARE_ORIGINATE: u32 = 0x80;
 /// The debugger of a 64-bit program sees `EXCEPTION_SOFTWARE_ORIGINATE` in what
 /// `RtlRaiseException` raises (the same run).
 #[cold]
-fn ask_raised(record: u64, context: u64, by_nt: bool) -> bool {
+fn ask_raised(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>, by_nt: bool) -> bool {
     if by_nt || NARROW {
         return ask(record, context, how::FIRST_CHANCE);
     }
-    let mut r = GuestPtr::<ExceptionRecord>::new(record).read();
+    let mut r = record.read();
     r.exception_flags |= SOFTWARE_ORIGINATE;
-    ask(addr_of(&mut r), context, how::FIRST_CHANCE)
+    ask(GuestPtr::of(&mut r), context, how::FIRST_CHANCE)
 }
 
 /// The second chance: no handler took the exception.
-pub(crate) fn unhandled(record: u64, context: u64) -> bool {
-    context != 0 && debugged() && ask(record, context, 0)
+pub(crate) fn unhandled(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>) -> bool {
+    !context.is_null() && debugged() && ask(record, context, 0)
 }
 
 /// The breakpoint a debugger finds a new process at: its DLLs are mapped, none
@@ -97,7 +100,7 @@ pub(crate) fn initial_breakpoint() {
 /// `EXCEPTION_SOFTWARE_ORIGINATE` (native run A31): true if one goes on. The caller is
 /// the frame that handles it otherwise, so no other frame's handler is asked.
 pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
-    if !debugged() && !crate::except::has_vectored() {
+    if !debugged() && !vectored::any() {
         return false;
     }
     let mut c = ptr::here();
@@ -111,8 +114,8 @@ pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
     for (to, &p) in r.exception_information.iter_mut().zip(parameters) {
         *to = narrow(p);
     }
-    let (record, context) = (addr_of(&mut r), addr_of(&mut c));
-    raised(record, context, false) || crate::except::call_vectored_lists(record, context)
+    let e = ExceptionPointers { record: GuestPtr::of(&mut r), context: GuestPtr::of(&mut c) };
+    raised(e.record, e.context, false) || vectored::handled(e)
 }
 
 /// `BOOL minwine_debug_string(DWORD Code, PULONG_PTR Parameters, DWORD

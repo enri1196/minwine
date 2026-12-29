@@ -729,7 +729,7 @@ pub extern "system" fn RtlFreeThreadActivationContextStack() {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: Cookie) {
     if let Err(status) = Stack::pop_cookie(cookie) {
-        crate::except::RtlRaiseStatus(status.to_raw());
+        crate::except::RtlRaiseStatus(status);
     }
 }
 

@@ -822,6 +822,9 @@ pod!(
     nt_types::abi::M128A,
     nt_types::abi::XmmSaveArea32,
     nt_types::abi::Context,
+    nt_types::abi::DispatcherContext,
+    nt_types::abi::JumpBuffer,
+    nt_types::abi::RuntimeFunction,
     nt_types::abi::SetjmpFloat128,
     // OLE Automation (the step 7 audit's §B unit 1, D693).
     nt_types::abi::SafeArray,

@@ -28,19 +28,48 @@
 //! report has its own form ([`log_stack`], D1227).
 
 use guest_common::field;
+use guest_common::handle::{HModule, Handle};
 use nt_types::abi::{Context32, ExceptionRecord, KuserSharedDataPage, LdrDataTableEntry, Teb, disposition as disp};
-use nt_types::{Handle, NtStatus, Ptr, SPtr, Sysno};
+use nt_types::{NtStatus, Sysno};
 
-use crate::except::{REPORTING, UNHANDLED_FILTER, call_vectored_lists, exit_code, log_unhandled};
-use crate::ptr::{self, GuestPtr, addr_of, read_u32, write_u32};
-use crate::{debug, stubs};
+use crate::except::{
+    Code, ExceptionPointers, REPORTING, load_failed, outermost, raise_nested, readable, second_chance, unwinding,
+};
+use crate::ptr::{self, FnPtr, GuestPtr, addr_of};
+use crate::{debug, stubs, vectored};
 
 /// `EXCEPTION_EXIT_UNWIND`.
 const EXIT_UNWIND: u32 = 0x04;
 /// `EXCEPTION_STACK_INVALID`.
 const STACK_INVALID: u32 = 0x08;
 /// The end of the registration chain.
-const CHAIN_END: u32 = 0xFFFF_FFFF;
+pub(crate) const CHAIN_END: GuestPtr<Registration> = GuestPtr::new(0xFFFF_FFFF); // raw-address: no registration's.
+
+/// `EXCEPTION_REGISTRATION_RECORD`: a frame's place in the chain, on the stack of its function.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Registration {
+    pub(crate) next: GuestPtr<Registration>,
+    pub(crate) handler: FnPtr<ChainHandler>,
+}
+
+/// `PEXCEPTION_ROUTINE`: a registration's handler. The last argument takes the
+/// registration that a nested exception or a collided unwind is about.
+pub type ChainHandler = extern "C" fn(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<Registration>,
+    context: GuestPtr<Context32>,
+    dispatcher: GuestPtr<GuestPtr<Registration>>,
+) -> u32;
+
+/// The registration ntdll puts around a handler's call (`minwine_call_handler32`), and
+/// the one whose handler that is.
+#[allow(dead_code)] // the assembly makes it
+#[repr(C)]
+struct Guard {
+    registration: Registration,
+    frame: GuestPtr<Registration>,
+}
 
 // The x86 `CONTEXT` offsets the assembly uses (winnt.h).
 const _: () = {
@@ -449,164 +478,156 @@ fn teb() -> GuestPtr<Teb> {
 }
 
 /// The head of the thread's registration chain (`fs:[0]`).
-fn chain_head() -> u32 {
-    field!(teb(), Teb.exception_list).read()
+pub(crate) fn chain_head() -> GuestPtr<GuestPtr<Registration>> {
+    field!(teb(), Teb.exception_list).cast()
 }
 
-fn set_chain_head(frame: u32) {
-    field!(teb(), Teb.exception_list).write(frame)
+/// The calling thread's stack.
+#[derive(Clone, Copy)]
+struct Stack {
+    limit: u32,
+    base: u32,
 }
 
-/// Is a registration at `frame` on the thread's stack, aligned?
-fn frame_ok(frame: u32) -> bool {
-    let t = teb();
-    let (base, limit) = (field!(t, Teb.stack_base).read(), field!(t, Teb.stack_limit).read());
-    frame & 3 == 0 && frame >= limit && frame.checked_add(8).is_some_and(|end| end <= base)
+impl Stack {
+    #[inline(always)]
+    fn current() -> Stack {
+        let t = teb();
+        Stack { limit: field!(t, Teb.stack_limit).read(), base: field!(t, Teb.stack_base).read() }
+    }
+
+    /// Does what `at` points at lie on it, aligned?
+    #[inline(always)]
+    fn holds<T>(self, at: GuestPtr<T>) -> bool {
+        let at = at.addr() as u32; // raw-address: compared with the stack's ends.
+        at & 3 == 0 && at >= self.limit && at <= self.base.saturating_sub(size_of::<T>() as u32)
+    }
 }
 
-fn record_at(record: u64) -> GuestPtr<ExceptionRecord> {
-    GuestPtr::new(record)
+/// Does the chain come back to a registration that it has passed? A program that put
+/// a registration in twice has made such a ring. Windows calls no handler of it and
+/// takes the exception for an unhandled one (runs A48 and A49, `chain_ring` and
+/// `chain_self`).
+#[cold]
+#[inline(never)]
+fn is_ring(start: GuestPtr<Registration>, stack: Stack) -> bool {
+    // Brent's: the mark moves up after 1, 2, 4... steps.
+    let (mut mark, mut at, mut steps, mut limit) = (start, start, 0u32, 1u32);
+    while stack.holds(at) {
+        at = field!(at, Registration.next).read();
+        if at == mark {
+            return true;
+        }
+        steps += 1;
+        if steps == limit {
+            (mark, steps, limit) = (at, 0, limit.saturating_mul(2));
+        }
+    }
+    false
 }
 
-fn flags(record: u64) -> u32 {
-    field!(record_at(record), ExceptionRecord.exception_flags).read()
-}
-
-fn set_flags(record: u64, f: u32) {
-    field!(record_at(record), ExceptionRecord.exception_flags).write(f)
-}
-
-/// An x86 `EXCEPTION_REGISTRATION_RECORD` (`Next`, `Handler`), and the
-/// frame the registrations ntdll pushes around a handler's call keep after
-/// them, as `u32` elements.
-const REG_HANDLER: usize = 1;
-const REG_SAVED_FRAME: usize = 2;
-
-/// The `Handler` of the registration at `frame`.
-fn handler_of(frame: u32) -> u32 {
-    GuestPtr::<u32>::new(frame.into()).add(REG_HANDLER).read()
-}
-
-/// The frame a registration ntdll pushed around a handler's call saved.
-fn saved_frame(frame: u32) -> u32 {
-    GuestPtr::<u32>::new(frame.into()).add(REG_SAVED_FRAME).read()
+fn add_flags(record: GuestPtr<ExceptionRecord>, add: u32) {
+    let flags = field!(record, ExceptionRecord.exception_flags);
+    flags.write(flags.read() | add);
 }
 
 /// The handler of the registration around each exception handler's call:
 /// an exception raised inside the handler reaches it first and is marked
 /// nested, the handler's own frame in `dc`.
-extern "C" fn nested_handler(record: u32, frame: u32, _context: u32, dc: u32) -> u32 {
-    if flags(record.into()) & ExceptionRecord::UNWIND != 0 {
+extern "C" fn nested_handler(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<Registration>,
+    _context: GuestPtr<Context32>,
+    dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
+    if unwinding(record) {
         return disp::CONTINUE_SEARCH;
     }
-    write_u32(dc.into(), saved_frame(frame));
+    dc.write(field!(frame.cast::<Guard>(), Guard.frame).read());
     disp::NESTED_EXCEPTION
 }
 
 /// The handler of the registration around each termination handler's call
 /// in an unwind: an unwind that reaches it collided with this one.
-extern "C" fn collided_handler(record: u32, frame: u32, _context: u32, dc: u32) -> u32 {
-    if flags(record.into()) & ExceptionRecord::UNWIND == 0 {
+extern "C" fn collided_handler(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<Registration>,
+    _context: GuestPtr<Context32>,
+    dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
+    if !unwinding(record) {
         return disp::CONTINUE_SEARCH;
     }
-    write_u32(dc.into(), saved_frame(frame));
+    dc.write(field!(frame.cast::<Guard>(), Guard.frame).read());
     disp::COLLIDED_UNWIND
-}
-
-/// Raise `status` as a noncontinuable exception chained to `record`.
-fn raise_nested(status: NtStatus, record: u64) -> ! {
-    let mut r = ExceptionRecord {
-        exception_code: status.to_raw(),
-        exception_flags: ExceptionRecord::NONCONTINUABLE,
-        exception_record: nt_types::narrow(record),
-        ..ExceptionRecord::default()
-    };
-    RtlRaiseException(addr_of(&mut r));
-    second_chance(addr_of(&mut r), 0)
 }
 
 /// `RtlDispatchException`: the vectored handlers, then the registrations
 /// from `fs:[0]` outwards, then the vectored continue handlers. True if the
 /// exception's context is to be resumed.
-pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
-    if call_vectored_lists(record, context) {
+fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context32>) -> bool {
+    let e = ExceptionPointers { record, context };
+    if vectored::handled(e) {
         return true;
     }
-    let mut nested_frame = 0u32;
-    let mut frame = chain_head();
-    while frame != CHAIN_END && frame != 0 {
-        if !frame_ok(frame) {
-            set_flags(record, flags(record) | STACK_INVALID);
+    let flags = field!(record, ExceptionRecord.exception_flags);
+    let mut nested_frame = GuestPtr::null();
+    let mut frame = chain_head().read();
+    // The stack only grows from here on, away from the registrations.
+    let stack = Stack::current();
+    // Compilers' chains only go up, a ring goes down somewhere.
+    let mut below = GuestPtr::null();
+    while frame != CHAIN_END && !frame.is_null() {
+        if !stack.holds(frame) {
+            add_flags(record, STACK_INVALID);
             return false;
         }
-        let handler = handler_of(frame);
-        let mut dc = 0u32;
-        let d = ptr::call_handler32(
-            record as u32,
-            frame,
-            context as u32,
-            addr_of(&mut dc) as u32,
-            handler,
-            nested_handler as extern "C" fn(u32, u32, u32, u32) -> u32 as usize as u32,
-        );
+        // raw-address: compared.
+        if frame.addr() <= below.addr() && is_ring(frame, stack) {
+            return false;
+        }
+        let mut dc = GuestPtr::null();
+        let handler = field!(frame, Registration.handler).read();
+        let d = ptr::call_handler32(record, frame, context, GuestPtr::of(&mut dc), handler, nested_handler);
         if frame == nested_frame {
-            set_flags(record, flags(record) & !ExceptionRecord::NESTED_CALL);
-            nested_frame = 0;
+            flags.write(flags.read() & !ExceptionRecord::NESTED_CALL);
+            nested_frame = GuestPtr::null();
         }
         match d {
             disp::CONTINUE_EXECUTION => {
-                if flags(record) & ExceptionRecord::NONCONTINUABLE != 0 {
+                if flags.read() & ExceptionRecord::NONCONTINUABLE != 0 {
                     raise_nested(NtStatus::NONCONTINUABLE_EXCEPTION, record);
                 }
-                crate::except::call_vectored_continue(record, context);
+                vectored::continued(e);
                 return true;
             }
             disp::CONTINUE_SEARCH => {}
             disp::NESTED_EXCEPTION => {
-                set_flags(record, flags(record) | ExceptionRecord::NESTED_CALL);
-                if dc > nested_frame {
+                add_flags(record, ExceptionRecord::NESTED_CALL);
+                // raw-address: the outer one lies higher.
+                if dc.addr() > nested_frame.addr() {
                     nested_frame = dc;
                 }
             }
             _ => raise_nested(NtStatus::INVALID_DISPOSITION, record),
         }
-        frame = read_u32(frame.into());
+        below = frame;
+        frame = field!(frame, Registration.next).read();
     }
     false
 }
 
-extern "system" fn ki_user_exception_dispatcher(record: u32, context: u32) -> ! {
-    if load_failed(record.into(), context.into())
-        || debug::fault(record.into(), context.into())
-        || dispatch_exception(record.into(), context.into())
-    {
-        ptr::load_context32(context.into())
-    }
-    second_chance(record.into(), context.into())
+/// Go on with the thread as `context` is now.
+#[inline(always)]
+fn resume(context: GuestPtr<Context32>) -> ! {
+    ptr::load_context32(context)
 }
 
-/// An access violation in one of [`ptr::try_load`]'s loads is its answer, not
-/// an exception: the thread goes on with `context` as it is now.
-fn load_failed(record: u64, context: u64) -> bool {
-    let eip = field!(GuestPtr::<Context32>::new(context), Context32.eip);
-    let Some(failed) = ptr::failed_load(eip.read().into()) else { return false };
-    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
-    let unreadable = [NtStatus::ACCESS_VIOLATION, NtStatus::IN_PAGE_ERROR].contains(&NtStatus(code));
-    if unreadable {
-        eip.write(failed as u32);
+extern "system" fn ki_user_exception_dispatcher(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context32>) -> ! {
+    if load_failed(record, context) || debug::fault(record, context) || dispatch_exception(record, context) {
+        resume(context)
     }
-    unreadable
-}
-
-/// Nothing handled the exception: log it and end the process with its code
-/// (D78, D79).
-fn second_chance(record: u64, context: u64) -> ! {
-    if debug::unhandled(record, context) {
-        ptr::load_context32(context)
-    }
-    log_unhandled(record, context);
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), exit_code(record));
-    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
+    second_chance(record, context)
 }
 
 /// One `MinwineLog` line being put together; what does not fit is cut.
@@ -634,6 +655,7 @@ impl Line {
     /// The module and offset of `pc`, for the 32-bit DLLs' `nm` (D1131);
     /// false if no module holds it.
     fn module(&mut self, pc: u32) -> bool {
+        // raw-address: a word of the stack or a register.
         let Some(e) = crate::image::entry_for(GuestPtr::<u8>::new(pc.into())) else { return false };
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
@@ -650,16 +672,25 @@ impl Line {
     }
 }
 
+/// What a function with a frame pointer keeps where EBP points.
+#[allow(dead_code)] // read through `field!`, or whole
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct EbpFrame {
+    caller: GuestPtr<EbpFrame>,
+    return_address: GuestPtr<Code>,
+}
+
 /// The unhandled exception's registers and stack, as x64's report (D843) but
 /// from ntdll's own list alone: the registers, the callers by the saved EBPs,
 /// and the words near ESP that point into a module, since a function of
 /// 32-bit code may keep no EBP (D1131, D1227).
-pub(crate) fn log_stack(_code: u32, context: u64) {
+pub(crate) fn log_stack(_code: u32, context: GuestPtr<Context32>) {
     /// The callers and the stack words shown at most.
     const FRAMES: usize = 32;
-    const WORDS: u32 = 256;
+    const WORDS: usize = 256;
     const HITS: usize = 24;
-    let c = GuestPtr::<Context32>::new(context).read();
+    let c = context.read();
     let mut line = Line::new();
     for (name, v) in [(b"eip=" as &[u8], c.eip), (b" esp=", c.esp), (b" ebp=", c.ebp), (b" eax=", c.eax)] {
         line.put(name).hex(v);
@@ -676,33 +707,35 @@ pub(crate) fn log_stack(_code: u32, context: u64) {
         line.put(name).hex(v);
     }
     line.log();
-    let mut ebp = c.ebp;
+    let stack = Stack::current();
+    let mut frame = GuestPtr::<EbpFrame>::new(c.ebp.into()); // raw-address: a register.
     for _ in 0..FRAMES {
-        if !frame_ok(ebp) {
+        if !stack.holds(frame) {
             break;
         }
-        // The caller's EBP, then the return address.
-        let [next, ret] = GuestPtr::<[u32; 2]>::new(ebp.into()).read();
+        let EbpFrame { caller, return_address } = frame.read();
         let mut line = Line::new();
         line.put(b" caller ");
-        if !line.module(ret) {
+        if !line.module(return_address.addr() as u32) {
             break;
         }
         line.log();
-        if next <= ebp {
+        // raw-address: compared.
+        if caller.addr() <= frame.addr() {
             break;
         }
-        ebp = next;
+        frame = caller;
     }
     let mut hits = 0;
-    for at in (0..WORDS).map(|i| (c.esp & !3).wrapping_add(4 * i)) {
+    let esp = GuestPtr::<u32>::new((c.esp & !3).into()); // raw-address: a register.
+    for (i, at) in (0..WORDS).map(|i| (i, esp.add(i))) {
         // Two words, as a registration has: the last one is not shown.
-        if hits == HITS || !frame_ok(at) {
+        if hits == HITS || !stack.holds(at.cast::<[u32; 2]>()) {
             break;
         }
         let mut line = Line::new();
-        line.put(b" stack esp+").hex(at - (c.esp & !3)).put(b" ");
-        if line.module(read_u32(at.into())) {
+        line.put(b" stack esp+").hex(4 * i as u32).put(b" ");
+        if line.module(at.read()) {
             line.log();
             hits += 1;
         }
@@ -714,7 +747,7 @@ pub(crate) fn log_stack(_code: u32, context: u64) {
 /// filter runs. On x86 it is [`log_stack`]'s (D1131),
 /// once per process, under the same flag.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
+pub extern "system" fn minwine_report_unhandled(pointers: GuestPtr<ExceptionPointers>) {
     use core::sync::atomic::{AtomicBool, Ordering};
     static REPORTED: AtomicBool = AtomicBool::new(false);
     let page = GuestPtr::<KuserSharedDataPage>::new(nt_types::layout::KUSER_SHARED_DATA);
@@ -724,13 +757,12 @@ pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
     if flags & KuserSharedDataPage::EXIT_STACK == 0
         || REPORTING.load(Ordering::Acquire)
         || REPORTED.swap(true, Ordering::AcqRel)
-        || pointers == 0
+        || pointers.is_null()
     {
         return;
     }
-    // `EXCEPTION_POINTERS`: the record's address, then the context's.
-    let context = ptr::read_ptr(nt_types::wide(pointers) + ptr::PTR_BYTES);
-    if context != 0 {
+    let context = field!(pointers, ExceptionPointers.context).read();
+    if !context.is_null() {
         log_stack(0, context);
     }
 }
@@ -739,44 +771,49 @@ pub extern "system" fn minwine_report_unhandled(pointers: Ptr) {
 /// the loaded module that holds `pc`, or NULL. x64 answers from its function
 /// tables; x86 has none, and asks the loader list (D1131).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64 {
-    let b = crate::image::entry_for(GuestPtr::<u8>::new(nt_types::wide(pc)))
-        .map_or(0, |e| nt_types::wide(field!(e, LdrDataTableEntry.dll_base).read()));
-    ptr::write_ptr(nt_types::wide(base), b);
+pub extern "system" fn RtlPcToFileHeader(pc: GuestPtr<Code>, base: GuestPtr<HModule>) -> HModule {
+    let b = crate::image::entry_for(pc.cast::<u8>())
+        .map_or(HModule::NULL, |e| HModule::from_wide(field!(e, LdrDataTableEntry.dll_base).read().into()));
+    base.write(b);
     b
 }
 
 /// The EBP chain from `frame`, an entry's own frame: up to `count` return
-/// addresses after the first `skip`, into the `PVOID` array at `trace`, and
-/// their sum at `hash` (a `ULONG`, when not NULL). The walk stops at a frame
+/// addresses after the first `skip`, into the array at `trace`, and
+/// their sum at `hash` when it is not NULL. The walk stops at a frame
 /// outside the thread's stack, one that does not lie above the last, or a
-/// zero return address. The number stored.
-extern "C" fn walk_frames(frame: u32, skip: u32, count: u32, trace: u32, hash: u32) -> u32 {
-    let t = teb();
-    let (limit, base) = (field!(t, Teb.stack_limit).read(), field!(t, Teb.stack_base).read());
+/// zero return address. The number stored: 0 if one cannot be, and then as without
+/// any `hash` is not written (runs A48 and A49).
+extern "C" fn walk_frames(
+    frame: GuestPtr<EbpFrame>,
+    skip: u32,
+    count: u32,
+    trace: GuestPtr<GuestPtr<Code>>,
+    hash: GuestPtr<u32>,
+) -> u32 {
+    let stack = Stack::current();
     let (mut f, mut seen, mut n, mut sum) = (frame, 0u32, 0u32, 0u32);
-    while n < count && f >= limit && f <= base.saturating_sub(8) && f & 3 == 0 {
-        // An EBP frame: the caller's EBP, then the return address.
-        let ret = GuestPtr::<u32>::new(f.into()).add(1).read();
-        if ret == 0 {
+    while n < count && stack.holds(f) {
+        let EbpFrame { caller, mut return_address } = f.read();
+        if return_address.is_null() {
             break;
         }
         if seen >= skip {
-            if trace != 0 {
-                GuestPtr::<u32>::new(trace.into()).add(n as usize).write(ret);
+            if !ptr::try_give(trace, n as usize, &mut return_address) {
+                return 0;
             }
-            sum = sum.wrapping_add(ret);
+            sum = sum.wrapping_add(return_address.addr() as u32); // raw-address: added.
             n += 1;
         }
         seen += 1;
-        let up = read_u32(u64::from(f));
-        if up <= f {
+        // raw-address: compared.
+        if caller.addr() <= f.addr() {
             break;
         }
-        f = up;
+        f = caller;
     }
-    if hash != 0 {
-        write_u32(u64::from(hash), sum);
+    if n != 0 && !hash.is_null() {
+        hash.write(sum);
     }
     n
 }
@@ -784,11 +821,15 @@ extern "C" fn walk_frames(frame: u32, skip: u32, count: u32, trace: u32, hash: u
 /// `VOID RtlGetCallersAddress(PVOID *CallersAddress, PVOID *CallersCaller)`:
 /// the return addresses of the caller's caller and of its caller, 0 for
 /// one the walk does not reach.
-extern "C" fn callers_address(frame: u32, callers_address: u32, callers_caller: u32) {
-    let mut found = [0u32; 2];
-    walk_frames(frame, 1, 2, nt_types::narrow(addr_of(&mut found)), 0);
-    write_u32(u64::from(callers_address), found[0]);
-    write_u32(u64::from(callers_caller), found[1]);
+extern "C" fn callers_address(
+    frame: GuestPtr<EbpFrame>,
+    callers_address: GuestPtr<GuestPtr<Code>>,
+    callers_caller: GuestPtr<GuestPtr<Code>>,
+) {
+    let mut found = [GuestPtr::null(); 2];
+    walk_frames(frame, 1, 2, GuestPtr::of(&mut found).cast(), GuestPtr::null());
+    callers_address.write(found[0]);
+    callers_caller.write(found[1]);
 }
 
 /// The exit report (D853) has no x86 stack walk yet (D1131).
@@ -804,17 +845,15 @@ pub(crate) fn log_exit_stack(_status: u32) {}
 /// `VOID RtlRaiseException(PEXCEPTION_RECORD)` as Rust calls it: through the
 /// export, which captures this caller's context.
 #[allow(non_snake_case)]
-pub(crate) fn RtlRaiseException(record: u64) {
-    ptr::raise_exception32(record as u32)
+pub(crate) fn RtlRaiseException(record: GuestPtr<ExceptionRecord>) {
+    ptr::raise_exception32(record)
 }
 
 /// [`RtlRaiseException`]'s body, given the caller's `context`.
-extern "system" fn raise_exception(record: u32, context: u32) -> ! {
-    let (record, context) = (u64::from(record), u64::from(context));
-    let eip = GuestPtr::<Context32>::new(context).read().eip;
-    field!(record_at(record), ExceptionRecord.exception_address).write(eip);
+extern "system" fn raise_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context32>) -> ! {
+    field!(record, ExceptionRecord.exception_address).write(field!(context, Context32.eip).read());
     if debug::raised(record, context, false) || dispatch_exception(record, context) {
-        ptr::load_context32(context)
+        resume(context)
     }
     second_chance(record, context)
 }
@@ -823,26 +862,35 @@ extern "system" fn raise_exception(record: u32, context: u32) -> ! {
 /// BOOLEAN FirstChance)`: dispatch, or with `FirstChance` FALSE end the
 /// process (D78).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtRaiseException(record: Ptr, context: Ptr, first_chance: u8) -> u32 {
-    let (record, context) = (nt_types::wide(record), nt_types::wide(context));
+pub extern "system" fn NtRaiseException(
+    record: GuestPtr<ExceptionRecord>,
+    context: GuestPtr<Context32>,
+    first_chance: u8,
+) -> NtStatus {
+    if !readable(record, context) {
+        return NtStatus::ACCESS_VIOLATION;
+    }
     if first_chance != 0 && (debug::raised(record, context, true) || dispatch_exception(record, context)) {
-        ptr::load_context32(context)
+        resume(context)
     }
     second_chance(record, context)
 }
 
 /// `NTSTATUS NtContinue(PCONTEXT ContextRecord, BOOLEAN TestAlert)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtContinue(context: Ptr, _test_alert: u8) -> u32 {
-    ptr::load_context32(nt_types::wide(context))
+pub extern "system" fn NtContinue(context: GuestPtr<Context32>, _test_alert: u8) -> NtStatus {
+    if !ptr::can_read(context) {
+        return NtStatus::ACCESS_VIOLATION;
+    }
+    resume(context)
 }
 
 /// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// the parts `ContextFlags` asks for of the thread's 32-bit registers, those
 /// at the call for a thread inside one, the calling thread included (D1190).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32 {
-    stubs::context_thread(Sysno::NtGetContextThread, nt_types::wide_s(thread), nt_types::wide(context))
+pub extern "system" fn NtGetContextThread(thread: Handle, context: GuestPtr<Context32>) -> NtStatus {
+    thread_context(Sysno::NtGetContextThread, thread, context)
 }
 
 /// `NTSTATUS NtSetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
@@ -850,8 +898,21 @@ pub extern "system" fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32 {
 /// 32-bit code, else as its call returns; the calling thread's as this one
 /// does (D1190).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetContextThread(thread: SPtr, context: Ptr) -> u32 {
-    stubs::context_thread(Sysno::NtSetContextThread, nt_types::wide_s(thread), nt_types::wide(context))
+pub extern "system" fn NtSetContextThread(thread: Handle, context: GuestPtr<Context32>) -> NtStatus {
+    thread_context(Sysno::NtSetContextThread, thread, context)
+}
+
+/// The broker looks at the context first; Windows at the handle (run A48).
+fn thread_context(nr: Sysno, thread: Handle, context: GuestPtr<Context32>) -> NtStatus {
+    let s = stubs::context_thread(nr, thread, context);
+    if s != NtStatus::ACCESS_VIOLATION {
+        return s;
+    }
+    let mut info = nt_types::abi::ThreadBasicInformation::default();
+    let size = size_of_val(&info) as u32;
+    let class = nt_types::sync::thread::BASIC_INFORMATION;
+    let of_handle = stubs::NtQueryInformationThread(thread.arg(), class, nt_types::narrow(addr_of(&mut info)), size, 0);
+    if of_handle == NtStatus::INVALID_HANDLE.to_raw() { NtStatus::INVALID_HANDLE } else { s }
 }
 
 // ------------------------------------------------------------ unwinding
@@ -860,56 +921,58 @@ pub extern "system" fn NtSetContextThread(thread: SPtr, context: Ptr) -> u32 {
 /// to `target` (all of them when it is NULL) with the record marked
 /// unwinding, unlinking each, then continue at `context` (RtlUnwind's
 /// caller) with `retval` in EAX.
-extern "system" fn unwind(target: u32, _target_ip: u32, record: u32, retval: u32, context: u32) -> ! {
-    let context = u64::from(context);
-    let c = GuestPtr::<Context32>::new(context);
-    field!(c, Context32.eax).write(retval);
+extern "system" fn unwind(
+    target: GuestPtr<Registration>,
+    _target_ip: GuestPtr<Code>,
+    record: GuestPtr<ExceptionRecord>,
+    retval: u32,
+    context: GuestPtr<Context32>,
+) -> ! {
+    field!(context, Context32.eax).write(retval);
     let mut local = ExceptionRecord {
         exception_code: NtStatus::UNWIND.to_raw(),
-        exception_address: field!(c, Context32.eip).read(),
+        exception_address: field!(context, Context32.eip).read(),
         ..ExceptionRecord::default()
     };
-    let record = if record == 0 { addr_of(&mut local) } else { u64::from(record) };
-    let unwinding = if target == 0 { ExceptionRecord::UNWINDING | EXIT_UNWIND } else { ExceptionRecord::UNWINDING };
-    set_flags(record, flags(record) | unwinding);
-    let mut frame = chain_head();
-    while frame != CHAIN_END && frame != 0 {
+    let record = if record.is_null() { GuestPtr::of(&mut local) } else { record };
+    let exits = if target.is_null() { EXIT_UNWIND } else { 0 };
+    add_flags(record, ExceptionRecord::UNWINDING | exits);
+    let stack = Stack::current();
+    let mut frame = chain_head().read();
+    while frame != CHAIN_END && !frame.is_null() {
         if frame == target {
-            ptr::load_context32(context)
+            resume(context)
         }
-        if target != 0 && target < frame {
+        // raw-address: compared.
+        if !target.is_null() && target.addr() < frame.addr() {
             raise_nested(NtStatus::INVALID_UNWIND_TARGET, record);
         }
-        if !frame_ok(frame) {
+        if !stack.holds(frame) {
             raise_nested(NtStatus::BAD_STACK, record);
         }
-        let handler = handler_of(frame);
-        let mut dc = 0u32;
-        let d = ptr::call_handler32(
-            record as u32,
-            frame,
-            context as u32,
-            addr_of(&mut dc) as u32,
-            handler,
-            collided_handler as extern "C" fn(u32, u32, u32, u32) -> u32 as usize as u32,
-        );
-        match d {
+        let mut dc = GuestPtr::null();
+        let handler = field!(frame, Registration.handler).read();
+        match ptr::call_handler32(record, frame, context, GuestPtr::of(&mut dc), handler, collided_handler) {
             disp::CONTINUE_SEARCH => {}
             disp::COLLIDED_UNWIND => frame = dc,
             _ => raise_nested(NtStatus::INVALID_DISPOSITION, record),
         }
-        let next = read_u32(frame.into());
-        set_chain_head(next);
-        frame = next;
+        frame = field!(frame, Registration.next).read();
+        chain_head().write(frame);
     }
-    ptr::load_context32(context)
+    resume(context)
 }
 
 /// The handler of the registration around a user APC (stubs.rs
 /// `user_apc_unwind_handler`'s x86 form, D251): the search passes it by, and
 /// an unwind that leaves the APC runs those still queued, then goes on.
-extern "C" fn user_apc_handler(record: u32, _frame: u32, _context: u32, _dc: u32) -> u32 {
-    if flags(record.into()) & ExceptionRecord::UNWIND != 0 {
+extern "C" fn user_apc_handler(
+    record: GuestPtr<ExceptionRecord>,
+    _frame: GuestPtr<Registration>,
+    _context: GuestPtr<Context32>,
+    _dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
+    if unwinding(record) {
         stubs::leave_user_apc_frame();
     }
     disp::CONTINUE_SEARCH
@@ -917,12 +980,17 @@ extern "C" fn user_apc_handler(record: u32, _frame: u32, _context: u32, _dc: u32
 
 /// The handler around [`ptr::guarded_break`]'s breakpoint: the thread goes on
 /// past it.
-extern "C" fn break_handler(record: u32, _frame: u32, context: u32, _dc: u32) -> u32 {
-    let code = field!(record_at(record.into()), ExceptionRecord.exception_code).read();
-    if flags(record.into()) & ExceptionRecord::UNWIND != 0 || code != NtStatus::BREAKPOINT.to_raw() {
+extern "C" fn break_handler(
+    record: GuestPtr<ExceptionRecord>,
+    _frame: GuestPtr<Registration>,
+    context: GuestPtr<Context32>,
+    _dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
+    let code = field!(record, ExceptionRecord.exception_code).read();
+    if unwinding(record) || code != NtStatus::BREAKPOINT.to_raw() {
         return disp::CONTINUE_SEARCH;
     }
-    let eip = field!(GuestPtr::<Context32>::new(context.into()), Context32.eip);
+    let eip = field!(context, Context32.eip);
     eip.write(eip.read() + 1);
     disp::CONTINUE_EXECUTION
 }
@@ -931,23 +999,11 @@ extern "C" fn break_handler(record: u32, _frame: u32, context: u32, _dc: u32) ->
 
 /// The handler of `RtlUserThreadStart`'s registration (D79): the unhandled
 /// exception filter, then the end of the process.
-extern "C" fn thread_start_handler(record: u32, _frame: u32, context: u32, _dc: u32) -> u32 {
-    let (record, context) = (u64::from(record), u64::from(context));
-    if flags(record) & ExceptionRecord::UNWIND != 0 {
-        return disp::CONTINUE_SEARCH;
-    }
-    let encoded = UNHANDLED_FILTER.load(core::sync::atomic::Ordering::Acquire);
-    let filter = if encoded == 0 { 0 } else { crate::process::RtlDecodePointer(nt_types::narrow(encoded)) };
-    if filter != 0 && !REPORTING.load(core::sync::atomic::Ordering::Acquire) {
-        let mut pointers = [record as u32, context as u32];
-        if ptr::call1(filter, addr_of(&mut pointers)) as i32 == disp::FILTER_CONTINUE_EXECUTION {
-            return disp::CONTINUE_EXECUTION;
-        }
-    }
-    // As on x64 (D252): the APCs queued for a dispatch frame still on the
-    // stack run before the process ends.
-    if stubs::user_apc_frame_active() {
-        stubs::run_user_apcs();
-    }
-    second_chance(record, context)
+extern "C" fn thread_start_handler(
+    record: GuestPtr<ExceptionRecord>,
+    _frame: GuestPtr<Registration>,
+    context: GuestPtr<Context32>,
+    _dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
+    outermost(record, context)
 }

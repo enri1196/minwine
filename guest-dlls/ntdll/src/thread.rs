@@ -227,7 +227,7 @@ fn create_from_context(
     }
     #[cfg(not(target_arch = "x86"))]
     {
-        let c = ptr::read_context(context.addr()); // raw-address: except.rs's (D1431)
+        let c = context.read();
         if c.rip != ptr::rtl_user_thread_start() {
             return NtStatus::NOT_SUPPORTED;
         }

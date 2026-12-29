@@ -9,12 +9,14 @@
 //! again, since the upper halves of their registers are undefined.
 
 use guest_common::field;
+use guest_common::handle::Handle;
 use guest_common::ptr::{addr_of, gate_call};
 use nt_types::abi::UserApcRecord;
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{ExceptionRecord, disposition as disp};
 use nt_types::{NtStatus, Ptr, RawCall, SPtr, Sysno};
 
+use crate::except::ThreadContext;
 use crate::ptr::GuestPtr;
 use crate::ptr::call_user_apc;
 use crate::ptr::read_u32;
@@ -107,9 +109,13 @@ pub(crate) fn user_apc_frame_active() -> bool {
 /// the queued APCs run from the thread-start handler instead (D252).
 #[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
-extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
-    let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
-    if flags & ExceptionRecord::UNWIND != 0 {
+extern "system" fn user_apc_unwind_handler(
+    record: GuestPtr<ExceptionRecord>,
+    _frame: GuestPtr<crate::except::StackFrame>,
+    _context: GuestPtr<ThreadContext>,
+    _dc: GuestPtr<rtl::except::DispatcherContext>,
+) -> u32 {
+    if crate::except::unwinding(record) {
         leave_user_apc_frame();
     }
     disp::CONTINUE_SEARCH
@@ -134,8 +140,9 @@ pub(crate) fn after_wait(status: u32) -> u32 {
 
 /// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
 /// D1106), and in 32-bit code on any (D1190): the broker answers.
-pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
-    call(nr, &[thread, context])
+pub(crate) fn context_thread(nr: Sysno, thread: Handle, context: GuestPtr<ThreadContext>) -> NtStatus {
+    // raw-address: a system call has numbers.
+    NtStatus(call(nr, &[thread.wide(), context.addr()]))
 }
 
 /// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
@@ -227,7 +234,7 @@ pub(crate) extern "system" fn raw_NtTerminateProcess(process: u64, exit_status: 
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
-    if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(process) {
+    if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(Handle::from_wide(process)) {
         crate::except::log_exit_stack(exit_status);
     }
     call(Sysno::NtTerminateProcess, &[process, exit_status as u64])
