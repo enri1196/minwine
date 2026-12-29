@@ -15,7 +15,7 @@ use crate::env::RtlExpandEnvironmentStrings_U;
 use crate::heap::HeapBlock;
 use crate::mem::this_process;
 use crate::ownhandle::OwnedHandle;
-use crate::ptr::{self, GuestFn, GuestPtr, GuestSlice};
+use crate::ptr::{self, Building, GuestFn, GuestPtr, GuestSlice};
 use crate::secdesc::code;
 use crate::text::{self, Text};
 use crate::{stubs, uilang};
@@ -130,35 +130,43 @@ fn delete(parent: Handle, name: GuestPtr<u16>) -> NtStatus {
     }
 }
 
-/// A query of `rtl`'s, and what it holds while the program's memory is read and
-/// written and its routines run (D1429).
-struct Asking {
+/// What a query holds while the program's memory is read and written and its routines run
+/// (D1429).
+struct Holds {
     top: Key,
     keys: Things<OwnedHandle>,
     blocks: Things<HeapBlock>,
 }
 
+/// A query of `rtl`'s.
+struct Asking<'a, 'b>(&'a mut Building<'b, Holds>);
+
 /// Run `query` over the key `top`, which is closed with all else when it is over, or
 /// when the program's memory or its routine raises.
 fn ask<R>(top: Key, query: impl FnOnce(&mut Asking) -> R) -> R {
-    ptr::keeping(Asking { top, keys: none(), blocks: none() }, query).1
+    ptr::building(Holds { top, keys: none(), blocks: none() }, |holds| query(&mut Asking(holds))).1
 }
 
-impl Asking {
+impl Asking<'_, '_> {
+    /// The key that is asked about.
+    fn top(&self) -> Handle {
+        self.0.top.handle
+    }
+
     /// The block at `at`, which is no longer the query's.
     fn taken(&mut self, at: u64) -> Option<HeapBlock> {
-        let i = self.blocks.iter().position(|b| b.addr() == at)?; // raw-address: `rtl` has numbers
-        Some(self.blocks.swap_remove(i))
+        let i = self.0.blocks.iter().position(|b| b.addr() == at)?; // raw-address: `rtl` has numbers
+        Some(self.0.change(|holds| holds.blocks.swap_remove(i)))
     }
 }
 
-this_process!(Asking);
+this_process!(Asking<'_, '_>);
 
-impl Heap for Asking {
+impl Heap for Asking<'_, '_> {
     fn allocate(&mut self, len: u64) -> u64 {
         let Some(block) = HeapBlock::new_zeroed(len) else { return 0 };
         let at = block.addr(); // raw-address: `rtl` has numbers
-        push(&mut self.blocks, block).map_or(0, |()| at)
+        self.0.change(|holds| push(&mut holds.blocks, block)).map_or(0, |()| at)
     }
     fn free(&mut self, at: u64) {
         drop(self.taken(at));
@@ -178,17 +186,18 @@ fn from<T>(p: At<T>) -> GuestPtr<T> {
     GuestPtr::new(p.addr()) // raw-address: as above
 }
 
-impl Registry for Asking {
+impl Registry for Asking<'_, '_> {
     type Key = Handle;
 
     fn open(&mut self, parent: Handle, path: At<u16>) -> Result<Handle, NtStatus> {
         let key = key(parent, counted(from(path)), access::READ, false)?;
         let handle = key.get();
-        push(&mut self.keys, key).map(|()| handle)
+        self.0.change(|holds| push(&mut holds.keys, key)).map(|()| handle)
     }
 
     fn close(&mut self, key: Handle) {
-        self.keys.retain(|k| k.get() != key);
+        let i = self.0.keys.iter().position(|k| k.get() == key);
+        drop(i.map(|i| self.0.change(|holds| holds.keys.swap_remove(i))));
     }
 
     fn query(&mut self, key: Handle, which: Which, info: At<FullInformation>, room: u32) -> (NtStatus, u32) {
@@ -264,7 +273,7 @@ pub extern "system" fn RtlQueryRegistryValues(
         Ok(k) => k,
         Err(s) => return s,
     };
-    code(ask(key, |r| regquery::run(r, r.top.handle, at(table), at(context), at(environment))))
+    code(ask(key, |r| regquery::run(r, r.top(), at(table), at(context), at(environment))))
 }
 
 /// `NTSTATUS RtlQueryRegistryValuesEx(...)`: `RtlQueryRegistryValues` (phnt
@@ -473,7 +482,7 @@ fn option(
     size: u32,
     returned: GuestPtr<u32>,
 ) -> NtStatus {
-    code(ask(key, |r| regquery::option(r, r.top.handle, at(name), kind, at(buffer), size, at(returned))))
+    code(ask(key, |r| regquery::option(r, r.top(), at(name), kind, at(buffer), size, at(returned))))
 }
 
 /// `NTSTATUS LdrQueryImageFileExecutionOptions(PCUNICODE_STRING SubKey,

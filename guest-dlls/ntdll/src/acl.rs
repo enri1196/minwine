@@ -9,7 +9,7 @@ use rtl::acl::{self, Ace, Error};
 use rtl::claims::{self, Value};
 
 use crate::copies::{self, Bytes, Things, copied, move_to, none, push};
-use crate::ptr::{self, GuestPtr, GuestSlice, attempt};
+use crate::ptr::{self, Building, GuestPtr, GuestSlice, attempt};
 use crate::secabi::{AclSizeInformation, Claim, ClaimValues, Claims, Guid, OctetString, Sid};
 use crate::secdesc::code;
 use crate::sid::{SidCopy, failure, status};
@@ -486,20 +486,22 @@ impl OwnClaim {
     }
 
     /// Copy the name and the values.
-    fn fill(&mut self) -> Result<(), NtStatus> {
-        self.name = text_part(self.head.name)?;
+    fn fill(claim: &mut Building<OwnClaim>) -> Result<(), NtStatus> {
+        let head = claim.head;
+        let name = text_part(head.name)?;
+        claim.change(|claim| claim.name = name);
         // No entry has room for more offsets.
-        if self.head.value_count == 0 || self.head.value_count as usize > TOO_MUCH / 4 {
+        if head.value_count == 0 || head.value_count as usize > TOO_MUCH / 4 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         let mut size = 0;
-        for i in 0..self.head.value_count as usize {
-            let value = self.value(self.head.values, i)?;
+        for i in 0..head.value_count as usize {
+            let value = claim.value(head.values, i)?;
             size += value.size();
             if size > TOO_MUCH {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            push(&mut self.values, value)?;
+            claim.change(|claim| push(&mut claim.values, value))?;
         }
         Ok(())
     }
@@ -524,7 +526,7 @@ impl OwnClaim {
         if !known.contains(&head.value_type) || head.values.is_null() {
             return Err(BAD);
         }
-        let (claim, done) = ptr::keeping(OwnClaim { head, name: none(), values: none() }, OwnClaim::fill);
+        let (claim, done) = ptr::building(OwnClaim { head, name: none(), values: none() }, OwnClaim::fill);
         done.map(|()| claim)
     }
 
