@@ -187,19 +187,31 @@ static void adds_own(void) {
     check(!look(p + 4), "growable.no-place-no-table");
 }
 
+#endif
+
+/// How a process of its own ends that runs `part`, which is none of the list.
+static DWORD ends_with(const char *part) {
+    char path[MAX_PATH], line[MAX_PATH + 60];
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    GetModuleFileNameA(NULL, path, sizeof path);
+    sprintf(line, "\"%s\" part %s", path, part);
+    if (!CreateProcessA(path, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return code;
+    if (!ends(pi.hProcess, 20000)) TerminateProcess(pi.hProcess, 2), ends(pi.hProcess, 10000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+    return code;
+}
+
+#ifdef _WIN64
 /// A fault in generated code whose table, or unwind information, cannot be read: the
-/// program hears of its fault, once.
+/// program hears of its fault, once, and ends with it.
 static int heard;
 static LONG CALLBACK count_faults(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode != STATUS_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
-    if (++heard > 40) printf("check fault.once no\n"), fflush(stdout), TerminateProcess(GetCurrentProcess(), 1);
+    BOOL fault = e->ExceptionRecord->ExceptionCode == STATUS_ACCESS_VIOLATION && !e->ExceptionRecord->ExceptionInformation[1];
+    if (++heard > 1 || !fault) TerminateProcess(GetCurrentProcess(), 3);
     return EXCEPTION_CONTINUE_SEARCH;
-}
-static LONG WINAPI last(EXCEPTION_POINTERS *e) {
-    BOOL ok = heard == 1 && !e->ExceptionRecord->ExceptionInformation[1];
-    SAY(ok, "%d exceptions", heard), check(ok, "fault.once");
-    TerminateProcess(GetCurrentProcess(), !ok);
-    return EXCEPTION_EXECUTE_HANDLER;
 }
 static void fault_in(BOOL table) {
     BYTE *p = functions();
@@ -207,12 +219,15 @@ static void fault_in(BOOL table) {
     DWORD old;
     entries(t, 0, 4);
     B(RtlAddFunctionTable, RF *, DWORD, U)(t, 4, (U)p);
-    AddVectoredExceptionHandler(1, count_faults), SetUnhandledExceptionFilter(last);
+    AddVectoredExceptionHandler(1, count_faults);
     VirtualProtect(table ? (P)t : (P)(p + INFO_AT), 1, PAGE_NOACCESS, &old);
     ((void (*)(void))p)();
 }
-static void fault_table(void) { fault_in(TRUE); }
-static void fault_info(void) { fault_in(FALSE); }
+static void unreadable(void) {
+    DWORD table = ends_with("bad_table"), info = ends_with("bad_info");
+    SAY(table == STATUS_ACCESS_VIOLATION, "exit code %#lx", table), check(table == STATUS_ACCESS_VIOLATION, "fault.bad-table-heard-once");
+    SAY(info == STATUS_ACCESS_VIOLATION, "exit code %#lx", info), check(info == STATUS_ACCESS_VIOLATION, "fault.bad-info-heard-once");
+}
 #endif
 
 // ------------------------------------------------------- vectored handlers
@@ -337,13 +352,7 @@ static void ring(void) {
     RaiseException(MINE, 0, 0, NULL);
 }
 static void rings(void) {
-    char path[MAX_PATH], line[MAX_PATH + 60];
-    STARTUPINFOA si = {.cb = sizeof si};
-    PROCESS_INFORMATION pi;
-    DWORD code = 1;
-    GetModuleFileNameA(NULL, path, sizeof path);
-    sprintf(line, "\"%s\" part ring", path);
-    if (CreateProcessA(path, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi) && ends(pi.hProcess, 20000)) GetExitCodeProcess(pi.hProcess, &code);
+    DWORD code = ends_with("ring");
     SAY(code == MINE, "exit code %#lx", code), check(code == MINE, "chain.ring-ends");
 }
 #endif
@@ -397,7 +406,7 @@ static void load_held(void) {
 static const Part parts[] = {
 #ifdef _WIN64
     {"tables", tables}, {"grows", grows}, {"unwinds", unwinds}, {"other_thread", other_thread},
-    {"deletes", deletes, TRUE}, {"adds_own", adds_own, TRUE}, {"fault_table", fault_table, TRUE}, {"fault_info", fault_info, TRUE},
+    {"deletes", deletes, TRUE}, {"adds_own", adds_own, TRUE}, {"unreadable", unreadable, TRUE},
     {"load_held", load_held, TRUE},
 #else
     {"rings", rings},
@@ -405,7 +414,9 @@ static const Part parts[] = {
     {"vectored", vectored}, {"vectored_race", vectored_race}, {"contexts", contexts}, {"copies", copies}, {"loads", loads},
 };
 int main(int argc, char **argv) {
-#ifndef _WIN64
+#ifdef _WIN64
+    if (argc == 3 && !strncmp(argv[2], "bad_", 4)) fault_in(!strcmp(argv[2], "bad_table"));
+#else
     if (argc == 3 && !strcmp(argv[2], "ring")) ring();
 #endif
     return run_parts(parts, sizeof parts / sizeof *parts, argc, argv);
