@@ -135,6 +135,28 @@ pub struct Frame {
     pub duration: i64,
 }
 
+/// Sound in packets without a container, as a `WAVEFORMATEX` describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PacketFormat {
+    pub codec: PacketCodec,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub bytes_per_second: u32,
+    /// The bytes of a packet.
+    pub block_align: u32,
+    /// What follows the `WAVEFORMATEX`: the codec's own settings.
+    pub extra: Vec<u8>,
+}
+
+/// What [`PacketFormat`]'s sound is coded with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketCodec {
+    /// Windows Media Audio 2, which is versions 7, 8 and 9 of it.
+    WmaV2,
+    /// Windows Media Audio Professional.
+    WmaPro,
+}
+
 /// A demuxed packet.
 pub struct Packet {
     stream: usize,
@@ -148,6 +170,11 @@ impl std::fmt::Debug for Packet {
 }
 
 impl Packet {
+    /// A packet of a stream without a container.
+    pub fn of(data: &[u8]) -> Packet {
+        Packet { stream: 0, packet: ff::Packet::copy(data) }
+    }
+
     pub fn stream(&self) -> usize {
         self.stream
     }
@@ -261,7 +288,7 @@ impl Demuxer {
         let s = self.input.stream(index).ok_or("no such stream")?;
         let ctx = ff::codec::Context::from_parameters(s.parameters()).map_err(err)?;
         let dec = ctx.decoder().audio().map_err(err)?;
-        Ok(AudioDecoder { dec, tb: s.time_base(), resampler: None })
+        Ok(AudioDecoder { dec, tb: s.time_base(), resampler: None, skip: 0 })
     }
 }
 
@@ -352,6 +379,8 @@ pub struct AudioDecoder {
     dec: ff::decoder::Audio,
     tb: ff::Rational,
     resampler: Option<(SampleFormat, resampling::Context)>,
+    /// The samples of each channel that are still to be left out.
+    skip: usize,
 }
 
 impl std::fmt::Debug for AudioDecoder {
@@ -361,6 +390,58 @@ impl std::fmt::Debug for AudioDecoder {
 }
 
 impl AudioDecoder {
+    /// A decoder for the packets that `format` describes. It gives as many
+    /// frames of the codec as there are in the packets. The first one only
+    /// starts the overlap and is left out; the last one comes at the end
+    /// (D1602).
+    pub fn for_packets(format: &PacketFormat) -> Result<AudioDecoder, String> {
+        ff::util::log::set_level(ff::util::log::Level::Quiet);
+        let id = match format.codec {
+            PacketCodec::WmaV2 => ff::codec::Id::WMAV2,
+            PacketCodec::WmaPro => ff::codec::Id::WMAPRO,
+        };
+        let small = |n: u32, what: &str| i32::try_from(n).map_err(|_| format!("{what} {n} is too large"));
+        let rate = small(format.sample_rate, "the sample rate")?;
+        let align = small(format.block_align, "the block alignment")?;
+        let extra = small(format.extra.len() as u32, "the codec's data")?;
+        let codec = ff::codec::decoder::find(id).ok_or_else(|| format!("no decoder for {id:?}"))?;
+        let mut ctx = ff::codec::Context::new_with_codec(codec);
+        // SAFETY: the pointer is only used below, while `ctx` lives.
+        let raw = unsafe { ctx.as_mut_ptr() };
+        if raw.is_null() {
+            return Err("no memory for a decoder".into());
+        }
+        // FFmpeg reads a little past the end of what it parses.
+        let room = format.extra.len() + ff::ffi::AV_INPUT_BUFFER_PADDING_SIZE as usize;
+        // SAFETY: av_mallocz takes any size; NULL is checked below.
+        let data = unsafe { ff::ffi::av_mallocz(room) }.cast::<u8>();
+        if data.is_null() {
+            return Err("no memory for the codec's data".into());
+        }
+        // SAFETY: `data` is a new block of at least `extra.len()` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(format.extra.as_ptr(), data, format.extra.len()) };
+        // SAFETY: `raw` is the context that `ctx` owns, not opened yet, and
+        // nothing else refers to it.
+        let c = unsafe { &mut *raw };
+        // The context frees it.
+        c.extradata = data;
+        c.extradata_size = extra;
+        c.sample_rate = rate;
+        c.bit_rate = i64::from(format.bytes_per_second) * 8;
+        c.block_align = align;
+        // Else FFmpeg leaves out two frames of WMA v2.
+        c.flags2 |= ff::ffi::AV_CODEC_FLAG2_SKIP_MANUAL;
+        // SAFETY: the layout is the context's own, empty in a new one.
+        unsafe { ff::ffi::av_channel_layout_default(&mut c.ch_layout, i32::from(format.channels)) };
+        let dec = ctx.decoder().audio().map_err(err)?;
+        if dec.channels() != format.channels {
+            return Err(format!("the codec's data say {} channels, the format {}", dec.channels(), format.channels));
+        }
+        // FFmpeg's WMA Pro leaves its first frame out itself.
+        let skip = if format.codec == PacketCodec::WmaV2 { dec.delay() / 2 } else { 0 };
+        Ok(AudioDecoder { dec, tb: ff::Rational::new(1, rate.max(1)), resampler: None, skip })
+    }
+
     pub fn send(&mut self, p: &Packet) -> Result<(), String> {
         self.dec.send_packet(&p.packet).map_err(err)
     }
@@ -394,8 +475,10 @@ impl AudioDecoder {
         let mut out = ff::frame::Audio::empty();
         f.set_channel_layout(ff::ChannelLayout::default(i32::from(f.channels())));
         ctx.run(&f, &mut out).ok()?;
-        let bytes = out.samples() * usize::from(out.channels()) * if format == SampleFormat::S16 { 2 } else { 4 };
-        let data = out.data(0)[..bytes].to_vec();
+        let frame = usize::from(out.channels()) * if format == SampleFormat::S16 { 2 } else { 4 };
+        let skip = self.skip.min(out.samples());
+        self.skip -= skip;
+        let data = out.data(0)[skip * frame..out.samples() * frame].to_vec();
         let pts = f.timestamp().unwrap_or(0);
         let duration = if f.rate() > 0 { f.samples() as i64 * 10_000_000 / i64::from(f.rate()) } else { 0 };
         Some(Frame { data, time: to_hns(pts, self.tb), duration })

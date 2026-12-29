@@ -573,6 +573,15 @@ by a `u32` id. The runtime knows no extension by name.
   `DONE` (0), `NEED` (1: the reply holds an offset and a length the guest
   must `FEED`), `FAILED` (2) or `SMALL` (3: the reply holds the size
   needed). The reply's other slots are per operation (`mfcore::bridge`).
+  - Four more operations decode packets of Windows Media Audio that come
+    without a container, for `wmadmod.dll` (D1602). `OPEN_PACKETS` (7; slots 0
+    to 6: format tag, rate, channels, bytes a second, block alignment, the
+    codec's own data and its length) gives a decoder's handle, which `CLOSE`
+    ends too. `SEND` (8; slots 1 to 3: packets, their length, the output's
+    sample format) decodes, and with a length of 0 gives out what the decoder
+    still holds. `RECEIVE` (9; slots 1 and 2: buffer, capacity) moves samples
+    that are ready into the buffer, their bytes in the reply. `RESTART` (10)
+    begins another stream.
   - A bad session: `STATUS_INVALID_HANDLE`.
   - A block of another size or a `FEED` above 16 MiB:
     `STATUS_INVALID_PARAMETER`.
@@ -1127,6 +1136,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | msacm32.dll (M11, D1189) | `0x3FF8_5800_0000` |
 | faultrep.dll (M11, D1202) | `0x3FF8_5A00_0000` |
 | gameux.dll (M11, D1209) | `0x3FF8_5B00_0000` |
+| wmadmod.dll (M11, D1602) | `0x3FF8_5C00_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -7382,7 +7392,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, wmadmod, steamclient64 (as `steamclient.dll`, installed by `--steam`),
 and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
@@ -7399,7 +7409,7 @@ preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
 msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, faultrep `0x6900_0000`, gameux `0x68C0_0000`, mfplat `0x6D40_0000`,
-mfreadwrite `0x6D00_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
+mfreadwrite `0x6D00_0000`, wmadmod `0x6880_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
 fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`

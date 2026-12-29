@@ -2123,6 +2123,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wmadmod"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "mfcore",
+ "nt-types",
+]
+
+[[package]]
 name = "wnaf"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2177,6 +2187,7 @@ dependencies = [
 name = "xaudio2"
 version = "0.0.1"
 dependencies = [
+ "mfcore",
  "nt-types",
 ]
 

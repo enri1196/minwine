@@ -536,8 +536,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     in place), submix voices, the voice graph, volumes, matrices, filters,
     ratios, operation sets, performance data, the effects (2.9 and 2.8
     reverbs, the volume meter, the four XAPOFX effects), effect chains and
-    X3DAudio through F3DAudio. xWMA and a program's own XAPO are refused
-    with a logged restriction.
+    X3DAudio through F3DAudio. A program's own XAPO is refused with a logged
+    restriction.
+  - xWMA (D1602): WMA v2 and WMA Pro source voices, with regions and loops,
+    through FAudio's own decoder over our `wmadmod.dll`, whose
+    `CWMADecMediaObject` a program can use as a Media Foundation transform
+    too. The host decodes with FFmpeg. How Windows' decoder answers, and what
+    XAudio2 refuses of an xWMA buffer, is not observed yet.
   - Device loss reaches OnCriticalError; a default-following engine moves
     with the default device; a freed queued buffer faults in the program,
     with STATUS_ACCESS_VIOLATION, as on Windows.

@@ -154,3 +154,25 @@ form in both registry views, custom actions of types 19, 35 and 51, raw
 native probe `tests/guest-progs/m11_msi_install_probe.c` installs it on
 Windows (`m11-three-games-windows.yml`). The same test writes and checks
 the copy the conformance case `m11_msi_install` runs (D927).
+
+## `media/tone-wmav2.xwma` and `media/parts-wmav2.xwma`
+
+WMA v2 as xWMA, 44100 Hz stereo, 6000 bytes a second, packets of 744 bytes
+(D1602). `tone` is a second of 1000 Hz, the left at 16000 of 32768 and the
+right at 8000. `parts` is 600 Hz on the left for 1.5 s, then 900 Hz on the
+right for as long, each at 16000. What the packets decode to is 2048 frames
+later than that, the encoder's own delay.
+
+No free tool writes xWMA, so `media/xwma.py` packs the frames of FFmpeg's
+`wmav2` encoder. FFmpeg gives each frame a packet of its own; a copy of its
+`libavcodec/wmaenc.c`, built outside the repository, writes the frames down:
+
+- `encode_frame` keeps `put_bits_count(&s->pb)`, taken just before
+  `align_put_bits`, in a variable `frame_bits`;
+- after it, `encode_superframe` appends `frame_bits` (32 bits) and the first
+  `(frame_bits + 7) / 8` bytes of `avpkt->data` to the file `$WMA_FRAMES`.
+
+```sh
+WMA_FRAMES=f.bin ffmpeg -i tone.wav -c:a wmav2 -b:a 48000 -f asf /dev/null
+python3 tests/fixtures/media/xwma.py f.bin 44100 2 6000 744 tone-wmav2.xwma
+```

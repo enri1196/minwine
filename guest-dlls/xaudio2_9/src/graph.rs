@@ -22,6 +22,7 @@
 //! `life-destroy-send-target`), so a target outlives its senders.
 
 mod effects;
+mod packets;
 mod x3d;
 
 use alloc::vec::Vec;
@@ -29,8 +30,9 @@ use alloc::vec::Vec;
 use guest_common::com::IXAudio2VoiceCallback;
 use nt_types::abi::{
     FilterParameters, MemoryBasicInformation, PerformanceData, SendDescriptor, VoiceDetails, VoiceSends, VoiceState,
-    Xaudio2Buffer,
+    Xaudio2Buffer, Xaudio2BufferWma,
 };
+use xaudio2::buffer::{self, Shape};
 use xaudio2::flags::{
     XAUDIO2_SEND_USEFILTER, XAUDIO2_VOICE_NOPITCH, XAUDIO2_VOICE_NOSAMPLESPLAYED, XAUDIO2_VOICE_NOSRC,
     XAUDIO2_VOICE_USEFILTER,
@@ -54,7 +56,6 @@ use crate::imports::{self as k, HeapBlock, ProcessHeap, RwLock};
 use crate::ptr::{GuestPtr, GuestSlice, copy, fill};
 
 /// The bits of [`base::restriction`]'s lines.
-const BIT_XWMA: u32 = 42;
 const BIT_UNREADABLE: u32 = 43;
 const BIT_MASTER_CHAIN: u32 = 44;
 
@@ -186,9 +187,8 @@ struct VoiceEntry {
     flags: u32,
     channels: u32,
     rate: u32,
-    /// A source voice's format: the bytes and the frames of a block.
-    block_align: u32,
-    samples_per_block: u32,
+    /// What a source voice's format says of its buffers.
+    shape: Shape,
     /// A source voice's MaxFrequencyRatio, as given.
     max_ratio: f32,
     /// A source voice's ratio in effect at the end of the last pass (D558
@@ -225,8 +225,7 @@ impl VoiceEntry {
             flags,
             channels,
             rate,
-            block_align: 4 * channels,
-            samples_per_block: 1,
+            shape: Shape { block_align: 4 * channels, samples_per_block: 1, decoded_frame: None },
             max_ratio: 1.0,
             ratio: 1.0,
             started: false,
@@ -542,16 +541,7 @@ pub fn create_source(
         // takes a voice added during the pass.
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let format = format::source(format).map_err(|refused| {
-        if let Some(row) = refused.restriction {
-            let row = row.as_bytes();
-            base::restriction(
-                BIT_XWMA,
-                &[b"restriction ", row, b" absent: CreateSourceVoice: xWMA has no decoder here (D549, D554)"],
-            );
-        }
-        XAUDIO2_E_INVALID_CALL
-    })?;
+    let format = format::source(format).map_err(|format::Refused| XAUDIO2_E_INVALID_CALL)?;
     let master_rate = of_voice(master, |m| m.rate)?;
     let flags = rules::source_flags(request.flags, format.rate, master_rate)?;
     let ratio = rules::max_ratio(request.max_ratio)?;
@@ -582,8 +572,7 @@ pub fn create_source(
     }
     let mut entry = VoiceEntry::new(engine, raw, Kind::Source, flags, format.channels, format.rate);
     entry.callbacks = callbacks;
-    entry.block_align = format.block_align;
-    entry.samples_per_block = format.samples_per_block;
+    entry.shape = Shape::of(&format);
     entry.max_ratio = request.max_ratio;
     entry.ratio = ratio;
     entry.sends = sends;
@@ -769,12 +758,13 @@ fn faudio_state(raw: GuestPtr<Voice>, flags: u32) -> VoiceState {
     state
 }
 
-/// SubmitSourceBuffer (D551, D554 item 8, D556); `wma`: with an
-/// `XAUDIO2_BUFFER_WMA`.
-pub fn submit(id: u32, mut buffer: Xaudio2Buffer, wma: bool) -> Result<(), u32> {
-    let (raw, align, samples) = of_source(id, |v| (v.raw, v.block_align, v.samples_per_block))?;
+/// SubmitSourceBuffer (D551, D554 item 8, D556); `wma` comes with an xWMA
+/// voice's buffer alone (D1602).
+pub fn submit(id: u32, mut buffer: Xaudio2Buffer, wma: GuestPtr<Xaudio2BufferWma>) -> Result<(), u32> {
+    let (raw, shape) = of_source(id, |v| (v.raw, v.shape))?;
     let queued = faudio_state(raw, XAUDIO2_VOICE_NOSAMPLESPLAYED).buffers_queued;
-    xaudio2::buffer::check(&buffer, align, samples, queued, wma)?;
+    let packets = packets::read(wma)?;
+    buffer::check(&buffer, &shape, queued, packets)?;
     if !readable(nt_types::wide(buffer.audio_data), u64::from(buffer.audio_bytes)) {
         base::restriction(
             BIT_UNREADABLE,
@@ -783,7 +773,9 @@ pub fn submit(id: u32, mut buffer: Xaudio2Buffer, wma: bool) -> Result<(), u32> 
         );
         return Err(E_INVALIDARG);
     }
-    check(fa::FAudioSourceVoice_SubmitSourceBuffer(raw, GuestPtr::of(&mut buffer), GuestPtr::null()))
+    let mut decoded = packets.map(|p| packets::for_faudio(p.decoded)).transpose()?;
+    let wma = effects::optional(&mut decoded);
+    check(fa::FAudioSourceVoice_SubmitSourceBuffer(raw, GuestPtr::of(&mut buffer), wma))
 }
 
 /// Can every page of the `bytes` at `start` be read (D551 item 1)?

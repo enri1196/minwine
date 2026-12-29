@@ -27131,6 +27131,8 @@ wldap32.dll	ldap_value_free	later	later	missing	POST	post-M9	absent-dll	absent-w
 wldap32.dll	ldap_value_freeA	later	later	missing	POST	post-M9	absent-dll	absent-wldap32
 wldap32.dll	ldap_value_freeW	later	later	missing	POST	post-M9	absent-dll	absent-wldap32
 wldap32.dll	ldap_value_free_len	later	later	missing	POST	post-M9	absent-dll	absent-wldap32
+wmadmod.dll	DllCanUnloadNow	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+wmadmod.dll	DllGetClassObject	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	FreeAddrInfoEx	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-ws2_32
 ws2_32.dll	FreeAddrInfoExW	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-ws2_32
 ws2_32.dll	FreeAddrInfoW	later	M9	partial	T46	M9	target-blockers	t46-winsock

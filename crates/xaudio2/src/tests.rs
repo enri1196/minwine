@@ -4,9 +4,9 @@ use nt_types::abi::{
     FilterParameters, PerformanceData, Plain, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, Xaudio2Buffer,
 };
 
-use crate::buffer;
+use crate::buffer::{self, Packets, Shape};
 use crate::flags::*;
-use crate::format::{self, Encoding, RESTRICTION_XWMA};
+use crate::format::{self, Encoding};
 use crate::guid;
 use crate::hr::*;
 use crate::mix;
@@ -71,7 +71,7 @@ fn r1_source_formats() {
         ext(1, 2, 48000, 16, 16, 0x4),
         ext(2, 1, 22050, 4, 4, 0x4),
     ] {
-        assert_eq!(format::source(&bad), Err(format::Refused { restriction: None }), "{bad:?}");
+        assert_eq!(format::source(&bad), Err(format::Refused), "{bad:?}");
     }
     let mut a = pcm(1, 2, 48000, 16);
     a[12] = 3;
@@ -85,10 +85,6 @@ fn r1_source_formats() {
     let mut u = ext(1, 2, 48000, 16, 16, 3);
     u[24] = 0x99;
     assert!(!ok(&u), "unknown subformat");
-    // xWMA: Windows accepts, minwine refuses with the restriction.
-    for x in [pcm(0x161, 2, 44100, 16), pcm(0x162, 2, 44100, 16), ext(0x161, 2, 44100, 16, 16, 3)] {
-        assert_eq!(format::source(&x).unwrap_err().restriction, Some(RESTRICTION_XWMA));
-    }
     assert!(!ok(&[0u8; 10]), "short");
 }
 
@@ -146,9 +142,14 @@ fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Xaudio2Buffer
     }
 }
 
+/// 16-bit mono PCM, MS-ADPCM of 512 frames, and stereo xWMA.
+const PCM: Shape = Shape { block_align: 2, samples_per_block: 1, decoded_frame: None };
+const ADPCM: Shape = Shape { block_align: 262, samples_per_block: 512, decoded_frame: None };
+const WMA: Shape = Shape { block_align: 744, samples_per_block: 1, decoded_frame: Some(4) };
+
 #[test]
 fn r1_buffer_regions() {
-    let ok = |b: Xaudio2Buffer| buffer::check(&b, 2, 1, 0, false).is_ok();
+    let ok = |b: Xaudio2Buffer| buffer::check(&b, &PCM, 0, None).is_ok();
     // r1 `buf-*` on a 960-byte buffer of 480 frames (D554 item 8).
     let cases = [
         ((0, 0, 0, 0, 0), true),
@@ -180,9 +181,13 @@ fn r1_buffer_regions() {
     assert!(!ok(Xaudio2Buffer { audio_data: 0, ..buf(960, 0, 0, 0, 0, 0) }), "null data");
     assert!(!ok(Xaudio2Buffer { flags: 1, ..buf(960, 0, 0, 0, 0, 0) }), "flag 1");
     assert!(ok(Xaudio2Buffer { flags: XAUDIO2_END_OF_STREAM, ..buf(960, 0, 0, 0, 0, 0) }));
-    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 0, true), Err(XAUDIO2_E_INVALID_CALL), "wma");
-    assert!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 63, false).is_ok());
-    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 64, false), Err(XAUDIO2_E_INVALID_CALL), "65th");
+    assert_eq!(
+        buffer::check(&buf(960, 0, 0, 0, 0, 0), &PCM, 0, Some(Packets { count: 1, decoded: 960 })),
+        Err(XAUDIO2_E_INVALID_CALL),
+        "wma"
+    );
+    assert!(buffer::check(&buf(960, 0, 0, 0, 0, 0), &PCM, 63, None).is_ok());
+    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), &PCM, 64, None), Err(XAUDIO2_E_INVALID_CALL), "65th");
 }
 
 #[test]
@@ -335,7 +340,7 @@ fn adpcm_by_microsofts_rule() {
 
 #[test]
 fn adpcm_buffers_are_whole_blocks() {
-    let ok = |b: Xaudio2Buffer| buffer::check(&b, 262, 512, 0, false).is_ok();
+    let ok = |b: Xaudio2Buffer| buffer::check(&b, &ADPCM, 0, None).is_ok();
     assert!(ok(buf(524, 0, 0, 0, 0, 0)), "two blocks");
     assert!(!ok(buf(500, 0, 0, 0, 0, 0)), "a partial block");
     assert!(ok(buf(524, 0, 512, 0, 0, 0)), "one block played");
@@ -347,6 +352,67 @@ fn adpcm_buffers_are_whole_blocks() {
     assert!(ok(buf(524, 0, 0, 0, 512, 1)));
     assert!(!ok(buf(524, 0, 0, 0, 100, 1)), "LoopLength not whole blocks");
     assert!(!ok(buf(524, 1024, 0, 0, 0, 0)), "past the end");
+}
+
+/// An xWMA `WAVEFORMATEX` as r1's `src-xwma2` and `src-xwma3` have it, with
+/// `sub` as an extensible one.
+fn xwma(tag: u16, sub: Option<u16>, ch: u16, rate: u32, bits: u16) -> [u8; 40] {
+    let mut b = sub.map_or_else(|| pcm(tag, ch, rate, bits), |s| ext(s, ch, rate, bits, bits, 0));
+    b[8..12].copy_from_slice(&6000u32.to_le_bytes());
+    b[12..14].copy_from_slice(&2230u16.to_le_bytes());
+    b
+}
+
+#[test]
+fn xwma_formats_are_what_the_host_decodes() {
+    for (b, len) in [
+        (xwma(0x161, None, 2, 44100, 16), 18),
+        (xwma(0x162, None, 2, 44100, 16), 18),
+        (xwma(0x162, None, 6, 48000, 16), 18),
+        (xwma(0, Some(0x161), 2, 44100, 16), 40),
+        (xwma(0, Some(0x162), 6, 48000, 16), 40),
+    ] {
+        let s = format::source(&b).unwrap();
+        assert_eq!((s.encoding, s.block_align, s.samples_per_block, s.bits), (Encoding::Wma, 2230, 1, 16));
+        assert_eq!((s.bytes().len(), s.decoded_frame()), (len, Some(2 * s.channels)));
+        assert_eq!(Shape::of(&s), Shape { block_align: 2230, samples_per_block: 1, decoded_frame: s.decoded_frame() });
+    }
+    assert_eq!(format::source(&pcm(1, 2, 48000, 16)).unwrap().decoded_frame(), None);
+    for bad in [
+        xwma(0x161, None, 6, 48000, 16),
+        xwma(0x161, None, 2, 96000, 16),
+        xwma(0x162, None, 2, 8000, 16),
+        xwma(0x161, None, 0, 44100, 16),
+        // Decoded sizes in frames of less than a byte would divide by 0.
+        xwma(0x161, None, 1, 44100, 0),
+        xwma(0x162, None, 1, 44100, 4),
+        xwma(0, Some(0x161), 6, 48000, 16),
+        xwma(0, Some(0x163), 2, 44100, 16),
+        xwma(0x163, None, 2, 44100, 16),
+    ] {
+        assert_eq!(format::source(&bad), Err(format::Refused), "{bad:?}");
+    }
+    let mut b = xwma(0x161, None, 2, 44100, 16);
+    b[12..14].copy_from_slice(&[0, 0]);
+    assert!(!ok(&b), "no block alignment");
+}
+
+#[test]
+fn xwma_buffers_need_their_packets() {
+    // Two packets of 45056 decoded frames together, the fixture's sizes.
+    let whole = Packets { count: 2, decoded: 180_224 };
+    let check = |b: Xaudio2Buffer, p| buffer::check(&b, &WMA, 0, p);
+    let refused = Err(XAUDIO2_E_INVALID_CALL);
+    assert_eq!(check(buf(1488, 0, 0, 0, 0, 0), Some(whole)), Ok(()));
+    assert_eq!(check(buf(1488, 45_055, 1, 0, 0, 0), Some(whole)), Ok(()), "regions count decoded frames");
+    assert_eq!(check(buf(1488, 45_056, 0, 0, 0, 0), Some(whole)), refused);
+    assert_eq!(check(buf(1488, 0, 45_057, 0, 0, 0), Some(whole)), refused);
+    assert_eq!(check(buf(1488, 0, 0, 0, 0, 255), Some(whole)), Ok(()), "looped");
+    assert_eq!(check(buf(1488, 0, 0, 0, 0, 0), None), refused, "no XAUDIO2_BUFFER_WMA");
+    assert_eq!(check(buf(1000, 0, 0, 0, 0, 0), Some(whole)), refused, "a part of a packet");
+    for (count, decoded) in [(0, 180_224), (65_537, 180_224), (2, 0), (2, 3)] {
+        assert_eq!(check(buf(1488, 0, 0, 0, 0, 0), Some(Packets { count, decoded })), refused, "{count} {decoded}");
+    }
 }
 
 #[test]

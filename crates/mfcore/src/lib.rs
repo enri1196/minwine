@@ -29,6 +29,9 @@ pub mod hr {
     pub const E_INVALIDARG: u32 = 0x8007_0057;
     /// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`.
     pub const E_NOT_SUFFICIENT_BUFFER: u32 = 0x8007_007A;
+    pub const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
+    pub const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
+    pub const MF_E_BUFFERTOOSMALL: u32 = 0xC00D_36B1;
     pub const MF_E_INVALIDMEDIATYPE: u32 = 0xC00D_36B4;
     pub const MF_E_UNSUPPORTED_REPRESENTATION: u32 = 0xC00D_36B7;
     pub const MF_E_INVALIDTYPE: u32 = 0xC00D_36BD;
@@ -44,6 +47,8 @@ pub mod hr {
     pub const MF_E_INVALIDSTREAMNUMBER: u32 = 0xC00D_36B3;
     pub const MF_E_NOTACCEPTING: u32 = 0xC00D_36B5;
     pub const MF_E_UNSUPPORTED_TIME_FORMAT: u32 = 0xC00D_36C5;
+    pub const MF_E_TRANSFORM_TYPE_NOT_SET: u32 = 0xC00D_6D60;
+    pub const MF_E_TRANSFORM_NEED_MORE_INPUT: u32 = 0xC00D_6D72;
 }
 
 /// Interface IDs and attribute keys.
@@ -115,6 +120,19 @@ pub mod ids {
         guid(0x6d23f5c8, 0xc5d7, 0x4a9b, [0x99, 0x71, 0x5d, 0x11, 0xf8, 0xbc, 0xa8, 0x80]);
     pub const MFMEDIATYPE_VIDEO: Guid = subtype(0x7364_6976);
     pub const MFMEDIATYPE_AUDIO: Guid = subtype(0x7364_7561);
+
+    // The WMA decoder's (D1602), from the SDK's `mftransform.h` and
+    // `wmcodecdsp.h`.
+    pub const IID_IMFTRANSFORM: Guid =
+        guid(0xbf94c121, 0x5b05, 0x4e6f, [0x80, 0x00, 0xba, 0x59, 0x89, 0x61, 0x41, 0x4d]);
+    pub const CLSID_CWMADECMEDIAOBJECT: Guid =
+        guid(0x2eeb4adf, 0x4578, 0x4d10, [0xbc, 0xa7, 0xbb, 0x95, 0x5f, 0x56, 0x32, 0x0a]);
+    /// `MFAudioFormat_PCM`, `MFAudioFormat_Float`, `MFAudioFormat_WMAudioV8`
+    /// and `MFAudioFormat_WMAudioV9`.
+    pub const MFAUDIOFORMAT_PCM: Guid = subtype(1);
+    pub const MFAUDIOFORMAT_FLOAT: Guid = subtype(3);
+    pub const MFAUDIOFORMAT_WMAUDIOV8: Guid = subtype(super::wma::WMAUDIO2 as u32);
+    pub const MFAUDIOFORMAT_WMAUDIOV9: Guid = subtype(super::wma::WMAUDIO3 as u32);
 
     /// A media subtype of the FOURCC or format tag `tag`:
     /// `{tag-0000-0010-8000-00AA00389B71}`.
@@ -304,6 +322,30 @@ pub fn rows(dst_stride: i32, src_stride: i32, lines: u32) -> impl Iterator<Item 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wma_formats() {
+        let v2 = wma::Format {
+            tag: wma::WMAUDIO2,
+            channels: 2,
+            rate: 44_100,
+            bytes_per_second: 12_000,
+            block_align: 2230,
+            bits: 16,
+        };
+        assert!(wma::decodes(&v2));
+        assert!(!wma::decodes(&wma::Format { channels: 3, ..v2 }));
+        assert!(!wma::decodes(&wma::Format { channels: 0, ..v2 }));
+        assert!(!wma::decodes(&wma::Format { rate: 96_000, ..v2 }));
+        assert!(!wma::decodes(&wma::Format { block_align: 0, ..v2 }));
+        assert!(!wma::decodes(&wma::Format { bytes_per_second: 0, ..v2 }));
+        assert!(!wma::decodes(&wma::Format { tag: 0x163, ..v2 }), "WMA Lossless");
+        let pro = wma::Format { tag: wma::WMAUDIO3, channels: 6, rate: 48_000, ..v2 };
+        assert!(wma::decodes(&pro));
+        assert!(!wma::decodes(&wma::Format { channels: 9, ..pro }));
+        assert!(!wma::decodes(&wma::Format { rate: 16_000, ..pro }));
+        assert!(!wma::decodes(&wma::Format { bits: 0, ..pro }));
+    }
 
     #[test]
     fn startup_versions() {
@@ -697,6 +739,63 @@ mod tests {
     }
 }
 
+/// Windows Media Audio in packets, the sound of xWMA (D1602).
+pub mod wma {
+    /// `WAVE_FORMAT_WMAUDIO2`: Windows Media Audio 7, 8 and 9.
+    pub const WMAUDIO2: u16 = 0x161;
+    /// `WAVE_FORMAT_WMAUDIO3`: Windows Media Audio Professional.
+    pub const WMAUDIO3: u16 = 0x162;
+
+    /// What a `WAVEFORMATEX` says of such a stream.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Format {
+        /// [`WMAUDIO2`] or [`WMAUDIO3`].
+        pub tag: u16,
+        pub channels: u32,
+        pub rate: u32,
+        pub bytes_per_second: u32,
+        /// The bytes of a packet.
+        pub block_align: u32,
+        /// Bits per sample.
+        pub bits: u32,
+    }
+
+    /// The most bytes of a codec's own data (`MF_MT_USER_DATA`) that the host
+    /// takes: WMA v2 has 10, WMA Pro 18.
+    pub const MAX_EXTRA: usize = 64;
+
+    /// The lowest rate of a voice of XAudio2's.
+    const MIN_RATE: u32 = 1000;
+    /// Far more than either codec has.
+    const MAX_BYTES_PER_SECOND: u32 = 1 << 20;
+    /// The most channels of each codec, and the rates.
+    const V2_CHANNELS: u32 = 2;
+    const V2_MAX_RATE: u32 = 50_000;
+    const PRO_CHANNELS: u32 = 8;
+    /// At and below it, WMA Pro's smallest blocks would be too short.
+    const PRO_ABOVE_RATE: u32 = 16_000;
+    const PRO_MAX_RATE: u32 = 200_000;
+
+    /// Does the host's decoder take `f`? `xaudio2_9.dll` asks before FAudio
+    /// sees a format, for FAudio does not check what the decoder answers, and
+    /// `wmadmod.dll` asks for an input type.
+    pub fn decodes(f: &Format) -> bool {
+        if f.block_align == 0 || !(1..=MAX_BYTES_PER_SECOND).contains(&f.bytes_per_second) {
+            return false;
+        }
+        match f.tag {
+            WMAUDIO2 => (1..=V2_CHANNELS).contains(&f.channels) && (MIN_RATE..=V2_MAX_RATE).contains(&f.rate),
+            WMAUDIO3 => {
+                (1..=PRO_CHANNELS).contains(&f.channels)
+                    && f.rate > PRO_ABOVE_RATE
+                    && f.rate <= PRO_MAX_RATE
+                    && (1..=32).contains(&f.bits)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The media host extension's ABI (D1005): what `mfreadwrite.dll` sends
 /// through `MinwineExtension` to `crates/media`, which reads containers and
 /// decodes with FFmpeg on the host. Every call carries a block of
@@ -737,8 +836,21 @@ pub mod bridge {
         pub const READ: u64 = 4;
         /// `[handle, time]`: seek every stream (100-ns units).
         pub const SEEK: u64 = 5;
-        /// `[handle]`: end the session.
+        /// `[handle]`: end the session, or the packet decoder.
         pub const CLOSE: u64 = 6;
+        /// `[tag, rate, channels, bytes per second, block alignment, data,
+        /// bytes]`: a decoder for WMA in packets ([`super::super::wma`]), with
+        /// the codec's own `bytes` of `data`; the result is its handle (D1602).
+        pub const OPEN_PACKETS: u64 = 7;
+        /// `[handle, packet, bytes, format]`: decode one packet to `format`,
+        /// or, of 0 bytes, what the decoder still holds at the stream's end. A
+        /// packet that cannot be decoded is logged and gives nothing.
+        pub const SEND: u64 = 8;
+        /// `[handle, buffer, capacity]`: the next of what SEND decoded, in
+        /// whole frames. DONE: reply `[bytes]`, 0 when there is no more.
+        pub const RECEIVE: u64 = 9;
+        /// `[handle]`: forget the stream so far; another begins.
+        pub const RESTART: u64 = 10;
     }
 
     /// Results.

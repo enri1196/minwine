@@ -70,6 +70,7 @@ wininet 1 7
 winmm 45 166
 winspool 0 0
 wintrust 6 27
+wmadmod 0 8
 ws2_32 18 114
 wsock32 0 0
 wtsapi32 0 0

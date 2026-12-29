@@ -261,7 +261,7 @@ fn finish(
     Ok(())
 }
 
-/// IXAudio2::CreateSourceVoice (D554 item 7, D556, D558 item 2).
+/// IXAudio2::CreateSourceVoice (D554 item 7, D556, D558 item 2, D1602).
 #[allow(clippy::too_many_arguments)]
 pub fn create_source(
     e: GuestPtr<Engine>,
@@ -531,7 +531,7 @@ extern "system" fn submit_source_buffer(
     if buffer.is_null() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    answer(|| graph::submit(id(this), buffer.read(), !wma.is_null()))
+    answer(|| graph::submit(id(this), buffer.read(), wma))
 }
 
 extern "system" fn flush_source_buffers(this: GuestPtr<Voice>) -> u32 {

@@ -2,18 +2,18 @@
 //! its provenance check and its upstream test program (D552 items 3 and 5,
 //! D553).
 //!
-//! [`build`] compiles FAudio's 14 core sources, unmodified, from the pinned
-//! archive with llvm-mingw's clang, once for each width, into the static
+//! [`build`] compiles FAudio's 14 core sources and its WMA decoder's source for
+//! Media Foundation (D1602), unmodified, from the pinned archive with llvm-mingw's clang, once for each width, into the static
 //! library that `guest-dlls/xaudio2_9/build.rs` links. `cargo xtask
 //! guest-dlls` runs it first; it does nothing while the archive, the compiler
 //! and the options stay the same.
 //!
 //! `cargo xtask faudio-check` checks what minwine links and ships of FAudio:
-//! each library is the one [`build`] made, of exactly the objects of the 14
+//! each library is the one [`build`] made, of exactly the objects of those
 //! sources; every FAudio file the compiler read equals its copy in the pinned
 //! archive, whose SHA-256 is checked; no member or defined symbol is an XAudio2
 //! wrapper; every symbol the library needs comes from FAudio's platform layer,
-//! which our DLL has, or from the short list of C functions, and the DLL has
+//! which our DLL has, or from the short lists of C and Windows names, and the DLL has
 //! exactly the platform functions that FAudio asks for; the vendored licence
 //! equals the archive's; and the guest `system32` ships no XAudio2-family DLL
 //! but our own `xaudio2_9.dll`.
@@ -39,10 +39,11 @@ pub const LICENSE_COPY: &str = "guest-dlls/xaudio2_9/FAudio-LICENSE.txt";
 /// `own_entry!` are the ones the library may leave undefined (D1601).
 const PLATFORM_SOURCE: &str = "guest-dlls/xaudio2_9/src/faudio/imports.rs";
 
-/// The 14 core sources of FAudio 26.11 (D550 item 3), in the library's member
-/// order. Left out: the platform files, `FACT.c`, `FACT3D.c`,
-/// `FACT_internal.c` and `XNA_Song.c`.
-const SOURCES: [&str; 14] = [
+/// The 14 core sources of FAudio 26.11 (D550 item 3) and the WMA decoder that
+/// calls Media Foundation (D1602), in the library's member order. Left out: the
+/// other platform files, `FACT.c`, `FACT3D.c`, `FACT_internal.c` and
+/// `XNA_Song.c`.
+const SOURCES: [&str; 15] = [
     "F3DAudio.c",
     "FAPOBase.c",
     "FAPOFX.c",
@@ -57,6 +58,7 @@ const SOURCES: [&str; 14] = [
     "FAudio_internal.c",
     "FAudio_internal_simd.c",
     "FAudio_operationset.c",
+    "FAudio_platform_win32_wmadec.c",
 ];
 
 /// The static library [`build`] makes, in a folder named after the target.
@@ -86,13 +88,15 @@ const TARGETS: [Target; 2] = [
 ];
 
 /// `FAUDIO_WIN32_PLATFORM` chooses the C runtime's functions over SDL's; the
-/// platform file of that name is not built. Every function has a section of
+/// platform file of that name is not built. `HAVE_WMADEC` is xWMA. Every
+/// function has a section of
 /// its own, so the linker leaves out what the DLL does not reach.
-const FLAGS: [&str; 7] = [
+const FLAGS: [&str; 8] = [
     "-O3",
     "-DNDEBUG",
     "-DFAUDIO_WIN32_PLATFORM",
     "-DFAUDIO_DISABLE_DEBUGCONFIGURATION",
+    "-DHAVE_WMADEC",
     "-ffunction-sections",
     "-fdata-sections",
     "-I../include",
@@ -121,6 +125,42 @@ const C_SYMBOLS: [&str; 18] = [
     "tan",
     "_fltused",
 ];
+
+/// What the WMA decoder takes from Windows: [`PLATFORM_SOURCE`] has Media
+/// Foundation's functions and the identifiers, and the import library of our
+/// kernelbase the loader's two. On i686 a function's name ends with its
+/// arguments' bytes, which [`symbols`] leaves on.
+const WINDOWS_SYMBOLS: [&str; 20] = [
+    "IID_IClassFactory",
+    "IID_IMFTransform",
+    "MFAudioFormat_Float",
+    "MFAudioFormat_WMAudioV8",
+    "MFAudioFormat_WMAudioV9",
+    "MFAudioFormat_WMAudio_Lossless",
+    "MFCreateMediaType",
+    "MFCreateMemoryBuffer",
+    "MFCreateSample",
+    "MFMediaType_Audio",
+    "MF_MT_AUDIO_AVG_BYTES_PER_SECOND",
+    "MF_MT_AUDIO_BITS_PER_SAMPLE",
+    "MF_MT_AUDIO_BLOCK_ALIGNMENT",
+    "MF_MT_AUDIO_NUM_CHANNELS",
+    "MF_MT_AUDIO_SAMPLES_PER_SECOND",
+    "MF_MT_MAJOR_TYPE",
+    "MF_MT_SUBTYPE",
+    "MF_MT_USER_DATA",
+    "__imp_GetProcAddress",
+    "__imp_LoadLibraryW",
+];
+
+/// Is the undefined symbol `s` one of [`WINDOWS_SYMBOLS`]?
+fn windows_symbol(s: &str) -> bool {
+    // i686's `__imp__LoadLibraryW@4`: the C name's own underscore, which
+    // `symbols` takes from the start, is inside.
+    let name = s.split_once('@').map_or(s, |(name, _)| name);
+    let name = name.strip_prefix("_imp__").map_or_else(|| name.to_string(), |n| format!("__imp_{n}"));
+    WINDOWS_SYMBOLS.contains(&name.as_str())
+}
 
 /// The CMake options of the upstream tests' build: static, against the pinned
 /// static SDL3.
@@ -217,7 +257,7 @@ fn build_target(source: &Path, dir: &Path, target: &Target, recipe: &str) -> Res
     }
     util::run(Command::new("llvm-ar").arg("rcsD").arg(&lib).args(&objects))?;
     util::write(&stamp, &made(recipe, &lib)?)?;
-    println!("{} made from {} objects of FAudio's core", lib.display(), objects.len());
+    println!("{} made from {} objects of FAudio", lib.display(), objects.len());
     Ok(())
 }
 
@@ -370,7 +410,7 @@ fn check_target(
     let members: Vec<String> =
         util::output(Command::new("llvm-ar").arg("t").arg(&lib))?.lines().map(str::to_string).collect();
     if members != want {
-        errs.push(format!("{name} holds {members:?}, not the core's 14 objects {want:?}"));
+        errs.push(format!("{name} holds {members:?}, not the objects {want:?}"));
     }
     for src in SOURCES {
         let object = dir.join(format!("{src}.o"));
@@ -397,18 +437,21 @@ fn check_target(
     for s in defined.iter().filter(|s| xaudio_wrapper_name(s)) {
         errs.push(format!("{name} defines {s}, an XAudio2 or wrapper name"));
     }
-    let mut c = Vec::new();
+    let (mut c, mut windows) = (Vec::new(), Vec::new());
     for s in undefined.difference(&defined) {
         if s.starts_with("FAudio_") {
             referenced.insert(s.clone());
         } else if C_SYMBOLS.contains(&s.as_str()) {
             c.push(s.as_str());
+        } else if windows_symbol(s) {
+            windows.push(s.as_str());
         } else {
-            errs.push(format!("{name} needs {s}, which is no platform function and no C function of the list"));
+            errs.push(format!("{name} needs {s}, which is no platform function and is on neither list"));
         }
     }
     println!("{name}: {} members, {} symbols, none an XAudio2 or wrapper name", members.len(), defined.len());
     println!("  from the C runtime and the compiler: {}", c.join(" "));
+    println!("  from Windows: {}", windows.join(" "));
     Ok(())
 }
 

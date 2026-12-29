@@ -60,8 +60,8 @@ const NEUTRAL_PREFIX: &str = "/opt/minwine-ffmpeg";
 /// FFmpeg's configure options (D1004): shared libraries only, nothing found
 /// on the host, and only the containers and codecs the target games use:
 /// ASF with WMV2 and WMA v2 (NieR Replicant, D1002), MP4 with H.264 and AAC
-/// (Clair Obscur, D945).
-pub const FFMPEG_CONFIGURE: [&str; 26] = [
+/// (Clair Obscur, D945), and WMA v2 and WMA Pro for XAudio2's xWMA (D1602).
+pub const FFMPEG_CONFIGURE: [&str; 27] = [
     "--disable-static",
     "--enable-shared",
     "--enable-pic",
@@ -82,6 +82,7 @@ pub const FFMPEG_CONFIGURE: [&str; 26] = [
     "--enable-demuxer=mov",
     "--enable-decoder=wmv2",
     "--enable-decoder=wmav2",
+    "--enable-decoder=wmapro",
     "--enable-decoder=h264",
     "--enable-decoder=aac",
     "--enable-parser=h264",

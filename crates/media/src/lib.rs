@@ -8,14 +8,21 @@
 //! `IMFByteStream` and sends them with [`bridge::op::FEED`], and the thread
 //! goes on. So the guest's byte stream is read on the guest's thread, and
 //! FFmpeg never calls into the guest.
+//!
+//! Sound that comes in packets, without a container, has decoders of its own
+//! ([`packets`]).
+
+mod packets;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use guest_mem::GuestMemory;
 use mfcore::bridge::{self, op};
+use mfcore::wma;
 use nt_types::NtStatus;
+use packets::Packets;
 use runtime::extension::{Call, Extension};
 use sys::media::{AudioDecoder, Demuxer, Frame, Kind, Packet, PixelFormat, SampleFormat, Source, VideoDecoder};
 
@@ -337,25 +344,47 @@ impl Session {
     }
 }
 
-/// The next session number and the open sessions.
-type Sessions = (u64, HashMap<u64, Arc<Mutex<Session>>>);
+/// What a process has open, by handle; a handle is never used again.
+#[derive(Debug, Default)]
+struct Open {
+    last: u64,
+    sessions: HashMap<u64, Arc<Mutex<Session>>>,
+    packets: HashMap<u64, Arc<Mutex<Packets>>>,
+}
 
-/// The extension of one process: its sessions by handle.
+impl Open {
+    fn next(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+}
+
+/// The extension of one process.
 #[derive(Debug, Default)]
 pub struct Media {
-    sessions: Mutex<Sessions>,
+    open: Mutex<Open>,
 }
 
 /// The most sessions a process holds at once.
 pub const MAX_SESSIONS: usize = 64;
+
+/// The most packet decoders, one for each xWMA voice of a program.
+pub const MAX_PACKET_DECODERS: usize = 4096;
 
 /// The largest FEED, in bytes.
 pub const MAX_FEED: u64 = 16 << 20;
 
 impl Media {
     fn session(&self, h: u64) -> Result<Arc<Mutex<Session>>, NtStatus> {
-        let s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        s.1.get(&h).cloned().ok_or(NtStatus::INVALID_HANDLE)
+        self.open().sessions.get(&h).cloned().ok_or(NtStatus::INVALID_HANDLE)
+    }
+
+    fn packets(&self, h: u64) -> Result<Arc<Mutex<Packets>>, NtStatus> {
+        self.open().packets.get(&h).cloned().ok_or(NtStatus::INVALID_HANDLE)
+    }
+
+    fn open(&self) -> MutexGuard<'_, Open> {
+        lock(&self.open)
     }
 
     /// One call: the result, the reply written through `mem`.
@@ -375,20 +404,20 @@ impl Media {
         let mut reply = [0u64; bridge::REPLY_SLOTS];
         let result = match operation {
             op::CREATE => {
-                let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-                if s.1.len() >= MAX_SESSIONS {
+                let mut open = self.open();
+                if open.sessions.len() >= MAX_SESSIONS {
                     log("media: more than 64 media sessions open at once (D1005)");
                     return Err(NtStatus::INSUFFICIENT_RESOURCES);
                 }
                 let Some(session) = Session::new(b[0]) else { return Err(NtStatus::INSUFFICIENT_RESOURCES) };
-                s.0 += 1;
-                let h = s.0;
-                s.1.insert(h, Arc::new(Mutex::new(session)));
+                let h = open.next();
+                open.sessions.insert(h, Arc::new(Mutex::new(session)));
                 return Ok(h);
             }
             op::CLOSE => {
-                let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-                return s.1.remove(&b[0]).map(|_| bridge::DONE).ok_or(NtStatus::INVALID_HANDLE);
+                let mut open = self.open();
+                let found = open.sessions.remove(&b[0]).is_some() || open.packets.remove(&b[0]).is_some();
+                return if found { Ok(bridge::DONE) } else { Err(NtStatus::INVALID_HANDLE) };
             }
             op::PROBE => {
                 let s = self.session(b[0])?;
@@ -397,13 +426,7 @@ impl Media {
             }
             op::FEED => {
                 let s = self.session(b[0])?;
-                if b[2] > MAX_FEED {
-                    return Err(NtStatus::INVALID_PARAMETER);
-                }
-                let mut bytes = vec![0u8; b[2] as usize];
-                if !bytes.is_empty() {
-                    mem.read(b[1], &mut bytes).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
-                }
+                let bytes = read(mem, b[1], b[2], MAX_FEED)?;
                 let r = s.lock().unwrap_or_else(|p| p.into_inner()).feed(bytes);
                 // A READ that this FEED finishes puts its frame in the
                 // READ's buffer, named again in slots 3 and 4.
@@ -424,12 +447,87 @@ impl Media {
                 let r = s.lock().unwrap_or_else(|p| p.into_inner()).seek(b[1] as i64);
                 answer(r, &mut reply, mem, 0, 0, log)?
             }
+            op::OPEN_PACKETS => return self.open_packets(mem, log, &b),
+            op::SEND => {
+                let format = audio_format(b[3]).ok_or(NtStatus::INVALID_PARAMETER)?;
+                let packet = read(mem, b[1], b[2], packets::MAX_PACKET)?;
+                let s = self.packets(b[0])?;
+                if let Err(e) = lock(&s).send(&packet, format) {
+                    log(&format!("media: a WMA packet of {} bytes was left out: {e}", packet.len()));
+                }
+                bridge::DONE
+            }
+            op::RECEIVE => {
+                let s = self.packets(b[0])?;
+                let mut s = lock(&s);
+                let next = s.next(b[2]);
+                if !next.is_empty() {
+                    mem.write(b[1], next).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+                }
+                let n = next.len();
+                s.taken(n);
+                reply[0] = n as u64;
+                bridge::DONE
+            }
+            op::RESTART => match lock(&*self.packets(b[0])?).restart() {
+                Ok(()) => bridge::DONE,
+                Err(e) => answer(Reply::Failed(e), &mut reply, mem, 0, 0, log)?,
+            },
             _ => return Err(NtStatus::NOT_IMPLEMENTED),
         };
         let bytes: Vec<u8> = reply.iter().flat_map(|v| v.to_le_bytes()).collect();
         mem.write(reply_at, &bytes).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
         Ok(result)
     }
+
+    /// [`op::OPEN_PACKETS`]: the decoder's handle.
+    fn open_packets(
+        &self,
+        mem: &dyn GuestMemory,
+        log: &dyn Fn(&str),
+        b: &[u64; bridge::SLOTS],
+    ) -> Result<u64, NtStatus> {
+        let [tag, rate, channels, bytes_per_second, block_align, data, bytes, _] = *b;
+        let small = |n: u64| u32::try_from(n).map_err(|_| NtStatus::INVALID_PARAMETER);
+        let format = wma::Format {
+            tag: u16::try_from(tag).map_err(|_| NtStatus::INVALID_PARAMETER)?,
+            channels: small(channels)?,
+            rate: small(rate)?,
+            bytes_per_second: small(bytes_per_second)?,
+            block_align: small(block_align)?,
+            // WMA Pro has it in its own data.
+            bits: 16,
+        };
+        let extra = read(mem, data, bytes, wma::MAX_EXTRA as u64)?;
+        let decoder = Packets::new(&format, extra).map_err(|e| {
+            log(&format!("media: {e}"));
+            NtStatus::NOT_SUPPORTED
+        })?;
+        let mut open = self.open();
+        if open.packets.len() >= MAX_PACKET_DECODERS {
+            log("media: more than 4096 WMA decoders open at once (D1602)");
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        let h = open.next();
+        open.packets.insert(h, Arc::new(Mutex::new(decoder)));
+        Ok(h)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The guest's `bytes` at `at`, `most` at the most.
+fn read(mem: &dyn GuestMemory, at: u64, bytes: u64, most: u64) -> Result<Vec<u8>, NtStatus> {
+    if bytes > most {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let mut v = vec![0u8; bytes as usize];
+    if !v.is_empty() {
+        mem.read(at, &mut v).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+    }
+    Ok(v)
 }
 
 /// [`answer`], except that a frame larger than `cap` is kept for the

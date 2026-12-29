@@ -1,0 +1,20 @@
+[package]
+name = "wmadmod"
+description = "Our wmadmod.dll (M11, D1602): the Windows Media Audio decoder's class, CWMADecMediaObject, as a Media Foundation transform. The host decodes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+mfcore.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 //! FAudio 26.11, linked into this DLL (D1601): its functions ([`imports`]),
-//! what it asks of its platform ([`platform`]), the callbacks it makes
-//! ([`callbacks`]) and its effects.
+//! what it asks of its platform ([`platform`]) and of Media Foundation for xWMA
+//! ([`media`]), the callbacks it makes ([`callbacks`]) and its effects.
 //!
 //! FAudio runs no thread and opens no device here. The engine's thread runs
 //! each pass ([`imports::FAudio_INTERNAL_UpdateEngine`]), and FAudio makes the
@@ -9,6 +9,7 @@
 
 pub mod callbacks;
 pub mod imports;
+mod media;
 pub mod platform;
 
 use guest_common::field;

@@ -107,7 +107,7 @@ fn wide<const N: usize>(name: &str) -> [u16; N] {
 
 /// The address of `dll`'s export `name`, loading the DLL (0 when either is
 /// missing).
-fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
+pub fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
     let mut dll: [u16; 24] = wide(dll);
     let module = k::LoadLibraryW(GuestPtr::of(&mut dll).cast());
     if module == 0 { 0 } else { k::GetProcAddress(module, GuestPtr::new(name.as_ptr() as u64)) }

@@ -1,0 +1,8 @@
+# m11_wmadmod in a 32-bit process (D1602): the i686 wmadmod.dll; the host
+# decodes.
+exe = m11_wow64_wmadmod.exe
+since = M11
+oracle = no
+timeout-seconds = 30
+profiles = no-display
+stderr-lacks = minwine[guest]: wmadmod:

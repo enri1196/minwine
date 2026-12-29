@@ -1,0 +1,7 @@
+; Exports of our wmadmod.dll (M11, D1602): the class object of
+; CWMADecMediaObject. The names Windows' DLL has for registering itself are
+; absent.
+LIBRARY wmadmod.dll
+EXPORTS
+DllCanUnloadNow
+DllGetClassObject

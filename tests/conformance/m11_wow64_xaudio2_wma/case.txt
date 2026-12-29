@@ -1,0 +1,17 @@
+# m11_xaudio2_wma in a 32-bit process (D1602): the i686 xaudio2_9.dll,
+# wmadmod.dll and mfplat.dll. The checks and the tones are m11_xaudio2_wma's.
+exe = m11_wow64_xaudio2_wma.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 13500
+audio-tone = left 600 0.488 1200 300..1500
+audio-tone = right 900 0.488 1200 2500..3700
+audio-tone = left 600 0.488 2000 4700..5900
+audio-tone = left 600 0.488 1200 8300..9500
+audio-tone = right 900 0.488 1200 9500..10700
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: restriction xaudio2
+stderr-lacks = minwine[guest]: mmdevapi:

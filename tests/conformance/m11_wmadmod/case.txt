@@ -1,0 +1,12 @@
+# M11, D1602, self-checking (tests/guest-progs/m11_wmadmod.c): wmadmod.dll's
+# CWMADecMediaObject as a program calls it, without XAudio2: its types, its
+# answers to bad arguments, and a second of WMA v2 decoded to float and to
+# 16-bit PCM, drained, and again after a new start. Samples are counted and
+# measured, never played. The answers are Microsoft's documentation's or
+# inferred; no native run is filed.
+exe = m11_wmadmod.exe
+since = M11
+oracle = no
+timeout-seconds = 30
+profiles = no-display
+stderr-lacks = minwine[guest]: wmadmod:

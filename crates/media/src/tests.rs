@@ -191,3 +191,234 @@ fn bad_calls_get_their_statuses() {
     assert_eq!(g.raw(op::CLOSE, &[h]), Ok(bridge::DONE));
     assert_eq!(g.raw(op::CLOSE, &[h]), Err(NtStatus::INVALID_HANDLE));
 }
+
+// ------------------------------------------------------------ packets (D1602)
+
+/// The parts of an xWMA file: its `WAVEFORMATEX` as OPEN_PACKETS takes it, the
+/// decoded bytes after each packet, and the packets.
+struct Xwma {
+    slots: [u64; 5],
+    decoded: Vec<u32>,
+    data: Vec<u8>,
+}
+
+impl Xwma {
+    fn read(name: &str) -> Xwma {
+        let file = fixture(name);
+        let u32_at = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+        let u16_at = |at: usize| u64::from(u16::from_le_bytes(file[at..at + 2].try_into().unwrap()));
+        assert_eq!((&file[..4], &file[8..12]), (&b"RIFF"[..], &b"XWMA"[..]));
+        let mut x = Xwma { slots: [0; 5], decoded: Vec::new(), data: Vec::new() };
+        let mut at = 12;
+        while at < file.len() {
+            let (id, size) = (&file[at..at + 4], u32_at(at + 4) as usize);
+            at += 8;
+            match id {
+                b"fmt " => {
+                    x.slots = [
+                        u16_at(at),
+                        u64::from(u32_at(at + 4)),
+                        u16_at(at + 2),
+                        u64::from(u32_at(at + 8)),
+                        u16_at(at + 12),
+                    ];
+                }
+                b"dpds" => x.decoded = (at..at + size).step_by(4).map(u32_at).collect(),
+                b"data" => x.data = file[at..at + size].to_vec(),
+                _ => {}
+            }
+            at += size.next_multiple_of(2);
+        }
+        x
+    }
+
+    fn packets(&self) -> std::slice::Chunks<'_, u8> {
+        self.data.chunks(self.slots[4] as usize)
+    }
+}
+
+/// What a decoder takes for the codec's own data of xWMA: FAudio gives it.
+const XWMA_EXTRA: [u8; 10] = [0, 0, 0, 0, 31, 0, 0, 0, 0, 0];
+
+impl Guest {
+    fn open_packets(&self, slots: &[u64; 5], extra: &[u8]) -> Result<u64, NtStatus> {
+        self.mem.write(FEED_AT, extra).unwrap();
+        let [tag, rate, channels, bytes, align] = *slots;
+        self.raw(op::OPEN_PACKETS, &[tag, rate, channels, bytes, align, FEED_AT, extra.len() as u64])
+    }
+
+    fn send(&self, h: u64, packet: &[u8], format: u64) {
+        self.mem.write(FEED_AT, packet).unwrap();
+        assert_eq!(self.raw(op::SEND, &[h, FEED_AT, packet.len() as u64, format]), Ok(bridge::DONE));
+    }
+
+    fn receive(&self, h: u64, room: u64) -> Vec<u8> {
+        assert_eq!(self.raw(op::RECEIVE, &[h, BUF, room]), Ok(bridge::DONE));
+        let mut v = vec![0; self.reply()[0] as usize];
+        if !v.is_empty() {
+            self.mem.read(BUF, &mut v).unwrap();
+        }
+        v
+    }
+
+    /// The whole sound, received `room` bytes at a time.
+    fn decode(&self, h: u64, x: &Xwma, room: u64) -> Vec<u8> {
+        let mut all = Vec::new();
+        for packet in x.packets().chain([&[][..]]) {
+            self.send(h, packet, bridge::PCM16);
+            loop {
+                let got = self.receive(h, room);
+                if got.is_empty() {
+                    break;
+                }
+                assert!(got.len() as u64 <= room);
+                assert_eq!(got.len() % 4, 0, "whole frames");
+                all.extend(got);
+            }
+        }
+        all
+    }
+}
+
+/// The left and the right samples of 16-bit stereo sound.
+fn sides(pcm: &[u8]) -> [Vec<i16>; 2] {
+    let one = |at: usize| pcm.chunks(4).map(|f| i16::from_le_bytes([f[at], f[at + 1]])).collect();
+    [one(0), one(2)]
+}
+
+fn rises(s: &[i16]) -> usize {
+    s.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count()
+}
+
+#[test]
+fn xwma_packets_decode_to_the_tone_they_hold() {
+    let (g, x) = (Guest::new("asf-wmv2-wmav2.wmv"), Xwma::read("tone-wmav2.xwma"));
+    let h = g.open_packets(&x.slots, &XWMA_EXTRA).unwrap();
+    let pcm = g.decode(h, &x, BUF_LEN as u64);
+    let promised = *x.decoded.last().unwrap() as usize;
+    assert!(pcm.len() >= promised, "{} of {promised} bytes", pcm.len());
+    // 1000 Hz, the left side twice as loud as the right one.
+    let [left, right] = sides(&pcm);
+    let middle = 8192..8192 + 22050;
+    for (side, level) in [(&left[middle.clone()], 16000), (&right[middle], 8000)] {
+        assert!((499..=501).contains(&rises(side)), "{} periods in half a second", rises(side));
+        let most = i32::from(*side.iter().max().unwrap());
+        assert!((most - level).abs() < level / 20, "{most}, not {level}");
+    }
+    assert_eq!(g.raw(op::CLOSE, &[h]), Ok(bridge::DONE));
+    assert_eq!(g.raw(op::RECEIVE, &[h, BUF, 4096]), Err(NtStatus::INVALID_HANDLE));
+}
+
+#[test]
+fn a_restarted_packet_decoder_gives_the_same_sound() {
+    let (g, x) = (Guest::new("asf-wmv2-wmav2.wmv"), Xwma::read("tone-wmav2.xwma"));
+    let h = g.open_packets(&x.slots, &XWMA_EXTRA).unwrap();
+    let first = g.decode(h, &x, BUF_LEN as u64);
+    assert_eq!(g.raw(op::RESTART, &[h]), Ok(bridge::DONE));
+    // In pieces that are no multiple of a frame, too.
+    assert!(g.decode(h, &x, 1001) == first);
+    // A stream left in the middle leaves nothing behind.
+    g.send(h, x.packets().next().unwrap(), bridge::PCM16);
+    assert_eq!(g.raw(op::RESTART, &[h]), Ok(bridge::DONE));
+    assert!(g.receive(h, 4096).is_empty());
+    assert!(g.decode(h, &x, BUF_LEN as u64) == first);
+}
+
+#[test]
+fn a_broken_packet_gives_nothing_and_the_next_ones_go_on() {
+    let (g, x) = (Guest::new("asf-wmv2-wmav2.wmv"), Xwma::read("tone-wmav2.xwma"));
+    let h = g.open_packets(&x.slots, &XWMA_EXTRA).unwrap();
+    g.send(h, &[0xFF; 10], bridge::FLOAT);
+    assert!(g.receive(h, 4096).is_empty());
+    g.send(h, x.packets().next().unwrap(), bridge::FLOAT);
+    assert!(!g.receive(h, 4096).is_empty());
+}
+
+#[test]
+fn packet_decoder_arguments() {
+    let (g, x) = (Guest::new("asf-wmv2-wmav2.wmv"), Xwma::read("tone-wmav2.xwma"));
+    // No such codec, no channels, a rate past 32 bits, too much of the
+    // codec's data, data that is not there.
+    for (slot, bad, status) in [
+        (0, 0x163, NtStatus::NOT_SUPPORTED),
+        (0, 0x1_0161, NtStatus::INVALID_PARAMETER),
+        (2, 0, NtStatus::NOT_SUPPORTED),
+        (1, 1 << 32, NtStatus::INVALID_PARAMETER),
+        (4, 0, NtStatus::NOT_SUPPORTED),
+    ] {
+        let mut slots = x.slots;
+        slots[slot] = bad;
+        assert_eq!(g.open_packets(&slots, &XWMA_EXTRA), Err(status), "slot {slot}");
+    }
+    assert_eq!(g.open_packets(&x.slots, &[0; wma::MAX_EXTRA + 1]), Err(NtStatus::INVALID_PARAMETER));
+    let [tag, rate, channels, bytes, align] = x.slots;
+    let nowhere = [tag, rate, channels, bytes, align, 0x10, 10];
+    assert_eq!(g.raw(op::OPEN_PACKETS, &nowhere), Err(NtStatus::ACCESS_VIOLATION));
+
+    let h = g.open_packets(&x.slots, &XWMA_EXTRA).unwrap();
+    assert_eq!(g.raw(op::SEND, &[h, FEED_AT, 744, 9]), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(g.raw(op::SEND, &[h, FEED_AT, u64::MAX, bridge::FLOAT]), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(g.raw(op::SEND, &[h, 0x10, 744, bridge::FLOAT]), Err(NtStatus::ACCESS_VIOLATION));
+    for stale in [0, h + 1] {
+        assert_eq!(g.raw(op::SEND, &[stale, FEED_AT, 744, bridge::FLOAT]), Err(NtStatus::INVALID_HANDLE));
+        assert_eq!(g.raw(op::RECEIVE, &[stale, BUF, 4096]), Err(NtStatus::INVALID_HANDLE));
+        assert_eq!(g.raw(op::RESTART, &[stale]), Err(NtStatus::INVALID_HANDLE));
+        assert_eq!(g.raw(op::CLOSE, &[stale]), Err(NtStatus::INVALID_HANDLE));
+    }
+    // What a bad buffer did not get is still there.
+    g.send(h, x.packets().next().unwrap(), bridge::FLOAT);
+    assert_eq!(g.raw(op::RECEIVE, &[h, 0x10, 4096]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(g.receive(h, 4096).len(), 4096);
+    // A reader's operation on a packet decoder.
+    assert_eq!(g.raw(op::PROBE, &[h]), Err(NtStatus::INVALID_HANDLE));
+}
+
+/// `mfcore::wma::decodes` is what `xaudio2_9.dll` asks before FAudio has a
+/// format, so what it allows must open.
+#[test]
+fn every_format_that_is_allowed_opens() {
+    let mut opened = 0;
+    for tag in [wma::WMAUDIO2, wma::WMAUDIO3] {
+        for channels in 0..=9u32 {
+            for rate in [1, 1000, 8000, 11_025, 16_000, 16_001, 22_050, 32_000, 44_100, 48_000, 50_000, 96_000, 192_000]
+            {
+                for bytes_per_second in [1, 1000, 6000, 20_000, 96_000, 1 << 20] {
+                    for block_align in [1, 744, 2230, 65_535] {
+                        let f = wma::Format { tag, channels, rate, bytes_per_second, block_align, bits: 16 };
+                        if wma::decodes(&f) {
+                            let extra = if tag == wma::WMAUDIO2 { XWMA_EXTRA.to_vec() } else { pro_extra(channels) };
+                            let r = Packets::new(&f, extra);
+                            assert!(r.is_ok(), "{f:?}: {r:?}");
+                            opened += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(opened > 1000, "{opened}");
+}
+
+#[test]
+fn a_wma_pro_format_that_contradicts_itself_does_not_open() {
+    let f = wma::Format {
+        tag: wma::WMAUDIO3,
+        channels: 6,
+        rate: 48_000,
+        bytes_per_second: 48_000,
+        block_align: 4096,
+        bits: 16,
+    };
+    assert!(Packets::new(&f, pro_extra(6)).is_ok());
+    assert!(Packets::new(&f, pro_extra(2)).is_err(), "a mask of two channels");
+    assert!(Packets::new(&f, Vec::new()).is_err(), "no data of the codec's");
+}
+
+/// What FAudio gives for WMA Pro: 16 bits, the channels' mask, the flags.
+fn pro_extra(channels: u32) -> Vec<u8> {
+    let mut e = vec![0; 18];
+    e[0] = 16;
+    e[2..6].copy_from_slice(&((1u32 << channels) - 1).to_le_bytes());
+    e[14] = 224;
+    e
+}

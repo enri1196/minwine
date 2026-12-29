@@ -4,8 +4,10 @@
 - **Asked by the user (2026-12-28):** move FAudio into the program, keep minwine's own sound output,
   then add xWMA and custom effects. FAudio's C code is not edited. XACT is dropped for now. The XNA
   player is not wanted.
-- **Status:** in progress. The decision is recorded as D1601
-  (`docs/decisions/D1601-faudio-runs-inside-the-program-in-xaudio2-9-dll.md`).
+- **Status:** in progress, on `typed/guest-dlls`. Step 1 is done and merged there (D1601,
+  `docs/decisions/D1601-faudio-runs-inside-the-program-in-xaudio2-9-dll.md`). Step 2 is built (D1602,
+  `docs/decisions/D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md`); a WMA Pro sound and
+  Windows' answers wait for a native run. Step 3 is next.
 
 ## 1. Goal
 
