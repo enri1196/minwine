@@ -220,8 +220,22 @@ fn find<M: Memory>(m: &M, table: u64, wanted: u64) -> (u64, u64, Option<u64>) {
 /// `RtlInsertEntryHashTable`: in front of the entries that have the same
 /// signature. The context, if any, is set to the place.
 pub fn insert<M: Memory>(m: &mut M, table: u64, entry: u64, signature: u64, context: u64) {
+    insert_checked(m, table, entry, signature, context, |_, _| ());
+}
+
+/// [`insert`] that calls `check` with the entry which the new one goes behind, before
+/// anything is written.
+pub fn insert_checked<M: Memory>(
+    m: &mut M,
+    table: u64,
+    entry: u64,
+    signature: u64,
+    context: u64,
+    check: impl FnOnce(&M, u64),
+) {
     let signature = usable(signature);
     let (head, prev, _) = find(m, table, signature);
+    check(m, prev);
     m.set_ptr(field!(entry, Entry<M::Ptr>, signature), signature);
     link(m, table, head, prev, entry);
     adjust(m, field!(table, Table<M>, num_entries), 1);

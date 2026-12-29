@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1386 entries: 1373 active, 13 superseded.
+1387 entries: 1374 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1260,9 +1260,9 @@ is in `claude.md`, section "Decisions".
 | D1272 | Each import comes from the DLL its block names, and ntdll's C runtime is corrected | active | M11 | D1283, D1400, D1464 | — | [D1272-each-import-comes-from-the-dll-its-block-names-and-ntdll-s-c-runtime-is-corrected.md](D1272-each-import-comes-from-the-dll-its-block-names-and-ntdll-s-c-runtime-is-corrected.md) |
 | D1273 | ntdll's SIDs, ACLs, security descriptors, privileges and token checks | active | M11 | D1274, D1300, D1401, D1417, D1429 | — | [D1273-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md](D1273-ntdll-sids-acls-security-descriptors-privileges-and-token-checks.md) |
 | D1274 | ntdll's security functions: reviewed rules and sources | active | M11 | D1300, D1401, D1417 | — | [D1274-ntdll-security-functions-reviewed-rules-and-sources.md](D1274-ntdll-security-functions-reviewed-rules-and-sources.md) |
-| D1275 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1276, D1400, D1416, D1425 | — | [D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
+| D1275 | M11: ntdll's containers, locks, memory zones and compression | active | M11 | D1276, D1400, D1416, D1425, D1430 | — | [D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md](D1275-m11-ntdlls-containers-locks-memory-zones-and-compression.md) |
 | D1276 | ntdll's containers and compression: reviewed rules and sources | active | M11 | D1400, D1416 | — | [D1276-m11-ntdll-containers-reviewed-rules-and-sources.md](D1276-m11-ntdll-containers-reviewed-rules-and-sources.md) |
-| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425, D1426, D1427, D1428, D1429 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
+| D1277 | M11: the rest of ntdll's helpers | active | M11 | D1404, D1400, D1416, D1425, D1426, D1427, D1428, D1429, D1430 | — | [D1277-m11-the-rest-of-ntdlls-helpers.md](D1277-m11-the-rest-of-ntdlls-helpers.md) |
 | D1278 | The thread pool counts the workers on their way against the queue | active | M11 | — | — | [D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md](D1278-the-thread-pool-counts-the-workers-on-their-way-against-the-queue.md) |
 | D1279 | kernel32's calendars, formats, locale changes, scripts and NLS versions | active | M11 | D1280, D1404, D1418, D1448 | — | [D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md](D1279-kernel32-calendars-formats-locale-changes-scripts-and-nls-versions.md) |
 | D1280 | The user's locale changes in formats and in oleaut32 | active | M11 | D1320, D1404, D1418 | — | [D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md](D1280-the-users-locale-changes-in-formats-and-in-oleaut32.md) |
@@ -1355,9 +1355,10 @@ is in `claude.md`, section "Decisions".
 | D1424 | M11: a bcrypt call keeps to the object it began with | active | M11 | D1433, D1434 | — | [D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md](D1424-m11-a-bcrypt-call-keeps-to-the-object-it-began-with.md) |
 | D1425 | M11: ntdll's locks and waits hold when a word's memory goes away | active | M11 | — | — | [D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md](D1425-m11-ntdlls-locks-and-waits-hold-when-memory-goes-away.md) |
 | D1426 | M11: ntdll's heaps and process state hold under threads and bad pointers | active | M11 | — | — | [D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md](D1426-m11-ntdlls-heaps-and-process-state-hold-under-threads-and-bad-pointers.md) |
-| D1427 | M11: ntdll's pool, timers, waits and threads hold under threads and bad pointers | active | M11 | D1428 | — | [D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md](D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md) |
+| D1427 | M11: ntdll's pool, timers, waits and threads hold under threads and bad pointers | active | M11 | D1428, D1430 | — | [D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md](D1427-m11-ntdlls-pool-timers-waits-and-threads-hold-under-threads-and-bad-pointers.md) |
 | D1428 | M11: ntdll's loader files hold while DLLs come and go | active | M11 | D1429 | — | [D1428-m11-ntdlls-loader-files-hold-while-dlls-come-and-go.md](D1428-m11-ntdlls-loader-files-hold-while-dlls-come-and-go.md) |
 | D1429 | M11: ntdll's security, name and registry helpers read the program's memory once | active | M11 | — | — | [D1429-m11-ntdlls-security-name-and-registry-helpers-read-the-programs-memory-once.md](D1429-m11-ntdlls-security-name-and-registry-helpers-read-the-programs-memory-once.md) |
+| D1430 | M11: ntdll's texts, containers and times hold under threads, bad pointers and broken links | active | M11 | — | — | [D1430-m11-ntdlls-texts-containers-and-times-hold-under-threads-and-broken-links.md](D1430-m11-ntdlls-texts-containers-and-times-hold-under-threads-and-broken-links.md) |
 | D1433 | M11: an algorithm handle names one algorithm, and a fault leaves no key | active | M11 | D1434 | — | [D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md](D1433-m11-an-algorithm-handle-names-one-algorithm-and-a-fault-leaves-no-key.md) |
 | D1434 | M11: a fault leaves no secret in bcrypt's heap, and a freed object is not taken | active | M11 | D1435 | — | [D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md](D1434-m11-a-fault-leaves-no-secret-in-bcrypts-heap-and-a-freed-object-is-not-taken.md) |
 | D1435 | M11: a bad pointer leaves no object and no copy in bcrypt's heap | active | M11 | — | — | [D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md](D1435-m11-a-bad-pointer-leaves-no-object-and-no-copy-in-bcrypts-heap.md) |

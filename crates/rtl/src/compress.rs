@@ -6,6 +6,8 @@
 //! The formats leave the choice of matches to the compressor, so the bytes
 //! are not those of Windows; either side decompresses the other's.
 
+use core::array;
+
 use nt_types::status::NtStatus;
 
 use crate::mem::{At, Heap, Memory};
@@ -398,7 +400,9 @@ impl Codes {
     /// From the lengths, a nibble for each symbol; `None` unless the codes
     /// are complete.
     fn read<M: Memory>(m: &M, table: At<u8>) -> Option<Codes> {
-        let length = |s: usize| usize::from(m.get(table.add(s as u64 / 2)) >> (4 * (s & 1)) & 15);
+        // Read once: the places below fit only the lengths that were counted.
+        let packed: [u8; SYMBOLS / 2] = array::from_fn(|i| m.get(table.add(i as u64)));
+        let length = |s: usize| usize::from(packed[s / 2] >> (4 * (s & 1)) & 15);
         let mut codes =
             Codes { fast: [0; 1 << FAST_BITS], sorted: [0; SYMBOLS], end: [0; MAX_BITS + 1], base: [0; MAX_BITS + 1] };
         let mut count = [0u32; MAX_BITS + 1];
@@ -928,6 +932,8 @@ fn huffman_pack<M: Memory>(m: &mut M, finder: &Finder, tokens: At<u32>, out: &mu
 mod tests {
     extern crate std;
 
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
     use std::vec::Vec;
     use std::{format, vec};
 
@@ -1418,6 +1424,58 @@ D E F# G F# E D E A F# F# G A A G F# E D D E F# E D D\0";
                 _ = unpack(format, &noise, r.below(7000));
             }
         }
+    }
+
+    /// Memory of which each byte is another one when it is read again.
+    struct Changing {
+        fake: Fake<u64>,
+        seen: RefCell<BTreeSet<u64>>,
+    }
+
+    impl Memory for Changing {
+        type Ptr = u64;
+
+        fn read_u8(&self, at: u64) -> u8 {
+            let v = self.fake.read_u8(at);
+            if self.seen.borrow_mut().insert(at) { v } else { v ^ 0x11 }
+        }
+        fn read_u16(&self, at: u64) -> u16 {
+            self.fake.read_u16(at)
+        }
+        fn read_u32(&self, at: u64) -> u32 {
+            self.fake.read_u32(at)
+        }
+        fn read_u64(&self, at: u64) -> u64 {
+            self.fake.read_u64(at)
+        }
+        fn write_u8(&mut self, at: u64, v: u8) {
+            self.fake.write_u8(at, v);
+        }
+        fn write_u16(&mut self, at: u64, v: u16) {
+            self.fake.write_u16(at, v);
+        }
+        fn write_u32(&mut self, at: u64, v: u32) {
+            self.fake.write_u32(at, v);
+        }
+        fn write_u64(&mut self, at: u64, v: u64) {
+            self.fake.write_u64(at, v);
+        }
+        fn copy(&mut self, dst: u64, src: u64, len: u64) {
+            self.fake.copy(dst, src, len);
+        }
+        fn fill(&mut self, at: u64, len: u64, byte: u8) {
+            self.fake.fill(at, len, byte);
+        }
+    }
+
+    /// The code lengths of a block, which another thread changes meanwhile.
+    #[test]
+    fn code_lengths_are_read_once() {
+        let mut fake = Fake::default();
+        let table = buffer(&mut fake, &[0x99; TABLE as usize]);
+        let m = Changing { fake, seen: RefCell::default() };
+        let codes = Codes::read(&m, At::new(table.at)).expect("512 codes of 9 bits");
+        assert_eq!(codes.symbol(511 << (MAX_BITS - 9)), (511, 9));
     }
 
     #[test]

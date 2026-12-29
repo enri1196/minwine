@@ -1,0 +1,9 @@
+# M11, D1430, 32 bits: ntdll's texts, atom tables, zones, the mapping of pointers, trees, tables, hash tables,
+# compression and address texts, when a pointer is bad or a link in the program's memory is broken
+# (tests/guest-progs/m11_ntdll_texts.c). Self-checking, no golden: native runs A46 (52577861071) and
+# A47 (52583589321) show each answer (docs/m11-evidence/typed/A46, A47).
+exe = m11_wow64_ntdll_texts.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

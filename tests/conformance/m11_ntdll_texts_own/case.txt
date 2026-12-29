@@ -1,0 +1,10 @@
+# M11, D1430: the checks of m11_ntdll_texts that ask for more than Windows gives: it leaves a block
+# behind, never comes back from links that go round, or keeps an atom without a reference
+# (docs/m11-evidence/typed/A46, A47); and of what Windows was not asked: texts that another thread changes
+# meanwhile, and locks that are not held while the heap is waited for. Self-checking, no golden.
+exe = m11_ntdll_texts.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

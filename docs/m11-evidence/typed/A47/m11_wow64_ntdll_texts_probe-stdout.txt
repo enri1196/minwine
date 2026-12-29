@@ -1,0 +1,321 @@
+-- copy_full
+copy.fffc: Length fffc, behind it cccc cccc cccc
+copy.fffd: Length fffd, behind it cc78 cccc cccc
+copy.fffe: Length fffe, behind it 78 cccc cccc
+copy.ffff: Length fffe, behind it 78 cccc cccc
+-- free_fixed
+RtlFreeUnicodeString: raises 0xc0000005, the block is in use
+RtlFreeUnicodeString: afterwards Length 0, MaximumLength 0, Buffer NULL
+RtlFreeUnicodeString: with no buffer Length 2, MaximumLength 4
+RtlFreeAnsiString: raises 0xc0000005, the block is free
+RtlFreeAnsiString: afterwards Length 0, MaximumLength 0, Buffer NULL
+RtlFreeAnsiString: with no buffer Length 2, MaximumLength 4
+RtlFreeOemString: answers 0, the block is free
+RtlFreeOemString: afterwards Length 2, MaximumLength 4, Buffer there
+RtlFreeOemString: with no buffer Length 2, MaximumLength 4
+RtlFreeUTF8String: raises 0xc0000005, the block is free
+RtlFreeUTF8String: afterwards Length 0, MaximumLength 0, Buffer NULL
+RtlFreeUTF8String: with no buffer Length 2, MaximumLength 4
+-- makes
+create.bad-text: raises 0xc0000005, Length 11, MaximumLength 12, Buffer as it was, 32 calls leave no blocks
+create.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+create-from-asciiz.bad-text: raises 0xc0000005, Length 11, MaximumLength 12, Buffer as it was, 32 calls leave no blocks
+create-from-asciiz.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+duplicate.bad-text: raises 0xc0000005, Length 11, MaximumLength 12, Buffer as it was, 32 calls leave no blocks
+duplicate.fixed-place: raises 0xc0000005, 32 calls leave no blocks
+upcase.bad-text: raises 0xc0000005, Length 0, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+upcase.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+downcase.bad-text: raises 0xc0000005, Length 0, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+downcase.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+ansi-to-unicode.bad-text: raises 0xc0000005, Length 11, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+ansi-to-unicode.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+oem-to-unicode.bad-text: raises 0xc0000005, Length 11, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+oem-to-unicode.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+unicode-to-ansi.bad-text: raises 0xc0000005, Length 11, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+unicode-to-ansi.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+unicode-to-oem.bad-text: raises 0xc0000005, Length 11, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+unicode-to-oem.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+upcase-to-oem.bad-text: raises 0xc0000005, Length 11, MaximumLength 0, Buffer NULL, 32 calls leave no blocks
+upcase-to-oem.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+utf8-to-unicode.bad-text: raises 0xc0000005, Length 11, MaximumLength 12, Buffer as it was, 32 calls leave no blocks
+utf8-to-unicode.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+unicode-to-utf8.bad-text: raises 0xc0000005, Length 11, MaximumLength 12, Buffer as it was, 32 calls leave no blocks
+unicode-to-utf8.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+-- ansi_char
+ansi-char.bad-byte: raises 0xc0000005, the pointer has moved by 0
+-- atom_table
+atoms.create.fixed-place: raises 0xc0000005, 32 calls leave 32 blocks
+-- atom_names
+atoms.add.bad-name: answers 0xc0000005, atom 77
+atoms.add.open-name: answers 0xc0000005, atom 77
+atoms.add.after: answers 0, atom c000
+atoms.lookup.bad-name: answers 0xc0000005, atom 77
+atoms.integer.bad-name: raises 0xc0000005, atom 77
+-- atom_places
+atoms.add.bad-place: answers 0xc0000005, references 0
+atoms.add.bad-place.again: answers 0xc0000005, references 0
+atoms.lookup.bad-place: answers 0xc0000005
+atoms.integer.bad-place: raises 0xc0000005
+atoms.query.good: answers 0, usage 1, flags 0, length 6, name two
+atoms.query.bad-usage: answers 0xc0000005, usage 77, flags 77, length 14, name ?????
+atoms.query.bad-flags: answers 0xc0000005, usage 1, flags 77, length 14, name ?????
+atoms.query.bad-name: answers 0xc0000005, usage 1, flags 0, length 14, name ?????
+atoms.query.bad-length: answers 0xc0000005, usage 77, flags 77, length 14, name ?????
+atoms.query.short-name: answers 0xc0000005, usage 1, flags 0, length 14, name ?????
+atoms.after: answers 0
+-- zones
+zone.create.bad-place: raises 0xc0000005
+zone.create: answers 0
+zone.allocate.bad-place: raises 0xc0000005
+zone.allocate: answers 0
+lookaside.create.bad-place: raises 0xc0000005
+lookaside.create: answers 0
+lookaside.allocate.bad-place: raises 0xc0000005
+lookaside.allocate: answers 0
+-- lookaside_bad
+lookaside.free.bad-block: raises 0xc0000005
+lookaside.free.after: answers 0
+lookaside.allocate.after: answers 0
+-- lookaside_foreign
+lookaside.free.foreign: raises 0xc0000005
+-- lookaside_twice
+lookaside.free.once: answers 0
+lookaside.free.twice: answers 0
+-- mapping
+mapping: does not end
+-- splay_parents
+splay.parents
+splay_parents: does not end
+-- splay_ring
+splay.ring
+splay.ring: raises 0, node 0
+-- splay_children
+splay.successor
+splay_children: does not end
+-- splay_delete
+splay.delete
+splay_delete: does not end
+-- splay_stranger
+splay.stranger
+splay.stranger: raises 0, node 1
+-- rb_good
+rb.remove
+rb.remove: raises 0
+-- avl_good
+avl.remove
+avl.remove: raises 0
+-- rb_stranger
+rb.stranger
+rb_stranger: fails fast, code 29
+rb_stranger: exit code 0xc0000409
+-- avl_stranger
+avl.stranger
+avl_stranger: fails fast, code 29
+avl_stranger: exit code 0xc0000409
+-- rb_other
+rb.other-parent
+rb_other: fails fast, code 29
+rb_other: exit code 0xc0000409
+-- avl_other
+avl.other-parent
+avl_other: fails fast, code 29
+avl_other: exit code 0xc0000409
+-- rb_astray
+rb.child-astray
+rb_astray: fails fast, code 29
+rb_astray: exit code 0xc0000409
+-- avl_astray
+avl.child-astray
+avl_astray: fails fast, code 29
+avl_astray: exit code 0xc0000409
+-- rb_ring
+rb.ring
+rb_ring: does not end
+-- avl_ring
+avl.ring
+avl_ring: does not end
+-- rb_own
+rb.own-parent
+rb_own: fails fast, code 29
+rb_own: exit code 0xc0000409
+-- avl_own
+avl.own-parent
+avl_own: fails fast, code 29
+avl_own: exit code 0xc0000409
+-- rb_leaf_insert
+rb.leaf-insert-own-parent
+rb.leaf-insert-own-parent: raises 0
+-- avl_leaf_insert
+avl.leaf-insert-own-parent
+avl.leaf-insert-own-parent: raises 0
+-- rb_leaf_other
+rb.leaf-insert-other-parent
+rb.leaf-insert-other-parent: raises 0
+-- avl_leaf_other
+avl.leaf-insert-other-parent
+avl.leaf-insert-other-parent: raises 0
+-- rb_leaf_stranger
+rb.leaf-insert-stranger
+rb.leaf-insert-stranger: raises 0
+-- avl_leaf_stranger
+avl.leaf-insert-stranger
+avl.leaf-insert-stranger: raises 0
+-- table_splay
+table.insert.bad-data: raises 0xc0000005, new 77, allocated 1, freed 0, elements 2
+table.insert.bad-data: raises 0, 2 elements seen
+table.insert.bad-new: raises 0xc0000005, allocated 2, freed 0, elements 3
+-- table_avl
+avl-table.insert.bad-data: raises 0xc0000005, new 77, allocated 1, freed 0, elements 2
+avl-table.insert.bad-data: raises 0, 2 elements seen
+avl-table.insert.bad-new: raises 0xc0000005, allocated 2, freed 0, elements 3
+-- table_order
+table.order: the head is found
+table_order: fails fast, code 3
+table_order: exit code 0xc0000409
+-- hash_places
+hash.create.fixed-place: raises 0xc0000005, 32 calls leave more than 32 blocks
+hash.create.bad-table: raises 0xc0000005, 32 calls leave no blocks
+-- hash_remove
+hash.remove.broken
+hash.remove.broken: answers 0x1
+-- hash_remove_back
+hash.remove.broken-back
+hash.remove.broken-back: answers 0x1
+-- hash_twice
+hash.remove.once
+hash.remove.once: answers 0x1
+hash.remove.twice
+hash_twice: fails fast, code 3
+hash_twice: exit code 0xc0000409
+-- hash_insert
+hash.insert.broken
+hash_insert: fails fast, code 3
+hash_insert: exit code 0xc0000409
+-- hash_ring
+hash.lookup.ring
+hash.lookup.ring: answers 0
+-- hash_enumerate
+hash.end.broken
+hash_enumerate: fails fast, code 3
+hash_enumerate: exit code 0xc0000409
+-- hash_expand
+hash.expand.ring
+hash.expand.ring: answers 0x1
+hash.expand.ring
+hash.expand.ring: answers 0x1
+hash.expand.ring
+hash.expand.ring: answers 0x1
+hash.expand.ring
+hash.expand.ring: answers 0x1
+hash.expand.ring
+hash.expand.ring: answers 0x1
+hash.expand.ring
+hash.expand.ring: answers 0x1
+-- prefix_ring
+prefix_ring: does not end
+-- prefix_links
+prefix_links: does not end
+-- compression
+lznt1: 0
+lznt1.compress.bad-source: raises 0xc0000005, 32 calls leave no blocks, size 77
+lznt1.compress.bad-room: raises 0xc0000005, 32 calls leave no blocks, size 77
+lznt1.compress.bad-size: raises 0xc0000005
+lznt1.decompress.bad-source: raises 0xc0000005, size 77, the first bytes are written
+lznt1.decompress.bad-room: raises 0xc0000005, size 77, the first bytes are written
+lznt1.decompress.bad-size: raises 0xc0000005
+lznt1.fragment.bad-source: raises 0xc0000005, 32 calls leave no blocks, size 77
+lznt1.fragment.bad-room: raises 0xc0000005, 32 calls leave no blocks, size 77
+xpress: 0
+xpress.compress.bad-source: raises 0xc0000005, 32 calls leave no blocks, size 77
+xpress.compress.bad-room: raises 0xc0000005, 32 calls leave no blocks, size 77
+xpress.compress.bad-size: raises 0xc0000005
+xpress.decompress.bad-source: raises 0xc0000005, size 77, the first bytes are written
+xpress.decompress.bad-room: raises 0xc0000005, size 77, the first bytes are written
+xpress.decompress.bad-size: raises 0xc0000005
+huffman: 0
+huffman.compress.bad-source: raises 0xc0000005, 32 calls leave no blocks, size 77
+huffman.compress.bad-room: raises 0xc0000005, 32 calls leave no blocks, size 77
+huffman.compress.bad-size: raises 0xc0000005
+huffman.decompress.bad-source: raises 0xc0000005, size 77, the first bytes are written
+huffman.decompress.bad-room: raises 0xc0000005, size 77, the first bytes are written
+huffman.decompress.bad-size: raises 0xc0000005
+-- addresses
+ip4.parse.bad-end: raises 0xc0000005, address 77777777
+ip4.parse.bad-address: raises 0xc0000005, end written
+ip4.parse-ex.bad-port: raises 0xc0000005, address 4030201
+ip4.parse-ex.bad-address: raises 0xc0000005, port 7777
+ip4.text-ex.bad-size: raises 0xc0000005, text ?
+ip4.text-ex.bad-room: raises 0xc0000005, size 20
+-- digests
+md5.update.bad-data: raises 0xc0000005, the context has stayed
+sha.update.bad-data: raises 0xc0000005, the context has stayed
+-- copy_odd
+copy.odd.5: Length 5, bytes 61 00 62 00 63 cc cc cc cc cc cc cc
+copy.odd.6: Length 5, bytes 61 00 62 00 63 cc cc cc cc cc cc cc
+copy.odd.7: Length 5, bytes 61 00 62 00 00 00 cc cc cc cc cc cc
+copy.odd.8: Length 5, bytes 61 00 62 00 00 00 cc cc cc cc cc cc
+-- atom_missing
+atoms.lookup.missing: answers 0xc0000034, atom 77
+atoms.lookup.missing.no-place: answers 0xc0000034
+atoms.lookup.missing.bad-place: answers 0xc0000034
+atoms.lookup.empty: answers 0xc0000033, atom 77
+atoms.add.empty: answers 0xc0000033, atom 77
+-- mapping_new
+mapping_new: answers 0, previous 0, then 0, 10
+-- mapping_exists
+mapping_exists: answers 0x40000000, previous 10, then 0, 20
+-- mapping_zero
+mapping_zero: answers 0, previous 0, then 0, 10
+-- mapping_bad_compare
+mapping_bad_compare: raises 0xc0000005, previous 77mapping_bad_compare: does not end
+-- mapping_bad_previous
+mapping_bad_previous: raises 0xc0000005, previous 77mapping_bad_previous: does not end
+-- mapping_exists_bad_compare
+mapping_exists_bad_compare: raises 0xc0000005, previous 77mapping_exists_bad_compare: does not end
+-- mapping_exists_bad_previous
+mapping_exists_bad_previous: raises 0xc0000005, previous 77mapping_exists_bad_previous: does not end
+-- mapping_query_bad
+mapping_query_bad: raises 0xc0000005, previous 77, then 0, 10
+-- mapping_remove_bad
+mapping_remove_bad: raises 0xc0000005, previous 77, then 0xc0000225, 77
+-- rb_orphan
+rb.orphan
+rb_orphan: fails fast, code 29
+rb_orphan: exit code 0xc0000409
+-- avl_orphan
+avl.orphan
+avl_orphan: fails fast, code 29
+avl_orphan: exit code 0xc0000409
+-- rb_twice
+rb.twice
+rb.twice: taken out once, the root is there
+rb_twice: fails fast, code 29
+rb_twice: exit code 0xc0000409
+-- avl_twice
+avl.twice
+avl.twice: taken out once, the root is there
+avl_twice: fails fast, code 29
+avl_twice: exit code 0xc0000409
+-- rb_only_twice
+rb.only-twice
+rb.only-twice: taken out once, the root is NULL
+rb_only_twice: fails fast, code 29
+rb_only_twice: exit code 0xc0000409
+-- avl_only_twice
+avl.only-twice
+avl.only-twice: taken out once, the root is NULL
+avl_only_twice: fails fast, code 29
+avl_only_twice: exit code 0xc0000409
+-- address_order
+ip4.parse.bad-text-end: raises 0xc0000005, address 77
+ip6.parse.bad-end: raises 0xc0000005, address 1 77
+ip6.parse.bad-address: raises 0xc0000005, end not written
+eth.parse.bad-end: raises 0xc0000005, address 77
+eth.parse.bad-address: raises 0xc0000005, end written
+ip6.parse-ex.bad-scope: raises 0xc0000005, address 1, port 5000
+ip6.parse-ex.bad-port: raises 0xc0000005, address 1, scope 77777777
+ip6.parse-ex.bad-address: raises 0xc0000005, scope 77777777, port 7777
+ip6.text-ex.bad-size: raises 0xc0000005, text not written
+ip6.text-ex.bad-room: raises 0xc0000005, size 5
+ip4.text-ex.short: answers 0xc000000d, size 8
+done

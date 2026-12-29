@@ -2973,3 +2973,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   handle behind; `RtlValidSid`, `RtlValidAcl` and `RtlValidSecurityDescriptor` answer FALSE for memory that is not there;
   damaged lists and descriptors are answered as native runs A40 to A45 show. Cases `m11_ntdll_security`,
   `m11_ntdll_security_own` and their 32-bit twins.
+- ntdll's texts, conversions, atom tables, memory zones, trees, tables, hash tables, compression, address texts and
+  times (D1430), in both widths: a text that grows during a call is not written past its buffer; a bad pointer leaves no
+  block or lock behind; a tree or list whose links are broken ends the process as on Windows, and links that go round do
+  so too, where Windows never comes back; bad places are answered as native runs A46 and A47 show. Cases
+  `m11_ntdll_texts`, `m11_ntdll_texts_own` and their 32-bit twins.

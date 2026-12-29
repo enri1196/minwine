@@ -1,223 +1,321 @@
 //! ntdll's generic tables (D1275): `RTL_GENERIC_TABLE` on a splay tree and
 //! `RTL_AVL_TABLE`, over [`rtl::generic_table`] and [`rtl::avl_table`]. The
-//! program's own compare, allocate and free routines are called here.
+//! program's own compare, allocate and free routines are called here, and the
+//! program serializes the calls.
+//!
+//! Links that go in a circle, and broken links of the insertion list, end the process (native
+//! run A46, D1430). An element's data is read before the program is asked for its
+//! node: after a fault there is neither, where Windows has linked a node without data.
 
-use nt_types::{Ptr, narrow, wide};
+use core::ffi::c_void;
+use core::mem::offset_of;
+
+use nt_types::{NtStatus, Ptr};
 use rtl::avl_table::{self, AvlTable, Cursor, Match};
 use rtl::field;
-use rtl::generic_table::{self, GenericTable, Order, Routines, Search};
+use rtl::generic_table::{self, GenericTable, Header, Order, Routines, Search};
 use rtl::mem::Memory;
 
-use crate::mem::Guest;
-use crate::ptr::{GuestFn, read_ptr, read_u32, write_ptr, write_u8, write_u32};
+use crate::copies;
+use crate::mem::{CORRUPT_TREE, Guest, Links, check_entry, check_last};
+use crate::ptr::{FnPtr, GuestFn, GuestPtr, GuestSlice};
 
-type Compare = extern "system" fn(Ptr, Ptr, Ptr) -> u32;
-type Allocate = extern "system" fn(Ptr, u32) -> Ptr;
-type Free = extern "system" fn(Ptr, Ptr);
+/// `PRTL_GENERIC_TABLE`.
+type SplayedPtr = GuestPtr<GenericTable<Ptr>>;
+/// `PRTL_AVL_TABLE`.
+type AvlPtr = GuestPtr<AvlTable<Ptr>>;
+/// An element's data, or a key: the program knows what is there.
+type Data = GuestPtr<c_void>;
+/// A node of a table, as the full functions name it.
+type Node = GuestPtr<c_void>;
 
-fn compare(routine: u64, table: u64, first: u64, second: u64) -> Order {
-    Order::of(GuestFn::<Compare>::new(routine).call((narrow(table), narrow(first), narrow(second))))
+type Compare<T> = extern "system" fn(table: GuestPtr<T>, first: Data, second: Data) -> u32;
+type Allocate<T> = extern "system" fn(table: GuestPtr<T>, bytes: u32) -> Node;
+type Free<T> = extern "system" fn(table: GuestPtr<T>, node: Node);
+/// `PRTL_AVL_MATCH_FUNCTION`
+type MatchFunction = extern "system" fn(table: AvlPtr, data: Data, match_data: GuestPtr<c_void>) -> NtStatus;
+
+/// A splay tree takes about 30 reads for each level, and one of 70 million levels, as
+/// ordered insertions make it, has 4 GB of nodes. A circle takes some seconds.
+fn links() -> Links {
+    Links::new(CORRUPT_TREE, 1 << 31)
 }
 
-fn allocate(routine: u64, table: u64, bytes: u32) -> u64 {
-    wide(GuestFn::<Allocate>::new(routine).call((narrow(table), bytes)))
+/// The data to insert.
+fn bytes(data: Data, len: u32) -> GuestSlice<u8> {
+    GuestSlice::new(data.cast(), len as usize)
 }
 
-fn free(routine: u64, table: u64, node: u64) {
-    GuestFn::<Free>::new(routine).call((narrow(table), narrow(node)));
+fn compare<T>(routine: u64, table: u64, first: u64, second: u64) -> Order {
+    Order::of(GuestFn::<Compare<T>>::new(routine).call((GuestPtr::new(table), Data::new(first), Data::new(second))))
+}
+
+fn allocate<T>(routine: u64, table: u64, bytes: u32) -> u64 {
+    GuestFn::<Allocate<T>>::new(routine).call((GuestPtr::new(table), bytes)).addr() // raw-address: `rtl`'s tables have numbers
+}
+
+fn free<T>(routine: u64, table: u64, node: u64) {
+    GuestFn::<Free<T>>::new(routine).call((GuestPtr::new(table), Node::new(node)));
 }
 
 /// What a match function answers besides success (ntstatus.h).
-const STATUS_NO_MATCH: u32 = 0xC000_0272;
-const STATUS_NO_MORE_MATCHES: u32 = 0xC000_0273;
+const NO_MATCH: NtStatus = NtStatus(0xC000_0272);
+const NO_MORE_MATCHES: NtStatus = NtStatus(0xC000_0273);
 
-/// The routines in an `RTL_GENERIC_TABLE`.
-struct Splayed;
+/// The routines in an `RTL_GENERIC_TABLE`, and what the call does with an element.
+enum Splayed {
+    Look,
+    Insert(GuestSlice<u8>),
+    Delete,
+}
 
-impl Routines<Guest> for Splayed {
-    fn compare(&self, m: &mut Guest, table: u64, first: u64, second: u64) -> Order {
-        compare(m.ptr(field!(table, GenericTable<Ptr>, compare_routine)), table, first, second)
+impl Routines<Links> for Splayed {
+    fn compare(&self, m: &mut Links, table: u64, first: u64, second: u64) -> Order {
+        let routine = m.ptr(field!(table, GenericTable<Ptr>, compare_routine));
+        let order = compare::<GenericTable<Ptr>>(routine, table, first, second);
+        if matches!((self, order), (Splayed::Delete, Order::Equal)) {
+            // Its place in the insertion list, before anything is changed.
+            let node = second - size_of::<Header<Ptr>>() as u64;
+            check_entry(m, node + offset_of!(Header<Ptr>, list) as u64);
+        }
+        order
     }
-    fn allocate(&self, m: &mut Guest, table: u64, bytes: u32) -> u64 {
-        allocate(m.ptr(field!(table, GenericTable<Ptr>, allocate_routine)), table, bytes)
+    fn allocate(&self, m: &mut Links, table: u64, bytes: u32) -> u64 {
+        if let Splayed::Insert(data) = self {
+            copies::touch(*data);
+        }
+        check_last(m, field!(table, GenericTable<Ptr>, insert_order_list).addr());
+        allocate::<GenericTable<Ptr>>(m.ptr(field!(table, GenericTable<Ptr>, allocate_routine)), table, bytes)
     }
-    fn free(&self, m: &mut Guest, table: u64, node: u64) {
-        free(m.ptr(field!(table, GenericTable<Ptr>, free_routine)), table, node);
+    fn free(&self, m: &mut Links, table: u64, node: u64) {
+        free::<GenericTable<Ptr>>(m.ptr(field!(table, GenericTable<Ptr>, free_routine)), table, node);
     }
 }
 
-/// The routines in an `RTL_AVL_TABLE`.
-struct Avl;
+/// The routines in an `RTL_AVL_TABLE`, and the data that is inserted.
+#[derive(Default)]
+struct Avl(Option<GuestSlice<u8>>);
 
-impl Routines<Guest> for Avl {
-    fn compare(&self, m: &mut Guest, table: u64, first: u64, second: u64) -> Order {
-        compare(m.ptr(field!(table, AvlTable<Ptr>, compare_routine)), table, first, second)
+impl Routines<Links> for Avl {
+    fn compare(&self, m: &mut Links, table: u64, first: u64, second: u64) -> Order {
+        compare::<AvlTable<Ptr>>(m.ptr(field!(table, AvlTable<Ptr>, compare_routine)), table, first, second)
     }
-    fn allocate(&self, m: &mut Guest, table: u64, bytes: u32) -> u64 {
-        allocate(m.ptr(field!(table, AvlTable<Ptr>, allocate_routine)), table, bytes)
+    fn allocate(&self, m: &mut Links, table: u64, bytes: u32) -> u64 {
+        if let Some(data) = self.0 {
+            copies::touch(data);
+        }
+        allocate::<AvlTable<Ptr>>(m.ptr(field!(table, AvlTable<Ptr>, allocate_routine)), table, bytes)
     }
-    fn free(&self, m: &mut Guest, table: u64, node: u64) {
-        free(m.ptr(field!(table, AvlTable<Ptr>, free_routine)), table, node);
+    fn free(&self, m: &mut Links, table: u64, node: u64) {
+        free::<AvlTable<Ptr>>(m.ptr(field!(table, AvlTable<Ptr>, free_routine)), table, node);
     }
 }
 
 /// An insertion's answer, with the optional `*NewElement`.
-fn inserted((data, new): (u64, bool), new_element: Ptr) -> u64 {
-    if wide(new_element) != 0 {
-        write_u8(wide(new_element), new as u8);
+fn inserted((data, is_new): (u64, bool), new_element: GuestPtr<u8>) -> Data {
+    if !new_element.is_null() {
+        new_element.write(is_new.into());
     }
-    data
+    Data::new(data)
 }
 
 /// A full lookup's `*NodeOrParent` (not for an empty table) and
 /// `*SearchResult`.
-fn searched(found: Search, node_or_parent: Ptr, result: Ptr) {
+fn searched(found: Search, node_or_parent: GuestPtr<Node>, result: GuestPtr<u32>) {
     let (value, node) = found.parts();
     if let Some(node) = node {
-        write_ptr(wide(node_or_parent), node);
+        node_or_parent.write(Node::new(node));
     }
-    write_u32(wide(result), value);
+    result.write(value);
 }
 
 /// `VOID RtlInitializeGenericTable(PRTL_GENERIC_TABLE Table, PRTL_GENERIC_COMPARE_ROUTINE CompareRoutine, PRTL_GENERIC_ALLOCATE_ROUTINE AllocateRoutine, PRTL_GENERIC_FREE_ROUTINE FreeRoutine, PVOID TableContext)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeGenericTable(table: Ptr, compare: Ptr, allocate: Ptr, free: Ptr, context: Ptr) {
-    generic_table::init(&mut Guest, wide(table), wide(compare), wide(allocate), wide(free), wide(context));
+pub extern "system" fn RtlInitializeGenericTable(
+    table: SplayedPtr,
+    compare: FnPtr<Compare<GenericTable<Ptr>>>,
+    allocate: FnPtr<Allocate<GenericTable<Ptr>>>,
+    free: FnPtr<Free<GenericTable<Ptr>>>,
+    context: GuestPtr<c_void>,
+) {
+    generic_table::init(&mut links(), table.addr(), compare.addr(), allocate.addr(), free.addr(), context.addr());
 }
 
 /// `PVOID RtlInsertElementGenericTable(PRTL_GENERIC_TABLE Table, PVOID Buffer, CLONG BufferSize, PBOOLEAN NewElement)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInsertElementGenericTable(table: Ptr, buffer: Ptr, size: u32, new: Ptr) -> u64 {
-    inserted(generic_table::insert(&mut Guest, &Splayed, wide(table), wide(buffer), size), new)
+pub extern "system" fn RtlInsertElementGenericTable(
+    table: SplayedPtr,
+    buffer: Data,
+    size: u32,
+    new: GuestPtr<u8>,
+) -> Data {
+    inserted(
+        generic_table::insert(&mut links(), &Splayed::Insert(bytes(buffer, size)), table.addr(), buffer.addr(), size),
+        new,
+    )
 }
 
 /// `PVOID RtlInsertElementGenericTableFull(PRTL_GENERIC_TABLE Table, PVOID Buffer, CLONG BufferSize, PBOOLEAN NewElement, PVOID NodeOrParent, TABLE_SEARCH_RESULT SearchResult)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInsertElementGenericTableFull(
-    table: Ptr,
-    buffer: Ptr,
+    table: SplayedPtr,
+    buffer: Data,
     size: u32,
-    new: Ptr,
-    node: Ptr,
+    new: GuestPtr<u8>,
+    node: Node,
     result: u32,
-) -> u64 {
-    let place = Search::from_parts(result, wide(node));
-    inserted(generic_table::insert_at(&mut Guest, &Splayed, wide(table), wide(buffer), size, place), new)
+) -> Data {
+    let place = Search::from_parts(result, node.addr());
+    inserted(
+        generic_table::insert_at(
+            &mut links(),
+            &Splayed::Insert(bytes(buffer, size)),
+            table.addr(),
+            buffer.addr(),
+            size,
+            place,
+        ),
+        new,
+    )
 }
 
 /// `BOOLEAN RtlDeleteElementGenericTable(PRTL_GENERIC_TABLE Table, PVOID Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteElementGenericTable(table: Ptr, buffer: Ptr) -> u8 {
-    generic_table::delete(&mut Guest, &Splayed, wide(table), wide(buffer)) as u8
+pub extern "system" fn RtlDeleteElementGenericTable(table: SplayedPtr, buffer: Data) -> u8 {
+    generic_table::delete(&mut links(), &Splayed::Delete, table.addr(), buffer.addr()) as u8
 }
 
 /// `PVOID RtlLookupElementGenericTable(PRTL_GENERIC_TABLE Table, PVOID Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLookupElementGenericTable(table: Ptr, buffer: Ptr) -> u64 {
-    generic_table::lookup(&mut Guest, &Splayed, wide(table), wide(buffer)).0
+pub extern "system" fn RtlLookupElementGenericTable(table: SplayedPtr, buffer: Data) -> Data {
+    Data::new(generic_table::lookup(&mut links(), &Splayed::Look, table.addr(), buffer.addr()).0)
 }
 
 /// `PVOID RtlLookupElementGenericTableFull(PRTL_GENERIC_TABLE Table, PVOID Buffer, PVOID *NodeOrParent, TABLE_SEARCH_RESULT *SearchResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLookupElementGenericTableFull(table: Ptr, buffer: Ptr, node: Ptr, result: Ptr) -> u64 {
-    let (data, found) = generic_table::lookup(&mut Guest, &Splayed, wide(table), wide(buffer));
+pub extern "system" fn RtlLookupElementGenericTableFull(
+    table: SplayedPtr,
+    buffer: Data,
+    node: GuestPtr<Node>,
+    result: GuestPtr<u32>,
+) -> Data {
+    let (data, found) = generic_table::lookup(&mut links(), &Splayed::Look, table.addr(), buffer.addr());
     searched(found, node, result);
-    data
+    Data::new(data)
 }
 
 /// `PVOID RtlEnumerateGenericTable(PRTL_GENERIC_TABLE Table, BOOLEAN Restart)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEnumerateGenericTable(table: Ptr, restart: u8) -> u64 {
-    generic_table::enumerate(&mut Guest, wide(table), restart != 0)
+pub extern "system" fn RtlEnumerateGenericTable(table: SplayedPtr, restart: u8) -> Data {
+    Data::new(generic_table::enumerate(&mut links(), table.addr(), restart != 0))
 }
 
 /// `PVOID RtlEnumerateGenericTableWithoutSplaying(PRTL_GENERIC_TABLE Table, PVOID *RestartKey)`:
 /// the key is the node last returned.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEnumerateGenericTableWithoutSplaying(table: Ptr, key: Ptr) -> u64 {
-    let node = generic_table::after(&Guest, wide(table), read_ptr(wide(key)));
+pub extern "system" fn RtlEnumerateGenericTableWithoutSplaying(table: SplayedPtr, key: GuestPtr<Node>) -> Data {
+    let node = generic_table::after(&links(), table.addr(), key.read_once().addr());
     if node != 0 {
-        write_ptr(wide(key), node);
+        key.write(Node::new(node));
     }
-    generic_table::data::<Guest>(node)
+    Data::new(generic_table::data::<Guest>(node))
 }
 
 /// `PVOID RtlGetElementGenericTable(PRTL_GENERIC_TABLE Table, ULONG I)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetElementGenericTable(table: Ptr, index: u32) -> u64 {
-    generic_table::element(&mut Guest, wide(table), index)
+pub extern "system" fn RtlGetElementGenericTable(table: SplayedPtr, index: u32) -> Data {
+    Data::new(generic_table::element(&mut links(), table.addr(), index))
 }
 
 /// `ULONG RtlNumberGenericTableElements(PRTL_GENERIC_TABLE Table)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlNumberGenericTableElements(table: Ptr) -> u32 {
-    generic_table::count(&Guest, wide(table))
+pub extern "system" fn RtlNumberGenericTableElements(table: SplayedPtr) -> u32 {
+    generic_table::count(&links(), table.addr())
 }
 
 /// `BOOLEAN RtlIsGenericTableEmpty(PRTL_GENERIC_TABLE Table)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsGenericTableEmpty(table: Ptr) -> u8 {
-    generic_table::is_empty(&Guest, wide(table)) as u8
+pub extern "system" fn RtlIsGenericTableEmpty(table: SplayedPtr) -> u8 {
+    generic_table::is_empty(&links(), table.addr()) as u8
 }
 
 /// `VOID RtlInitializeGenericTableAvl(PRTL_AVL_TABLE Table, PRTL_AVL_COMPARE_ROUTINE CompareRoutine, PRTL_AVL_ALLOCATE_ROUTINE AllocateRoutine, PRTL_AVL_FREE_ROUTINE FreeRoutine, PVOID TableContext)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeGenericTableAvl(table: Ptr, compare: Ptr, allocate: Ptr, free: Ptr, context: Ptr) {
-    avl_table::init(&mut Guest, wide(table), wide(compare), wide(allocate), wide(free), wide(context));
+pub extern "system" fn RtlInitializeGenericTableAvl(
+    table: AvlPtr,
+    compare: FnPtr<Compare<AvlTable<Ptr>>>,
+    allocate: FnPtr<Allocate<AvlTable<Ptr>>>,
+    free: FnPtr<Free<AvlTable<Ptr>>>,
+    context: GuestPtr<c_void>,
+) {
+    avl_table::init(&mut links(), table.addr(), compare.addr(), allocate.addr(), free.addr(), context.addr());
 }
 
 /// `PVOID RtlInsertElementGenericTableAvl(PRTL_AVL_TABLE Table, PVOID Buffer, CLONG BufferSize, PBOOLEAN NewElement)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInsertElementGenericTableAvl(table: Ptr, buffer: Ptr, size: u32, new: Ptr) -> u64 {
-    inserted(avl_table::insert(&mut Guest, &Avl, wide(table), wide(buffer), size), new)
+pub extern "system" fn RtlInsertElementGenericTableAvl(
+    table: AvlPtr,
+    buffer: Data,
+    size: u32,
+    new: GuestPtr<u8>,
+) -> Data {
+    inserted(avl_table::insert(&mut links(), &Avl(Some(bytes(buffer, size))), table.addr(), buffer.addr(), size), new)
 }
 
 /// `PVOID RtlInsertElementGenericTableFullAvl(PRTL_AVL_TABLE Table, PVOID Buffer, CLONG BufferSize, PBOOLEAN NewElement, PVOID NodeOrParent, TABLE_SEARCH_RESULT SearchResult)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInsertElementGenericTableFullAvl(
-    table: Ptr,
-    buffer: Ptr,
+    table: AvlPtr,
+    buffer: Data,
     size: u32,
-    new: Ptr,
-    node: Ptr,
+    new: GuestPtr<u8>,
+    node: Node,
     result: u32,
-) -> u64 {
-    let place = Search::from_parts(result, wide(node));
-    inserted(avl_table::insert_at(&mut Guest, &Avl, wide(table), wide(buffer), size, place), new)
+) -> Data {
+    let place = Search::from_parts(result, node.addr());
+    inserted(
+        avl_table::insert_at(&mut links(), &Avl(Some(bytes(buffer, size))), table.addr(), buffer.addr(), size, place),
+        new,
+    )
 }
 
 /// `BOOLEAN RtlDeleteElementGenericTableAvl(PRTL_AVL_TABLE Table, PVOID Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteElementGenericTableAvl(table: Ptr, buffer: Ptr) -> u8 {
-    avl_table::delete(&mut Guest, &Avl, wide(table), wide(buffer)) as u8
+pub extern "system" fn RtlDeleteElementGenericTableAvl(table: AvlPtr, buffer: Data) -> u8 {
+    avl_table::delete(&mut links(), &Avl::default(), table.addr(), buffer.addr()) as u8
 }
 
 /// `VOID RtlDeleteElementGenericTableAvlEx(PRTL_AVL_TABLE Table, PVOID
 /// NodeOrParent)`: the node a lookup gave, which goes back to the free routine
 /// (run r1, D1400: Windows faults on an element or a key).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteElementGenericTableAvlEx(table: Ptr, node: Ptr) {
-    avl_table::delete_node(&mut Guest, &Avl, wide(table), wide(node));
+pub extern "system" fn RtlDeleteElementGenericTableAvlEx(table: AvlPtr, node: Node) {
+    avl_table::delete_node(&mut links(), &Avl::default(), table.addr(), node.addr());
 }
 
 /// The data of a lookup's node, 0 unless it was found.
-fn avl_data(found: Search) -> u64 {
+fn avl_data(found: Search) -> Data {
     match found {
-        Search::Found(node) => avl_table::data::<Guest>(node),
-        _ => 0,
+        Search::Found(node) => Data::new(avl_table::data::<Guest>(node)),
+        _ => Data::null(),
     }
 }
 
 /// `PVOID RtlLookupElementGenericTableAvl(PRTL_AVL_TABLE Table, PVOID Buffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLookupElementGenericTableAvl(table: Ptr, buffer: Ptr) -> u64 {
-    avl_data(avl_table::search(&mut Guest, &Avl, wide(table), wide(buffer)))
+pub extern "system" fn RtlLookupElementGenericTableAvl(table: AvlPtr, buffer: Data) -> Data {
+    avl_data(avl_table::search(&mut links(), &Avl::default(), table.addr(), buffer.addr()))
 }
 
 /// `PVOID RtlLookupElementGenericTableFullAvl(PRTL_AVL_TABLE Table, PVOID Buffer, PVOID *NodeOrParent, TABLE_SEARCH_RESULT *SearchResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLookupElementGenericTableFullAvl(table: Ptr, buffer: Ptr, node: Ptr, result: Ptr) -> u64 {
-    let found = avl_table::search(&mut Guest, &Avl, wide(table), wide(buffer));
+pub extern "system" fn RtlLookupElementGenericTableFullAvl(
+    table: AvlPtr,
+    buffer: Data,
+    node: GuestPtr<Node>,
+    result: GuestPtr<u32>,
+) -> Data {
+    let found = avl_table::search(&mut links(), &Avl::default(), table.addr(), buffer.addr());
     searched(found, node, result);
     avl_data(found)
 }
@@ -225,72 +323,74 @@ pub extern "system" fn RtlLookupElementGenericTableFullAvl(table: Ptr, buffer: P
 /// `PVOID RtlLookupFirstMatchingElementGenericTableAvl(PRTL_AVL_TABLE Table, PVOID Buffer, PVOID *RestartKey)`:
 /// the key is the node, NULL without a match (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLookupFirstMatchingElementGenericTableAvl(table: Ptr, buffer: Ptr, key: Ptr) -> u64 {
-    let node = avl_table::first_match(&mut Guest, &Avl, wide(table), wide(buffer));
-    write_ptr(wide(key), node);
-    avl_table::data::<Guest>(node)
+pub extern "system" fn RtlLookupFirstMatchingElementGenericTableAvl(
+    table: AvlPtr,
+    buffer: Data,
+    key: GuestPtr<Node>,
+) -> Data {
+    let node = avl_table::first_match(&mut links(), &Avl::default(), table.addr(), buffer.addr());
+    key.write(Node::new(node));
+    Data::new(avl_table::data::<Guest>(node))
 }
 
 /// `PVOID RtlEnumerateGenericTableAvl(PRTL_AVL_TABLE Table, BOOLEAN Restart)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEnumerateGenericTableAvl(table: Ptr, restart: u8) -> u64 {
-    avl_table::enumerate(&mut Guest, wide(table), restart != 0)
+pub extern "system" fn RtlEnumerateGenericTableAvl(table: AvlPtr, restart: u8) -> Data {
+    Data::new(avl_table::enumerate(&mut links(), table.addr(), restart != 0))
 }
 
 /// `PVOID RtlEnumerateGenericTableWithoutSplayingAvl(PRTL_AVL_TABLE Table, PVOID *RestartKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEnumerateGenericTableWithoutSplayingAvl(table: Ptr, key: Ptr) -> u64 {
-    let node = avl_table::after(&Guest, wide(table), read_ptr(wide(key)));
+pub extern "system" fn RtlEnumerateGenericTableWithoutSplayingAvl(table: AvlPtr, key: GuestPtr<Node>) -> Data {
+    let node = avl_table::after(&links(), table.addr(), key.read_once().addr());
     if node != 0 {
-        write_ptr(wide(key), node);
+        key.write(Node::new(node));
     }
-    avl_table::data::<Guest>(node)
+    Data::new(avl_table::data::<Guest>(node))
 }
 
 /// `PVOID RtlEnumerateGenericTableLikeADirectory(PRTL_AVL_TABLE Table, PRTL_AVL_MATCH_FUNCTION MatchFunction, PVOID MatchData, ULONG NextFlag, PVOID *RestartKey, PULONG DeleteCount, PVOID Buffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnumerateGenericTableLikeADirectory(
-    table: Ptr,
-    match_function: Ptr,
-    match_data: Ptr,
+    table: AvlPtr,
+    match_function: FnPtr<MatchFunction>,
+    match_data: GuestPtr<c_void>,
     next: u32,
-    key: Ptr,
-    delete_count: Ptr,
-    buffer: Ptr,
-) -> u64 {
-    type Matches = extern "system" fn(Ptr, Ptr, Ptr) -> u32;
-    let matches = |_: &mut Guest, data| {
-        if wide(match_function) == 0 {
-            return Match::Yes;
-        }
-        match GuestFn::<Matches>::new(wide(match_function)).call((table, narrow(data), match_data)) {
-            STATUS_NO_MORE_MATCHES => Match::NoMore,
-            STATUS_NO_MATCH => Match::No,
-            s if s as i32 >= 0 => Match::Yes,
+    key: GuestPtr<Node>,
+    delete_count: GuestPtr<u32>,
+    buffer: Data,
+) -> Data {
+    let matches = |_: &mut Links, data| {
+        let Some(function) = match_function.get() else { return Match::Yes };
+        match function.call((table, Data::new(data), match_data)) {
+            NO_MORE_MATCHES => Match::NoMore,
+            NO_MATCH => Match::No,
+            status if status.is_success() => Match::Yes,
             _ => Match::No,
         }
     };
-    let at = Cursor { node: read_ptr(wide(key)), deletes: read_u32(wide(delete_count)) };
-    let (data, now) = avl_table::like_a_directory(&mut Guest, &Avl, wide(table), at, wide(buffer), next != 0, matches);
-    write_ptr(wide(key), now.node);
-    write_u32(wide(delete_count), now.deletes);
-    data
+    let at = Cursor { node: key.read_once().addr(), deletes: delete_count.read_once() };
+    let (data, now) =
+        avl_table::like_a_directory(&mut links(), &Avl::default(), table.addr(), at, buffer.addr(), next != 0, matches);
+    key.write(Node::new(now.node));
+    delete_count.write(now.deletes);
+    Data::new(data)
 }
 
 /// `PVOID RtlGetElementGenericTableAvl(PRTL_AVL_TABLE Table, ULONG I)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetElementGenericTableAvl(table: Ptr, index: u32) -> u64 {
-    avl_table::element(&mut Guest, wide(table), index)
+pub extern "system" fn RtlGetElementGenericTableAvl(table: AvlPtr, index: u32) -> Data {
+    Data::new(avl_table::element(&mut links(), table.addr(), index))
 }
 
 /// `ULONG RtlNumberGenericTableElementsAvl(PRTL_AVL_TABLE Table)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlNumberGenericTableElementsAvl(table: Ptr) -> u32 {
-    avl_table::count(&Guest, wide(table))
+pub extern "system" fn RtlNumberGenericTableElementsAvl(table: AvlPtr) -> u32 {
+    avl_table::count(&links(), table.addr())
 }
 
 /// `BOOLEAN RtlIsGenericTableEmptyAvl(PRTL_AVL_TABLE Table)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsGenericTableEmptyAvl(table: Ptr) -> u8 {
-    avl_table::is_empty(&Guest, wide(table)) as u8
+pub extern "system" fn RtlIsGenericTableEmptyAvl(table: AvlPtr) -> u8 {
+    avl_table::is_empty(&links(), table.addr()) as u8
 }

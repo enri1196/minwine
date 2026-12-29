@@ -1,185 +1,257 @@
 //! ntdll's intrusive trees (D1275): splay links, AVL and red-black
 //! balanced nodes, ANSI prefix tables, and the pointer mapping of the
 //! process, over [`rtl::splay`], [`rtl::balanced`] and [`rtl::prefix`].
+//!
+//! The links lie in the program's memory, which serializes the calls. A walk along
+//! links that go in a circle ends the process, and so does the removal of a node that its
+//! neighbours do not know (native run A46, D1430).
 
-use core::sync::atomic::AtomicU64;
+use core::ffi::c_void;
 
-use nt_types::status::NtStatus;
-use nt_types::{Ptr, wide};
-use rtl::balanced::{self, Mapping, Place};
-use rtl::mem::Memory;
-use rtl::{field, prefix, splay};
+use nt_types::{NtStatus, Ptr};
+use rtl::balanced::{self, BalancedNode, Mapping, Place, RbTree};
+use rtl::prefix::{self, AnsiString, PrefixTable, PrefixTableEntry};
+use rtl::splay::{self, SplayLinks};
 
-use crate::mem::{Guest, alloc, locked, release};
-use crate::ptr::{read_ptr, write_ptr};
+use guest_common::field;
+
+use crate::heap::HeapBlock;
+use crate::mem::{CORRUPT_TREE, Guest, Links};
+use crate::ptr::GuestPtr;
+use crate::secdesc::code;
+use crate::sync::RwLock;
+
+/// For splay links, as deep as the program likes: a circle takes some seconds.
+fn links() -> Links {
+    Links::new(CORRUPT_TREE, 1 << 31)
+}
+
+/// For balanced nodes: no tree of them has more than 130 levels.
+fn balanced_links() -> Links {
+    Links::new(CORRUPT_TREE, 1 << 16)
+}
+
+/// For prefix tables, whose steps compare names too.
+fn prefix_links() -> Links {
+    Links::new(CORRUPT_TREE, 1 << 26)
+}
+
+/// `PRTL_SPLAY_LINKS`.
+type SplayPtr = GuestPtr<SplayLinks<Ptr>>;
 
 /// `PRTL_SPLAY_LINKS RtlSplay(PRTL_SPLAY_LINKS Links)`: the new root.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSplay(links: Ptr) -> u64 {
-    splay::splay(&mut Guest, wide(links))
+pub extern "system" fn RtlSplay(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::splay(&mut links(), node.addr())) // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PRTL_SPLAY_LINKS RtlDelete(PRTL_SPLAY_LINKS Links)`: the new root, NULL
 /// for an empty tree.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDelete(links: Ptr) -> u64 {
-    splay::delete(&mut Guest, wide(links))
+pub extern "system" fn RtlDelete(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::delete(&mut links(), node.addr())) // raw-address: `rtl`'s trees have numbers
 }
 
 /// `VOID RtlDeleteNoSplay(PRTL_SPLAY_LINKS Links, PRTL_SPLAY_LINKS *Root)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteNoSplay(links: Ptr, root: Ptr) {
-    splay::delete_no_splay(&mut Guest, wide(links), wide(root));
+pub extern "system" fn RtlDeleteNoSplay(node: SplayPtr, root: GuestPtr<SplayPtr>) {
+    splay::delete_no_splay(&mut links(), node.addr(), root.addr()); // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PRTL_SPLAY_LINKS RtlSubtreeSuccessor(PRTL_SPLAY_LINKS Links)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSubtreeSuccessor(links: Ptr) -> u64 {
-    splay::subtree_neighbour(&Guest, wide(links), true)
+pub extern "system" fn RtlSubtreeSuccessor(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::subtree_neighbour(&links(), node.addr(), true)) // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PRTL_SPLAY_LINKS RtlSubtreePredecessor(PRTL_SPLAY_LINKS Links)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSubtreePredecessor(links: Ptr) -> u64 {
-    splay::subtree_neighbour(&Guest, wide(links), false)
+pub extern "system" fn RtlSubtreePredecessor(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::subtree_neighbour(&links(), node.addr(), false)) // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PRTL_SPLAY_LINKS RtlRealSuccessor(PRTL_SPLAY_LINKS Links)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRealSuccessor(links: Ptr) -> u64 {
-    splay::neighbour(&Guest, wide(links), true)
+pub extern "system" fn RtlRealSuccessor(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::neighbour(&links(), node.addr(), true)) // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PRTL_SPLAY_LINKS RtlRealPredecessor(PRTL_SPLAY_LINKS Links)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRealPredecessor(links: Ptr) -> u64 {
-    splay::neighbour(&Guest, wide(links), false)
+pub extern "system" fn RtlRealPredecessor(node: SplayPtr) -> SplayPtr {
+    SplayPtr::new(splay::neighbour(&links(), node.addr(), false)) // raw-address: `rtl`'s trees have numbers
 }
+
+/// `PRTL_BALANCED_NODE`.
+type NodePtr = GuestPtr<BalancedNode<Ptr>>;
+type RbTreePtr = GuestPtr<RbTree<Ptr>>;
 
 /// `VOID RtlAvlInsertNodeEx(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
 /// what Windows leaves in the result register is no answer (run r1, D1400),
 /// of this function and the three below.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAvlInsertNodeEx(root: Ptr, parent: Ptr, right: u8, node: Ptr) {
-    balanced::avl_insert_node(&mut Guest, wide(root), wide(parent), right != 0, wide(node));
+pub extern "system" fn RtlAvlInsertNodeEx(root: GuestPtr<NodePtr>, parent: NodePtr, right: u8, node: NodePtr) {
+    balanced::avl_insert_node(&mut balanced_links(), root.addr(), parent.addr(), right != 0, node.addr());
 }
 
 /// `VOID RtlAvlRemoveNode(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAvlRemoveNode(root: Ptr, node: Ptr) {
-    balanced::avl_remove_node(&mut Guest, wide(root), wide(node));
+pub extern "system" fn RtlAvlRemoveNode(root: GuestPtr<NodePtr>, node: NodePtr) {
+    let (mut m, root, node) = (balanced_links(), root.addr(), node.addr()); // raw-address: `rtl`'s trees have numbers
+    let known = balanced::avl_is_known(&mut m, root, node);
+    m.check(known);
+    balanced::avl_remove_node(&mut m, root, node);
 }
 
 /// `VOID RtlRbInsertNodeEx(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRbInsertNodeEx(tree: Ptr, parent: Ptr, right: u8, node: Ptr) {
-    balanced::rb_insert_node(&mut Guest, wide(tree), wide(parent), right != 0, wide(node));
+pub extern "system" fn RtlRbInsertNodeEx(tree: RbTreePtr, parent: NodePtr, right: u8, node: NodePtr) {
+    balanced::rb_insert_node(&mut balanced_links(), tree.addr(), parent.addr(), right != 0, node.addr());
 }
 
 /// `VOID RtlRbRemoveNode(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRbRemoveNode(tree: Ptr, node: Ptr) {
-    balanced::rb_remove_node(&mut Guest, wide(tree), wide(node));
+pub extern "system" fn RtlRbRemoveNode(tree: RbTreePtr, node: NodePtr) {
+    let (mut m, tree, node) = (balanced_links(), tree.addr(), node.addr()); // raw-address: `rtl`'s trees have numbers
+    let known = balanced::rb_is_known(&mut m, tree, node);
+    m.check(known);
+    balanced::rb_remove_node(&mut m, tree, node);
 }
+
+type PrefixTablePtr = GuestPtr<PrefixTable<Ptr>>;
+type PrefixPtr = GuestPtr<PrefixTableEntry<Ptr>>;
+type StringPtr = GuestPtr<AnsiString<Ptr>>;
 
 /// `VOID PfxInitialize(PPREFIX_TABLE PrefixTable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PfxInitialize(table: Ptr) {
-    prefix::init(&mut Guest, wide(table));
+pub extern "system" fn PfxInitialize(table: PrefixTablePtr) {
+    prefix::init(&mut Guest, table.addr()); // raw-address: `rtl`'s trees have numbers
 }
 
 /// `BOOLEAN PfxInsertPrefix(PPREFIX_TABLE PrefixTable, PSTRING Prefix, PPREFIX_TABLE_ENTRY PrefixTableEntry)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PfxInsertPrefix(table: Ptr, name: Ptr, entry: Ptr) -> u8 {
-    prefix::insert(&mut Guest, wide(table), wide(name), wide(entry)) as u8
+pub extern "system" fn PfxInsertPrefix(table: PrefixTablePtr, name: StringPtr, entry: PrefixPtr) -> u8 {
+    prefix::insert(&mut prefix_links(), table.addr(), name.addr(), entry.addr()).into() // raw-address: `rtl`'s trees have numbers
 }
 
 /// `VOID PfxRemovePrefix(PPREFIX_TABLE PrefixTable, PPREFIX_TABLE_ENTRY PrefixTableEntry)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PfxRemovePrefix(table: Ptr, entry: Ptr) {
-    prefix::remove(&mut Guest, wide(table), wide(entry));
+pub extern "system" fn PfxRemovePrefix(table: PrefixTablePtr, entry: PrefixPtr) {
+    prefix::remove(&mut prefix_links(), table.addr(), entry.addr()); // raw-address: `rtl`'s trees have numbers
 }
 
 /// `PPREFIX_TABLE_ENTRY PfxFindPrefix(PPREFIX_TABLE PrefixTable, PSTRING FullName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PfxFindPrefix(table: Ptr, name: Ptr) -> u64 {
-    prefix::find(&Guest, wide(table), wide(name))
+pub extern "system" fn PfxFindPrefix(table: PrefixTablePtr, name: StringPtr) -> PrefixPtr {
+    PrefixPtr::new(prefix::find(&prefix_links(), table.addr(), name.addr())) // raw-address: `rtl`'s trees have numbers
 }
 
-/// The process's pointer mapping: an `RTL_RB_TREE` of [`Mapping`]s, and its
-/// SRW lock.
-static MAPPING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-static MAPPING_LOCK: AtomicU64 = AtomicU64::new(0);
+// ------------------------------------------------------- the pointer mapping
 
-fn mapping() -> u64 {
-    MAPPING.as_ptr() as u64
+/// A key or a value of the program's: ntdll never follows it.
+type Mapped = GuestPtr<c_void>;
+type MappingNode = Mapping<Ptr>;
+type Tree = RbTree<Ptr>;
+
+/// The process's pointer mapping: a tree of [`Mapping`]s, blocks of the process heap. Under its lock no
+/// memory is taken or given back, and nothing of the program's is touched (D1427).
+static MAPPING: RwLock<Tree> = RwLock::new(RbTree { root: 0, min: 0 });
+
+/// Where the value of `key` is.
+fn mapped(tree: &Tree, key: Mapped) -> Option<GuestPtr<Mapped>> {
+    match place(tree, key) {
+        Place::At(node) => Some(value_of(GuestPtr::new(node))),
+        Place::Below { .. } => None,
+    }
+}
+
+fn place(tree: &Tree, key: Mapped) -> Place {
+    let tree = core::ptr::from_ref(tree) as u64;
+    balanced::map_find(&Guest, tree, key.addr()) // raw-address: `rtl`'s trees have numbers
+}
+
+fn key_of(node: GuestPtr<MappingNode>) -> GuestPtr<Mapped> {
+    field!(node, MappingNode.key).cast()
+}
+
+fn value_of(node: GuestPtr<MappingNode>) -> GuestPtr<Mapped> {
+    field!(node, MappingNode.value).cast()
 }
 
 /// `NTSTATUS RtlCompareExchangePointerMapping(PVOID Key, PVOID Value, PVOID *CompareValue, PVOID *PreviousValue)`:
 /// a key that is there keeps its value unless `*CompareValue` is it (or
-/// `CompareValue` is NULL).
+/// `CompareValue` is NULL). A bad place changes nothing.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCompareExchangePointerMapping(key: Ptr, value: Ptr, compare: Ptr, previous: Ptr) -> u32 {
-    let (key, value) = (wide(key), wide(value));
-    let expected = (wide(compare) != 0).then(|| read_ptr(wide(compare)));
-    let (status, was) = locked(&MAPPING_LOCK, || match balanced::map_find(&Guest, mapping(), key) {
-        Place::At(node) => {
-            let slot = field!(node, Mapping<Ptr>, value);
-            let was = Guest.ptr(slot);
-            if expected.is_none_or(|e| e == was) {
-                Guest.set_ptr(slot, value);
-            }
-            (NtStatus::OBJECT_NAME_EXISTS.0, was)
-        }
-        Place::Below { parent, right } => {
-            let node = alloc(balanced::mapping_len::<Ptr>());
-            if node == 0 {
-                return (NtStatus::INSUFFICIENT_RESOURCES.0, 0);
-            }
-            Guest.set_ptr(field!(node, Mapping<Ptr>, key), key);
-            Guest.set_ptr(field!(node, Mapping<Ptr>, value), value);
-            balanced::rb_insert_node(&mut Guest, mapping(), parent, right, node);
-            (NtStatus::SUCCESS.0, expected.unwrap_or(0))
-        }
-    });
-    if status != NtStatus::INSUFFICIENT_RESOURCES.0 && wide(previous) != 0 {
-        write_ptr(wide(previous), was);
+pub extern "system" fn RtlCompareExchangePointerMapping(
+    key: Mapped,
+    value: Mapped,
+    compare: GuestPtr<Mapped>,
+    previous: GuestPtr<Mapped>,
+) -> NtStatus {
+    let expected = (!compare.is_null()).then(|| compare.read_once());
+    if !previous.is_null() {
+        previous.probe_write();
+    }
+    let (status, was) = exchange(key, value, expected);
+    if status != NtStatus::INSUFFICIENT_RESOURCES && !previous.is_null() {
+        previous.write(was);
     }
     status
 }
 
-/// Answer a query: write what was found.
-fn found(value: Ptr, was: Option<u64>) -> u32 {
-    match was {
-        Some(v) => {
-            write_ptr(wide(value), v);
-            NtStatus::SUCCESS.0
+fn exchange(key: Mapped, value: Mapped, expected: Option<Mapped>) -> (NtStatus, Mapped) {
+    // Taken without the lock, and what is left of it freed without it.
+    let mut new: Option<HeapBlock> = None;
+    loop {
+        let mut tree = MAPPING.write();
+        let (parent, right) = match place(&tree, key) {
+            Place::At(node) => {
+                let slot = value_of(GuestPtr::new(node));
+                let was = slot.read();
+                if expected.is_none_or(|e| e == was) {
+                    slot.write(value);
+                }
+                return (NtStatus::OBJECT_NAME_EXISTS, was);
+            }
+            Place::Below { parent, right } => (parent, right),
+        };
+        if let Some(block) = new.take() {
+            let node = block.into_ptr::<MappingNode>();
+            key_of(node).write(key);
+            value_of(node).write(value);
+            let tree = GuestPtr::of(&mut *tree);
+            balanced::rb_insert_node(&mut Guest, tree.addr(), parent, right, node.addr()); // raw-address: `rtl`'s trees have numbers
+            return (NtStatus::SUCCESS, expected.unwrap_or_default());
         }
-        None => NtStatus::NOT_FOUND.0,
+        drop(tree);
+        new = HeapBlock::new_zeroed(balanced::mapping_len::<Ptr>());
+        if new.is_none() {
+            return (NtStatus::INSUFFICIENT_RESOURCES, Mapped::null());
+        }
     }
 }
 
 /// `NTSTATUS RtlQueryPointerMapping(PVOID Key, PVOID *Value)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryPointerMapping(key: Ptr, value: Ptr) -> u32 {
-    let was = locked(&MAPPING_LOCK, || match balanced::map_find(&Guest, mapping(), wide(key)) {
-        Place::At(node) => Some(Guest.ptr(field!(node, Mapping<Ptr>, value))),
-        Place::Below { .. } => None,
-    });
-    found(value, was)
+pub extern "system" fn RtlQueryPointerMapping(key: Mapped, value: GuestPtr<Mapped>) -> NtStatus {
+    let was = mapped(&MAPPING.read(), key).map(GuestPtr::read);
+    code(was.map(|was| value.write(was)).ok_or(NtStatus::NOT_FOUND))
 }
 
-/// `NTSTATUS RtlRemovePointerMapping(PVOID Key, PVOID *Value)`
+/// `NTSTATUS RtlRemovePointerMapping(PVOID Key, PVOID *Value)`: with a bad place the key is
+/// gone too (native run A47).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRemovePointerMapping(key: Ptr, value: Ptr) -> u32 {
-    let was = locked(&MAPPING_LOCK, || match balanced::map_find(&Guest, mapping(), wide(key)) {
-        Place::At(node) => {
-            let was = Guest.ptr(field!(node, Mapping<Ptr>, value));
-            balanced::rb_remove_node(&mut Guest, mapping(), node);
-            release(node);
-            Some(was)
-        }
-        Place::Below { .. } => None,
-    });
-    found(value, was)
+pub extern "system" fn RtlRemovePointerMapping(key: Mapped, value: GuestPtr<Mapped>) -> NtStatus {
+    code(remove(key).map(|was| value.write(was)).ok_or(NtStatus::NOT_FOUND))
+}
+
+fn remove(key: Mapped) -> Option<Mapped> {
+    let mut tree = MAPPING.write();
+    let Place::At(node) = place(&tree, key) else { return None };
+    let was = value_of(GuestPtr::new(node)).read();
+    let tree_ptr = GuestPtr::of(&mut *tree);
+    balanced::rb_remove_node(&mut Guest, tree_ptr.addr(), node); // raw-address: `rtl`'s trees have numbers
+    drop(tree);
+    drop(HeapBlock::from_raw(node));
+    Some(was)
 }

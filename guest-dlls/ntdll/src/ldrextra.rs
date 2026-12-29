@@ -87,7 +87,7 @@ pub extern "system" fn LdrGetDllHandleByName(
         return NtStatus::INVALID_PARAMETER;
     }
     let is = |name: GuestPtr<UnicodeString>, own: GuestPtr<UnicodeString>| {
-        name.is_null() || RtlEqualUnicodeString(name.arg(), own.arg(), 1) != 0
+        name.is_null() || RtlEqualUnicodeString(name, own, 1) != 0
     };
     let named = |e| {
         is(base_name, field!(e, LdrDataTableEntry.base_dll_name))

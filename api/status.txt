@@ -11492,3 +11492,8 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # security, tokens, boundary descriptors, names, growing strings and registry queries, with memory that changes during a
 # call and with bad pointers: conformance:m11_ntdll_security, conformance:m11_ntdll_security_own,
 # conformance:m11_wow64_ntdll_security, conformance:m11_wow64_ntdll_security_own.
+
+# Typed DLLs, agent A (D1430): ntdll's lines above stand. New cases over texts, conversions, atom tables, memory zones,
+# the pointer mapping, trees, generic and hash tables, compression and address texts, with bad pointers, broken links and
+# texts that change during a call: conformance:m11_ntdll_texts, conformance:m11_ntdll_texts_own,
+# conformance:m11_wow64_ntdll_texts, conformance:m11_wow64_ntdll_texts_own.

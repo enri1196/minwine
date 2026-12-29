@@ -250,7 +250,7 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(
             return s;
         }
     }
-    if RtlCreateUnicodeString(out.arg(), ptr::start_of(&path).arg()) == 0 {
+    if RtlCreateUnicodeString(out, ptr::start_of(&path)) == 0 {
         return NtStatus::NO_MEMORY;
     }
     NtStatus::SUCCESS

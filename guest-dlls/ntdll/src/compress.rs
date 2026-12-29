@@ -1,72 +1,69 @@
-//! ntdll's compression functions (D1275), over [`rtl::compress`].
+//! ntdll's compression functions (D1275), over [`rtl::compress`]. The heap
+//! memory that they work in is freed when the program's memory faults (D1430).
 
-use nt_types::status::NtStatus;
-use nt_types::{Ptr, wide};
+use core::ffi::c_void;
+
+use nt_types::NtStatus;
 use rtl::compress::{self as lz, Buffer, Format, UNSUPPORTED_COMPRESSION};
 
-use crate::mem::Guest;
-use crate::ptr::write_u32;
+use crate::mem::with_heap;
+use crate::ptr::GuestPtr;
+use crate::secdesc::code;
 
-fn buffer(at: Ptr, len: u32) -> Buffer {
-    Buffer { at: wide(at), len }
+fn buffer(at: GuestPtr<u8>, len: u32) -> Buffer {
+    Buffer { at: at.addr(), len } // raw-address: `rtl`'s compression has numbers
 }
 
 /// Store a size, unless the program does not ask for it.
-fn answer(out: Ptr, size: u32) {
-    if out != 0 {
-        write_u32(wide(out), size);
+fn answer(out: GuestPtr<u32>, size: u32) {
+    if !out.is_null() {
+        out.write(size);
     }
 }
 
 /// `STATUS_INVALID_USER_BUFFER`.
 const INVALID_USER_BUFFER: NtStatus = NtStatus(0xC000_00E8);
 
-fn finish(size_out: Ptr, result: Result<u32, NtStatus>) -> u32 {
-    match result {
-        Ok(size) => {
-            answer(size_out, size);
-            NtStatus::SUCCESS.0
-        }
-        Err(status) => status.0,
-    }
-}
-
 /// `NTSTATUS RtlGetCompressionWorkSpaceSize(USHORT CompressionFormatAndEngine, PULONG CompressBufferWorkSpaceSize, PULONG CompressFragmentWorkSpaceSize)`:
 /// Windows' sizes (D1400). The functions use memory of their own instead, so
 /// a program with its own idea of the size is safe.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetCompressionWorkSpaceSize(format_and_engine: u16, compress: Ptr, fragment: Ptr) -> u32 {
+pub extern "system" fn RtlGetCompressionWorkSpaceSize(
+    format_and_engine: u16,
+    compress: GuestPtr<u32>,
+    fragment: GuestPtr<u32>,
+) -> NtStatus {
     let (format, maximum) = match lz::format_and_engine(format_and_engine) {
         Ok(f) => f,
-        Err(status) => return status.0,
+        Err(status) => return status,
     };
-    let sizes = lz::work_space(format, maximum, size_of::<Ptr>() == 8);
+    let sizes = lz::work_space(format, maximum, size_of::<usize>() == 8);
     answer(compress, sizes.0);
     answer(fragment, sizes.1);
-    NtStatus::SUCCESS.0
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlCompressBuffer(USHORT CompressionFormatAndEngine, PUCHAR UncompressedBuffer, ULONG UncompressedBufferSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, ULONG UncompressedChunkSize, PULONG FinalCompressedSize, PVOID WorkSpace)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCompressBuffer(
     format_and_engine: u16,
-    src: Ptr,
+    src: GuestPtr<u8>,
     src_size: u32,
-    dst: Ptr,
+    dst: GuestPtr<u8>,
     dst_size: u32,
     _chunk_size: u32,
-    size_out: Ptr,
-    _work_space: Ptr,
-) -> u32 {
+    size_out: GuestPtr<u32>,
+    _work_space: GuestPtr<c_void>,
+) -> NtStatus {
     let (format, maximum) = match lz::format_and_engine(format_and_engine) {
         Ok(f) => f,
-        Err(status) => return status.0,
+        Err(status) => return status,
     };
-    let (status, size) = lz::compress(&mut Guest, format, maximum, buffer(dst, dst_size), buffer(src, src_size));
+    let (status, size) = with_heap(|m| lz::compress(m, format, maximum, buffer(dst, dst_size), buffer(src, src_size)));
     if status.is_success() {
         answer(size_out, size);
     }
-    status.0
+    status
 }
 
 /// `NTSTATUS RtlDecompressBuffer(USHORT CompressionFormat, PUCHAR UncompressedBuffer, ULONG UncompressedBufferSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, PULONG FinalUncompressedSize)`:
@@ -75,39 +72,39 @@ pub extern "system" fn RtlCompressBuffer(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDecompressBuffer(
     format: u16,
-    dst: Ptr,
+    dst: GuestPtr<u8>,
     dst_size: u32,
-    src: Ptr,
+    src: GuestPtr<u8>,
     src_size: u32,
-    size_out: Ptr,
-) -> u32 {
+    size_out: GuestPtr<u32>,
+) -> NtStatus {
     if lz::format(format) == Ok(Format::XpressHuff) {
-        return INVALID_USER_BUFFER.0;
+        return INVALID_USER_BUFFER;
     }
-    RtlDecompressBufferEx(format, dst, dst_size, src, src_size, size_out, 0)
+    RtlDecompressBufferEx(format, dst, dst_size, src, src_size, size_out, GuestPtr::null())
 }
 
 /// `NTSTATUS RtlDecompressBufferEx(USHORT CompressionFormat, PUCHAR UncompressedBuffer, ULONG UncompressedBufferSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, PULONG FinalUncompressedSize, PVOID WorkSpace)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDecompressBufferEx(
     format: u16,
-    dst: Ptr,
+    dst: GuestPtr<u8>,
     dst_size: u32,
-    src: Ptr,
+    src: GuestPtr<u8>,
     src_size: u32,
-    size_out: Ptr,
-    _work_space: Ptr,
-) -> u32 {
+    size_out: GuestPtr<u32>,
+    _work_space: GuestPtr<c_void>,
+) -> NtStatus {
     let (dst, src) = (buffer(dst, dst_size), buffer(src, src_size));
     let format = match lz::format(format) {
         Ok(format) => format,
-        Err(status) => return status.0,
+        Err(status) => return status,
     };
-    let (status, size) = lz::decompress(&mut Guest, format, dst, src);
+    let (status, size) = with_heap(|m| lz::decompress(m, format, dst, src));
     if let Some(size) = size {
         answer(size_out, size);
     }
-    status.0
+    status
 }
 
 /// `NTSTATUS RtlDecompressFragment(USHORT CompressionFormat, PUCHAR UncompressedFragment, ULONG UncompressedFragmentSize, PUCHAR CompressedBuffer, ULONG CompressedBufferSize, ULONG FragmentOffset, PULONG FinalUncompressedSize, PVOID WorkSpace)`:
@@ -115,19 +112,19 @@ pub extern "system" fn RtlDecompressBufferEx(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDecompressFragment(
     format: u16,
-    dst: Ptr,
+    dst: GuestPtr<u8>,
     dst_size: u32,
-    src: Ptr,
+    src: GuestPtr<u8>,
     src_size: u32,
     offset: u32,
-    size_out: Ptr,
-    _work_space: Ptr,
-) -> u32 {
+    size_out: GuestPtr<u32>,
+    _work_space: GuestPtr<c_void>,
+) -> NtStatus {
     let (dst, src) = (buffer(dst, dst_size), buffer(src, src_size));
     let result = match lz::format(format) {
-        Ok(Format::Lznt1) => lz::decompress_fragment(&mut Guest, dst, src, offset),
+        Ok(Format::Lznt1) => with_heap(|m| lz::decompress_fragment(m, dst, src, offset)),
         Ok(_) => Err(UNSUPPORTED_COMPRESSION),
         Err(status) => Err(status),
     };
-    finish(size_out, result)
+    code(result.map(|size| answer(size_out, size)))
 }
