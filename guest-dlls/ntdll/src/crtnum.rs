@@ -9,7 +9,7 @@ use nt_types::{Ptr, wide};
 
 use crate::convert::{RtlUnicodeToMultiByteN, RtlUnicodeToMultiByteSize};
 use crate::crtmem::Guest;
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, GuestPtr};
 
 /// `strtol` and its forms, by `crt::strto`'s rules in units of `C` (D987):
 /// the value's bits, and `*end` past the number, or the string when there is
@@ -308,13 +308,13 @@ pub extern "C" fn wcstombs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
     }
     let bytes = u32::try_from(2 * ptr::wcslen(wide(src))).unwrap_or(u32::MAX - 1);
     let mut n = 0u32;
-    let written = nt_types::narrow(addr_of(&mut n));
+    let (written, text) = (GuestPtr::of(&mut n), GuestPtr::new(wide(src)));
     if dst == 0 {
-        RtlUnicodeToMultiByteSize(written, src, bytes);
+        RtlUnicodeToMultiByteSize(written, text, bytes);
         return u64::from(n);
     }
     let count = wide(count);
-    RtlUnicodeToMultiByteN(dst, count.min(u64::from(u32::MAX)) as u32, written, src, bytes);
+    RtlUnicodeToMultiByteN(GuestPtr::new(wide(dst)), count.min(u64::from(u32::MAX)) as u32, written, text, bytes);
     let n = u64::from(n);
     if n < count {
         GuestPtr::<u8>::new(wide(dst)).add(n as usize).write(0);

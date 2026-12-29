@@ -4,52 +4,61 @@
 //! D664 item 4).
 
 use nt_types::NtStatus;
-use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
+use nt_types::abi::{AnsiString, UnicodeString};
 use rtl::{case, console, cp437, cp1252, utf8};
 
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u8, write_u32};
-use crate::strings::{self, set, units, us_units};
-use nt_types::Ptr;
+use crate::actctx::utf8_ansi;
+use crate::ptr::{GuestPtr, GuestSlice};
+use crate::secdesc::code;
+use crate::strings::{Counted, Meanwhile, ansi, in_new_buffer, set, us_units};
 
-/// `STATUS_INVALID_PARAMETER_2` and `_4`.
-const INVALID_PARAMETER_2: u32 = 0xC000_00F0;
-const INVALID_PARAMETER_4: u32 = 0xC000_00F2;
+/// `STATUS_INVALID_PARAMETER_4`.
+const INVALID_PARAMETER_4: NtStatus = NtStatus(0xC000_00F2);
 
 /// The `n` bytes at the program's `src`, each read when it is reached: no
 /// Rust reference covers the source while the destination, which may
 /// overlap it, is written (D683). A bad pointer faults in the caller at the
 /// byte read, as before (D14).
-fn source(src: u64, n: usize) -> impl ExactSizeIterator<Item = u8> + Clone {
-    GuestSlice::new(GuestPtr::new(src), n).iter()
+fn source(src: GuestPtr<u8>, n: u32) -> impl ExactSizeIterator<Item = u8> + Clone {
+    GuestSlice::new(src, n as usize).iter()
 }
 
-fn opt_write_u32(p: u64, v: u32) {
-    if p != 0 {
-        write_u32(p, v);
+/// The units in `bytes` bytes at the program's `src`.
+pub(crate) fn units(src: GuestPtr<u16>, bytes: u32) -> impl Iterator<Item = u16> + Clone {
+    GuestSlice::new(src, bytes as usize / 2).iter()
+}
+
+/// Store a size, unless the program does not ask for it.
+pub(crate) fn answer(out: GuestPtr<u32>, size: usize) {
+    if !out.is_null() {
+        out.write(size as u32);
     }
+}
+
+/// The units of the ANSI bytes at `src`, as many as `room` takes, to `out`: how many.
+fn from_ansi(out: GuestPtr<u16>, room: usize, src: GuestPtr<u8>, n: u32) -> usize {
+    if utf8_ansi() {
+        return utf8::to_utf16(source(src, n), Some(room), |i, u| out.add(i).write(u)).units;
+    }
+    let n = room.min(n as usize);
+    for i in 0..n {
+        out.add(i).write(cp1252::to_unicode(src.add(i).read()));
+    }
+    n
 }
 
 /// `NTSTATUS RtlMultiByteToUnicodeN(PWCH UnicodeString, ULONG MaxBytesInUnicodeString,
 /// PULONG BytesInUnicodeString, const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultiByteToUnicodeN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let dst = nt_types::wide(dst);
-    let written = nt_types::wide(written);
-    let src = nt_types::wide(src);
-    let out = GuestPtr::<u16>::new(dst);
-    if crate::actctx::utf8_ansi() {
-        let r =
-            utf8::to_utf16(source(src, src_bytes as usize), Some(dst_bytes as usize / 2), |i, u| out.add(i).write(u));
-        opt_write_u32(written, (2 * r.units) as u32);
-        return NtStatus::SUCCESS.to_raw();
-    }
-    let n = (src_bytes as usize).min(dst_bytes as usize / 2);
-    let from = GuestPtr::<u8>::new(src);
-    for i in 0..n {
-        out.add(i).write(cp1252::to_unicode(from.add(i).read()));
-    }
-    opt_write_u32(written, (2 * n) as u32);
-    NtStatus::SUCCESS.to_raw()
+pub extern "system" fn RtlMultiByteToUnicodeN(
+    dst: GuestPtr<u16>,
+    dst_bytes: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u8>,
+    src_bytes: u32,
+) -> NtStatus {
+    answer(written, 2 * from_ansi(dst, dst_bytes as usize / 2, src, src_bytes));
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlConsoleMultiByteToUnicodeN(PWCH UnicodeString, ULONG UnicodeSize,
@@ -60,42 +69,32 @@ pub extern "system" fn RtlMultiByteToUnicodeN(dst: Ptr, dst_bytes: u32, written:
 /// one faults in the caller, as on Windows.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlConsoleMultiByteToUnicodeN(
-    dst: Ptr,
+    dst: GuestPtr<u16>,
     dst_bytes: u32,
-    written: Ptr,
-    src: Ptr,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u8>,
     src_bytes: u32,
-    control: Ptr,
-) -> u32 {
-    let dst = nt_types::wide(dst);
-    let written = nt_types::wide(written);
-    let src = nt_types::wide(src);
-    let control = nt_types::wide(control);
+    control: GuestPtr<u32>,
+) -> NtStatus {
     struct Guest {
         dst: GuestPtr<u16>,
-        written: u64,
-        control: u64,
+        written: GuestPtr<u32>,
+        control: GuestPtr<u32>,
     }
     impl console::Out for Guest {
         fn flag(&mut self, v: u32) {
-            write_u32(self.control, v);
+            self.control.write(v);
         }
         fn result(&mut self, bytes: u32) {
-            write_u32(self.written, bytes);
+            self.written.write(bytes);
         }
         fn unit(&mut self, i: usize, u: u16) {
             self.dst.add(i).write(u);
         }
     }
-    let mut out = Guest { dst: GuestPtr::new(dst), written, control };
-    console::multi_byte_to_unicode(
-        source(src, src_bytes as usize),
-        dst_bytes,
-        written != 0,
-        crate::actctx::utf8_ansi(),
-        &mut out,
-    );
-    NtStatus::SUCCESS.to_raw()
+    let mut out = Guest { dst, written, control };
+    console::multi_byte_to_unicode(source(src, src_bytes), dst_bytes, !written.is_null(), utf8_ansi(), &mut out);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlOemToUnicodeN(PWCH UnicodeString, ULONG MaxBytesInUnicodeString,
@@ -104,329 +103,331 @@ pub extern "system" fn RtlConsoleMultiByteToUnicodeN(
 /// when not all of it does (native run 46888626043's `oem` lines, D664
 /// item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlOemToUnicodeN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let dst = nt_types::wide(dst);
-    let written = nt_types::wide(written);
-    let src = nt_types::wide(src);
+pub extern "system" fn RtlOemToUnicodeN(
+    dst: GuestPtr<u16>,
+    dst_bytes: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u8>,
+    src_bytes: u32,
+) -> NtStatus {
     let n = (src_bytes as usize).min(dst_bytes as usize / 2);
-    let (from, out) = (GuestPtr::<u8>::new(src), GuestPtr::<u16>::new(dst));
     for i in 0..n {
-        out.add(i).write(cp437::to_unicode(from.add(i).read()));
+        dst.add(i).write(cp437::to_unicode(src.add(i).read()));
     }
-    opt_write_u32(written, (2 * n) as u32);
-    if n < src_bytes as usize { NtStatus::BUFFER_OVERFLOW.to_raw() } else { NtStatus::SUCCESS.to_raw() }
+    answer(written, 2 * n);
+    if n < src_bytes as usize { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS }
 }
 
 /// `NTSTATUS RtlMultiByteToUnicodeSize(PULONG BytesInUnicodeString,
 /// const CHAR *MultiByteString, ULONG BytesInMultiByteString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultiByteToUnicodeSize(size: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let size = nt_types::wide(size);
-    let src = nt_types::wide(src);
-    if crate::actctx::utf8_ansi() {
-        write_u32(size, (2 * utf8_units(src, src_bytes as usize)) as u32);
-        return NtStatus::SUCCESS.to_raw();
+pub extern "system" fn RtlMultiByteToUnicodeSize(size: GuestPtr<u32>, src: GuestPtr<u8>, src_bytes: u32) -> NtStatus {
+    size.write(if utf8_ansi() { (2 * utf8_units(source(src, src_bytes))) as u32 } else { src_bytes.wrapping_mul(2) });
+    NtStatus::SUCCESS
+}
+
+/// UTF-16 units the UTF-8 bytes `src` decode to.
+fn utf8_units(src: impl Iterator<Item = u8>) -> usize {
+    utf8::to_utf16(src, None, |_, _| {}).units
+}
+
+/// UTF-8 bytes the UTF-16 units `src` encode to.
+fn utf8_bytes(src: impl Iterator<Item = u16>) -> usize {
+    utf8::to_utf8(src, None, |_, _| {}).units
+}
+
+/// The ANSI bytes of the units in `src_bytes` bytes at `src`, each through `f`, as many as
+/// `room` takes, to `out`: how many.
+fn to_ansi(out: GuestPtr<u8>, room: usize, src: GuestPtr<u16>, src_bytes: u32, f: fn(u16) -> u16) -> usize {
+    if utf8_ansi() {
+        return utf8::to_utf8(units(src, src_bytes).map(f), Some(room), |i, b| out.add(i).write(b)).units;
     }
-    write_u32(size, src_bytes.wrapping_mul(2));
-    NtStatus::SUCCESS.to_raw()
-}
-
-/// UTF-16 units the UTF-8 bytes at `src` decode to.
-fn utf8_units(src: u64, n: usize) -> usize {
-    utf8::to_utf16(source(src, n), None, |_, _| {}).units
-}
-
-/// UTF-8 bytes the UTF-16 units at `src` encode to.
-fn utf8_bytes(src: u64, n: usize) -> usize {
-    utf8::to_utf8(units(src, n), None, |_, _| {}).units
-}
-
-fn to_ansi(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32, f: fn(u16) -> u16) -> u32 {
-    let out = GuestPtr::<u8>::new(dst);
-    if crate::actctx::utf8_ansi() {
-        let chars = units(src, src_bytes as usize / 2).map(f);
-        let r = utf8::to_utf8(chars, Some(dst_bytes as usize), |i, b| out.add(i).write(b));
-        opt_write_u32(written, r.units as u32);
-        return NtStatus::SUCCESS.to_raw();
-    }
-    let n = (src_bytes as usize / 2).min(dst_bytes as usize);
-    let from = GuestPtr::<u16>::new(src);
+    let n = room.min(src_bytes as usize / 2);
     for i in 0..n {
-        let c = f(from.add(i).read());
-        out.add(i).write(cp1252::from_unicode(c).unwrap_or(cp1252::DEFAULT_CHAR));
+        out.add(i).write(cp1252::from_unicode(f(src.add(i).read())).unwrap_or(cp1252::DEFAULT_CHAR));
     }
-    opt_write_u32(written, n as u32);
-    NtStatus::SUCCESS.to_raw()
+    n
 }
 
 /// `NTSTATUS RtlUnicodeToMultiByteN(PCHAR MultiByteString, ULONG MaxBytesInMultiByteString,
 /// PULONG BytesInMultiByteString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToMultiByteN(dst: Ptr, dst_bytes: u32, written: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let dst = nt_types::wide(dst);
-    let written = nt_types::wide(written);
-    let src = nt_types::wide(src);
-    to_ansi(dst, dst_bytes, written, src, src_bytes, |c| c)
+pub extern "system" fn RtlUnicodeToMultiByteN(
+    dst: GuestPtr<u8>,
+    dst_bytes: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
+    src_bytes: u32,
+) -> NtStatus {
+    answer(written, to_ansi(dst, dst_bytes as usize, src, src_bytes, |c| c));
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeToMultiByteN(PCHAR MultiByteString, ULONG MaxBytesInMultiByteString,
 /// PULONG BytesInMultiByteString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUpcaseUnicodeToMultiByteN(
-    dst: Ptr,
+    dst: GuestPtr<u8>,
     dst_bytes: u32,
-    written: Ptr,
-    src: Ptr,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
     src_bytes: u32,
-) -> u32 {
-    let dst = nt_types::wide(dst);
-    let written = nt_types::wide(written);
-    let src = nt_types::wide(src);
-    to_ansi(dst, dst_bytes, written, src, src_bytes, case::upcase)
+) -> NtStatus {
+    answer(written, to_ansi(dst, dst_bytes as usize, src, src_bytes, case::upcase));
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlUnicodeToMultiByteSize(PULONG BytesInMultiByteString, PCWCH UnicodeString,
 /// ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToMultiByteSize(size: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let size = nt_types::wide(size);
-    let src = nt_types::wide(src);
-    if crate::actctx::utf8_ansi() {
-        write_u32(size, utf8_bytes(src, src_bytes as usize / 2) as u32);
-        return NtStatus::SUCCESS.to_raw();
-    }
-    write_u32(size, src_bytes / 2);
-    NtStatus::SUCCESS.to_raw()
+pub extern "system" fn RtlUnicodeToMultiByteSize(size: GuestPtr<u32>, src: GuestPtr<u16>, src_bytes: u32) -> NtStatus {
+    size.write(if utf8_ansi() { utf8_bytes(units(src, src_bytes)) as u32 } else { src_bytes / 2 });
+    NtStatus::SUCCESS
+}
+
+/// The bytes of the units of `s` and a terminator.
+fn ansi_to_unicode_size(s: AnsiString) -> u32 {
+    let units = if utf8_ansi() { utf8_units(ansi(s).iter()) } else { s.length.into() };
+    (units as u32 + 1) * 2
+}
+
+/// The ANSI bytes of `s` and a terminator.
+fn unicode_to_ansi_size(s: UnicodeString) -> u32 {
+    let bytes = if utf8_ansi() { utf8_bytes(us_units(s)) } else { usize::from(s.length) / 2 };
+    bytes as u32 + 1
 }
 
 /// `ULONG RtlAnsiStringToUnicodeSize(PCANSI_STRING AnsiString)`: bytes
 /// including the terminator.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAnsiStringToUnicodeSize(s: Ptr) -> u32 {
-    let s = GuestPtr::<AnsiString>::new(nt_types::wide(s));
-    let a = s.read();
-    if crate::actctx::utf8_ansi() {
-        return (utf8_units(a.buffer.addr(), a.length as usize) as u32 + 1) * 2;
-    }
-    (a.length as u32 + 1) * 2
+pub extern "system" fn RtlAnsiStringToUnicodeSize(s: GuestPtr<AnsiString>) -> u32 {
+    ansi_to_unicode_size(s.read())
 }
 
 /// `ULONG RtlxAnsiStringToUnicodeSize(PCANSI_STRING AnsiString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlxAnsiStringToUnicodeSize(s: Ptr) -> u32 {
-    let s = GuestPtr::<AnsiString>::new(nt_types::wide(s));
-    RtlAnsiStringToUnicodeSize(nt_types::narrow(s.addr()))
+pub extern "system" fn RtlxAnsiStringToUnicodeSize(s: GuestPtr<AnsiString>) -> u32 {
+    RtlAnsiStringToUnicodeSize(s)
 }
 
 /// `ULONG RtlUnicodeStringToAnsiSize(PCUNICODE_STRING UnicodeString)`: bytes
 /// including the terminator.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToAnsiSize(s: Ptr) -> u32 {
-    let s = GuestPtr::<UnicodeString>::new(nt_types::wide(s));
-    let u = s.read();
-    if crate::actctx::utf8_ansi() {
-        return utf8_bytes(u.buffer.addr(), u.length as usize / 2) as u32 + 1;
-    }
-    u.length as u32 / 2 + 1
+pub extern "system" fn RtlUnicodeStringToAnsiSize(s: GuestPtr<UnicodeString>) -> u32 {
+    unicode_to_ansi_size(s.read())
 }
 
 /// `ULONG RtlxUnicodeStringToAnsiSize(PCUNICODE_STRING UnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlxUnicodeStringToAnsiSize(s: Ptr) -> u32 {
-    let s = GuestPtr::<UnicodeString>::new(nt_types::wide(s));
-    RtlUnicodeStringToAnsiSize(s.arg())
+pub extern "system" fn RtlxUnicodeStringToAnsiSize(s: GuestPtr<UnicodeString>) -> u32 {
+    RtlUnicodeStringToAnsiSize(s)
 }
 
 /// `NTSTATUS RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationString,
 /// PCANSI_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAnsiStringToUnicodeString(dst: Ptr, src: Ptr, alloc: u8) -> u32 {
-    let dst = GuestPtr::<UnicodeString>::new(nt_types::wide(dst));
-    let src = GuestPtr::<AnsiString>::new(nt_types::wide(src));
-    let s = src.read();
-    let total = RtlAnsiStringToUnicodeSize(nt_types::narrow(src.addr()));
-    if total > 0xFFFF {
-        return INVALID_PARAMETER_2;
-    }
-    let mut d = dst.read();
-    d.length = (total - 2) as u16;
-    if alloc != 0 {
-        d.maximum_length = total as u16;
-        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
-        d.buffer = BuffPtr::new(b);
-    } else if total > d.maximum_length as u32 {
-        set(dst, d);
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
-    }
-    RtlMultiByteToUnicodeN(
-        nt_types::narrow(d.buffer.addr()),
-        d.length as u32,
-        0,
-        nt_types::narrow(s.buffer.addr()),
-        s.length as u32,
-    );
-    // `total` is even, so `Length` counts whole units.
-    GuestPtr::from(d.buffer.add(d.length as usize / 2)).write(0);
-    set(dst, d);
-    NtStatus::SUCCESS.to_raw()
+pub extern "system" fn RtlAnsiStringToUnicodeString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<AnsiString>,
+    alloc: u8,
+) -> NtStatus {
+    ansi_to_unicode(dst, src.read(), alloc != 0)
 }
 
-fn unicode_to_ansi_string(
-    dst: GuestPtr<AnsiString>,
-    src: GuestPtr<UnicodeString>,
-    alloc: u8,
-    f: fn(u16) -> u16,
-) -> u32 {
-    let s = src.read();
-    let total = RtlUnicodeStringToAnsiSize(src.arg());
-    if total > 0xFFFF {
-        return INVALID_PARAMETER_2;
+/// `RtlAnsiStringToUnicodeString` for a source that was read.
+pub(crate) fn ansi_to_unicode(dst: GuestPtr<UnicodeString>, s: AnsiString, alloc: bool) -> NtStatus {
+    let Ok(total) = u16::try_from(ansi_to_unicode_size(s)) else { return NtStatus::INVALID_PARAMETER_2 };
+    // `total` is even, so the length counts whole units. The text may be another one by now.
+    let write = |out: GuestPtr<u16>| {
+        let n = from_ansi(out, usize::from(total) / 2 - 1, s.buffer(), s.length.into());
+        out.add(n).write(0);
+        2 * n as u16
+    };
+    into_string(dst, total, alloc, write)
+}
+
+/// Answer the text that `write` makes, whose bytes it says and which has at most `total` with its
+/// terminator, in a new buffer or in the string's own.
+fn into_string(
+    dst: GuestPtr<UnicodeString>,
+    total: u16,
+    alloc: bool,
+    write: impl FnOnce(GuestPtr<u16>) -> u16,
+) -> NtStatus {
+    if alloc {
+        return code(in_new_buffer(dst, total.into(), total, Meanwhile::Length, write));
     }
-    let mut d = dst.read();
-    let mut status = NtStatus::SUCCESS;
-    d.length = (total - 1) as u16;
+    let d = dst.read();
+    if total > d.maximum_length {
+        set(dst, UnicodeString { length: total - 2, ..d });
+        return NtStatus::BUFFER_OVERFLOW;
+    }
+    set(dst, UnicodeString { length: write(d.buffer()), ..d });
+    NtStatus::SUCCESS
+}
+
+fn unicode_to_ansi_string(dst: GuestPtr<AnsiString>, s: UnicodeString, alloc: u8, f: fn(u16) -> u16) -> NtStatus {
+    let Ok(total) = u16::try_from(unicode_to_ansi_size(s)) else { return NtStatus::INVALID_PARAMETER_2 };
+    let write = |out: GuestPtr<u8>, room: u16| {
+        let n = to_ansi(out, room.into(), s.buffer(), s.length.into(), f);
+        out.add(n).write(0);
+        n as u16
+    };
     if alloc != 0 {
-        d.maximum_length = total as u16;
-        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
-        d.buffer = BuffPtr::new(b);
-    } else if (d.maximum_length as u32) < total {
-        if d.maximum_length == 0 {
-            return NtStatus::BUFFER_OVERFLOW.to_raw();
-        }
-        d.length = d.maximum_length - 1;
-        status = NtStatus::BUFFER_OVERFLOW;
+        return code(in_new_buffer(dst, total.into(), total, Meanwhile::Length, |out| write(out, total - 1)));
     }
-    to_ansi(d.buffer.addr(), d.length as u32, 0, s.buffer.addr(), s.length as u32, f);
-    GuestPtr::from(d.buffer.add(d.length as usize)).write(0);
-    set(dst, d);
-    status.to_raw()
+    let d = dst.read();
+    let Some(room) = d.maximum_length.checked_sub(1) else { return NtStatus::BUFFER_OVERFLOW };
+    let length = write(d.buffer(), room.min(total - 1));
+    set(dst, AnsiString { length, ..d });
+    if d.maximum_length < total { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS }
 }
 
 /// `NTSTATUS RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToAnsiString(dst: Ptr, src: Ptr, alloc: u8) -> u32 {
-    let dst = GuestPtr::<AnsiString>::new(nt_types::wide(dst));
-    let src = GuestPtr::<UnicodeString>::new(nt_types::wide(src));
-    unicode_to_ansi_string(dst, src, alloc, |c| c)
+pub extern "system" fn RtlUnicodeStringToAnsiString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    alloc: u8,
+) -> NtStatus {
+    unicode_to_ansi_string(dst, src.read(), alloc, |c| c)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeStringToAnsiString(PANSI_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpcaseUnicodeStringToAnsiString(dst: Ptr, src: Ptr, alloc: u8) -> u32 {
-    let dst = GuestPtr::<AnsiString>::new(nt_types::wide(dst));
-    let src = GuestPtr::<UnicodeString>::new(nt_types::wide(src));
-    unicode_to_ansi_string(dst, src, alloc, case::upcase)
+pub extern "system" fn RtlUpcaseUnicodeStringToAnsiString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    alloc: u8,
+) -> NtStatus {
+    unicode_to_ansi_string(dst, src.read(), alloc, case::upcase)
 }
 
 /// `WCHAR RtlAnsiCharToUnicodeChar(PUCHAR *SourceCharacter)`: converts one
-/// character and advances the pointer (1252 is single-byte).
+/// character and advances the pointer (1252 is single-byte), which stays at one
+/// that cannot be read (run A46).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAnsiCharToUnicodeChar(src: Ptr) -> u16 {
-    let src = nt_types::wide(src);
-    let p = ptr::read_ptr(src);
-    ptr::write_ptr(src, p + 1);
-    cp1252::to_unicode(read_u8(p))
+pub extern "system" fn RtlAnsiCharToUnicodeChar(src: GuestPtr<GuestPtr<u8>>) -> u16 {
+    let at = src.read();
+    let byte = at.read_once();
+    src.write(at.add(1));
+    cp1252::to_unicode(byte)
 }
 
 /// `NTSTATUS RtlUTF8ToUnicodeN(PWSTR UnicodeStringDestination, ULONG UnicodeStringMaxByteCount,
 /// PULONG UnicodeStringActualByteCount, PCCH UTF8StringSource, ULONG UTF8StringByteCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUTF8ToUnicodeN(dst: Ptr, dst_bytes: u32, actual: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let dst = nt_types::wide(dst);
-    let actual = nt_types::wide(actual);
-    let src = nt_types::wide(src);
-    if src == 0 {
+pub extern "system" fn RtlUTF8ToUnicodeN(
+    dst: GuestPtr<u16>,
+    dst_bytes: u32,
+    actual: GuestPtr<u32>,
+    src: GuestPtr<u8>,
+    src_bytes: u32,
+) -> NtStatus {
+    if src.is_null() {
         return INVALID_PARAMETER_4;
     }
-    if actual == 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    if actual.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let input = source(src, src_bytes as usize);
-    let c = if dst == 0 {
+    let input = source(src, src_bytes);
+    let c = if dst.is_null() {
         utf8::to_utf16(input, None, |_, _| {})
     } else {
-        let out = GuestPtr::<u16>::new(dst);
-        utf8::to_utf16(input, Some(dst_bytes as usize / 2), |i, u| out.add(i).write(u))
+        utf8::to_utf16(input, Some(dst_bytes as usize / 2), |i, u| dst.add(i).write(u))
     };
-    write_u32(actual, (2 * c.units) as u32);
-    c.status.to_raw()
+    actual.write((2 * c.units) as u32);
+    c.status
 }
 
 /// `NTSTATUS RtlUnicodeToUTF8N(PCHAR UTF8StringDestination, ULONG UTF8StringMaxByteCount,
 /// PULONG UTF8StringActualByteCount, PCWCH UnicodeStringSource, ULONG UnicodeStringByteCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToUTF8N(dst: Ptr, dst_bytes: u32, actual: Ptr, src: Ptr, src_bytes: u32) -> u32 {
-    let dst = nt_types::wide(dst);
-    let actual = nt_types::wide(actual);
-    let src = nt_types::wide(src);
-    if src == 0 {
+pub extern "system" fn RtlUnicodeToUTF8N(
+    dst: GuestPtr<u8>,
+    dst_bytes: u32,
+    actual: GuestPtr<u32>,
+    src: GuestPtr<u16>,
+    src_bytes: u32,
+) -> NtStatus {
+    if src.is_null() {
         return INVALID_PARAMETER_4;
     }
-    if actual == 0 {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    if actual.is_null() {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let input = units(src, src_bytes as usize / 2);
-    let c = if dst == 0 {
+    let input = units(src, src_bytes);
+    let c = if dst.is_null() {
         utf8::to_utf8(input, None, |_, _| {})
     } else {
-        let out = GuestPtr::<u8>::new(dst);
-        utf8::to_utf8(input, Some(dst_bytes as usize), |i, b| out.add(i).write(b))
+        utf8::to_utf8(input, Some(dst_bytes as usize), |i, b| dst.add(i).write(b))
     };
-    write_u32(actual, c.units as u32);
-    c.status.to_raw()
+    actual.write(c.units as u32);
+    c.status
 }
 
 /// `NTSTATUS RtlUTF8StringToUnicodeString(PUNICODE_STRING DestinationString,
 /// PCUTF8_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUTF8StringToUnicodeString(dst: Ptr, src: Ptr, alloc: u8) -> u32 {
-    let dst = GuestPtr::<UnicodeString>::new(nt_types::wide(dst));
-    let src = GuestPtr::<AnsiString>::new(nt_types::wide(src));
-    let s = src.read();
-    let input = source(s.buffer.addr(), s.length as usize);
-    let total = 2 * utf8::to_utf16(input.clone(), None, |_, _| {}).units + 2;
-    if total > 0xFFFF {
-        return INVALID_PARAMETER_2;
-    }
-    let mut d = dst.read();
-    if alloc != 0 {
-        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
-        d = UnicodeString { length: 0, maximum_length: total as u16, buffer: BuffPtr::new(b) };
-    } else if (d.maximum_length as usize) < total {
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
-    }
-    let out = GuestPtr::from(d.buffer);
-    let c = utf8::to_utf16(input, None, |i, u| out.add(i).write(u));
-    d.length = (2 * c.units) as u16;
-    out.add(d.length as usize / 2).write(0);
-    set(dst, d);
-    c.status.to_raw()
+pub extern "system" fn RtlUTF8StringToUnicodeString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<AnsiString>,
+    alloc: u8,
+) -> NtStatus {
+    let input = ansi(src.read()).iter();
+    let room = utf8_units(input.clone());
+    let Ok(total) = u16::try_from(2 * room + 2) else { return NtStatus::INVALID_PARAMETER_2 };
+    let mut status = NtStatus::SUCCESS;
+    let write = |out: GuestPtr<u16>| {
+        // No more than were counted, should the text have grown.
+        let c = utf8::to_utf16(input, Some(room), |i, u| out.add(i).write(u));
+        out.add(c.units).write(0);
+        status = c.status;
+        2 * c.units as u16
+    };
+    counted_string(dst, total, alloc, write).err().unwrap_or(status)
 }
 
 /// `NTSTATUS RtlUnicodeStringToUTF8String(PUTF8_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToUTF8String(dst: Ptr, src: Ptr, alloc: u8) -> u32 {
-    let dst = GuestPtr::<AnsiString>::new(nt_types::wide(dst));
-    let src = GuestPtr::<UnicodeString>::new(nt_types::wide(src));
-    let s = src.read();
-    let total = utf8::to_utf8(us_units(s), None, |_, _| {}).units + 1;
-    if total > 0xFFFF {
-        return INVALID_PARAMETER_2;
-    }
-    let mut d = dst.read();
+pub extern "system" fn RtlUnicodeStringToUTF8String(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    alloc: u8,
+) -> NtStatus {
+    let input = us_units(src.read());
+    let room = utf8_bytes(input.clone());
+    let Ok(total) = u16::try_from(room + 1) else { return NtStatus::INVALID_PARAMETER_2 };
+    let mut status = NtStatus::SUCCESS;
+    let write = |out: GuestPtr<u8>| {
+        // As above.
+        let c = utf8::to_utf8(input, Some(room), |i, b| out.add(i).write(b));
+        out.add(c.units).write(0);
+        status = c.status;
+        c.units as u16
+    };
+    counted_string(dst, total, alloc, write).err().unwrap_or(status)
+}
+
+/// Answer the text that `write` makes, of at most `total` bytes with its terminator, in a new
+/// buffer, or in the string's own if that has room for them.
+fn counted_string<S: Counted>(
+    dst: GuestPtr<S>,
+    total: u16,
+    alloc: u8,
+    write: impl FnOnce(GuestPtr<S::Unit>) -> u16,
+) -> Result<(), NtStatus> {
     if alloc != 0 {
-        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
-        d = AnsiString { length: 0, maximum_length: total as u16, buffer: BuffPtr::new(b) };
-    } else if (d.maximum_length as usize) < total {
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
+        return in_new_buffer(dst, total.into(), total, Meanwhile::Same, write);
     }
-    let out = GuestPtr::from(d.buffer);
-    let c = utf8::to_utf8(us_units(s), None, |i, b| out.add(i).write(b));
-    d.length = c.units as u16;
-    out.add(d.length as usize).write(0);
-    set(dst, d);
-    c.status.to_raw()
+    let d = dst.read();
+    let (_, max) = d.lengths();
+    if max < total {
+        return Err(NtStatus::BUFFER_OVERFLOW);
+    }
+    set(dst, S::of(write(d.buffer()), max, d.buffer()));
+    Ok(())
 }

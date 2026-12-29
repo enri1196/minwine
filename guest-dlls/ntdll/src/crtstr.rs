@@ -9,7 +9,7 @@
 use nt_types::Ptr;
 
 use crate::convert::{RtlMultiByteToUnicodeN, RtlMultiByteToUnicodeSize};
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, GuestPtr};
 
 /// `wchar_t *wcsncat(wchar_t *dest, const wchar_t *src, size_t count)`:
 /// at most `count` units of `src` after `dest`'s string, then a NUL
@@ -52,18 +52,12 @@ pub extern "C" fn mbstowcs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
     let len = u32::try_from(ptr::strlen(src)).unwrap_or(u32::MAX);
     if dst == 0 {
         let mut size = 0u32;
-        RtlMultiByteToUnicodeSize(nt_types::narrow(addr_of(&mut size)), nt_types::narrow(src), len);
+        RtlMultiByteToUnicodeSize(GuestPtr::of(&mut size), GuestPtr::new(src), len);
         return u64::from(size / 2);
     }
     let cap = count.min(u64::from(u32::MAX / 2)) as u32;
     let mut written = 0u32;
-    RtlMultiByteToUnicodeN(
-        nt_types::narrow(dst),
-        cap * 2,
-        nt_types::narrow(addr_of(&mut written)),
-        nt_types::narrow(src),
-        len,
-    );
+    RtlMultiByteToUnicodeN(GuestPtr::new(dst), cap * 2, GuestPtr::of(&mut written), GuestPtr::new(src), len);
     let n = u64::from(written / 2);
     if n < count {
         GuestPtr::<u16>::new(dst).add(n as usize).write(0);

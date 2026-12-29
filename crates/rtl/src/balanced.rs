@@ -387,6 +387,27 @@ pub fn rb_remove_node<M: Memory>(m: &mut M, tree: u64, n: u64) {
     set_rb_min(t.m, tree, next, encoded);
 }
 
+/// Do the parent and the children of the node `n` know it? Windows ends the process when
+/// it removes a node of which that is not so (native run A46, D1430).
+fn is_known<T: Tree>(t: &T, n: u64) -> bool {
+    let p = t.parent(n);
+    let children = [false, true].map(|right| t.child(n, right));
+    (p == 0 || t.child(p, false) == n || t.child(p, true) == n)
+        && children.into_iter().all(|c| c == 0 || (c != n && t.parent(c) == n))
+}
+
+/// [`is_known`] for a node of the tree whose root pointer is at `root`
+/// (`RtlAvlRemoveNode`).
+pub fn avl_is_known<M: Memory>(m: &mut M, root: u64, n: u64) -> bool {
+    is_known(&Nodes { m, root: At::new(root), encoded: false }, n)
+}
+
+/// [`is_known`] for a node of the tree at `tree` (`RtlRbRemoveNode`).
+pub fn rb_is_known<M: Memory>(m: &mut M, tree: u64, n: u64) -> bool {
+    let (_, encoded) = rb_min(m, tree);
+    is_known(&Nodes { m, root: field!(tree, RbTree<M::Ptr>, root), encoded }, n)
+}
+
 /// A pointer-keyed map over [`RbTree`], its nodes from the caller
 /// (`RtlCompareExchangePointerMapping`).
 #[derive(Clone, Copy, Debug)]
@@ -511,6 +532,9 @@ mod tests {
                     rb_remove_node(&mut m, tree, n);
                 }
             }
+            for &(_, n) in &live {
+                assert!(if avl { avl_is_known(&mut m, tree, n) } else { rb_is_known(&mut m, tree, n) });
+            }
             let root = coded(encoded, tree, m.ptr(field!(tree, RbTree<P>, root)));
             let mut keys = Vec::new();
             verify(&Nodes { m: &mut m, root: At::new(tree), encoded }, root, 0, avl, &mut keys);
@@ -521,6 +545,34 @@ mod tests {
                 assert_eq!(rb_min(&m, tree), (min, encoded));
             }
         }
+    }
+
+    /// A node that is in no tree, or whose links were overwritten.
+    #[test]
+    fn strangers_are_not_known() {
+        type P = u64;
+        let mut m = Fake::<P>::default();
+        let tree = m.alloc(2 * P::BYTES);
+        m.fill(tree, 2 * P::BYTES, 0);
+        let nodes: Vec<u64> = (0..4).map(|_| m.alloc(mapping_len::<P>())).collect();
+        let &[top, low, high, stranger] = &nodes[..] else { unreachable!() };
+        for &n in &nodes {
+            m.fill(n, mapping_len::<P>(), 0);
+        }
+        rb_insert_node(&mut m, tree, 0, false, top);
+        rb_insert_node(&mut m, tree, top, false, low);
+        rb_insert_node(&mut m, tree, top, true, high);
+        assert!([top, low, high].iter().all(|&n| rb_is_known(&mut m, tree, n)));
+        m.set_ptr(At::<P>::new(stranger + 16), high);
+        assert!(!rb_is_known(&mut m, tree, stranger));
+        let right = |n| At::<P>::new(n + 8);
+        m.set_ptr(right(low), stranger);
+        assert!(!rb_is_known(&mut m, tree, low), "a child that knows another parent");
+        m.set_ptr(right(low), 0);
+        m.set_ptr(At::<P>::new(high + 16), high);
+        assert!(!rb_is_known(&mut m, tree, high), "its own parent");
+        assert!(!rb_is_known(&mut m, tree, top), "a child that is astray");
+        assert!(rb_is_known(&mut m, tree, low));
     }
 
     #[test]

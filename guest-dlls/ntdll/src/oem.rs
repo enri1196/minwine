@@ -10,27 +10,30 @@
 //! fails a counted or an upper-case string with
 //! `STATUS_UNMAPPABLE_CHARACTER`; elsewhere it is `?`. Windows also has best fits for some, which cp437 lacks.
 
-use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
-use nt_types::{NtStatus, Ptr, narrow, wide};
-use rtl::codepage::{self, Done};
+use core::ffi::c_void;
+
+use nt_types::abi::{AnsiString, UnicodeString};
+use nt_types::{NtStatus, Ptr};
+use rtl::codepage::{self, CpTableInfo, Done};
 use rtl::{case, cp437, cp1252};
 
-use crate::convert::{RtlOemToUnicodeN, RtlUTF8ToUnicodeN, RtlUnicodeToUTF8N};
-use crate::mem::{Guest, release};
-use crate::ptr::{GuestPtr, addr_of, write_u32};
-use crate::strings::{self, set, units, us_units};
+use crate::convert::{RtlOemToUnicodeN, RtlUTF8ToUnicodeN, RtlUnicodeToUTF8N, answer, units};
+use crate::heap::HeapBlock;
+use crate::mem::Guest;
+use crate::ptr::GuestPtr;
+use crate::secdesc::code;
+use crate::strings::{Counted, Meanwhile, in_new_buffer, set, us_units};
 
-/// `STATUS_INVALID_PARAMETER_2`: a string too long for a counted one.
-const TOO_LONG: NtStatus = NtStatus::INVALID_PARAMETER_2;
+/// `PCPTABLEINFO`.
+type TablePtr = GuestPtr<CpTableInfo<Ptr>>;
+
 /// The character a code page has for one it does not.
 const DEFAULT: u8 = b'?';
 
 /// Report the bytes written, and whether they are all.
-fn finish(done: Done, written: Ptr) -> u32 {
-    if written != 0 {
-        write_u32(wide(written), done.bytes);
-    }
-    if done.whole { NtStatus::SUCCESS.to_raw() } else { NtStatus::BUFFER_OVERFLOW.to_raw() }
+fn finish(done: Done, written: GuestPtr<u32>) -> NtStatus {
+    answer(written, done.bytes as usize);
+    if done.whole { NtStatus::SUCCESS } else { NtStatus::BUFFER_OVERFLOW }
 }
 
 /// The byte of `c` in code page 1252.
@@ -43,9 +46,14 @@ fn upper(c: u16) -> Option<u8> {
     cp437::from_unicode(case::upcase(c))
 }
 
-/// The OEM bytes of `text`, as many as `room` takes, to `dst`.
-fn to_oem(dst: u64, room: u32, text: impl Iterator<Item = u16>, len: u32, byte: fn(u16) -> Option<u8>) -> Done {
-    let out = GuestPtr::<u8>::new(dst);
+/// The OEM bytes of the `len` units of `text`, as many as `room` takes, to `out`.
+fn to_oem(
+    out: GuestPtr<u8>,
+    room: u32,
+    text: impl Iterator<Item = u16>,
+    len: u32,
+    byte: fn(u16) -> Option<u8>,
+) -> Done {
     let n = len.min(room);
     for (i, c) in text.take(n as usize).enumerate() {
         out.add(i).write(byte(c).unwrap_or(DEFAULT));
@@ -56,41 +64,53 @@ fn to_oem(dst: u64, room: u32, text: impl Iterator<Item = u16>, len: u32, byte: 
 /// `NTSTATUS RtlUnicodeToOemN(PCHAR OemString, ULONG MaxBytesInOemString,
 /// PULONG BytesInOemString, PCWCH UnicodeString, ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToOemN(dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
-    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, plain), written)
+pub extern "system" fn RtlUnicodeToOemN(
+    dst: GuestPtr<u8>,
+    room: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
+    len: u32,
+) -> NtStatus {
+    finish(to_oem(dst, room, units(src, len), len / 2, plain), written)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeToOemN(PCHAR OemString, ULONG
 /// MaxBytesInOemString, PULONG BytesInOemString, PCWCH UnicodeString, ULONG
 /// BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpcaseUnicodeToOemN(dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
-    finish(to_oem(wide(dst), room, units(wide(src), len as usize / 2), len / 2, upper), written)
+pub extern "system" fn RtlUpcaseUnicodeToOemN(
+    dst: GuestPtr<u8>,
+    room: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
+    len: u32,
+) -> NtStatus {
+    finish(to_oem(dst, room, units(src, len), len / 2, upper), written)
 }
 
 /// `ULONG RtlUnicodeStringToOemSize(PCUNICODE_STRING UnicodeString)`: the
 /// bytes with the terminator.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToOemSize(s: Ptr) -> u32 {
-    u32::from(GuestPtr::<UnicodeString>::new(wide(s)).read().length) / 2 + 1
+pub extern "system" fn RtlUnicodeStringToOemSize(s: GuestPtr<UnicodeString>) -> u32 {
+    u32::from(s.read().length) / 2 + 1
 }
 
 /// `ULONG RtlxUnicodeStringToOemSize(PCUNICODE_STRING UnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlxUnicodeStringToOemSize(s: Ptr) -> u32 {
+pub extern "system" fn RtlxUnicodeStringToOemSize(s: GuestPtr<UnicodeString>) -> u32 {
     RtlUnicodeStringToOemSize(s)
 }
 
 /// `ULONG RtlOemStringToUnicodeSize(POEM_STRING OemString)`: the bytes with
 /// the terminator.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlOemStringToUnicodeSize(s: Ptr) -> u32 {
-    (u32::from(GuestPtr::<AnsiString>::new(wide(s)).read().length) + 1) * 2
+pub extern "system" fn RtlOemStringToUnicodeSize(s: GuestPtr<AnsiString>) -> u32 {
+    (u32::from(s.read().length) + 1) * 2
 }
 
 /// `ULONG RtlxOemStringToUnicodeSize(POEM_STRING OemString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlxOemStringToUnicodeSize(s: Ptr) -> u32 {
+pub extern "system" fn RtlxOemStringToUnicodeSize(s: GuestPtr<AnsiString>) -> u32 {
     RtlOemStringToUnicodeSize(s)
 }
 
@@ -101,40 +121,57 @@ pub extern "system" fn RtlxOemStringToUnicodeSize(s: Ptr) -> u32 {
 /// (run 52106714478, D1416, for the counted string), and the descriptor a new
 /// buffer was meant for has lost its own (run 51923981536; the lengths it then
 /// has are inferred).
-fn oem_string(dst: Ptr, src: Ptr, allocate: u8, byte: fn(u16) -> Option<u8>, strict: bool, counted: bool) -> u32 {
-    let dst = GuestPtr::<AnsiString>::new(wide(dst));
-    let s = GuestPtr::<UnicodeString>::new(wide(src)).read();
-    let len = u32::from(s.length) / 2;
-    let total = len + u32::from(!counted);
+fn oem_string(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    allocate: u8,
+    byte: fn(u16) -> Option<u8>,
+    strict: bool,
+    counted: bool,
+) -> NtStatus {
+    let s = src.read();
+    // At most 0x8000, with the terminator.
+    let len = s.length / 2;
+    let total = len + u16::from(!counted);
     if total == 0 {
-        set(dst, AnsiString { length: 0, maximum_length: 0, buffer: BuffPtr::new(0) });
-        return NtStatus::SUCCESS.to_raw();
+        set(dst, AnsiString::default());
+        return NtStatus::SUCCESS;
     }
-    let lost = strict && us_units(s).any(|c| byte(c).is_none());
-    if lost && allocate != 0 {
-        set(dst, AnsiString { length: len as u16, maximum_length: total as u16, buffer: BuffPtr::new(0) });
-        return NtStatus::UNMAPPABLE_CHARACTER.to_raw();
-    }
-    let mut d = dst.read();
-    d.length = len as u16;
+    let write = |out: GuestPtr<u8>| {
+        to_oem(out, len.into(), us_units(s), len.into(), byte);
+        if !counted {
+            out.add(len.into()).write(0);
+        }
+        len
+    };
+    let is_lost = || strict && us_units(s).any(|c| byte(c).is_none());
     if allocate != 0 {
-        let Some(b) = strings::caller_buffer(total.into()) else { return NtStatus::NO_MEMORY.to_raw() };
-        d = AnsiString { length: d.length, maximum_length: total as u16, buffer: BuffPtr::new(b) };
-    } else if u32::from(d.maximum_length) < total {
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
+        if strict {
+            // The text is read for this first, and may be bad.
+            set(dst, AnsiString::of(dst.read().length, 0, GuestPtr::null()));
+        }
+        if is_lost() {
+            set(dst, AnsiString::of(len, total, GuestPtr::null()));
+            return NtStatus::UNMAPPABLE_CHARACTER;
+        }
+        return code(in_new_buffer(dst, total.into(), total, Meanwhile::Length, write));
     }
-    to_oem(d.buffer.addr(), len, us_units(s), len, byte);
-    if !counted {
-        GuestPtr::from(d.buffer.add(len as usize)).write(0);
+    let (is_lost, d) = (is_lost(), dst.read());
+    if d.maximum_length < total {
+        return NtStatus::BUFFER_OVERFLOW;
     }
-    set(dst, d);
-    if lost { NtStatus::UNMAPPABLE_CHARACTER.to_raw() } else { NtStatus::SUCCESS.to_raw() }
+    set(dst, AnsiString { length: write(d.buffer()), ..d });
+    if is_lost { NtStatus::UNMAPPABLE_CHARACTER } else { NtStatus::SUCCESS }
 }
 
 /// `NTSTATUS RtlUnicodeStringToOemString(POEM_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
+pub extern "system" fn RtlUnicodeStringToOemString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    allocate: u8,
+) -> NtStatus {
     oem_string(dst, src, allocate, plain, false, false)
 }
 
@@ -142,7 +179,11 @@ pub extern "system" fn RtlUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate:
 /// DestinationString, PCUNICODE_STRING SourceString, BOOLEAN
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpcaseUnicodeStringToOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
+pub extern "system" fn RtlUpcaseUnicodeStringToOemString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    allocate: u8,
+) -> NtStatus {
     oem_string(dst, src, allocate, upper, true, false)
 }
 
@@ -150,7 +191,11 @@ pub extern "system" fn RtlUpcaseUnicodeStringToOemString(dst: Ptr, src: Ptr, all
 /// DestinationString, PCUNICODE_STRING SourceString, BOOLEAN
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
+pub extern "system" fn RtlUnicodeStringToCountedOemString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    allocate: u8,
+) -> NtStatus {
     oem_string(dst, src, allocate, plain, true, true)
 }
 
@@ -158,95 +203,124 @@ pub extern "system" fn RtlUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, al
 /// DestinationString, PCUNICODE_STRING SourceString, BOOLEAN
 /// AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpcaseUnicodeStringToCountedOemString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
+pub extern "system" fn RtlUpcaseUnicodeStringToCountedOemString(
+    dst: GuestPtr<AnsiString>,
+    src: GuestPtr<UnicodeString>,
+    allocate: u8,
+) -> NtStatus {
     oem_string(dst, src, allocate, upper, true, true)
 }
 
 /// `NTSTATUS RtlOemStringToUnicodeString(PUNICODE_STRING DestinationString,
 /// PCOEM_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlOemStringToUnicodeString(dst: Ptr, src: Ptr, allocate: u8) -> u32 {
-    let dst = GuestPtr::<UnicodeString>::new(wide(dst));
-    let s = GuestPtr::<AnsiString>::new(wide(src)).read();
-    let total = (u32::from(s.length) + 1) * 2;
-    let Ok(max) = u16::try_from(total) else { return TOO_LONG.to_raw() };
-    let mut d = dst.read();
-    d.length = max - 2;
+pub extern "system" fn RtlOemStringToUnicodeString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<AnsiString>,
+    allocate: u8,
+) -> NtStatus {
+    let s = src.read();
+    // A string too long for a counted one.
+    let Ok(total) = u16::try_from((u32::from(s.length) + 1) * 2) else { return NtStatus::INVALID_PARAMETER_2 };
+    let write = |out: GuestPtr<u16>| {
+        let length = total - 2;
+        RtlOemToUnicodeN(out, length.into(), GuestPtr::null(), s.buffer(), s.length.into());
+        out.add(s.length.into()).write(0);
+        length
+    };
     if allocate != 0 {
-        let Some(b) = strings::caller_buffer(total.into()) else { return NtStatus::NO_MEMORY.to_raw() };
-        d = UnicodeString { length: d.length, maximum_length: max, buffer: BuffPtr::new(b) };
-    } else if d.maximum_length < max {
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
+        return code(in_new_buffer(dst, total.into(), total, Meanwhile::Length, write));
     }
-    RtlOemToUnicodeN(narrow(d.buffer.addr()), d.length.into(), 0, narrow(s.buffer.addr()), s.length.into());
-    GuestPtr::from(d.buffer.add(usize::from(s.length))).write(0);
-    set(dst, d);
-    NtStatus::SUCCESS.to_raw()
+    let d = dst.read();
+    if d.maximum_length < total {
+        return NtStatus::BUFFER_OVERFLOW;
+    }
+    set(dst, UnicodeString { length: write(d.buffer()), ..d });
+    NtStatus::SUCCESS
 }
 
 /// `VOID RtlFreeOemString(POEM_STRING OemString)`: frees the buffer and,
 /// unlike `RtlFreeAnsiString`, leaves the descriptor as it is (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeOemString(s: Ptr) {
-    let s = GuestPtr::<AnsiString>::new(wide(s));
+pub extern "system" fn RtlFreeOemString(s: GuestPtr<AnsiString>) {
     if !s.is_null() {
-        release(s.read().buffer.addr());
+        drop(HeapBlock::from_ptr(s.read().buffer()));
     }
 }
 
 /// `VOID RtlInitCodePageTable(PUSHORT TableBase, PCPTABLEINFO
 /// CodePageTable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitCodePageTable(base: Ptr, table: Ptr) {
-    codepage::init(&mut Guest, wide(base), wide(table));
+pub extern "system" fn RtlInitCodePageTable(base: GuestPtr<u16>, table: TablePtr) {
+    codepage::init(&mut Guest, base.addr(), table.addr()); // raw-address: `rtl`'s tables have numbers
 }
 
 /// `VOID RtlInitNlsTables(PUSHORT AnsiNlsBase, PUSHORT OemNlsBase, PUSHORT
 /// LanguageNlsBase, PNLSTABLEINFO TableInfo)`: does nothing, as on Windows
 /// 11 (phnt: "no-op compatibility stubs").
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitNlsTables(_ansi: Ptr, _oem: Ptr, _language: Ptr, _table: Ptr) {}
+pub extern "system" fn RtlInitNlsTables(
+    _ansi: GuestPtr<u16>,
+    _oem: GuestPtr<u16>,
+    _language: GuestPtr<u16>,
+    _table: GuestPtr<c_void>,
+) {
+}
 
 /// `VOID RtlResetRtlTranslations(PNLSTABLEINFO TableInfo)`: does nothing, as
 /// on Windows 11 (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlResetRtlTranslations(_table: Ptr) {}
+pub extern "system" fn RtlResetRtlTranslations(_table: GuestPtr<c_void>) {}
 
 /// The status of a UTF-8 conversion through a code page function: phnt has
 /// a full buffer be `STATUS_BUFFER_OVERFLOW`.
-fn utf8_status(status: u32) -> u32 {
-    if status == NtStatus::BUFFER_TOO_SMALL.to_raw() { NtStatus::BUFFER_OVERFLOW.to_raw() } else { status }
+fn utf8_status(status: NtStatus) -> NtStatus {
+    if status == NtStatus::BUFFER_TOO_SMALL { NtStatus::BUFFER_OVERFLOW } else { status }
 }
 
 /// Does the table at `table` select UTF-8, as no table does (phnt)?
-fn utf8(table: Ptr) -> bool {
-    table == 0 || codepage::is_utf8(&Guest, wide(table))
+fn utf8(table: TablePtr) -> bool {
+    table.is_null() || codepage::is_utf8(&Guest, table.addr()) // raw-address: as above
 }
 
 /// `NTSTATUS RtlCustomCPToUnicodeN(PCPTABLEINFO CustomCP, PWCH
 /// UnicodeString, ULONG MaxBytesInUnicodeString, PULONG BytesInUnicodeString,
 /// PCH CustomCPString, ULONG BytesInCustomCPString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCustomCPToUnicodeN(table: Ptr, dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
+pub extern "system" fn RtlCustomCPToUnicodeN(
+    table: TablePtr,
+    dst: GuestPtr<u16>,
+    room: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u8>,
+    len: u32,
+) -> NtStatus {
     if utf8(table) {
         let mut n = 0u32;
-        let n = if written != 0 { written } else { narrow(addr_of(&mut n)) };
+        let n = if written.is_null() { GuestPtr::of(&mut n) } else { written };
         return utf8_status(RtlUTF8ToUnicodeN(dst, room, n, src, len));
     }
-    finish(codepage::to_unicode(&mut Guest, wide(table), wide(dst), room, wide(src), len), written)
+    finish(codepage::to_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len), written)
 }
 
 /// `NTSTATUS RtlUnicodeToCustomCPN(PCPTABLEINFO CustomCP, PCH
 /// CustomCPString, ULONG MaxBytesInCustomCPString, PULONG
 /// BytesInCustomCPString, PWCH UnicodeString, ULONG BytesInUnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeToCustomCPN(table: Ptr, dst: Ptr, room: u32, written: Ptr, src: Ptr, len: u32) -> u32 {
+pub extern "system" fn RtlUnicodeToCustomCPN(
+    table: TablePtr,
+    dst: GuestPtr<u8>,
+    room: u32,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
+    len: u32,
+) -> NtStatus {
     if utf8(table) {
         let mut n = 0u32;
-        let n = if written != 0 { written } else { narrow(addr_of(&mut n)) };
+        let n = if written.is_null() { GuestPtr::of(&mut n) } else { written };
         return utf8_status(RtlUnicodeToUTF8N(dst, room, n, src, len));
     }
-    finish(codepage::from_unicode(&mut Guest, wide(table), wide(dst), room, wide(src), len, false), written)
+    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, false), written)
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeToCustomCPN(PCPTABLEINFO CustomCP, PCH
@@ -255,12 +329,12 @@ pub extern "system" fn RtlUnicodeToCustomCPN(table: Ptr, dst: Ptr, room: u32, wr
 /// needs a table with tables (phnt has no UTF-8 for it).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUpcaseUnicodeToCustomCPN(
-    table: Ptr,
-    dst: Ptr,
+    table: TablePtr,
+    dst: GuestPtr<u8>,
     room: u32,
-    written: Ptr,
-    src: Ptr,
+    written: GuestPtr<u32>,
+    src: GuestPtr<u16>,
     len: u32,
-) -> u32 {
-    finish(codepage::from_unicode(&mut Guest, wide(table), wide(dst), room, wide(src), len, true), written)
+) -> NtStatus {
+    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, true), written)
 }

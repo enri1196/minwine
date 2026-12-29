@@ -152,8 +152,8 @@ pub enum Modules {}
 fn path(e: Entry) -> ([u8; 256], u16) {
     let name = field!(e, LdrDataTableEntry.full_dll_name).read();
     let mut path = [0u8; 256];
-    let out = GuestPtr::of(&mut path).arg();
-    crate::convert::RtlUnicodeToMultiByteN(out, 255, 0, GuestPtr::from(name.buffer).arg(), name.length.into());
+    let out = GuestPtr::of(&mut path).cast();
+    crate::convert::RtlUnicodeToMultiByteN(out, 255, GuestPtr::null(), name.buffer.into(), name.length.into());
     let file = path.iter().rposition(|&b| b == b'\\').map_or(0, |at| at + 1);
     (path, file as u16)
 }

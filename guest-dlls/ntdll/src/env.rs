@@ -470,7 +470,7 @@ fn translated(source: GuestPtr<u8>, oem: bool) -> Result<VirtualRegion, NtStatus
     let convert = if oem { RtlOemToUnicodeN } else { RtlMultiByteToUnicodeN };
     // A character of either code page is at most a unit a byte. Two units more
     // end the block, whatever becomes of the source meanwhile.
-    let write = |block: &mut VirtualRegion| convert(start(block).arg(), 2 * n as u32, 0, source.arg(), n as u32);
+    let write = |block: &mut VirtualRegion| convert(start(block), 2 * n as u32, GuestPtr::null(), source, n as u32);
     Ok(ptr::keeping(allocate(n + 2)?, write).0)
 }
 
