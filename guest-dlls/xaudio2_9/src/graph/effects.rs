@@ -1,25 +1,29 @@
-//! This DLL's effects and the voices' effect chains (D560, D561, D563).
+//! The effects and the voices' effect chains (D560, D561, D563, D1603).
 //!
 //! An effect's entry owns one reference to FAudio's effect ([`Fapo`]); FAudio
-//! takes its own while a chain holds it. The entry goes when the program's
-//! last reference has gone and no chain holds it. One effect is in at most one
-//! chain (D560 item 4). FAudio is given each parameter block in its effect's
-//! exact size.
+//! takes its own while a chain holds it. The entry of an effect of this DLL
+//! goes when the program's last reference has gone and no chain holds it. A
+//! program's own effect has an entry from when a chain with it is given until
+//! that chain goes, and [`Adopted`] lets it go if no voice takes the chain. One
+//! effect is in at most one chain (D560 item 4). FAudio is given each parameter
+//! block in its effect's exact size.
 //!
-//! No reference is given back under [`super::STATE`]'s lock.
+//! No reference is given back, and no effect of the program is called, under
+//! [`super::STATE`]'s lock.
 
 use alloc::vec::Vec;
 
+use guest_common::com::{IUnknown, IXAPO};
 use nt_types::abi::{EffectChain, EffectDescriptor, Plain, ReverbParameters, VolumeMeterLevels};
-use xaudio2::effect::{self, Kind};
-use xaudio2::hr::{E_INVALIDARG, E_OUTOFMEMORY, XAUDIO2_E_INVALID_CALL};
+use xaudio2::effect::{self, Kind, Registered};
+use xaudio2::hr::{E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY, XAUDIO2_E_INVALID_CALL};
 use xaudio2::voice as rules;
 
-use super::{BIT_MASTER_CHAIN, List, STATE, at, change, list, of_voice};
+use super::{BIT_CHAIN_ROOM, BIT_MASTER_CHAIN, List, Pass, STATE, at, change, list, of_voice};
 use crate::base;
-use crate::faudio::{self, Effect, Fapo, Voice, check, imports as fa};
-use crate::imports::ProcessHeap;
-use crate::ptr::{GuestPtr, GuestSlice, read_bytes_into};
+use crate::faudio::{self, Effect, Fapo, Voice, check, imports as fa, program};
+use crate::imports::{HeapBlock, ProcessHeap};
+use crate::ptr::{GuestPtr, GuestSlice, copy, read_bytes_into};
 
 /// The most effects one chain has (XAudio2 sets no limit).
 const MAX_CHAIN: usize = 64;
@@ -29,33 +33,101 @@ const MAX_METER_LEVELS: usize = 64;
 /// Room for each effect's parameter block.
 const MAX_PARAMETERS: usize = 64;
 
-/// One of the DLL's effects.
+/// An effect that a chain can have.
 #[derive(Debug)]
 pub struct EffectEntry {
     fapo: GuestPtr<Fapo>,
-    kind: Kind,
+    whose: Whose,
     /// The voice whose chain holds it, 0 when none.
     voice: u32,
-    /// The program's last reference has gone.
+    /// The program's last reference has gone: the entry goes with the chain.
+    /// Always so for a program's own effect.
     released: bool,
     /// 2.9's DisableLateField as set (FAudio's reverb has none).
     late_field: u32,
+}
+
+/// Whose effect it is.
+#[derive(Clone, Copy, Debug)]
+enum Whose {
+    /// This DLL's, which FAudio made.
+    Ours(Kind),
+    /// The program's: its object, only to know it again, and what it says of
+    /// itself.
+    Programs(GuestPtr<IXAPO>, Registered),
+}
+
+impl Whose {
+    /// The kind of an effect of this DLL's.
+    fn kind(self) -> Option<Kind> {
+        match self {
+            Whose::Ours(kind) => Some(kind),
+            Whose::Programs(..) => None,
+        }
+    }
 }
 
 /// One effect of a voice's chain.
 #[derive(Clone, Copy, Debug)]
 pub struct ChainSlot {
     effect: u32,
-    kind: Kind,
+    /// `None` for a program's own effect.
+    kind: Option<Kind>,
     /// Its input channels (the meter's level count).
     input: u32,
 }
 
-/// One effect of the program's chain: its id, its InitialState and its output
-/// channels.
-#[derive(Clone, Copy, Debug)]
+/// An effect that the program puts in a chain.
+#[derive(Debug)]
+pub enum Given {
+    /// One of this DLL's, by its id.
+    Ours(u32),
+    Programs(Adopted),
+}
+
+impl Given {
+    fn id(&self) -> u32 {
+        match self {
+            Given::Ours(id) => *id,
+            Given::Programs(adopted) => adopted.0,
+        }
+    }
+}
+
+/// A program's own effect, by the id of the entry that [`adopt`] made. When it
+/// drops and no voice has the effect, the entry goes.
+#[derive(Debug)]
+pub struct Adopted(u32);
+
+impl Drop for Adopted {
+    fn drop(&mut self) {
+        let gone = {
+            let mut state = STATE.write();
+            let unused = state.effects.get(self.0).is_some_and(|e| e.voice == 0);
+            if unused { state.effects.remove(self.0) } else { None }
+        };
+        if let Some(e) = gone {
+            e.fapo.release_effect();
+        }
+    }
+}
+
+/// The program's object `effect`, which is none of this DLL's, for a chain.
+pub fn adopt(effect: GuestPtr<IUnknown>) -> Result<Adopted, u32> {
+    let (fapo, object, registered) = program::adopt(effect)?;
+    let whose = Whose::Programs(object, registered);
+    let entry = EffectEntry { fapo, whose, voice: 0, released: true, late_field: 0 };
+    let added = STATE.write().effects.insert(entry);
+    added.map(Adopted).map_err(|entry| {
+        entry.fapo.release_effect();
+        E_OUTOFMEMORY
+    })
+}
+
+/// One effect of the program's chain, its InitialState and its output channels.
+#[derive(Debug)]
 pub struct ChainEntry {
-    pub effect: u32,
+    pub effect: Given,
     pub enabled: bool,
     pub output_channels: u32,
 }
@@ -68,36 +140,76 @@ pub struct Chain {
     pub enabled: List<bool>,
     pub output: u32,
     descriptors: List<EffectDescriptor>,
+    /// The program's own effects, for [`Chain::lock`].
+    programs: List<(GuestPtr<Fapo>, program::Sound)>,
 }
 
 impl Chain {
     /// The program's chain `entries` for a voice of `channels` input channels
-    /// at `rate` (D560 item 4).
-    pub fn new(entries: &[ChainEntry], channels: u32, rate: u32) -> Result<Chain, u32> {
+    /// at `rate` (D560 item 4), whose passes are `pass`. A voice may have it
+    /// once it is locked ([`Chain::lock`]).
+    pub fn new(entries: &[ChainEntry], channels: u32, rate: u32, pass: Pass) -> Result<Chain, u32> {
         if entries.len() > MAX_CHAIN {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
         let n = entries.len();
-        let mut chain = Chain { slots: list(n)?, enabled: list(n)?, output: channels, descriptors: list(n)? };
-        let state = STATE.read();
-        for c in entries {
-            let e = state.effects.get(c.effect).filter(|e| !e.released).ok_or(XAUDIO2_E_INVALID_CALL)?;
-            // One chain at a time, a voice's own current one included (FAudio
-            // would lock the effect twice and unlock it after).
-            if e.voice != 0 || chain.slots.iter().any(|s| s.effect == c.effect) {
-                return Err(XAUDIO2_E_INVALID_CALL);
+        let mut chain =
+            Chain { slots: list(n)?, enabled: list(n)?, output: channels, descriptors: list(n)?, programs: list(n)? };
+        {
+            let state = STATE.read();
+            for c in entries {
+                let id = c.effect.id();
+                let e = state.effects.get(id).ok_or(XAUDIO2_E_INVALID_CALL)?;
+                let input = chain.output;
+                // One chain at a time, a voice's own current one included (FAudio
+                // would lock the effect twice and unlock it after).
+                let (elsewhere, output) = match e.whose {
+                    Whose::Ours(kind) => (
+                        e.released || e.voice != 0 || chain.slots.iter().any(|s| s.effect == id),
+                        effect::effect_channels(kind, input, c.output_channels, rate),
+                    ),
+                    Whose::Programs(object, registered) => (
+                        state.effects.iter().any(|(other, o)| {
+                            other != id && matches!(o.whose, Whose::Programs(theirs, _) if theirs == object)
+                        }),
+                        registered.channels(input, c.output_channels),
+                    ),
+                };
+                if elsewhere {
+                    return Err(XAUDIO2_E_INVALID_CALL);
+                }
+                chain.output = output?;
+                if e.whose.kind().is_none() {
+                    let sound = program::Sound { input, output: chain.output, rate: pass.rate, frames: pass.frames };
+                    chain.programs.push((e.fapo, sound));
+                }
+                chain.slots.push(ChainSlot { effect: id, kind: e.whose.kind(), input });
+                chain.enabled.push(c.enabled);
+                chain.descriptors.push(EffectDescriptor {
+                    effect: e.fapo.arg(),
+                    initial_state: u32::from(c.enabled),
+                    output_channels: c.output_channels,
+                });
             }
-            let input = chain.output;
-            chain.output = effect::effect_channels(e.kind, input, c.output_channels, rate)?;
-            chain.slots.push(ChainSlot { effect: c.effect, kind: e.kind, input });
-            chain.enabled.push(c.enabled);
-            chain.descriptors.push(EffectDescriptor {
-                effect: e.fapo.arg(),
-                initial_state: u32::from(c.enabled),
-                output_channels: c.output_channels,
-            });
+        }
+        if !effect::chain_fits(channels, entries.iter().map(|c| c.output_channels)) {
+            base::restriction(
+                BIT_CHAIN_ROOM,
+                &[b"restriction xaudio2-effects absent: an effect chain that changes its channel count twice, to more \
+                    channels than its voice has (D1603)"],
+            );
+            return Err(E_NOTIMPL);
         }
         Ok(chain)
+    }
+
+    /// Lock the program's own effects for processing (D1603), the last step
+    /// before FAudio has the chain.
+    pub fn lock(self) -> Result<Chain, u32> {
+        for &(fapo, sound) in &self.programs {
+            program::lock(fapo, sound)?;
+        }
+        Ok(self)
     }
 
     /// What FAudio takes, `None` for no effects. It points into `self`.
@@ -127,7 +239,7 @@ pub fn create_effect(kind: Kind, init: GuestPtr<u8>, bytes: u32) -> Result<u32, 
     } else {
         faudio::create_effect(kind, given)?
     };
-    let entry = EffectEntry { fapo, kind, voice: 0, released: false, late_field: 0 };
+    let entry = EffectEntry { fapo, whose: Whose::Ours(kind), voice: 0, released: false, late_field: 0 };
     let added = STATE.write().effects.insert(entry);
     added.map_err(|entry| {
         entry.fapo.release_effect();
@@ -192,7 +304,7 @@ pub fn unlink(id: u32, chain: &[ChainSlot]) {
 pub fn set_chain(id: u32, entries: &[ChainEntry]) -> Result<(), u32> {
     let (raw, master, channels, rate, out) =
         of_voice(id, |v| (v.raw, v.is_master(), v.channels, v.rate, v.out_channels))?;
-    let chain = Chain::new(entries, channels, rate)?;
+    let chain = Chain::new(entries, channels, rate, Pass::of_voice(id)?)?;
     if chain.output != out {
         if master {
             base::restriction(
@@ -203,6 +315,7 @@ pub fn set_chain(id: u32, entries: &[ChainEntry]) -> Result<(), u32> {
         }
         return Err(XAUDIO2_E_INVALID_CALL);
     }
+    let chain = chain.lock()?;
     let mut effects = chain.descriptor();
     check(fa::FAudioVoice_SetEffectChain(raw, optional(&mut effects)))?;
     let old = change(id, |v| {
@@ -224,7 +337,7 @@ pub fn optional<T>(v: &mut Option<T>) -> GuestPtr<T> {
 
 // ------------------------------------------------------------ parameters
 
-/// What a call on an effect's parameters needs of it.
+/// What a call on the parameters of an effect of this DLL's needs of it.
 #[derive(Clone, Copy)]
 struct Found {
     fapo: GuestPtr<Fapo>,
@@ -238,8 +351,9 @@ struct Found {
 fn effect_of(id: u32) -> Result<Found, u32> {
     let state = STATE.read();
     let e = state.effects.get(id).ok_or(XAUDIO2_E_INVALID_CALL)?;
+    let kind = e.whose.kind().ok_or(XAUDIO2_E_INVALID_CALL)?;
     let slot = state.voices.get(e.voice).and_then(|v| v.chain.iter().find(|s| s.effect == id));
-    Ok(Found { fapo: e.fapo, kind: e.kind, channels: slot.map_or(0, |s| s.input), late_field: e.late_field })
+    Ok(Found { fapo: e.fapo, kind, channels: slot.map_or(0, |s| s.input), late_field: e.late_field })
 }
 
 /// An effect's current parameters as the program sees them (2.9's reverb with
@@ -380,8 +494,9 @@ pub fn effect_state(id: u32, index: u32) -> Result<bool, u32> {
 pub fn effect_set(id: u32, index: u32, given: GuestPtr<u8>, bytes: u32, set: u32) -> Result<(), u32> {
     let (raw, s) = slot(id, index)?;
     rules::operation_set(set)?;
+    let Some(kind) = s.kind else { return program_set(raw, index, s.effect, given, bytes, set) };
     let (mut b, late) = parameters_in(&effect_of(s.effect)?, given, bytes)?;
-    let size = s.kind.faudio_param_size() as u32;
+    let size = kind.faudio_param_size() as u32;
     check(fa::FAudioVoice_SetEffectParameters(raw, index, GuestPtr::of(&mut b).cast(), size, set))?;
     set_late_field(s.effect, late);
     Ok(())
@@ -390,5 +505,57 @@ pub fn effect_set(id: u32, index: u32, given: GuestPtr<u8>, bytes: u32, set: u32
 /// GetEffectParameters (D560 item 5).
 pub fn effect_get(id: u32, index: u32, out: GuestPtr<u8>, bytes: u32) -> Result<(), u32> {
     let (_, s) = slot(id, index)?;
-    parameters_get(s.effect, out, bytes)
+    if s.kind.is_some() { parameters_get(s.effect, out, bytes) } else { program_get(s.effect, out, bytes) }
+}
+
+/// A reference to the program's own effect `id`, which takes parameters, while
+/// a call uses it: another thread may end its chain.
+struct Held(GuestPtr<Fapo>);
+
+impl Held {
+    fn new(id: u32) -> Result<Held, u32> {
+        let held = {
+            let state = STATE.read();
+            let e = state.effects.get(id).ok_or(XAUDIO2_E_INVALID_CALL)?;
+            // Counts on the block alone; it calls nothing of the program's.
+            e.fapo.hold_effect();
+            Held(e.fapo)
+        };
+        if program::takes_parameters(held.0) { Ok(held) } else { Err(XAUDIO2_E_INVALID_CALL) }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.release_effect();
+    }
+}
+
+/// SetEffectParameters of a program's own effect: a copy, which the effect gets
+/// at the next pass of the voice, on the engine's thread (r1
+/// `xapo-params-trace`).
+fn program_set(
+    raw: GuestPtr<Voice>,
+    index: u32,
+    effect: u32,
+    given: GuestPtr<u8>,
+    bytes: u32,
+    set: u32,
+) -> Result<(), u32> {
+    let _held = Held::new(effect)?;
+    let whole = u32::try_from(program::PARAMETERS_AT).ok().and_then(|at| at.checked_add(bytes));
+    let whole = whole.filter(|_| bytes != 0).ok_or(XAUDIO2_E_INVALID_CALL)?;
+    let block = HeapBlock::new_zeroed(u64::from(whole)).ok_or(E_OUTOFMEMORY)?;
+    let kept = GuestPtr::<u8>::new(block.addr());
+    kept.cast::<u32>().write(bytes);
+    copy(kept.add(program::PARAMETERS_AT).addr(), given.addr(), u64::from(bytes));
+    check(fa::FAudioVoice_SetEffectParameters(raw, index, kept, whole, set))
+}
+
+/// GetEffectParameters of a program's own effect, which answers on the
+/// caller's thread (r1).
+fn program_get(effect: u32, out: GuestPtr<u8>, bytes: u32) -> Result<(), u32> {
+    let held = Held::new(effect)?;
+    held.0.get_parameters(out, bytes);
+    Ok(())
 }

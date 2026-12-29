@@ -22,5 +22,4 @@ stderr-lacks = minwine[guest]: xaudio2:
 stderr-lacks = minwine[guest]: restriction xaudio2-xapo-direct
 stderr-lacks = minwine[guest]: restriction xaudio2-effects
 stderr-lacks = minwine[guest]: restriction xaudio2-unreadable-buffer
-stderr-has = minwine[guest]: restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain
 stderr-lacks = minwine[guest]: mmdevapi:

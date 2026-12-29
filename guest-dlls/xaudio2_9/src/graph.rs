@@ -44,8 +44,8 @@ use xaudio2::{format, mix, voice as rules};
 
 use effects::{Chain, ChainSlot, EffectEntry};
 pub use effects::{
-    ChainEntry, chain_uses, create_effect, effect_enable, effect_get, effect_set, effect_state, parameters_get,
-    parameters_set, release_effect, set_chain,
+    ChainEntry, Given, adopt, chain_uses, create_effect, effect_enable, effect_get, effect_set, effect_state,
+    parameters_get, parameters_set, release_effect, set_chain,
 };
 pub use x3d::{calculate, initialize};
 
@@ -58,6 +58,7 @@ use crate::ptr::{GuestPtr, GuestSlice, copy, fill};
 /// The bits of [`base::restriction`]'s lines.
 const BIT_UNREADABLE: u32 = 43;
 const BIT_MASTER_CHAIN: u32 = 44;
+const BIT_CHAIN_ROOM: u32 = 41;
 
 pub type List<T> = Vec<T, ProcessHeap>;
 /// The sends of a voice: each target's id and its flags.
@@ -518,6 +519,32 @@ fn resolve(engine: u32, sender: Sender, given: Option<Sends>) -> Result<(Sends, 
     Ok((sends, targets))
 }
 
+/// A pass as a voice's effects see it (D1603): the voice has resampled to the
+/// rate of its targets, or to the mastering voice's without any.
+#[derive(Clone, Copy, Debug)]
+struct Pass {
+    rate: u32,
+    frames: u32,
+}
+
+impl Pass {
+    /// For a voice of `engine` that sends to `sends`, or its mastering voice,
+    /// which sends to none.
+    fn of(engine: u32, sends: &Sends) -> Result<Pass, u32> {
+        let state = STATE.read();
+        let e = state.engines.get(engine).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let rate_of = |id: u32| state.voices.get(id).map(|v| v.rate).ok_or(XAUDIO2_E_INVALID_CALL);
+        let master = rate_of(e.master)?;
+        let rate = sends.first().map_or(Ok(master), |&(target, _)| rate_of(target))?;
+        Ok(Pass { rate, frames: mix::frames(e.quantum, rate, master) })
+    }
+
+    fn of_voice(id: u32) -> Result<Pass, u32> {
+        let (engine, sends) = of_voice(id, |v| (v.engine, collect(v.sends.iter().copied())))?;
+        Pass::of(engine, &sends?)
+    }
+}
+
 /// What CreateSourceVoice is given, but for its format.
 #[derive(Clone, Copy, Debug)]
 pub struct SourceRequest<'a> {
@@ -548,7 +575,7 @@ pub fn create_source(
     let sender =
         Sender { node: Node { id: 0, kind: Kind::Source, rate: format.rate }, nosrc: flags & XAUDIO2_VOICE_NOSRC != 0 };
     let (sends, targets) = resolve(engine, sender, sends)?;
-    let chain = Chain::new(request.chain, format.channels, format.rate)?;
+    let chain = Chain::new(request.chain, format.channels, format.rate, Pass::of(engine, &sends)?)?.lock()?;
     let callbacks = if request.callback.is_null() {
         None
     } else {
@@ -603,7 +630,7 @@ pub fn create_submix(
     let (channels, rate) = rules::submix_args(request.channels, request.rate, flags)?;
     let kind = Kind::Submix { stage };
     let (sends, targets) = resolve(engine, Sender { node: Node { id: 0, kind, rate }, nosrc: false }, sends)?;
-    let chain = Chain::new(request.chain, channels, rate)?;
+    let chain = Chain::new(request.chain, channels, rate, Pass::of(engine, &sends)?)?.lock()?;
     let mut raw = GuestPtr::<Voice>::null();
     let mut to = voice_sends(&targets);
     let mut descriptor = chain.descriptor();

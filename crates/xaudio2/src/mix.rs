@@ -13,6 +13,14 @@ pub fn quantum(rate: u32, flags: u32) -> u32 {
     if flags & XAUDIO2_1024_QUANTUM != 0 { (f64::from(rate) / (1000.0 / (64.0 / 3.0))) as u32 } else { rate / 100 }
 }
 
+/// The frames that a source or submix voice gives its effects in a pass (D1603):
+/// it has resampled to `rate`, its target's, and a pass is `quantum` frames at
+/// the mastering voice's `master_rate`.
+pub fn frames(quantum: u32, rate: u32, master_rate: u32) -> u32 {
+    let frames = (u64::from(quantum) * u64::from(rate)).div_ceil(u64::from(master_rate).max(1));
+    u32::try_from(frames).unwrap_or(u32::MAX)
+}
+
 /// FAudio's channel mask of a speaker count, 0 for a count with no layout.
 pub fn channel_mask(channels: u16) -> u32 {
     match channels {

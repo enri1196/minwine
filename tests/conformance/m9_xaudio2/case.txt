@@ -13,7 +13,7 @@
 # volumes, frequency ratios, operation sets, MS-ADPCM, the parameter
 # limits, performance data, StopEngine, flush timing, DestroyVoice, and
 # calls made from callbacks, effects and their chains, the volume meter's
-# levels, a program's own XAPO (refused, D549 item 5), and X3DAudio's
+# levels, a program's own XAPO that does not register, and X3DAudio's
 # reference calculations (r1's handles; F3DAudio's own matrix, delay and
 # cone values under minwine, D560 item 6). xtask records the test sink's monitor and
 # checks the tones the program plays at fixed times after its start
@@ -37,7 +37,8 @@
 # xaudio2: pass`, exit 0), which is the case's windows-evidence (D521: the
 # replay skips stderr-has and stderr-lacks; the source is unchanged since
 # 0d439fd, except that disabled-at-once, a [minwine] line, is tried again
-# when a pass came between its two calls, D1601).
+# when a pass came between its two calls, D1601, and for the [minwine]
+# lines custom-xapo*, D1603).
 exe = m9_xaudio2.exe
 since = M9
 oracle = no
@@ -54,11 +55,9 @@ audio-tone = left 770 0.5 1000 6400..7500
 audio-tone = right 990 0.5 1000 6400..7500
 audio-tone = right 330 0.5 1000 8900..10100
 audio-tone = left 880 0.5 1000 11300..12500
-# No operation 115 failure is logged;
-# the one restriction line is the program's own XAPO's (D549 item 5, D560).
+# No operation 115 failure is logged, and no restriction line.
 stderr-lacks = minwine[guest]: xaudio2:
 stderr-lacks = minwine[guest]: restriction xaudio2-xapo-direct
 stderr-lacks = minwine[guest]: restriction xaudio2-effects
 stderr-lacks = minwine[guest]: restriction xaudio2-unreadable-buffer
-stderr-has = minwine[guest]: restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain
 stderr-lacks = minwine[guest]: mmdevapi:

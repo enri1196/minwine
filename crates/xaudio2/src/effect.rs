@@ -246,6 +246,61 @@ pub fn chain_channels(effects: &[(Kind, u32)], input: u32, rate: u32) -> Result<
     effects.iter().try_fold(input, |c, &(k, out)| effect_channels(k, c, out, rate))
 }
 
+/// What a chain needs to know of a program's own effect (D1603), from its
+/// `XAPO_REGISTRATION_PROPERTIES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Registered {
+    /// `XAPO_FLAG_*`.
+    pub flags: u32,
+    /// The fewest and the most input buffers that it takes.
+    pub inputs: (u32, u32),
+    /// The fewest and the most output buffers.
+    pub outputs: (u32, u32),
+}
+
+impl Registered {
+    pub fn of(p: &XapoRegistrationProperties) -> Registered {
+        Registered {
+            flags: p.flags,
+            inputs: (p.min_input_buffer_count, p.max_input_buffer_count),
+            outputs: (p.min_output_buffer_count, p.max_output_buffer_count),
+        }
+    }
+
+    /// Can it process a buffer in its place?
+    pub fn in_place(&self) -> bool {
+        self.flags & (XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED) != 0
+    }
+
+    /// [`effect_channels`] for it: one buffer in and one out, and the same
+    /// channels where its flags ask for them (inferred).
+    pub fn channels(&self, input: u32, output: u32) -> Result<u32, u32> {
+        let one = |(least, most): (u32, u32)| least <= 1 && most >= 1;
+        let same = self.flags & (XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_INPLACE_REQUIRED) == 0 || input == output;
+        let ok = one(self.inputs) && one(self.outputs) && same && (1..=XAUDIO2_MAX_AUDIO_CHANNELS).contains(&output);
+        if ok { Ok(output) } else { Err(XAUDIO2_E_INVALID_CALL) }
+    }
+}
+
+/// Does FAudio have room for a chain whose effects put out `outputs` channels,
+/// one after the other, on a voice of `input` channels (D1603)? An effect that
+/// changes the channels writes to another buffer, in turn FAudio's own, which
+/// is made as large as it needs, and the voice's, which has room for the voice's
+/// channels only.
+pub fn chain_fits(input: u32, outputs: impl IntoIterator<Item = u32>) -> bool {
+    let (mut channels, mut in_voices) = (input, true);
+    for output in outputs {
+        if output != channels {
+            in_voices = !in_voices;
+            if in_voices && output > input {
+                return false;
+            }
+        }
+        channels = output;
+    }
+    true
+}
+
 pub const REVERB_MIN_FRAMERATE: u32 = 20_000;
 pub const REVERB_MAX_FRAMERATE: u32 = 48_000;
 

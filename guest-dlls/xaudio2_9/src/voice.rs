@@ -11,10 +11,9 @@
 //! 7). The rules themselves (D558) are the graph's, through
 //! `crates/xaudio2`.
 //!
-//! Effect chains (D560 item 4) reach the graph as effect ids: only this
-//! DLL's effect objects ([`crate::effect`]); a program's own XAPO is
-//! refused with `E_NOTIMPL` and one `restriction xaudio2-custom-xapo
-//! absent` line (D549 item 5).
+//! Effect chains (D560 item 4) reach the graph as effect ids: this DLL's
+//! effect objects ([`crate::effect`]) have theirs, and a program's own XAPO
+//! gets one while a chain has it (D1603).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -30,7 +29,7 @@ use xaudio2::hr::*;
 
 use crate::base::{self, answer};
 use crate::engine::{self, Engine};
-use crate::graph::{self, ChainEntry, List, Sends, SourceRequest, SubmixRequest, list};
+use crate::graph::{self, ChainEntry, Given, List, Sends, SourceRequest, SubmixRequest, list};
 use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, read_bytes_into};
 use crate::{effect, f};
@@ -211,8 +210,6 @@ fn send_ids(e: GuestPtr<Engine>, sends: GuestPtr<VoiceSends>) -> Result<Option<S
 
 /// The most effects one chain may have (XAudio2 sets no limit).
 const MAX_CHAIN: usize = 64;
-/// [`base::restriction`]'s bit for the custom XAPO line.
-const BIT_CUSTOM_XAPO: u32 = 41;
 
 /// The program's `XAUDIO2_EFFECT_CHAIN *` (D560 item 4); a NULL chain or a
 /// count of 0 is none.
@@ -232,13 +229,9 @@ pub fn chain_entries(chain: GuestPtr<EffectChain>) -> Result<List<ChainEntry>, u
         if p.is_null() {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        let Some(effect) = effect::id_of(p) else {
-            base::restriction(
-                BIT_CUSTOM_XAPO,
-                &[b"restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain (E_NOTIMPL, \
-                    D549 item 5, D560 item 4; owner M11)"],
-            );
-            return Err(E_NOTIMPL);
+        let effect = match effect::id_of(p) {
+            Some(id) => Given::Ours(id),
+            None => Given::Programs(graph::adopt(p)?),
         };
         out.push(ChainEntry { effect, enabled: d.initial_state != 0, output_channels: d.output_channels });
     }

@@ -1,0 +1,22 @@
+# M11, D1603: a program's own effects in XAudio2
+# (tests/guest-progs/m11_xaudio2_xapo.c), each behind an FAudio effect of
+# xaudio2_9.dll. The order of the calls, their threads and the references are
+# native run r1's (xapo-*, D554); what is refused, the rate of a source
+# voice's effect and the silence rules are inferred. The tones, by what the
+# effect does: a source voice's that exchanges the channels and cannot work in
+# place, a submix voice's that doubles, the mastering voice's that exchanges
+# them, and one that puts a mono voice on the right of two channels.
+exe = m11_xaudio2_xapo.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 10500
+audio-tone = right 600 0.25 1200 800..2000
+audio-tone = left 700 0.4 1200 2800..4000
+audio-tone = left 1200 0.3 1200 5300..6500
+audio-tone = right 500 0.35 1200 7300..8500
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: restriction xaudio2
+stderr-lacks = minwine[guest]: mmdevapi:

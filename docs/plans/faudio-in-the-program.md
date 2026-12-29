@@ -130,4 +130,5 @@ should, in both widths, the order of its calls is the one native run r1 shows (`
 
 ## 6. Decision
 
-D1601, with the decisions it amends. Step 2 also amends D1004, for the FFmpeg decoder.
+D1601, with the decisions it amends. D1602 is step 2, and amends D1004 for the FFmpeg decoder. D1603
+is step 3.

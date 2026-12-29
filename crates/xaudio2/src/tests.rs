@@ -693,3 +693,46 @@ fn the_float_format_is_written_as_faudio_writes_it() {
     assert_eq!(usize::from({ f.format.cb_size }), size_of_val(&f) - 18);
     assert_eq!((mix::channel_mask(6), mix::channel_mask(8), mix::channel_mask(7)), (0x3F, 0x63F, 0));
 }
+
+/// A program's own effect in a chain (D1603).
+#[test]
+fn a_programs_effect_says_which_channels_it_takes() {
+    use crate::effect::{
+        Registered, XAPO_FLAG_CHANNELS_MUST_MATCH, XAPO_FLAG_INPLACE_REQUIRED, XAPO_FLAG_INPLACE_SUPPORTED,
+    };
+    let any = Registered { flags: 0, inputs: (1, 1), outputs: (1, 1) };
+    assert_eq!(any.channels(2, 6), Ok(6));
+    assert_eq!(any.channels(2, 0), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(any.channels(2, 65), Err(XAUDIO2_E_INVALID_CALL));
+    assert!(!any.in_place());
+    for flag in [XAPO_FLAG_CHANNELS_MUST_MATCH, XAPO_FLAG_INPLACE_REQUIRED] {
+        let same = Registered { flags: flag, ..any };
+        assert_eq!(same.channels(2, 2), Ok(2));
+        assert_eq!(same.channels(2, 1), Err(XAUDIO2_E_INVALID_CALL));
+    }
+    assert!(Registered { flags: XAPO_FLAG_INPLACE_SUPPORTED, ..any }.in_place());
+    // One buffer in and one out is all that a voice has.
+    assert_eq!(Registered { inputs: (2, 2), ..any }.channels(2, 2), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(Registered { outputs: (0, 0), ..any }.channels(2, 2), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(Registered { inputs: (0, 4), outputs: (0, 4), ..any }.channels(2, 2), Ok(2));
+}
+
+/// The second change of channels goes back to the voice's own buffer.
+#[test]
+fn a_chain_has_room_for_its_channels() {
+    assert!(crate::effect::chain_fits(1, []));
+    assert!(crate::effect::chain_fits(1, [6, 6, 6]));
+    assert!(crate::effect::chain_fits(2, [6, 2, 6]));
+    assert!(crate::effect::chain_fits(2, [1, 1, 2]));
+    assert!(!crate::effect::chain_fits(1, [2, 6]));
+    assert!(!crate::effect::chain_fits(1, [2, 2, 6]));
+    assert!(!crate::effect::chain_fits(2, [6, 4]));
+}
+
+#[test]
+fn effects_get_the_frames_of_the_targets_rate() {
+    assert_eq!(crate::mix::frames(480, 48_000, 48_000), 480);
+    assert_eq!(crate::mix::frames(480, 44_100, 48_000), 441);
+    assert_eq!(crate::mix::frames(480, 22_050, 48_000), 221);
+    assert_eq!(crate::mix::frames(480, 48_000, 0), u32::MAX.min(480 * 48_000));
+}

@@ -1,6 +1,7 @@
 //! FAudio 26.11, linked into this DLL (D1601): its functions ([`imports`]),
 //! what it asks of its platform ([`platform`]) and of Media Foundation for xWMA
-//! ([`media`]), the callbacks it makes ([`callbacks`]) and its effects.
+//! ([`media`]), the callbacks it makes ([`callbacks`]), its
+//! effects and the program's ([`program`]).
 //!
 //! FAudio runs no thread and opens no device here. The engine's thread runs
 //! each pass ([`imports::FAudio_INTERNAL_UpdateEngine`]), and FAudio makes the
@@ -11,6 +12,7 @@ pub mod callbacks;
 pub mod imports;
 mod media;
 pub mod platform;
+pub mod program;
 
 use guest_common::field;
 use nt_types::Ptr;
@@ -45,7 +47,7 @@ pub use crate::base::check;
 /// An FAudio effect (`FAPO` of `FAPO.h`): the addresses of its cdecl
 /// functions, then what is its own.
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Fapo {
     pub add_ref: Ptr,
     pub release: Ptr,
@@ -63,7 +65,7 @@ pub struct Fapo {
     pub get_parameters: Ptr,
 }
 
-type Count = extern "C" fn(GuestPtr<Fapo>) -> i32;
+pub type Count = extern "C" fn(GuestPtr<Fapo>) -> i32;
 type Parameters = extern "C" fn(GuestPtr<Fapo>, GuestPtr<u8>, u32);
 
 /// A new effect of `kind`, with one reference; `init` is the parameters it
@@ -89,25 +91,38 @@ pub fn create_effect(kind: Kind, init: Option<&[u8]>) -> Result<GuestPtr<Fapo>, 
 
 /// An effect's own functions.
 pub trait Effect {
+    /// Take one more reference.
+    fn hold_effect(self);
     /// Give one reference back.
     fn release_effect(self);
     /// Its parameters as of its last pass, into `out`, which has the size of
     /// its block.
     fn read_parameters(self, out: &mut [u8]);
+    /// Its parameters into the program's `out`.
+    fn get_parameters(self, out: GuestPtr<u8>, bytes: u32);
     /// New parameters, a block of its size.
     fn write_parameters(self, block: &[u8]);
 }
 
 impl Effect for GuestPtr<Fapo> {
+    fn hold_effect(self) {
+        let f = field!(self, Fapo.add_ref).read();
+        GuestFn::<Count>::new(nt_types::wide(f)).call((self,));
+    }
+
     fn release_effect(self) {
         let f = field!(self, Fapo.release).read();
         GuestFn::<Count>::new(nt_types::wide(f)).call((self,));
     }
 
     fn read_parameters(self, out: &mut [u8]) {
-        let f = field!(self, Fapo.get_parameters).read();
         let bytes = out.len() as u32;
-        GuestFn::<Parameters>::new(nt_types::wide(f)).call((self, GuestPtr::new(out.as_mut_ptr() as u64), bytes));
+        self.get_parameters(GuestPtr::new(out.as_mut_ptr() as u64), bytes);
+    }
+
+    fn get_parameters(self, out: GuestPtr<u8>, bytes: u32) {
+        let f = field!(self, Fapo.get_parameters).read();
+        GuestFn::<Parameters>::new(nt_types::wide(f)).call((self, out, bytes));
     }
 
     fn write_parameters(self, block: &[u8]) {

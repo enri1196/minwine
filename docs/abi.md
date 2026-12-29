@@ -5470,14 +5470,16 @@ XAudio2CreateWithVersionInfo 9. IXAudio2SubmixVoice's vtable is
 IXAudio2Voice's 19 slots. The effect objects (D560) are heap blocks with
 an IXAPO vtable (IUnknown and IXAPO, 13 slots) and an IXAPOParameters one
 (5 slots) and the effect's id; GetRegistrationProperties and the
-format answers are the DLL's own (r1's values, CoTaskMemAlloc blocks);
+format answers are the DLL's own (r1's values, CoTaskMemAlloc blocks). A
+program's own `IXAPO` is called through an FAudio effect that the DLL makes for
+it while a chain holds it (D1603);
 X3DAudioInitialize and X3DAudioCalculate give F3DAudio the program's own
-structures after D560 item 6's checks. Restriction lines: `restriction
-xaudio2-custom-xapo absent: a program's own XAPO in an effect chain ...`
-(E_NOTIMPL, D549 item 5), `restriction xaudio2-xapo-direct absent:
+structures after D560 item 6's checks. Restriction lines:
+`restriction xaudio2-xapo-direct absent:
 IXAPO::<method> called by the program on this DLL's effect ...`,
 `restriction xaudio2-effects absent: a mastering voice's effect chain that
-changes its channel count`. Other lines:
+changes its channel count` (or `an effect chain that changes its channel count
+twice, to more channels than its voice has`, D1603). Other lines:
 `xaudio2: the engine thread could not start`, `xaudio2: COM or mmdevapi is
 not available to the engine thread`, `xaudio2: the engine thread did not end
 within 10 s`, `xaudio2: FAudio: ...` (a message of FAudio's own),
