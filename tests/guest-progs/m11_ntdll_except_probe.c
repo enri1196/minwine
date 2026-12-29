@@ -252,6 +252,85 @@ static void unwinds(void) {
     ResumeThread(h);
 }
 
+/// Arguments of RtlAddGrowableFunctionTable that make no sense, each in a process of its own.
+static void growable(const char *what, DWORD count, DWORD most, DWORD range) {
+    BYTE *p = functions();
+    RF t[8];
+    P g = (P)0x77;
+    entries(t, 0, 8);
+    ASK(what, ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(&g, t, count, most, (U)p, (U)p + range));
+    WRITTEN("handle", g, (P)0x77);
+    find("  lookup", p + 4, p, t);
+}
+static void grow_args1(void) { growable("growable.count-over-maximum", 8, 4, 0x9000); }
+static void grow_args2(void) { growable("growable.maximum-0", 0, 0, 0x9000); }
+static void grow_args3(void) { growable("growable.empty-range", 1, 8, 0); }
+static void grow_args4(void) {
+    BYTE *r = functions();
+    static RF t[8];
+    P *fixed = read_only(NULL, 0);
+    entries(t, 0, 8);
+    ASK("growable.bad-place", ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(fixed, t, 4, 8, (U)r, (U)r + 0x9000));
+    find("growable.bad-place.lookup", r + 4, r, t);
+    ASK("lookup.bad-base", (look(r + 4, (P)fixed), 0));
+    ASK("lookup.null-base", (look(r + 4, NULL), 0));
+    DWORD length = 0x77;
+    U base = 0x77;
+    ASK_BOOL("lookup-table.none", F(RtlLookupFunctionTable, U, U *, DWORD *)((U)r + 0x10000000, &base, &length));
+    printf("  base %s, length %#lx\n", base == 0x77 ? "not written" : base ? "another" : "0", length);
+    ASK_BOOL("lookup-table.no-places", F(RtlLookupFunctionTable, U, U *, DWORD *)((U)grow_args4, (U *)fixed, (DWORD *)fixed));
+}
+static void grow_args5(void) {
+    BYTE *r = functions();
+    RF t[8];
+    entries(t, 0, 8);
+    ASK("growable.null-place", ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(NULL, t, 4, 8, (U)r, (U)r + 0x9000));
+    find("growable.null-place.lookup", r + 4, r, t);
+}
+static void grow_args6(void) {
+    BYTE *p = functions();
+    ASK("callback.bits", B(RtlInstallFunctionTableCallback, U, U, DWORD, P, P, P)((U)p, (U)p, 0x9000, (P)1, NULL, NULL));
+    ASK("callback.no-function", B(RtlInstallFunctionTableCallback, U, U, DWORD, P, P, P)((U)p | 3, (U)p, 0x9000, NULL, NULL, NULL));
+    ASK("callback.delete", B(RtlDeleteFunctionTable, U)((U)p | 3));
+}
+
+/// Unwind information that makes no sense, and RtlVirtualUnwind2's places.
+static void bad_info(void) {
+    static const BYTE bad[][12] = {{3, 4, 1, 0, 4, 0x42}, {0, 4, 1, 0, 4, 0x42}, {1, 4, 1, 0, 4, 7}, {1, 4, 1, 0, 4, 1}, {1, 4, 1, 0, 4, 3}, {1, 4, 0xFE, 0, 4, 0x42}};
+    static const char *const what[] = {"unwind.version-3", "unwind.version-0", "unwind.opcode-7", "unwind.too-few-codes", "unwind.frame-without-register", "unwind.zero-codes"};
+    BYTE *p = functions();
+    RF f = {0, 16, INFO_AT};
+    U *stack = VirtualAlloc(NULL, 0x20000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE), frame;
+    P data;
+    CONTEXT c;
+    for (int i = 0; i < 6; i++) {
+        memset(&c, 0, sizeof c), memset(p + INFO_AT, 0, 1024), memcpy(p + INFO_AT, bad[i], 12);
+        c.Rsp = (U)stack, c.Rip = 0x77, frame = 0x77, data = (P)0x77;
+        ASK_BOOL(what[i], F(RtlVirtualUnwind, DWORD, U, U, RF *, CONTEXT *, P *, U *, P)(0, (U)p, (U)p + 5, &f, &c, &data, &frame, NULL));
+        printf("  rip %#llx, rsp %+lld, frame %s\n", c.Rip, (long long)(c.Rsp - (U)stack), frame == 0x77 ? "not written" : "written");
+    }
+}
+static void unwind2(void) {
+    typedef ULONG(NTAPI *V2)(DWORD, U, U, RF *, CONTEXT *, BOOLEAN *, P *, U *, P, U *, U *, P *, DWORD);
+    V2 v = (V2)nt("RtlVirtualUnwind2");
+    if (!v) { printf("no RtlVirtualUnwind2\n"); return; }
+    BYTE *p = functions();
+    RF f = {0, 16, INFO_AT};
+    U stack[16] = {0}, frame = 0x77, *none = no_page();
+    P data = (P)0x77, h = (P)0x77;
+    CONTEXT c = {0};
+#define GO(what, sp, m, d, e, hh)                                                                  \
+    c.Rsp = (U)(sp), c.Rip = 0x77;                                                                  \
+    ASK(what, v(0, (U)p, (U)p + 4, &f, &c, m, d, e, NULL, NULL, NULL, hh, 0));                      \
+    printf("  rip %s\n", c.Rip == 0x77 ? "is as it was" : "is written")
+    GO("unwind2", stack, NULL, &data, &frame, &h);
+    GO("unwind2.no-stack", none, NULL, &data, &frame, &h);
+    GO("unwind2.no-data", stack, NULL, (P)none, &frame, &h);
+    GO("unwind2.no-frame", stack, NULL, &data, none, &h);
+    GO("unwind2.no-handler", stack, NULL, &data, &frame, (P)none);
+    GO("unwind2.null-places", stack, NULL, NULL, NULL, NULL);
+}
+
 static void walks(void) {
     P frames[8] = {0}, *none = no_page();
     DWORD hash = 0x77;
@@ -328,6 +407,19 @@ static void vectored(void) {
     int n = 0;
     while (n < 300 && AddVectoredExceptionHandler(0, late)) n++;
     printf("vectored.many: %d of 300\n", n);
+}
+
+/// A handler that the first of three adds at the end, when none of them ends the search.
+static LONG CALLBACK last(EXCEPTION_POINTERS *e) { if (e->ExceptionRecord->ExceptionCode == MINE) note('3'); return EXCEPTION_CONTINUE_SEARCH; }
+static void vectored_end(void) {
+    for (does = 2; does <= 4; does += 2) {
+        P a = AddVectoredExceptionHandler(0, first), b = AddVectoredExceptionHandler(0, second), c = AddVectoredExceptionHandler(0, last);
+        at_order = 0;
+        memset(order, 0, sizeof order);
+        CAUGHT(RaiseException(MINE, 0, 0, NULL));
+        printf("vectored.add-at-the-%s: %s\n", does == 2 ? "end" : "front", order);
+        RemoveVectoredExceptionHandler(a), RemoveVectoredExceptionHandler(b), RemoveVectoredExceptionHandler(c), RemoveVectoredExceptionHandler(added);
+    }
 }
 
 /// A handler that is taken out while it runs on another thread.
@@ -500,7 +592,8 @@ static void frames_of_teb(void) {
 static struct frame32 ring[2];
 static int passes;
 static EXCEPTION_DISPOSITION pass(EXCEPTION_RECORD *e, void *frame, CONTEXT *c, void *d) {
-    if (++passes == 1000) printf("  no end\n"), fflush(stdout), TerminateProcess(GetCurrentProcess(), 0);
+    if (++passes < 4) printf("  handler call %d\n", passes), fflush(stdout);
+    if (passes == 1000) printf("  no end\n"), fflush(stdout), TerminateProcess(GetCurrentProcess(), 0);
     return ExceptionContinueSearch;
 }
 static void chain_ring(void) {
@@ -509,6 +602,35 @@ static void chain_ring(void) {
     __writefsdword(0, (DWORD)&a);
     RaiseException(MINE, 0, 0, NULL);
     printf("chain.ring: continues\n");
+}
+/// A registration below the one that it names, and one above.
+static struct frame32 *put(struct frame32 *at, P next) { at->next = next, at->handler = pass; return at; }
+static void chain_order(BOOL up) {
+    struct frame32 f[4], *outer = (P)__readfsdword(0);
+    // Up: 0, 1, 2, as compilers have them. Down: 2, 1, 0.
+    put(&f[up ? 2 : 0], outer), put(&f[1], &f[up ? 2 : 0]), put(&f[up ? 0 : 2], &f[1]);
+    __writefsdword(0, (DWORD)&f[up ? 0 : 2]);
+    RaiseException(MINE, 0, 0, NULL);
+    printf("chain.order: continues\n");
+}
+static void chain_up(void) { chain_order(TRUE); }
+static void chain_down(void) { chain_order(FALSE); }
+static void chain_self(void) {
+    struct frame32 a;
+    put(&a, &a);
+    __writefsdword(0, (DWORD)&a);
+    RaiseException(MINE, 0, 0, NULL);
+    printf("chain.self: continues\n");
+}
+static void walks(void) {
+    P frames[8] = {0}, *none = no_page();
+    DWORD hash = 0x77;
+    ASK("backtrace.bad-place", F(RtlCaptureStackBackTrace, DWORD, DWORD, P, DWORD *)(0, 4, none, &hash) & 0xFFFF);
+    ASK("backtrace.bad-hash", F(RtlCaptureStackBackTrace, DWORD, DWORD, P, DWORD *)(0, 1, frames, (P)none) & 0xFFFF);
+    ASK("backtrace.none", F(RtlCaptureStackBackTrace, DWORD, DWORD, P, DWORD *)(0, 0, frames, &hash) & 0xFFFF);
+    printf("  hash %#lx\n", hash);
+    ASK("chain.bad-place", ST(RtlWalkFrameChain, P, DWORD, DWORD)(none, 4, 0));
+    ASK("chain.none", ST(RtlWalkFrameChain, P, DWORD, DWORD)(frames, 0, 0));
 }
 static void chain_bad(void) {
     struct frame32 a;
@@ -530,10 +652,12 @@ static const Part parts[] = {
 #ifdef _WIN64
     {"tables", tables}, {"grow_over", grow_over}, {"bad_tables", bad_tables}, {"unreadable", unreadable}, {"unreadable_table", unreadable_table},
     {"unreadable_info", unreadable_info}, {"unwinds", unwinds}, {"walks", walks},
+    {"grow_args1", grow_args1}, {"grow_args2", grow_args2}, {"grow_args3", grow_args3}, {"grow_args4", grow_args4}, {"grow_args5", grow_args5},
+    {"grow_args6", grow_args6}, {"bad_info", bad_info}, {"unwind2", unwind2},
 #else
-    {"chain_ring", chain_ring}, {"chain_bad", chain_bad}, {"chain_outside", chain_outside},
+    {"chain_ring", chain_ring}, {"chain_self", chain_self}, {"chain_up", chain_up}, {"chain_down", chain_down}, {"walks", walks}, {"chain_bad", chain_bad}, {"chain_outside", chain_outside},
 #endif
-    {"images", images}, {"vectored", vectored}, {"vectored_wait", vectored_wait}, {"contexts", contexts}, {"raise_record", raise_record},
+    {"images", images}, {"vectored", vectored}, {"vectored_end", vectored_end}, {"vectored_wait", vectored_wait}, {"contexts", contexts}, {"raise_record", raise_record},
     {"raise_many", raise_many}, {"copies", copies}, {"extended", extended}, {"frames_of_teb", frames_of_teb},
 };
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }

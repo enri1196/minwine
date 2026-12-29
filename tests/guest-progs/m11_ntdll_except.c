@@ -13,7 +13,21 @@ typedef ULONG_PTR U;
 #define F(name, ...) ((U(NTAPI *)(__VA_ARGS__))nt(#name))
 #define ST(name, ...) ((ULONG(NTAPI *)(__VA_ARGS__))nt(#name))
 #define B(name, ...) ((BYTE(NTAPI *)(__VA_ARGS__))nt(#name))
+#ifdef _WIN64
+#define ARCH 0x100000
+#else
+#define ARCH 0x10000
+#endif
 static volatile LONG stop, looked;
+static volatile U got;
+/// `call` raises `code`, or with `code` 0 gives `answer`.
+#define ANSWERS(what, code, answer, call)                                                                     \
+    do {                                                                                                      \
+        got = 0;                                                                                              \
+        CAUGHT(got = (U)(call));                                                                              \
+        BOOL ok_ = raised == (code) && (raised || got == (U)(answer));                                        \
+        SAY(ok_, "raises %#lx, gives %#llx", (unsigned long)raised, (unsigned long long)got), check(ok_, what); \
+    } while (0)
 
 static BYTE *at_end(SIZE_T n) {
     SIZE_T room = (n + 4095) & ~(SIZE_T)4095;
@@ -133,18 +147,43 @@ static void other_thread(void) {
     SAY(ours && !c.Rip, "%d frames, our function %s", n, ours ? "among them" : "not"), check(ours && !c.Rip, "unwind.other-thread");
 }
 
+/// What Windows answers (run A48).
+static void tables(void) {
+    BYTE *p = functions();
+    RF t[8], *none = no_page();
+    P g = NULL;
+    U base = 0x77;
+    entries(t, 0, 8);
+    CAUGHT(F(RtlLookupFunctionEntry, U, U *, P)((U)p + 4, &base, NULL));
+    check(!raised && base == 0x77, "lookup.none-writes-no-base");
+    ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(&g, t, 3, 4, (U)p, (U)p + 0x9000);
+    ANSWERS("grow.fewer-raises", 0xC000000D, 0, (F(RtlGrowFunctionTable, P, DWORD)(g, 2), 0));
+    ANSWERS("grow.over-the-maximum", 0, 0, (F(RtlGrowFunctionTable, P, DWORD)(g, 6), 0));
+    check(look(p + 5 * 16) == t + 5, "grow.over-the-maximum-is-found");
+    ANSWERS("delete.growable-by-its-entries", 0, 1, B(RtlDeleteFunctionTable, RF *)(t));
+    check(!look(p + 4), "delete.growable-is-gone");
+    // A stack, or a place, that cannot be read or written.
+    RF f = {0, 16, INFO_AT};
+    CONTEXT c = {.Rsp = (U)none, .Rip = 0x77};
+    U frame = 0;
+    P data;
+    ANSWERS("unwind.no-stack-raises", STATUS_ACCESS_VIOLATION, 0, F(RtlVirtualUnwind, DWORD, U, U, RF *, CONTEXT *, P *, U *, P)(0, (U)p, (U)p + 4, &f, &c, &data, &frame, NULL));
+    DWORD hash = 0x77;
+    ANSWERS("backtrace.no-place", 0, 0, F(RtlCaptureStackBackTrace, DWORD, DWORD, P, DWORD *)(0, 4, (P)none, &hash) & 0xFFFF);
+    ANSWERS("backtrace.none", 0, 0, F(RtlCaptureStackBackTrace, DWORD, DWORD, P, DWORD *)(0, 0, (P)none, &hash) & 0xFFFF);
+    check(hash == 0x77, "backtrace.none-writes-no-hash");
+    ANSWERS("chain.no-place", 0, 0, ST(RtlWalkFrameChain, P, DWORD, DWORD)((P)none, 4, 0));
+}
+
 /// Added tables that cannot be read, or whose handle cannot be given, leave nothing.
-static void adds(void) {
+/// Windows' own keep a block.
+static void adds_own(void) {
     BYTE *p = functions();
     RF *none = no_page();
     LEAVES_NOTHING("add.no-entries-there", B(RtlAddFunctionTable, RF *, DWORD, U)(none, 2, (U)p));
-}
-static void adds_own(void) {
-    BYTE *p = functions();
     RF t[4];
-    P *none = no_page();
     entries(t, 0, 4);
-    LEAVES_NOTHING("growable.no-place", ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(none, t, 4, 8, (U)p, (U)p + 0x9000));
+    LEAVES_NOTHING("growable.no-place", ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)((P)none, t, 4, 8, (U)p, (U)p + 0x9000));
     check(!look(p + 4), "growable.no-place-no-table");
 }
 
@@ -176,6 +215,139 @@ static void fault_table(void) { fault_in(TRUE); }
 static void fault_info(void) { fault_in(FALSE); }
 #endif
 
+// ------------------------------------------------------- vectored handlers
+#define MINE 0xE0000042
+static char order[64];
+static int at_order, does;
+static P handle[3], added;
+static LONG note(EXCEPTION_POINTERS *e, char c) {
+    if (e->ExceptionRecord->ExceptionCode == MINE && at_order < 60) order[at_order++] = c;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static LONG CALLBACK late(EXCEPTION_POINTERS *e) { return note(e, 'L'); }
+static LONG CALLBACK second(EXCEPTION_POINTERS *e) { return note(e, '2'); }
+static LONG CALLBACK third(EXCEPTION_POINTERS *e) { return note(e, '3'); }
+static LONG CALLBACK changes(EXCEPTION_POINTERS *e) {
+    note(e, '1');
+    if (does == 'r') RemoveVectoredExceptionHandler(handle[1]);
+    if (does == 's') RemoveVectoredExceptionHandler(handle[0]);
+    if (does == 'f') added = AddVectoredExceptionHandler(1, late);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+/// An exception's handlers are the list as it is when the one before has returned: a handler
+/// may rely on not being called once it is taken out, for its DLL may be gone.
+static void vectored(void) {
+    static const struct { int does; const char *what, *order; } asks[] = {
+        {'-', "vectored.order", "123"}, {'r', "vectored.removed-is-not-called", "13"}, {'s', "vectored.removes-itself", "123"},
+        {'f', "vectored.added-in-front-is-not-called", "123"}};
+    for (int i = 0; i < 4; i++) {
+        handle[0] = AddVectoredExceptionHandler(0, changes), handle[1] = AddVectoredExceptionHandler(0, second), handle[2] = AddVectoredExceptionHandler(0, third);
+        does = asks[i].does, at_order = 0;
+        memset(order, 0, sizeof order);
+        CAUGHT(RaiseException(MINE, 0, 0, NULL));
+        BOOL ok = !strcmp(order, asks[i].order);
+        SAY(ok, "%s", order), check(ok, asks[i].what);
+        for (int k = 0; k < 3; k++) RemoveVectoredExceptionHandler(handle[k]);
+    }
+    RemoveVectoredExceptionHandler(added);
+    static P many[300];
+    int n = 0, gone = 0;
+    while (n < 300 && (many[n] = AddVectoredExceptionHandler(0, late))) n++;
+    at_order = 0;
+    CAUGHT(RaiseException(MINE, 0, 0, NULL));
+    for (int i = 0; i < n; i++) gone += RemoveVectoredExceptionHandler(many[i]) != 0;
+    SAY(n == 300 && gone == 300, "%d added, %d removed", n, gone), check(n == 300 && gone == 300 && at_order == 60, "vectored.300-handlers");
+}
+/// Handlers come and go on two threads while two others raise.
+static LONG CALLBACK goes_on(EXCEPTION_POINTERS *e) { return e->ExceptionRecord->ExceptionCode == MINE ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH; }
+static DWORD WINAPI adder(P arg) {
+    while (!stop) {
+        P a = AddVectoredExceptionHandler(1, second), b = AddVectoredExceptionHandler(0, third);
+        if (!RemoveVectoredExceptionHandler(a) || !RemoveVectoredExceptionHandler(b)) return 1;
+    }
+    return 0;
+}
+static DWORD WINAPI raiser(P arg) {
+    while (!stop) RaiseException(MINE, 0, 0, NULL), InterlockedIncrement(&looked);
+    return 0;
+}
+static void vectored_race(void) {
+    AddVectoredExceptionHandler(0, goes_on);
+    HANDLE h[4];
+    DWORD code = 0;
+    for (int i = 0; i < 4; i++) h[i] = start(i < 2 ? adder : raiser, NULL);
+    Sleep(2000);
+    stop = 1;
+    for (int i = 0; i < 4; i++) {
+        DWORD c = 1;
+        if (ends(h[i], 10000)) GetExitCodeThread(h[i], &c);
+        code |= c;
+    }
+    check(!code && looked > 100, "vectored.handlers-come-and-go");
+}
+
+// ------------------------------------------------------- contexts
+static DWORD WINAPI sleeps(P arg) { Sleep(INFINITE); return 0; }
+static void contexts(void) {
+    P none = no_page();
+    HANDLE me = GetCurrentThread(), other = start(sleeps, NULL), bad = (HANDLE)0x7778;
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL}, *fixed = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    EXCEPTION_RECORD r = {MINE};
+    DWORD old;
+    *fixed = c;
+    VirtualProtect(fixed, 8192, PAGE_READONLY, &old);
+    ANSWERS("context.get.no-place", 0, STATUS_ACCESS_VIOLATION, ST(NtGetContextThread, HANDLE, P)(me, none));
+    ANSWERS("context.get.read-only", 0, STATUS_ACCESS_VIOLATION, ST(NtGetContextThread, HANDLE, P)(me, fixed));
+    ANSWERS("context.get.null", 0, STATUS_ACCESS_VIOLATION, ST(NtGetContextThread, HANDLE, P)(me, NULL));
+    ANSWERS("context.get.other.no-place", 0, STATUS_ACCESS_VIOLATION, ST(NtGetContextThread, HANDLE, P)(other, none));
+    ANSWERS("context.get.no-thread", 0, 0xC0000008, ST(NtGetContextThread, HANDLE, P)(bad, none));
+    ANSWERS("context.set.none", 0, STATUS_ACCESS_VIOLATION, ST(NtSetContextThread, HANDLE, P)(me, none));
+    ANSWERS("context.set.other.none", 0, STATUS_ACCESS_VIOLATION, ST(NtSetContextThread, HANDLE, P)(other, none));
+    ANSWERS("context.get", 0, 0, ST(NtGetContextThread, HANDLE, P)(me, &c));
+    ANSWERS("continue.none", 0, STATUS_ACCESS_VIOLATION, ST(NtContinue, P, BYTE)(none, 0));
+    ANSWERS("raise.no-record", 0, STATUS_ACCESS_VIOLATION, ST(NtRaiseException, P, P, BYTE)(none, &c, 1));
+    ANSWERS("raise.no-context", 0, STATUS_ACCESS_VIOLATION, ST(NtRaiseException, P, P, BYTE)(&r, none, 1));
+}
+/// A context that ends behind the parts that the flags name.
+static void copies(void) {
+    static __declspec(align(64)) BYTE whole[2048];
+    CONTEXT *w = (P)whole;
+#ifdef _WIN64
+    SIZE_T size = offsetof(CONTEXT, FltSave);
+#else
+    SIZE_T size = offsetof(CONTEXT, ExtendedRegisters);
+#endif
+    CONTEXT *part = (P)at_end((size + 63) & ~(SIZE_T)63);
+    w->ContextFlags = part->ContextFlags = ARCH | 3;
+    ANSWERS("copy.short-source", 0, 0, ST(RtlCopyContext, P, DWORD, P)(w, ARCH | 3, part));
+    ANSWERS("copy.short-target", 0, 0, ST(RtlCopyContext, P, DWORD, P)(part, ARCH | 3, w));
+}
+
+#ifndef _WIN64
+/// Registrations that name each other: the search for a handler ends, and so does the process.
+static int passes;
+static EXCEPTION_DISPOSITION pass(EXCEPTION_RECORD *e, void *frame, CONTEXT *c, void *d) {
+    if (++passes == 1000) TerminateProcess(GetCurrentProcess(), 1);
+    return ExceptionContinueSearch;
+}
+static void ring(void) {
+    struct frame32 a = {.handler = pass}, b = {.next = &a, .handler = pass};
+    a.next = &b;
+    __writefsdword(0, (DWORD)&a);
+    RaiseException(MINE, 0, 0, NULL);
+}
+static void rings(void) {
+    char path[MAX_PATH], line[MAX_PATH + 60];
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    GetModuleFileNameA(NULL, path, sizeof path);
+    sprintf(line, "\"%s\" part ring", path);
+    if (CreateProcessA(path, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi) && ends(pi.hProcess, 20000)) GetExitCodeProcess(pi.hProcess, &code);
+    SAY(code == MINE, "exit code %#lx", code), check(code == MINE, "chain.ring-ends");
+}
+#endif
+
 /// While one thread loads and frees a DLL, the others find the program's own code: an
 /// exception that comes then is dispatched as any other.
 static volatile LONG lost;
@@ -197,20 +369,44 @@ static DWORD WINAPI loader(P arg) {
     return 0;
 }
 static void loads(void) {
-    HANDLE h[17];
+    HANDLE h[9];
     stop = looked = 0;
-    for (int i = 0; i < 17; i++) h[i] = start(i ? finder : loader, NULL);
+    for (int i = 0; i < 9; i++) h[i] = start(i ? finder : loader, NULL);
     for (DWORD t = GetTickCount(); !stop && GetTickCount() - t < 10000;) Sleep(10);
     stop = 1;
-    for (int i = 0; i < 17; i++) ends(h[i], 10000);
+    for (int i = 0; i < 9; i++) ends(h[i], 10000);
     check(!lost && looked > 100, "load.code-is-found");
 }
 
+#ifdef _WIN64
+/// The same, for sure: the table of images as a thread leaves it that writes it and gets no
+/// processor for a while (its third word is odd meanwhile). Here nobody else writes it.
+static DWORD WINAPI finds(P found) { return *(P *)found = look((BYTE *)check + 8), 0; }
+static void load_held(void) {
+    volatile LONG *table = (volatile LONG *)nt("KiUserInvertedFunctionTable");
+    P found = NULL;
+    HANDLE h = CreateThread(NULL, 0, finds, &found, CREATE_SUSPENDED, NULL);
+    table[2]++;
+    ResumeThread(h);
+    ends(h, 100);
+    table[2]++;
+    check(ends(h, 10000) && found, "load.code-is-found-later");
+}
+#endif
+
 static const Part parts[] = {
 #ifdef _WIN64
-    {"grows", grows}, {"deletes", deletes}, {"unwinds", unwinds}, {"other_thread", other_thread}, {"adds", adds},
-    {"adds_own", adds_own, TRUE}, {"fault_table", fault_table, TRUE}, {"fault_info", fault_info, TRUE},
+    {"tables", tables}, {"grows", grows}, {"unwinds", unwinds}, {"other_thread", other_thread},
+    {"deletes", deletes, TRUE}, {"adds_own", adds_own, TRUE}, {"fault_table", fault_table, TRUE}, {"fault_info", fault_info, TRUE},
+    {"load_held", load_held, TRUE},
+#else
+    {"rings", rings},
 #endif
-    {"loads", loads},
+    {"vectored", vectored}, {"vectored_race", vectored_race}, {"contexts", contexts}, {"copies", copies}, {"loads", loads},
 };
-int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }
+int main(int argc, char **argv) {
+#ifndef _WIN64
+    if (argc == 3 && !strcmp(argv[2], "ring")) ring();
+#endif
+    return run_parts(parts, sizeof parts / sizeof *parts, argc, argv);
+}
