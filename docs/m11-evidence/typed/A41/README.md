@@ -19,7 +19,8 @@ For D1429, ntdll's SIDs, ACLs, security descriptors, tokens, names and registry 
     read.
   - `RtlCopySecurityDescriptor`, `RtlMakeSelfRelativeSD`, `RtlAbsoluteToSelfRelativeSD`, `RtlSelfRelativeToAbsoluteSD2`
     and `RtlLengthSecurityDescriptor` do not look at the revision, and the result has it. The first three raise for NULL,
-    `RtlSelfRelativeToAbsoluteSD2` answers 0xC00000EF. A length is stored only when the buffer is short.
+    `RtlSelfRelativeToAbsoluteSD2` answers 0xC00000EF. `RtlMakeSelfRelativeSD` and `RtlAbsoluteToSelfRelativeSD`
+    store the length only when the buffer is short; the probe does not print that of `RtlSelfRelativeToAbsoluteSD2`.
   - `RtlSetSecurityObject` answers 0xC00000E7 for an object whose descriptor is absolute.
   - `RtlCheckTokenMembershipEx` answers 0xC0000005 for a SID without a page and 0xC0000079 for NULL.
   - `RtlOpenCurrentUser` answers a bad place with 0xC0000005; `LdrOpenImageFileOptionsKey`, for an image without a key,

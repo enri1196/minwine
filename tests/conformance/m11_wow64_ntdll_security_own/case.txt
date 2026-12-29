@@ -1,5 +1,7 @@
 # M11, D1429, 32 bits: the checks of m11_ntdll_security that ask for more than Windows gives: it leaves a handle or a
-# block behind, or answers for two states of the memory at once (docs/m11-evidence/typed/A40, A41, A42).
+# block behind, or answers for two states of the memory at once (docs/m11-evidence/typed/A40, A41, A42),
+# and of what Windows was not asked: which form a descriptor of RtlCreateAndSetSD has (run A45 shows that it
+# succeeds without reading the owner), and what calls that fault at their last part leave.
 # Self-checking, no golden.
 exe = m11_wow64_ntdll_security.exe
 args = own

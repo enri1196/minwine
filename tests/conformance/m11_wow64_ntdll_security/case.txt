@@ -1,7 +1,8 @@
 # M11, D1429, 32 bits: ntdll's SIDs, access lists, security descriptors, tokens, boundary descriptors, names and
 # registry queries, when another thread changes what a call reads, a pointer is bad or a call fails half way
 # (tests/guest-progs/m11_ntdll_security.c). Self-checking, no golden: Windows passes the same checks
-# (docs/m11-evidence/typed/A44).
+# (docs/m11-evidence/typed/A44), but for the part sd-places: RtlCreateAndSetSD with
+# SIDs that cannot be read, as native run A45 (52550382965) answers.
 exe = m11_wow64_ntdll_security.exe
 since = M11
 oracle = no
