@@ -341,6 +341,122 @@ static void statuses(void) {
     printf(", length %lu\n", used);
 }
 
+/// What the calls of `revisions` make, and lists that cannot be read to their ends.
+static void copies(void) {
+    static GENERIC_MAPPING mapping = {1, 2, 4, 7};
+    BIGSID owner = {1, 1, {0, 0, 0, 0, 0, 5}, {18}};
+    union { BYTE bytes[256]; SECURITY_DESCRIPTOR sd; SECURITY_DESCRIPTOR_RELATIVE relative; } room;
+    BYTE lists[64];
+    InitializeAcl((ACL *)lists, sizeof lists, 2);
+    AddAccessAllowedAce((ACL *)lists, 2, 1, &owner);
+    SECURITY_DESCRIPTOR sd, *made = NULL;
+    InitializeSecurityDescriptor(&sd, 1);
+    sd.Owner = sd.Group = &owner, sd.Control = SE_DACL_PRESENT, sd.Dacl = (ACL *)lists;
+    LONG (NTAPI *copy)(void *, void *) = CALL(LONG, RtlCopySecurityDescriptor, void *, void *);
+    LONG (NTAPI *relative)(void *, void *, ULONG *) = CALL(LONG, RtlAbsoluteToSelfRelativeSD, void *, void *, ULONG *);
+    if (!copy(&sd, &made)) {
+        printf("observe a copy of an absolute descriptor: the same owner %d, the same list %d, a block of %d for %lu bytes\n",
+               made->Owner == (PSID)&owner, made->Dacl == (ACL *)lists, (int)HeapSize(GetProcessHeap(), 0, made), GetSecurityDescriptorLength(&sd));
+    }
+    ULONG n = sizeof room;
+    ALONE("RtlAbsoluteToSelfRelativeSD(absolute)", relative(&sd, &room, &n));
+    void *object = NULL, *change = NULL;
+    copy(&room, &object), copy(&room, &change);
+    printf("observe a copy of a self-relative descriptor: control %#x\n", ((SECURITY_DESCRIPTOR *)object)->Control);
+    HANDLE token = NULL;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+    SET("RtlSetSecurityObject(self-relative object, absolute change)", &sd, &object, token);
+    SET("RtlSetSecurityObject(self-relative object and change)", change, &object, token);
+    SET("RtlSetSecurityObject(no change)", NULL, &object, token);
+    ((SECURITY_DESCRIPTOR *)change)->Revision = 2;
+    SET("RtlSetSecurityObject(a change of revision 2)", change, &object, token);
+    void *none = NULL;
+    SET("RtlSetSecurityObject(no object)", &sd, &none, token);
+#define QUERY(what, object) do {                                                                  \
+        n = 77;                                                                                   \
+        SEE(what, CALL(LONG, RtlQuerySecurityObject, void *, ULONG, void *, ULONG, ULONG *)(object, 7, &room, 0, &n)); \
+        printf(", length %lu\n", n);                                                              \
+    } while (0)
+    QUERY("RtlQuerySecurityObject(self-relative)", object);
+    QUERY("RtlQuerySecurityObject(absolute)", &sd);
+    QUERY("RtlQuerySecurityObject(revision 2)", change);
+    QUERY("RtlQuerySecurityObject(none)", NULL);
+    void *new = NULL;
+#define NEW(what, creator) ALONE(what, CALL(LONG, RtlNewSecurityObject, void *, void *, void **, BYTE, HANDLE, void *)(NULL, creator, &new, 0, token, &mapping))
+    NEW("RtlNewSecurityObject(no creator)", NULL);
+    NEW("RtlNewSecurityObject(a creator of revision 2)", change);
+
+    // Every size is there.
+    union { BYTE bytes[256]; SECURITY_DESCRIPTOR sd; } to;
+    BYTE parts[4][256];
+    ULONG sizes[5];
+#define TO_ABSOLUTE(what, from) do {                                                                 \
+        for (int i = 0; i < 5; i++) sizes[i] = 256;                                               \
+        memset(&to, 0, sizeof to);                                                                \
+        SEE(what, CALL(LONG, RtlSelfRelativeToAbsoluteSD, void *, void *, ULONG *, void *, ULONG *, void *, ULONG *, void *, ULONG *, void *, ULONG *)( \
+            from, &to, &sizes[0], parts[0], &sizes[1], parts[1], &sizes[2], parts[2], &sizes[3], parts[3], &sizes[4]));                                 \
+        printf(", sizes %d %lu %lu %lu %lu, revision %u\n", sizes[0] == sizeof(SECURITY_DESCRIPTOR), sizes[1], sizes[2], sizes[3], sizes[4], to.sd.Revision); \
+    } while (0)
+    TO_ABSOLUTE("RtlSelfRelativeToAbsoluteSD(self-relative)", object);
+    TO_ABSOLUTE("RtlSelfRelativeToAbsoluteSD(revision 2)", change);
+    TO_ABSOLUTE("RtlSelfRelativeToAbsoluteSD(absolute)", &sd);
+    TO_ABSOLUTE("RtlSelfRelativeToAbsoluteSD(none)", NULL);
+
+    void *part = &sd;
+    BYTE yes = 77;
+    WORD control = 77;
+    sd.Revision = 2;
+    ALONE("RtlValidSecurityDescriptor(revision 2)", VALID(RtlValidSecurityDescriptor, &sd));
+    ALONE("RtlGetOwnerSecurityDescriptor(revision 2)", CALL(LONG, RtlGetOwnerSecurityDescriptor, void *, void **, BYTE *)(&sd, &part, &yes));
+    ALONE("RtlGetDaclSecurityDescriptor(revision 2)", CALL(LONG, RtlGetDaclSecurityDescriptor, void *, BYTE *, void **, BYTE *)(&sd, &yes, &part, &yes));
+    ALONE("RtlSetControlSecurityDescriptor(revision 2)", CALL(LONG, RtlSetControlSecurityDescriptor, void *, ULONG, ULONG)(&sd, 0, 0));
+    ALONE("RtlGetControlSecurityDescriptor(revision 2)", CALL(LONG, RtlGetControlSecurityDescriptor, void *, WORD *, ULONG *)(&sd, &control, &n));
+    sd.Revision = 1, sd.Dacl = acl_of(28, 100, 1);
+    ALONE("RtlValidSecurityDescriptor(DACL whose entry only can be read)", VALID(RtlValidSecurityDescriptor, &sd));
+    n = sizeof room;
+    ALONE("RtlMakeSelfRelativeSD(DACL whose entry only can be read)", CALL(LONG, RtlMakeSelfRelativeSD, void *, void *, ULONG *)(&sd, &room, &n));
+    ALONE("RtlOwnerAcesPresent(the header)", CALL(BYTE, RtlOwnerAcesPresent, ACL *)(acl_of(8, 28, 1)) & 0xFF);
+    ALONE("RtlAddAce(the header)", CALL(LONG, RtlAddAce, ACL *, ULONG, ULONG, void *, ULONG)(acl_of(8, 28, 1), 2, 0, lists + 8, 20));
+    ALONE("RtlAddAce(entries without a page)", CALL(LONG, RtlAddAce, ACL *, ULONG, ULONG, void *, ULONG)((ACL *)lists, 2, 0, no_page(), 20));
+    ALONE("RtlSetInformationAcl(the header)", CALL(LONG, RtlSetInformationAcl, ACL *, void *, ULONG, ULONG)(acl_of(8, 28, 1), &(DWORD){3}, 4, 1));
+    ALONE("RtlAddAccessAllowedAce(the header)", CALL(LONG, RtlAddAccessAllowedAce, ACL *, ULONG, ULONG, void *)(acl_of(8, 28, 1), 2, 1, &owner));
+
+    static const WORD sizes_of[] = {0, 2, 6, 20, 200};
+    for (int i = 0; i < 5; i++) {
+        BYTE list[64];
+        char what[80];
+        void *at = NULL;
+        ACL *a = (ACL *)list;
+        memset(list, 0, sizeof list);
+        a->AclRevision = 2, a->AclSize = 48, a->AceCount = 1;
+        ((ACE_HEADER *)(a + 1))->AceSize = sizes_of[i];
+        sprintf(what, "RtlFirstFreeAce(one entry of %u bytes)", sizes_of[i]);
+        SEE(what, CALL(BYTE, RtlFirstFreeAce, ACL *, void **)(a, &at) & 0xFF);
+        printf(", at %d\n", at ? (int)((BYTE *)at - list) : 0);
+        a->AceCount = 2, list[28] = 1;
+        ULONG index = 0;
+        sprintf(what, "RtlFindAceByType(1, a first entry of %u bytes)", sizes_of[i]);
+        SEE(what, (at = CALL(void *, RtlFindAceByType, ACL *, BYTE, ULONG *)(a, 1, &index)) != NULL);
+        printf(", at %d, index %lu\n", at ? (int)((BYTE *)at - list) : 0, index);
+        sprintf(what, "RtlAddAccessAllowedAce(a first entry of %u bytes)", sizes_of[i]);
+        ALONE(what, CALL(LONG, RtlAddAccessAllowedAce, ACL *, ULONG, ULONG, void *)(a, 2, 1, &owner));
+    }
+    BYTE list[64] = {9, 0, 48, 0, 1};
+    void *at = NULL;
+    ((ACE_HEADER *)(list + 8))->AceSize = 20;
+    ALONE("RtlGetAce(a list of revision 9)", CALL(LONG, RtlGetAce, ACL *, ULONG, void **)((ACL *)list, 0, &at));
+    ALONE("RtlFirstFreeAce(a list of revision 9)", CALL(BYTE, RtlFirstFreeAce, ACL *, void **)((ACL *)list, &at) & 0xFF);
+
+    HANDLE key = (HANDLE)77;
+    SEE("LdrOpenImageFileOptionsKey(no such image)", CALL(LONG, LdrOpenImageFileOptionsKey, STRING16 *, BYTE, void *)(&(STRING16){14, 14, L"abc.exe"}, 0, &key));
+    printf(", the handle is %d\n", (int)(LONG_PTR)key);
+    LONG (NTAPI *impersonate)(ULONG, ULONG, void *) = CALL(LONG, RtlImpersonateSelfEx, ULONG, ULONG, void *);
+    ALONE("RtlImpersonateSelfEx(no page), again", impersonate(2, TOKEN_QUERY, no_page()));
+    key = NULL;
+    printf("observe a token after it: %d\n", OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &key));
+    RevertToSelf();
+}
+
 int main(void) {
     valid();
     read_part();
@@ -349,6 +465,7 @@ int main(void) {
     half_a_sid();
     revisions();
     statuses();
+    copies();
     printf("done\n");
     return 0;
 }
