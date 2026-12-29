@@ -61,7 +61,7 @@ impl Piece {
 fn touch<M: Memory>(m: &M, at: At<u16>, bytes: u64) {
     let Some(last) = bytes.checked_sub(1) else { return };
     for i in (0..last).step_by(PAGE_SIZE as usize).chain([last]) {
-        core::hint::black_box(m.read_u8(at.addr() + i));
+        core::hint::black_box(m.get(at.cast::<u8>().add(i)));
     }
 }
 
@@ -127,14 +127,14 @@ impl State {
         // A piece may be the string itself, whose old block is still there.
         let mut len = self.length;
         for piece in pieces {
-            let to = text.addr() + len;
+            let to = text.cast::<u8>().add(len);
             match piece {
-                Piece::Text(from) => m.copy(to, from.at.addr(), piece.bytes()),
-                Piece::Unit(unit) => m.write_u16(to, unit),
+                Piece::Text(from) => m.copy(to.addr(), from.at.addr(), piece.bytes()),
+                Piece::Unit(unit) => m.set(to.cast(), unit),
             }
             len += piece.bytes();
         }
-        m.write_u16(text.addr() + len, 0);
+        m.set(text.cast::<u8>().add(len).cast(), 0u16);
         let at = at.addr();
         m.set_ptr(field!(at, Buffer<M>, buffer), text.addr());
         m.set_ptr(field!(at, Buffer<M>, size), size);
