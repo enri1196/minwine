@@ -12,6 +12,7 @@ use rtl::acl::{self as rules, Error, Part};
 use rtl::descriptor::{self, Parts, SE_RM_CONTROL_VALID, SE_SELF_RELATIVE};
 
 use crate::copies::{self, Bytes, Headed, built, copied, put};
+use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::secabi::Sid;
 use crate::sid::{SidCopy, failure, status};
@@ -490,12 +491,21 @@ struct New {
 }
 
 impl New {
-    /// Write the header at `out` of an absolute descriptor like `from`.
-    fn write(self, out: Sd, from: &SdCopy) {
+    /// Of the parts of the self-relative descriptor `from` when they begin at `to`.
+    fn moved(to: GuestPtr<u8>, from: &[u8]) -> New {
+        fn at<T>(to: GuestPtr<u8>, offset: u32) -> GuestPtr<T> {
+            (offset as usize).checked_sub(RELATIVE).map_or(GuestPtr::null(), |n| to.add(n).cast())
+        }
+        let h = SecurityDescriptorRelative::read_from(from).unwrap_or_default();
+        New { owner: at(to, h.owner), group: at(to, h.group), sacl: at(to, h.sacl), dacl: at(to, h.dacl) }
+    }
+
+    /// Write the header at `out` of an absolute descriptor that starts like `start`.
+    fn write(self, out: Sd, start: Start) {
         out.write(SecurityDescriptor {
-            revision: from.start.revision,
-            sbz1: from.start.rm,
-            control: from.start.control & !SE_SELF_RELATIVE,
+            revision: start.revision,
+            sbz1: start.rm,
+            control: start.control & !SE_SELF_RELATIVE,
             owner: self.owner.arg(),
             group: self.group.arg(),
             sacl: self.sacl.arg(),
@@ -574,7 +584,7 @@ pub extern "system" fn RtlSelfRelativeToAbsoluteSD(
             sacl: sacl.take(parts.sacl),
             dacl: dacl.take(parts.dacl),
         };
-        new.write(out, from);
+        new.write(out, from.start);
         Ok(())
     });
     code(done)
@@ -587,25 +597,20 @@ pub extern "system" fn RtlSelfRelativeToAbsoluteSD(
 /// (run A41).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Sd, size: GuestPtr<u32>) -> NtStatus {
-    /// The descriptor's parts, and its self-relative form.
-    type Both = (SdCopy, Bytes);
-    fn convert((from, relative): &mut Both, p: Sd, size: GuestPtr<u32>) -> Result<(), NtStatus> {
+    fn convert(from: &SdCopy, p: Sd, size: GuestPtr<u32>) -> Result<(), NtStatus> {
         let need = (ABSOLUTE + from.parts().length()).next_multiple_of(size_of::<usize>()) as u32;
         let room = size.read_once();
         size.write(need);
         if room < need {
             return Err(NtStatus::BUFFER_TOO_SMALL);
         }
-        *relative = from.to_relative()?;
         // The components keep the places that they have after the relative header.
-        let to = p.add(1).cast::<u8>();
-        fn moved<T>(to: GuestPtr<u8>, offset: u32) -> GuestPtr<T> {
-            (offset as usize).checked_sub(RELATIVE).map_or(GuestPtr::null(), |n| to.add(n).cast())
-        }
-        let h = SecurityDescriptorRelative::read_from(relative).unwrap_or_default();
-        ptr::write_bytes(to, &relative[RELATIVE..]);
-        let (sacl, dacl) = (moved(to, h.sacl), moved(to, h.dacl));
-        New { owner: moved(to, h.owner), group: moved(to, h.group), sacl, dacl }.write(p, from);
+        let write = |relative: &mut Bytes| {
+            let to = p.add(1).cast();
+            ptr::write_bytes(to, &relative[RELATIVE..]);
+            New::moved(to, relative).write(p, from.start);
+        };
+        ptr::keeping(from.to_relative()?, write);
         Ok(())
     }
     if p.is_null() {
@@ -618,7 +623,19 @@ pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Sd, size: GuestPtr<u32>) 
         Err(s) => return s,
         Ok(from) => from,
     };
-    code(ptr::keeping((from, copies::none()), |both| convert(both, p, size)).1)
+    code(ptr::keeping(from, |from| convert(from, p, size)).1)
+}
+
+/// A new absolute descriptor on the process heap, in one block, with the lists of the
+/// self-relative one `from`. The owner and the group are the program's own.
+pub(crate) fn with_lists(from: &[u8], owner: GuestPtr<Sid>, group: GuestPtr<Sid>) -> Result<HeapBlock, NtStatus> {
+    let parts = &from[RELATIVE..];
+    let block = HeapBlock::new((ABSOLUTE + parts.len()) as u64).ok_or(NtStatus::NO_MEMORY)?;
+    let new: Sd = block.start();
+    let to = new.add(1).cast();
+    ptr::write_bytes(to, parts);
+    New { owner, group, ..New::moved(to, from) }.write(new, Start::of(ptr::start_of(from).cast()));
+    Ok(block)
 }
 
 /// A copy on the process heap, of the form that the descriptor has: an absolute one's

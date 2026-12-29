@@ -13,10 +13,10 @@ use rtl::object_security as rules;
 use guest_common::handle::Handle;
 
 use crate::copies::{Bytes, Things, built, copied, give, none, push};
-use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::heap::{self, HeapBlock};
+use crate::ptr::{self, Building, GuestPtr, GuestSlice};
 use crate::secabi::{AceEntry, GenericMapping, Guid, Luid, Sid};
-use crate::secdesc::{SdCopy, code};
+use crate::secdesc::{self, SdCopy, code};
 use crate::sid::{SidCopy, mapping};
 use crate::token::{Defaults, SECURITY, Token};
 
@@ -40,9 +40,15 @@ enum Types {
 }
 
 impl Types {
-    /// Add those that are there to `all`.
-    fn copy(self, all: &mut Things<Guid>) -> Result<(), NtStatus> {
-        let mut add = |p: GuestPtr<Guid>| if p.is_null() { Ok(()) } else { push(all, p.read()) };
+    /// Add those that are there to those of `from`.
+    fn copy(self, from: &mut Building<Sources>) -> Result<(), NtStatus> {
+        let mut add = |p: GuestPtr<Guid>| {
+            if p.is_null() {
+                return Ok(());
+            }
+            let guid = p.read();
+            from.change(|from| push(&mut from.types, guid))
+        };
         match self {
             Types::One(p) => add(p),
             Types::Many(all) if all.ptr().is_null() => Ok(()),
@@ -72,13 +78,16 @@ fn new_object(n: &New, types: Types) -> NtStatus {
     code((|| {
         let token = Token::of(n.token);
         let new = Sources { defaults: None, parent: None, creator: None, types: none() };
-        let (from, read) = ptr::keeping(new, |from| {
-            from.defaults = if n.token.is_null() { None } else { Some(token.defaults()?) };
+        let (from, read) = ptr::building(new, |from| {
+            let defaults = if n.token.is_null() { None } else { Some(token.defaults()?) };
+            from.change(|from| from.defaults = defaults);
             let mapping = mapping(n.mapping);
-            from.parent = SdCopy::optional(n.parent)?;
-            from.creator = SdCopy::optional(n.creator)?;
+            let parent = SdCopy::optional(n.parent)?;
+            from.change(|from| from.parent = parent);
+            let creator = SdCopy::optional(n.creator)?;
+            from.change(|from| from.creator = creator);
             if from.parent.as_ref().is_some_and(names_types) {
-                types.copy(&mut from.types)?;
+                types.copy(from)?;
             }
             Ok(mapping)
         });
@@ -284,52 +293,41 @@ pub extern "system" fn RtlConvertToAutoInheritSecurityObject(
     })())
 }
 
-/// Entries with their SIDs, `None` for one that is not valid, and those of an owner
-/// and a group.
-struct Entries {
-    all: Things<(AceEntry, Option<SidCopy>)>,
-    owner: Option<Option<SidCopy>>,
-    group: Option<Option<SidCopy>>,
-}
-
-/// The descriptor of an array of `RTL_ACE_DATA`, an owner and a group.
+/// The descriptor of an array of `RTL_ACE_DATA`, an owner and a group, which are not
+/// looked at. An entry's SID that cannot be read raises, NULL too (run A45).
 fn of_aces(
     entries: GuestPtr<AceEntry>,
     count: u32,
     owner: GuestPtr<Sid>,
     group: GuestPtr<Sid>,
-) -> Result<Bytes, NtStatus> {
+) -> Result<HeapBlock, NtStatus> {
     let (list, read) = ptr::keeping(copied(GuestSlice::new(entries, count as usize))?, |list| {
-        let (from, read) = ptr::keeping(Entries { all: none(), owner: None, group: None }, |from| {
-            for e in list.iter() {
-                push(&mut from.all, (*e, SidCopy::read(e.sid.read())))?;
-            }
-            let optional = |p: GuestPtr<Sid>| (!p.is_null()).then(|| SidCopy::read(p));
-            (from.owner, from.group) = (optional(owner), optional(group));
-            Ok(())
+        let (sids, read) = ptr::building(none(), |sids: &mut Building<Things<Option<SidCopy>>>| {
+            list.iter().try_for_each(|e| {
+                let sid = SidCopy::there(e.sid.read());
+                sids.change(|sids| push(sids, sid))
+            })
         });
-        read.map(|()| from)
+        read.map(|()| sids)
     });
-    drop(list);
-    let from = read?;
-    // A SID that is not valid is refused as one of no bytes.
-    fn bytes(sid: &Option<SidCopy>) -> &[u8] {
-        sid.as_ref().map_or(&[], SidCopy::bytes)
-    }
+    let sids = read?;
     let mut entry = |i: u32| {
-        let (e, sid) = from.all.get(i as usize)?;
+        let (e, sid) = (list.get(i as usize)?, sids.get(i as usize)?);
         Some(AceData {
             ty: e.ace_type,
             inherit: e.inherit_flags,
             flags: e.ace_flags,
             mask: e.access_mask,
-            sid: bytes(sid),
+            // One that is not valid is refused as one of no bytes.
+            sid: sid.as_ref().map_or(&[], SidCopy::bytes),
         })
     };
-    let (owner, group) = (from.owner.as_ref().map(bytes), from.group.as_ref().map(bytes));
-    built(|put| descriptor::of_aces(&mut entry, owner, group, put))
+    let lists = built(|put| descriptor::of_aces(&mut entry, None, None, put))?;
+    secdesc::with_lists(&lists, owner, group)
 }
 
+/// The descriptor is an absolute one with the program's own owner and group (inferred:
+/// Windows does not look at them, run A45).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateAndSetSD(
     entries: GuestPtr<AceEntry>,
@@ -338,7 +336,7 @@ pub extern "system" fn RtlCreateAndSetSD(
     group: GuestPtr<Sid>,
     out: GuestPtr<Sd>,
 ) -> NtStatus {
-    code(of_aces(entries, count, owner, group).and_then(|made| give(out, made)))
+    code(of_aces(entries, count, owner, group).map(|made| heap::give(out, made)))
 }
 
 /// The same as an object's: with the process's token, by
@@ -358,9 +356,8 @@ pub extern "system" fn RtlCreateUserSecurityObject(
         Err(e) => return e,
         Ok(from) => from,
     };
-    let object = |(creator, token): &mut (Bytes, Token)| {
-        let creator = ptr::start_of(creator).cast();
-        RtlNewSecurityObject(GuestPtr::null(), creator, out, container, token.handle(), mapping)
+    let object = |(creator, token): &mut (HeapBlock, Token)| {
+        RtlNewSecurityObject(GuestPtr::null(), creator.start(), out, container, token.handle(), mapping)
     };
     ptr::keeping(from, object).1
 }

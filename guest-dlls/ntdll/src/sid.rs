@@ -46,6 +46,12 @@ impl SidCopy {
         Some(copy)
     }
 
+    /// The same, but NULL raises too.
+    pub(crate) fn there(p: GuestPtr<Sid>) -> Option<SidCopy> {
+        touch(GuestSlice::new(p, 1));
+        SidCopy::present(p)
+    }
+
     /// [`read`](Self::read), with ntdll's error for a bad one.
     pub(crate) fn checked(p: GuestPtr<Sid>) -> Result<SidCopy, Error> {
         SidCopy::read(p).ok_or(Error::InvalidSid)
