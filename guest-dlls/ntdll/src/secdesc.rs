@@ -3,6 +3,8 @@
 //! absolute descriptor holds addresses and a self-relative one offsets. What a call
 //! reads of a descriptor's parts it reads from a copy (D1429).
 
+use core::ops::Range;
+
 use guest_common::field;
 use nt_types::abi::{AceHeader, Acl, Plain, SecurityDescriptor, SecurityDescriptorRelative};
 use nt_types::{NtStatus, Ptr, wide};
@@ -31,7 +33,7 @@ fn head(p: Sd) -> GuestPtr<SecurityDescriptorRelative> {
 
 /// The first four bytes, which both forms have, read at once: what they say is of
 /// one moment.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Start {
     revision: u8,
     rm: u8,
@@ -123,17 +125,38 @@ fn field_at<T>(p: Ptr) -> GuestPtr<T> {
     GuestPtr::new(wide(p)) // raw-address: nt-types' structure has numbers
 }
 
-/// A copy of a descriptor's parts. The SIDs' and ACLs' lengths are what their
-/// headers say, which are not checked.
-#[derive(Default)]
+/// A copy of a descriptor's parts, all in one block. The SIDs' and ACLs' lengths are
+/// what their headers say, which are not checked.
 pub(crate) struct SdCopy {
-    revision: u8,
-    control: u16,
-    rm: u8,
-    owner: Option<Bytes>,
-    group: Option<Bytes>,
-    sacl: Option<Bytes>,
-    dacl: Option<Bytes>,
+    start: Start,
+    all: Bytes,
+    /// Where in `all`: the owner and the group, and the system and the other list.
+    sids: [Option<Range<usize>>; 2],
+    lists: [Option<Range<usize>>; 2],
+}
+
+/// Of a descriptor that has nothing.
+impl Default for SdCopy {
+    fn default() -> SdCopy {
+        SdCopy { start: Start::default(), all: copies::none(), sids: [None, None], lists: [None, None] }
+    }
+}
+
+/// A part at the program's and its head.
+type Found<T> = Option<(GuestPtr<T>, T)>;
+
+/// Room behind `all` for `part`.
+fn room<T: Headed>(all: &mut usize, part: &Found<T>) -> Option<Range<usize>> {
+    let at = *all;
+    *all += part.as_ref()?.1.length();
+    Some(at..*all)
+}
+
+/// Copy `part` to its room.
+fn fill<T: Headed>(all: &mut [u8], at: &Option<Range<usize>>, part: Found<T>) {
+    if let (Some(at), Some((p, head))) = (at, part) {
+        copies::copy_to(&mut all[at.clone()], p, head);
+    }
 }
 
 impl SdCopy {
@@ -148,20 +171,16 @@ impl SdCopy {
     }
 
     fn of(from: &Places) -> Result<SdCopy, NtStatus> {
-        let sid = |p: GuestPtr<Sid>| if p.is_null() { Ok(None) } else { copies::whole(p).map(Some) };
-        let list = |p: Option<GuestPtr<Acl>>| p.map(copies::whole).transpose();
-        let new = {
-            let Start { revision, rm, control } = from.start;
-            SdCopy { revision, control, rm, ..Default::default() }
-        };
-        let (copy, done) = ptr::keeping(new, |copy| {
-            copy.owner = sid(from.owner)?;
-            copy.group = sid(from.group)?;
-            copy.sacl = list(from.sacl())?;
-            copy.dacl = list(from.dacl())?;
-            Ok(())
+        let sids = [from.owner, from.group].map(|p| (!p.is_null()).then(|| (p, copies::settled(p))));
+        let lists = [from.sacl(), from.dacl()].map(|p| p.map(|p| (p, copies::settled(p))));
+        let mut len = 0;
+        let sids_at = sids.each_ref().map(|s| room(&mut len, s));
+        let lists_at = lists.each_ref().map(|l| room(&mut len, l));
+        let (all, ()) = ptr::keeping(copies::zeroed(len)?, |all| {
+            sids_at.iter().zip(sids).for_each(|(at, part)| fill(all, at, part));
+            lists_at.iter().zip(lists).for_each(|(at, part)| fill(all, at, part));
         });
-        done.map(|()| copy)
+        Ok(SdCopy { start: from.start, all, sids: sids_at, lists: lists_at })
     }
 
     /// The same, NULL being no descriptor.
@@ -177,21 +196,16 @@ impl SdCopy {
     }
 
     pub(crate) fn parts(&self) -> Parts<'_> {
-        Parts {
-            control: self.control,
-            rm: self.rm,
-            owner: self.owner.as_deref(),
-            group: self.group.as_deref(),
-            sacl: self.sacl.as_deref(),
-            dacl: self.dacl.as_deref(),
-        }
+        let part = |at: &Option<Range<usize>>| at.clone().map(|at| &self.all[at]);
+        let ([owner, group], [sacl, dacl]) = (self.sids.each_ref().map(part), self.lists.each_ref().map(part));
+        Parts { control: self.start.control, rm: self.start.rm, owner, group, sacl, dacl }
     }
 
     /// The self-relative form, of the same revision.
     fn to_relative(&self) -> Result<Bytes, NtStatus> {
         built(|put| {
             let size = self.parts().write(put);
-            put(0, &[self.revision]);
+            put(0, &[self.start.revision]);
             Ok(size)
         })
     }
@@ -479,9 +493,9 @@ impl New {
     /// Write the header at `out` of an absolute descriptor like `from`.
     fn write(self, out: Sd, from: &SdCopy) {
         out.write(SecurityDescriptor {
-            revision: from.revision,
-            sbz1: from.rm,
-            control: from.control & !SE_SELF_RELATIVE,
+            revision: from.start.revision,
+            sbz1: from.start.rm,
+            control: from.start.control & !SE_SELF_RELATIVE,
             owner: self.owner.arg(),
             group: self.group.arg(),
             sacl: self.sacl.arg(),

@@ -93,22 +93,34 @@ fn all_of<T: Headed>(p: GuestPtr<T>, head: &T) -> GuestSlice<u8> {
     GuestSlice::new(p.cast(), head.length())
 }
 
-/// All of what is at `p`, copied: nothing of it is checked, and what the copy's
-/// head says is what the copy has.
-pub(crate) fn whole<T: Headed>(p: GuestPtr<T>) -> Result<Bytes, NtStatus> {
+/// The head of what is at `p`, all of which can be read.
+pub(crate) fn settled<T: Headed>(p: GuestPtr<T>) -> T {
     touch(all_of(p, &p.read_once()));
     // The head is read again after the fault that the touch may make: the program
     // can have another one there then.
-    let head = p.read_once();
-    let mut all = copied(all_of(p, &head))?;
-    ptr::start_of_mut(&mut all).cast::<T>().write(head);
+    p.read_once()
+}
+
+/// Copy what is at `p` to `to`, which has the length that `head` says: nothing of it
+/// is checked, and what the copy's head says is what the copy has.
+pub(crate) fn copy_to<T: Headed>(to: &mut [u8], p: GuestPtr<T>, head: T) {
+    all_of(p, &head).read_into(to);
+    ptr::start_of_mut(to).cast::<T>().write(head);
+}
+
+/// All of what is at `p`, copied by [`copy_to`].
+pub(crate) fn whole<T: Headed>(p: GuestPtr<T>) -> Result<Bytes, NtStatus> {
+    let head = settled(p);
+    let (all, ()) = ptr::keeping(zeroed(head.length())?, |all| copy_to(all, p, head));
     Ok(all)
 }
 
 /// Make `all` at least `len` bytes, the new ones 0.
 fn grown(all: &mut Bytes, len: usize) -> Result<(), NtStatus> {
+    /// Room for most descriptors, so that they take one block.
+    const FIRST: usize = 512;
     let more = len.saturating_sub(all.len());
-    all.try_reserve(more).map_err(|_| NtStatus::NO_MEMORY)?;
+    all.try_reserve(if all.capacity() == 0 { more.max(FIRST) } else { more }).map_err(|_| NtStatus::NO_MEMORY)?;
     all.resize(all.len() + more, 0);
     Ok(())
 }

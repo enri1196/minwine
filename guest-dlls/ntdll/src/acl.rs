@@ -28,64 +28,39 @@ impl Copying {
     /// A list as `RtlValidAcl` sees it.
     const CHECKED: Copying = Copying { raises: false, whole: false };
 
-    /// Read what is at `offset` of the list at `p`. Can it be read?
-    fn read(self, p: GuestPtr<Acl>, offset: usize, to: &mut [u8]) -> bool {
-        let mut read = || GuestSlice::new(p.cast::<u8>().add(offset), to.len()).read_into(to);
-        if self.raises {
-            read();
-            return true;
-        }
-        attempt(read).is_some()
-    }
-
     /// The entry at `offset`, whose header is `ace`, into its bytes in the copy.
-    fn entry(self, p: GuestPtr<Acl>, offset: usize, ace: AceHeader, to: &mut [u8]) -> bool {
+    fn entry(self, p: GuestPtr<Acl>, offset: usize, ace: AceHeader, to: &mut [u8]) {
+        let read = |offset, to: &mut [u8]| GuestSlice::new(p.cast::<u8>().add(offset), to.len()).read_into(to);
         /// Up to the flags of an object entry.
         const FIRST: usize = 12;
         ptr::start_of_mut(to).cast().write(ace);
         let first = if self.whole { to.len() } else { to.len().min(FIRST) };
-        if !self.read(p, offset + AceHeader::SIZE, &mut to[AceHeader::SIZE..first]) {
-            return false;
-        }
+        read(offset + AceHeader::SIZE, &mut to[AceHeader::SIZE..first]);
         // The revision and the count of its SIDs.
         let sids = if self.whole { 0 } else { 1 + usize::from(ace.ace_type == acl::ALLOWED_COMPOUND) };
         let mut at = acl::sid_offset(to);
         for _ in 0..sids {
             let Some(start) = at.and_then(|at| to.get_mut(at..at + 2)) else { break };
-            let sid = offset + at.unwrap_or_default();
-            if !self.read(p, sid, start) {
-                return false;
-            }
+            read(offset + at.unwrap_or_default(), start);
             at = at.map(|at| at + rtl::sid::length(to[at + 1]));
         }
-        true
     }
 
     /// A copy of the list at `p`, with zeroes for what is not copied, that behind its
     /// entries too: the program need not have it (run A40). Nothing for NULL, a size
     /// less than a header's, and what cannot be read, which are no valid lists.
     fn of(self, p: GuestPtr<Acl>) -> Result<Bytes, NtStatus> {
-        let mut head = [0; Acl::SIZE];
-        if p.is_null() || !self.read(p, 0, &mut head) {
-            return Ok(none());
-        }
-        let Some(head) = Acl::read_from(&head).filter(|h| usize::from(h.acl_size) >= Acl::SIZE) else {
-            return Ok(none());
-        };
-        let (all, there) = ptr::keeping(copies::zeroed(head.acl_size.into())?, |all| {
-            ptr::start_of_mut(all).cast().write(head);
-            let mut there = true;
-            let header = |offset| {
-                let mut ace = [0; AceHeader::SIZE];
-                there &= self.read(p, offset, &mut ace);
-                AceHeader::read_from(&ace).unwrap_or_default()
-            };
-            let copied = acl::places(head, header)
-                .map_while(Result::ok)
-                .all(|(at, ace)| self.entry(p, at, ace, &mut all[at..at + usize::from(ace.ace_size)]));
-            there && copied
+        if self.raises { self.copy(p) } else { attempt(|| self.copy(p)).unwrap_or_else(|| Ok(none())) }
+    }
+
+    fn copy(self, p: GuestPtr<Acl>) -> Result<Bytes, NtStatus> {
+        let Some(list) = List::at(p) else { return Ok(none()) };
+        let (all, ()) = ptr::keeping(copies::zeroed(list.head.acl_size.into())?, |all| {
+            ptr::start_of_mut(all).cast().write(list.head);
+            let entries = list.entries().map_while(Result::ok);
+            entries.for_each(|(at, ace)| self.entry(p, at, ace, &mut all[at..at + usize::from(ace.ace_size)]));
         });
-        Ok(if there { all } else { none() })
+        Ok(all)
     }
 }
 
@@ -129,14 +104,7 @@ impl List {
     /// Can the entries' headers be read? A list of which they cannot is one that is not
     /// valid where an entry is added (run A42).
     fn are_there(self) -> bool {
-        let mut there = true;
-        let header = |offset| {
-            let ace = attempt(|| self.place(offset).read_once());
-            there &= ace.is_some();
-            ace.unwrap_or_default()
-        };
-        acl::places(self.head, header).all(|e| e.is_ok());
-        there
+        attempt(|| self.entries().all(|e| e.is_ok())).is_some()
     }
 
     /// `AceSize` of the entry at `offset`, whatever it is.
