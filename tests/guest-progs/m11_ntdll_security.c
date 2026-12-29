@@ -396,8 +396,8 @@ static void sd_relative(void) {
 /// Descriptors whose parts are not all there: what a call needs of them is there.
 static void sd_partly(void) {
     typedef struct { BYTE revision, rm; WORD control; DWORD owner, group, sacl, dacl; } OFFSETS;
-    // A list of 31 bytes with one entry, and nothing behind it.
-    BYTE *at = at_end(sizeof(OFFSETS) + 31), to[256];
+    // A list of 31 bytes with one entry: it is copied with the byte behind it.
+    BYTE *at = at_end(sizeof(OFFSETS) + 32), to[256];
     OFFSETS *sd = (OFFSETS *)at;
     *sd = (OFFSETS){.revision = 1, .control = SE_SELF_RELATIVE | SE_DACL_PRESENT, .dacl = sizeof *sd};
     SECURITY_DESCRIPTOR whole_sd;
@@ -413,7 +413,7 @@ static void sd_partly(void) {
     check(r == 1 && !raised, "sd.more-room-than-pages");
     ULONG n = 0;
     CAUGHT(r = F(RtlQuerySecurityObject, P, ULONG, P, ULONG, ULONG *)(sd, 7, to, sizeof to, &n));
-    BOOL ok = !r && !raised && n >= 51 && n <= 52;
+    BOOL ok = !r && !raised && n == 52;
     SAY(ok, "%#lx, raises %#lx, %lu bytes", r, raised, n);
     check(ok, "sd.list-of-31-bytes");
     // No more than the header of the owner can be read.

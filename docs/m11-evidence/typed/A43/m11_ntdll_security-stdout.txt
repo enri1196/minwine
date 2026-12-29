@@ -1,0 +1,28 @@
+check sid.text-that-grows yes
+check sid.level-that-grows yes
+check bad-place.RtlValidSid yes
+check bad-place.RtlValidAcl yes
+check bad-place.RtlValidSecurityDescriptor yes
+check bad-place.acl-entries yes
+check bad-place.owner yes
+check bad-place.length-of-no-descriptor yes
+check acl.entry-that-changes yes
+check acl.count-that-changes yes
+check leaves.acl.no-place-for-length yes
+check handles.acl.no-place-for-length yes
+check leaves.acl.no-list yes
+check handles.acl.no-list yes
+check acl.nothing-added yes
+check sd.relative-that-grows yes
+check sd.query-that-grows yes
+check sd.more-room-than-pages yes
+  0x1, raises 0xc0000005, 52 bytes
+check sd.list-of-31-bytes no
+check sd.length-by-headers yes
+check sd.form-first yes
+check sd.replace-with-shorter yes
+part sd-partly: exit code 0x1
+check sd.new-that-grows yes
+check sd.convert-that-grows yes
+check token.adjusted-all-the-same yes
+done failures=1
