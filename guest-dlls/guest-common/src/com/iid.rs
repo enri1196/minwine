@@ -78,6 +78,14 @@ pub const IID_ICREATETYPEINFO2: Guid = ole(0x2_040E);
 pub const IID_ICREATETYPELIB2: Guid = ole(0x2_040F);
 pub const IID_ITYPELIB2: Guid = ole(0x2_0411);
 pub const IID_ITYPEINFO2: Guid = ole(0x2_0412);
+/// `{bf94c121-5b05-4e6f-8000-ba598961414d}` (D1602)
+pub const IID_IMFTRANSFORM: Guid = Fields {
+    data1: 0xbf94_c121,
+    data2: 0x5b05,
+    data3: 0x4e6f,
+    data4: [0x80, 0x00, 0xba, 0x59, 0x89, 0x61, 0x41, 0x4d],
+}
+.to_bytes();
 /// `{0c733a30-2a1c-11ce-ade5-00aa0044773d}`
 pub const IID_ISEQUENTIALSTREAM: Guid = Fields {
     data1: 0x0c73_3a30,

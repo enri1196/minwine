@@ -1,12 +1,12 @@
-//! The Media Foundation interfaces that mfplat.dll and mfreadwrite.dll call,
-//! and the Direct3D 11 one. The order of the methods and their arguments are
+//! The Media Foundation interfaces that mfplat.dll, mfreadwrite.dll and
+//! wmadmod.dll call or implement, and the Direct3D 11 one. The order of the methods and their arguments are
 //! Microsoft's: its `windows` crate 0.62.2, generated from the SDK's headers
 //! (D1334).
 
 use nt_types::Ptr;
 use nt_types::abi::PropVariant;
 
-use super::{Guid, IUnknown, interface};
+use super::{Guid, IUnknown, iid, interface};
 use crate::ptr::GuestPtr;
 
 const S_OK: u32 = 0;
@@ -26,7 +26,7 @@ interface! {
         12 => get_string;
         13 => get_allocated_string;
         14 => get_blob_size;
-        15 => get_blob;
+        15 => get_blob(key: GuestPtr<Guid>, data: GuestPtr<u8>, room: u32, size: GuestPtr<u32>);
         16 => get_allocated_blob;
         17 => get_unknown(key: GuestPtr<Guid>, iid: GuestPtr<Guid>, out: GuestPtr<GuestPtr<IUnknown>>);
         18 => set_item(key: GuestPtr<Guid>, value: GuestPtr<PropVariant>);
@@ -37,7 +37,7 @@ interface! {
         23 => set_double;
         24 => set_guid(key: GuestPtr<Guid>, value: GuestPtr<Guid>);
         25 => set_string;
-        26 => set_blob;
+        26 => set_blob(key: GuestPtr<Guid>, data: GuestPtr<u8>, size: u32);
         27 => set_unknown;
         28 => lock_store;
         29 => unlock_store;
@@ -59,13 +59,13 @@ interface! {
     IMFSample(IMFSampleVtbl): IMFAttributes {
         33 => get_sample_flags;
         34 => set_sample_flags;
-        35 => get_sample_time;
+        35 => get_sample_time(time: GuestPtr<i64>);
         36 => set_sample_time(time: i64);
         37 => get_sample_duration;
         38 => set_sample_duration(duration: i64);
         39 => get_buffer_count;
         40 => get_buffer_by_index;
-        41 => convert_to_contiguous_buffer;
+        41 => convert_to_contiguous_buffer(buffer: GuestPtr<GuestPtr<IMFMediaBuffer>>);
         42 => add_buffer(buffer: GuestPtr<IMFMediaBuffer>);
         43 => remove_buffer_by_index;
         44 => remove_all_buffers;
@@ -128,6 +128,38 @@ interface! {
         9 => unlock_device;
     }
 
+    /// `IMFTransform` (`mftransform.h`) (D1602).
+    IMFTransform(IMFTransformVtbl): IUnknown = iid::IID_IMFTRANSFORM {
+        3 => get_stream_limits(
+            in_min: GuestPtr<u32>,
+            in_max: GuestPtr<u32>,
+            out_min: GuestPtr<u32>,
+            out_max: GuestPtr<u32>,
+        );
+        4 => get_stream_count(inputs: GuestPtr<u32>, outputs: GuestPtr<u32>);
+        5 => get_stream_ids(in_room: u32, inputs: GuestPtr<u32>, out_room: u32, outputs: GuestPtr<u32>);
+        6 => get_input_stream_info(stream: u32, info: GuestPtr<MftInputStreamInfo>);
+        7 => get_output_stream_info(stream: u32, info: GuestPtr<MftOutputStreamInfo>);
+        8 => get_attributes(out: GuestPtr<GuestPtr<IMFAttributes>>);
+        9 => get_input_stream_attributes(stream: u32, out: GuestPtr<GuestPtr<IMFAttributes>>);
+        10 => get_output_stream_attributes(stream: u32, out: GuestPtr<GuestPtr<IMFAttributes>>);
+        11 => delete_input_stream(stream: u32);
+        12 => add_input_streams(count: u32, ids: GuestPtr<u32>);
+        13 => get_input_available_type(stream: u32, index: u32, out: GuestPtr<GuestPtr<IMFMediaType>>);
+        14 => get_output_available_type(stream: u32, index: u32, out: GuestPtr<GuestPtr<IMFMediaType>>);
+        15 => set_input_type(stream: u32, media_type: GuestPtr<IMFMediaType>, flags: u32);
+        16 => set_output_type(stream: u32, media_type: GuestPtr<IMFMediaType>, flags: u32);
+        17 => get_input_current_type(stream: u32, out: GuestPtr<GuestPtr<IMFMediaType>>);
+        18 => get_output_current_type(stream: u32, out: GuestPtr<GuestPtr<IMFMediaType>>);
+        19 => get_input_status(stream: u32, flags: GuestPtr<u32>);
+        20 => get_output_status(flags: GuestPtr<u32>);
+        21 => set_output_bounds(lower: i64, upper: i64);
+        22 => process_event(stream: u32, event: GuestPtr<IUnknown>);
+        23 => process_message(message: u32, param: usize);
+        24 => process_input(stream: u32, sample: GuestPtr<IMFSample>, flags: u32);
+        25 => process_output(flags: u32, count: u32, buffers: GuestPtr<MftOutputDataBuffer>, status: GuestPtr<u32>);
+    }
+
     /// `IMFSourceReader` (`mfreadwrite.h`).
     IMFSourceReader(IMFSourceReaderVtbl): IUnknown {
         3 => get_stream_selection;
@@ -163,6 +195,34 @@ interface! {
 
     /// `ID3D11Texture2D` (`d3d11.h`): only `IUnknown`'s methods are listed.
     ID3D11Texture2D(ID3D11Texture2DVtbl): IUnknown {}
+}
+
+/// `MFT_INPUT_STREAM_INFO` (`mftransform.h`).
+#[repr(C)]
+pub struct MftInputStreamInfo {
+    pub max_latency: i64,
+    pub flags: u32,
+    pub size: u32,
+    pub max_lookahead: u32,
+    pub alignment: u32,
+}
+
+/// `MFT_OUTPUT_STREAM_INFO` (`mftransform.h`).
+#[repr(C)]
+pub struct MftOutputStreamInfo {
+    pub flags: u32,
+    pub size: u32,
+    pub alignment: u32,
+}
+
+/// `MFT_OUTPUT_DATA_BUFFER` (`mftransform.h`).
+#[repr(C)]
+pub struct MftOutputDataBuffer {
+    pub stream: u32,
+    pub sample: GuestPtr<IMFSample>,
+    pub status: u32,
+    /// An `IMFCollection`.
+    pub events: GuestPtr<IUnknown>,
 }
 
 /// `D3D11_TEXTURE2D_DESC` (`d3d11.h`), its `SampleDesc` inline.
@@ -203,6 +263,14 @@ impl GuestPtr<IMFAttributes> {
         (self.get_uint32(GuestPtr::of(&mut key), GuestPtr::of(&mut v)) == S_OK).then_some(v)
     }
 
+    /// The bytes under `key` at the start of `to`, and how many: `None` when
+    /// something else is there, or more than there is room for.
+    pub fn blob<const N: usize>(self, key: &Guid, to: &mut [u8; N]) -> Option<usize> {
+        let (mut key, mut n) = (*key, 0);
+        let r = self.get_blob(GuestPtr::of(&mut key), GuestPtr::of(to).cast(), N as u32, GuestPtr::of(&mut n));
+        (r == S_OK).then_some(n as usize)
+    }
+
     /// How many items there are, or `GetCount`'s error.
     pub fn count(self) -> Result<u32, u32> {
         let mut n = 0;
@@ -220,6 +288,12 @@ impl GuestPtr<IMFAttributes> {
     pub fn put_uint32(self, key: &Guid, v: u32) {
         let mut key = *key;
         self.set_uint32(GuestPtr::of(&mut key), v);
+    }
+
+    /// Store the bytes `v` under `key`.
+    pub fn put_blob(self, key: &Guid, v: &[u8]) {
+        let mut key = *key;
+        self.set_blob(GuestPtr::of(&mut key), GuestPtr::new(v.as_ptr() as u64), v.len() as u32); // raw-address: it only reads them
     }
 
     /// Store `v` under `key`.

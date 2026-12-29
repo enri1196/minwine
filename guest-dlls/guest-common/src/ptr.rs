@@ -1461,6 +1461,7 @@ pod!(
     nt_types::abi::X3dAudioDspSettings,
     nt_types::abi::X3dAudioEmitter,
     nt_types::abi::Xaudio2Buffer,
+    nt_types::abi::Xaudio2BufferWma,
 );
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]
