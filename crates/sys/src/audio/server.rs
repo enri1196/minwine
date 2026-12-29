@@ -36,6 +36,10 @@ use super::{
 const IDLE: Duration = Duration::from_secs(1);
 /// The graph cycle every stream asks for: 10 ms (D939).
 const LATENCY: &str = "480/48000";
+/// How well PipeWire converts a stream whose rate is not the graph's (0 to
+/// 14). Its default, 4, takes 4 dB away at 18 kHz and 13 dB at 19 kHz of
+/// 44.1 kHz sound; this keeps it whole to 20 kHz, for 1 ms more of delay.
+const RESAMPLE_QUALITY: &str = "8";
 /// The longest [`probe`] waits for the server.
 const PROBE: Duration = Duration::from_secs(5);
 /// A device's rate until PipeWire gives it: PipeWire's own default.
@@ -573,6 +577,7 @@ impl Server<'_> {
             *keys::NODE_DESCRIPTION => self.stream_name,
             *keys::NODE_LATENCY => LATENCY,
             "node.rate" => format!("1/{}", spec.freq),
+            "resample.quality" => RESAMPLE_QUALITY,
             // The guest's clock runs on while no device is linked.
             *keys::NODE_ALWAYS_PROCESS => "true",
         };
