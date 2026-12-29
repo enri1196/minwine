@@ -628,8 +628,10 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Sd, out: GuestPtr<Sd>) -> Nt
 /// What `RtlReplaceSidInSd` does to each SID.
 struct Replace {
     old: SidCopy,
-    /// The new sub-authorities, as many as `old` has.
-    new: SidCopy,
+    new: GuestPtr<Sid>,
+    /// Its sub-authorities, as many as `old` has: read when a SID is found, for a
+    /// shorter `new` may have no more behind it.
+    subs: Option<SidCopy>,
     changes: u32,
 }
 
@@ -637,10 +639,11 @@ impl Replace {
     /// The SID at `p`, of which there are no more than `room` bytes.
     fn one(&mut self, p: GuestPtr<Sid>, room: usize) {
         const HEAD: usize = size_of::<Sid>();
-        let (old, new) = (self.old.bytes(), self.new.bytes());
+        let (old, new) = (&self.old, self.new);
         let found = SidCopy::read(p).filter(|s| s.bytes().len() <= room);
-        if found.is_some_and(|s| descriptor::has_prefix(s.bytes(), old)) {
-            ptr::write_bytes(p.add(1).cast(), &new[HEAD..]);
+        if found.is_some_and(|s| descriptor::has_prefix(s.bytes(), old.bytes())) {
+            let subs = self.subs.get_or_insert_with(|| old.of_this_length(new));
+            ptr::write_bytes(p.add(1).cast(), &subs.bytes()[HEAD..]);
             self.changes += 1;
         }
     }
@@ -689,7 +692,7 @@ pub extern "system" fn RtlReplaceSidInSd(
         Ok(copy) if !copy.parts().valid() => return NtStatus::INVALID_SECURITY_DESCR,
         Ok(_) => {}
     }
-    let mut replace = Replace { new: old.of_this_length(new), old, changes: 0 };
+    let mut replace = Replace { old, new, subs: None, changes: 0 };
     from.sids().for_each(|p| replace.one(p, usize::MAX));
     from.lists().for_each(|p| replace.list(p));
     changes.write(replace.changes);

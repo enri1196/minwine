@@ -400,6 +400,7 @@ static void sd_partly(void) {
     BYTE *at = at_end(sizeof(OFFSETS) + 31), to[256];
     OFFSETS *sd = (OFFSETS *)at;
     *sd = (OFFSETS){.revision = 1, .control = SE_SELF_RELATIVE | SE_DACL_PRESENT, .dacl = sizeof *sd};
+    SECURITY_DESCRIPTOR whole_sd;
     ACL list = {.AclRevision = 2, .AclSize = 31, .AceCount = 1};
     ACCESS_ALLOWED_ACE entry = {.Header.AceSize = 20, .Mask = 1};
     memcpy(at + 20, &list, 8), memcpy(at + 28, &entry, 8), make_sid(at + 36, 1, 18);
@@ -428,6 +429,14 @@ static void sd_partly(void) {
     ok = r == (LONG)0xC00000E7 && !raised;
     SAY(ok, "%#lx, raises %#lx", r, raised);
     check(ok, "sd.form-first");
+    // A new SID that is shorter than the old one, which the descriptor does not have.
+    BIGSID old, *new = (BIGSID *)at_end(12);
+    make_sid(&old, 5, 7), make_sid(new, 1, 9);
+    descriptor(&whole_sd, NULL);
+    CAUGHT(r = F(RtlReplaceSidInSd, P, P, P, ULONG *)(&whole_sd, &old, new, &n));
+    ok = !r && !raised && !n;
+    SAY(ok, "%#lx, raises %#lx, %lu replaced", r, raised, n);
+    check(ok, "sd.replace-with-shorter");
 }
 
 /// The program's own buffer, for as many bytes as the function asked.
