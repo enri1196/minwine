@@ -538,6 +538,100 @@ static void digests(void) {
     SHOW("sha.update.bad-data", (F(A_SHAUpdate, P, P, ULONG)(context, half, 200), 0)); MORE("the context has %s", memcmp(before, context, 256) ? "changed" : "stayed");
 }
 
+// ------------------------------------------------------- asked in run A47
+
+/// The text's end and what is behind it, for an odd length.
+static void copy_odd(void) {
+    STRING16 s = {5, 5, L"abcdef"};
+    for (USHORT max = 5; max <= 8; max++) {
+        BYTE to[12];
+        memset(to, 0xCC, sizeof to);
+        STRING16 d = {0, max, (P)to};
+        F(RtlCopyUnicodeString, P, P)(&d, &s);
+        printf("copy.odd.%x: Length %x, bytes", max, d.Length);
+        for (int i = 0; i < 12; i++) printf(" %02x", to[i]);
+        END;
+    }
+}
+
+static void atom_missing(void) {
+    P atoms = NULL;
+    USHORT a = 0x77;
+    F(RtlCreateAtomTable, ULONG, P)(7, &atoms);
+    SHOW("atoms.lookup.missing", F(RtlLookupAtomInAtomTable, P, T, P)(atoms, L"none", &a)); MORE("atom %x", a);
+    SHOW("atoms.lookup.missing.no-place", F(RtlLookupAtomInAtomTable, P, T, P)(atoms, L"none", NULL)); END;
+    SHOW("atoms.lookup.missing.bad-place", F(RtlLookupAtomInAtomTable, P, T, P)(atoms, L"none", no_page())); END;
+    a = 0x77;
+    SHOW("atoms.lookup.empty", F(RtlLookupAtomInAtomTable, P, T, P)(atoms, L"", &a)); MORE("atom %x", a);
+    a = 0x77;
+    SHOW("atoms.add.empty", F(RtlAddAtomToAtomTable, P, T, P)(atoms, L"", &a)); MORE("atom %x", a);
+}
+
+/// The questions of `mapping`, one in each process.
+#define MAPPING(part, call)                                                      \
+    static void part(void) {                                                     \
+        P none = no_page(), was = (P)0x77, key = (P)0x1000, zero = NULL;         \
+        (void)none, (void)zero, (void)key;                                       \
+        SHOW(#part, call);                                                       \
+        printf(", previous %lx", (DWORD)(SIZE_T)was), was = (P)0x77;             \
+        fflush(stdout), r = ASK(key), MORE("then %#lx, %lx", r, (DWORD)(SIZE_T)was); \
+    }
+MAPPING(mapping_new, CX(key, (P)0x10, NULL, &was))
+MAPPING(mapping_exists, (CX(key, (P)0x10, NULL, NULL), CX(key, (P)0x20, NULL, &was)))
+MAPPING(mapping_zero, CX(key, (P)0x10, &zero, &was))
+MAPPING(mapping_bad_compare, CX(key, (P)0x10, none, &was))
+MAPPING(mapping_bad_previous, CX(key, (P)0x10, NULL, none))
+MAPPING(mapping_exists_bad_compare, (CX(key, (P)0x10, NULL, NULL), CX(key, (P)0x20, none, &was)))
+MAPPING(mapping_exists_bad_previous, (CX(key, (P)0x10, NULL, NULL), CX(key, (P)0x20, NULL, none)))
+MAPPING(mapping_query_bad, (CX(key, (P)0x10, NULL, NULL), F(RtlQueryPointerMapping, P, P)(key, none)))
+MAPPING(mapping_remove_bad, (CX(key, (P)0x10, NULL, NULL), F(RtlRemovePointerMapping, P, P)(key, none)))
+
+/// Nodes with no parent that are not the root: one that was in no tree, one that was taken
+/// out before, and the only one, twice.
+static void orphans(const char *what) {
+    const char *kind = red_black ? "rb" : "avl";
+    printf("%s.%s\n", kind, what), fflush(stdout);
+    if (!strcmp(what, "only-twice")) insert_node(NULL, 0, &n[1]); else grow();
+    NODE *x = !strcmp(what, "orphan") ? &n[12] : !strcmp(what, "only-twice") ? &n[1] : inner();
+    if (x != &n[12]) {
+        remove_node(x);
+        printf("%s.%s: taken out once, the root is %s\n", kind, what, tree.root ? "there" : "NULL"), fflush(stdout);
+    }
+    CAUGHT(remove_node(x));
+    printf("%s.%s: raises %#lx, the root is %s\n", kind, what, raised, tree.root ? "there" : "NULL"), fflush(stdout);
+}
+#define ORPHANS(fn, what) static void rb_##fn(void) { red_black = TRUE, orphans(what); } static void avl_##fn(void) { red_black = FALSE, orphans(what); }
+ORPHANS(orphan, "orphan")
+ORPHANS(twice, "twice")
+ORPHANS(only_twice, "only-twice")
+
+/// Which place the other address functions write first.
+static void address_order(void) {
+    P none = no_page();
+    BYTE to[16];
+    DWORD size = 64, scope = 0x77777777;
+    USHORT port = 0x7777;
+    WCHAR room[64] = L"?";
+    const WCHAR *end = NULL;
+    memset(to, 0x77, sizeof to);
+    SHOW("ip4.parse.bad-text-end", F(RtlIpv4StringToAddressW, T, BOOLEAN, P, P)(L"1.2.x", 1, none, to)); MORE("address %x", to[0]);
+    SHOW("ip6.parse.bad-end", F(RtlIpv6StringToAddressW, T, P, P)(L"1::2", none, to)); MORE("address %x %x", to[1], to[15]);
+    SHOW("ip6.parse.bad-address", F(RtlIpv6StringToAddressW, T, P, P)(L"1::2", &end, none)); MORE("end %s", end ? "written" : "not written");
+    memset(to, 0x77, sizeof to), end = NULL;
+    SHOW("eth.parse.bad-end", F(RtlEthernetStringToAddressW, T, P, P)(L"01-02-03-04-05-06", none, to)); MORE("address %x", to[0]);
+    SHOW("eth.parse.bad-address", F(RtlEthernetStringToAddressW, T, P, P)(L"01-02-03-04-05-06", &end, none)); MORE("end %s", end ? "written" : "not written");
+    memset(to, 0x77, sizeof to);
+    SHOW("ip6.parse-ex.bad-scope", F(RtlIpv6StringToAddressExW, T, P, P, P)(L"[1::2%3]:80", to, none, &port)); MORE("address %x, port %x", to[1], port);
+    memset(to, 0x77, sizeof to), port = 0x7777;
+    SHOW("ip6.parse-ex.bad-port", F(RtlIpv6StringToAddressExW, T, P, P, P)(L"[1::2%3]:80", to, &scope, none)); MORE("address %x, scope %lx", to[1], scope);
+    scope = 0x77777777;
+    SHOW("ip6.parse-ex.bad-address", F(RtlIpv6StringToAddressExW, T, P, P, P)(L"[1::2%3]:80", none, &scope, &port)); MORE("scope %lx, port %x", scope, port);
+    SHOW("ip6.text-ex.bad-size", F(RtlIpv6AddressToStringExW, P, ULONG, USHORT, P, P)(to, 0, 0, room, none)); MORE("text %s", room[0] == L'?' ? "not written" : "written");
+    SHOW("ip6.text-ex.bad-room", F(RtlIpv6AddressToStringExW, P, ULONG, USHORT, P, P)(to, 0, 0, none, &size)); MORE("size %lx", size);
+    size = 3;
+    SHOW("ip4.text-ex.short", F(RtlIpv4AddressToStringExW, P, USHORT, P, P)(to, 0, none, &size)); MORE("size %lx", size);
+}
+
 #define PART(f) {#f, f, FALSE}
 #define BOTH(f) PART(rb_##f), PART(avl_##f)
 static const Part parts[] = {
@@ -548,6 +642,9 @@ static const Part parts[] = {
     PART(table_splay), PART(table_avl), PART(table_order),
     PART(hash_places), PART(hash_remove), PART(hash_remove_back), PART(hash_twice), PART(hash_insert), PART(hash_ring), PART(hash_enumerate), PART(hash_expand),
     PART(prefix_ring), PART(prefix_links), PART(compression), PART(addresses), PART(digests),
+    PART(copy_odd), PART(atom_missing), PART(mapping_new), PART(mapping_exists), PART(mapping_zero), PART(mapping_bad_compare),
+    PART(mapping_bad_previous), PART(mapping_exists_bad_compare), PART(mapping_exists_bad_previous), PART(mapping_query_bad),
+    PART(mapping_remove_bad), BOTH(orphan), BOTH(twice), BOTH(only_twice), PART(address_order),
 };
 
 /// Part `name` in a process that this one debugs: how it ends.
