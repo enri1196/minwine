@@ -7,9 +7,9 @@
 // reads it in place (D551), so its processing thread then reads freed
 // memory, and on Windows an access violation nobody handles ends the
 // process with STATUS_ACCESS_VIOLATION (0xC0000005). Under minwine the
-// read is FAudio's, in host code inside the engine thread's gate call, and
-// the process ends with the same status (D561); the case expects that exit
-// and minwine's fault line on stderr.
+// read is FAudio's, inside xaudio2_9.dll (D1601), and the process ends the
+// same way; the case expects that exit and the unhandled exception's line on
+// stderr.
 //
 // The program queues a 2 s buffer of silence in its own VirtualAlloc block,
 // starts the voice, frees the block with VirtualFree(MEM_RELEASE) once a

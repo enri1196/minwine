@@ -4914,7 +4914,7 @@ is read or written through the guarded copy, once; a failed copy answers
 | a write larger than the free space | `STATUS_BUFFER_TOO_SMALL` (0xC0000023), the padding in the high half |
 | a bad gain or factors | `STATUS_INVALID_PARAMETER` (0xC000000D) |
 | no memory for the staging buffer | `STATUS_NO_MEMORY` (0xC0000017) |
-| SDL refused (logged `audio: SDL: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
+| PipeWire refused (logged `audio: PipeWire: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
 | START: the audio part could not start | `STATUS_DEVICE_NOT_CONNECTED` (0xC000009D) |
 
 An event handle that is not an event with EVENT_MODIFY_STATE answers as
@@ -4926,7 +4926,8 @@ the handle does not stop the signals.
 OPEN of the process starts the platform's audio part (`Audio(Start)` with
 the guest executable's base name as the stream name, D467). Without a
 platform service or PipeWire, the runtime logs `restriction
-audio-unavailable: <error>` once; START then answers
+audio-unavailable: <error>` once; a connection to PipeWire that breaks later
+is logged the same way, by the next call (D1600). START then answers
 `STATUS_DEVICE_NOT_CONNECTED`, ENDPOINTS an empty table at generation 0,
 FORMAT and OPEN `STATUS_NO_SUCH_DEVICE`. The stream selectors never start
 it.
@@ -4958,17 +4959,17 @@ generation from 1 above it; never 0.
 | 10 `WRITE` | id, data*, frames, flags | queues `frames` of the stream's format from `data`, whole, or refuses them whole (`STATUS_BUFFER_TOO_SMALL`, an overflow counted). Flag `SILENT` (1): silence, `data` not read |
 | 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
 | 12 `STATUS` | id, out* | the status record; allowed in every state |
-| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
-| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no SDL call). A wake already being handled may set the previous event once |
+| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (the stream's scalar gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no PipeWire call). A wake already being handled may set the previous event once |
 
 FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
-speaker SDL's layout lacks, 6 two speakers in one place.
+speaker the service's layout lacks, 6 two speakers in one place.
 
 **Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
 struct in `nt_types::window::audio` that the runtime writes and wasapi
 parses (D709): `EndpointsHeader`, `EndpointRecord`, `NotificationRecord`,
-`OpenRecord` and `StatusRecord`, with SDL's format as `DeviceFormat`.
+`OpenRecord` and `StatusRecord`, with the device's format as `DeviceFormat`.
 
 ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 8, u32 records written at 12. An endpoint record (560 bytes):
@@ -4980,19 +4981,19 @@ ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 | 20 | u32 state: 0 active, 1 absent (kept so a GUID keeps resolving) |
 | 24 | u32 1 for the direction's default |
 | 28 | u32 the name's full length in UTF-16 units |
-| 32 | SDL's device format, labelled SDL's choice (D467): u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 32 | the device format, the service's choice (D467, D1600): u32 sample format (the values of SDL's `SDL_AudioFormat`, kept), u32 channels, u32 rate, u32 buffer frames |
 | 48 | the name: 256 UTF-16 units, NUL-terminated; longer names are cut at 255 units, never inside a surrogate pair |
 
 A notification record (48 bytes): u64 generation at 0 (the table's
 generation the change made), u32 direction at 8, u32 kind at 12 (1 added,
 2 removed, 3 default changed, 4 format changed), the GUID at 16 (all zero
-for "no default"), and for a format change SDL's device format at 32 (as
+for "no default"), and for a format change the device format at 32 (as
 in the endpoint record). The process keeps at most 64; on overflow the
 oldest go and `LOST` is reported once (re-list). A record leaves the
 queue only after it was copied.
 
 OPEN's record (24 bytes): u64 stream id at 0, u32 capacity at 8 (the
-frames granted: at least one SDL device buffer at the stream's rate,
+frames granted: at least one device buffer at the stream's rate,
 D474), u32 minimum at 12 and u32 maximum at 16, written only with
 `STATUS_INVALID_BUFFER_SIZE` (then the id is 0, the capacity is the one
 asked for, and the minimum is 0 when the request exceeded two seconds
@@ -5007,18 +5008,18 @@ STATUS's record (136 bytes; frames are the stream's own):
 | 4 | u32 state: 0 stopped, 1 running, 2 invalidated |
 | 8 | u64 epoch (0, then one more per RESET) |
 | 16 | u32 capacity |
-| 20 | u32 padding: playback, written and not yet taken by SDL; capture, ready to read |
+| 20 | u32 padding: playback, written and not yet taken by PipeWire; capture, ready to read |
 | 24 | u64 written (playback) |
-| 32 | u64 consumed (playback): the position, frames SDL took; not frames played |
+| 32 | u64 consumed (playback): the position, frames PipeWire took; not frames played |
 | 40 | u64 delivered (capture) |
 | 48 | u64 captured (capture), discarded frames included |
-| 56 | u32 SDL's device buffer frames (no latency) |
+| 56 | u32 the device's buffer frames: 10 ms (D939, D1600) (no latency) |
 | 60 | u32 flags: bit 0, the device format below is known |
-| 64 | SDL's device format: u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 64 | the device format, as in the endpoint record: u32 sample format, u32 channels, u32 rate, u32 buffer frames |
 | 80 | u64 the latest callback's time, performance-counter units (0 before the first) |
 | 88 | u64 this query's time, performance-counter units |
 | 96 | u64 underflows (exact) |
-| 104 | u64 silent frames (an upper bound) |
+| 104 | u64 silent frames (exact, D1600) |
 | 112 | u64 overflows |
 | 120 | u64 discontinuities |
 | 128 | u64 reroutes |
@@ -5029,13 +5030,12 @@ start, D53, D109): a `CLOCK_MONOTONIC` time `t` is the counter now minus
 overflows, discontinuities and reroutes count over the stream's life;
 the rest is zeroed by RESET (D474).
 
-**Notifications and the relay** (D469, D475). Each stream's SDL callback
+**Notifications and the relay** (D469, D475). Each stream's PipeWire callback
 writes its eventfd. At OPEN the runtime arms a background watch of the io
 reactor (D298) on it; if it cannot, OPEN is undone and answers
-`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread with
-no SDL lock, the wake handler drains the eventfd, trims capture past its
-capacity (a discontinuity), flushes a running playback stream that ran dry
-(D473), and the relay sets the stream's event when a callback ran since
+`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread, the
+wake handler drains the eventfd, trims capture past its capacity (a
+discontinuity), and the relay sets the stream's event when a callback ran since
 the last wake or the stream was found invalidated. After every pump that
 queued records, the audio waker (on the original main thread, no lock
 held) applies the stream records (device loss invalidates a fixed stream,
@@ -5123,22 +5123,22 @@ endpoint's GUID (OPEN, no event), and the last reference closes it
 
 | method | operation 114 |
 |---|---|
-| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and SDL's device format), and FORMAT for a format IsFormatSupported supports exactly |
-| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two SDL device buffers |
+| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and device format), and FORMAT for a format IsFormatSupported supports exactly |
+| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two device buffers |
 | GetCurrentPadding, IAudioRenderClient::GetBuffer, the clock | STATUS (padding, `consumed`, the epoch, the query time) |
 | Start, Stop, Reset | START_STREAM, STOP_STREAM, RESET |
 | SetEventHandle | EVENT |
 | IAudioRenderClient::ReleaseBuffer | WRITE of the released frames from the client's own buffer (flag `SILENT` for `AUDCLNT_BUFFERFLAGS_SILENT`) |
-| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as SDL's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
+| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as the stream's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
 | IAudioCaptureClient::GetBuffer | STATUS (padding, `captured`), then READ of the next packet (at most one engine period) into the client's own buffer; a second STATUS after a discontinuity |
 
 The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
-SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
+the device's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
 mask. IsFormatSupported's closest match is the mix format; a format at the
 mix rate and channels is supported whatever its mask, and opens in the mix
 format's speaker order (D517). GetMixFormat, IsFormatSupported's closest match and
 GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
-GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
+GetDevicePeriod and GetStreamLatency are the device's buffer as a duration
 (no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
 with STATUS's query time as the QPC position (100 ns, D475 item 9).
 GetService gives IAudioRenderClient (render) or IAudioCaptureClient
@@ -5151,7 +5151,7 @@ ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 client's session. A refused loopback or rate-adjust stream flag logs
 `restriction wasapi-stream-flag absent: ...` once; an unknown flag answers
 `AUDCLNT_E_INVALID_STREAM_FLAG` (D517). IAudioClock2's device position
-counts across Reset in frames of SDL's device rate (D517). Reset answers
+counts across Reset in frames of the device rate (D517). Reset answers
 `S_OK` also on a stream already reset, and the first capture packet after
 Initialize carries `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` (D519).
 
@@ -5403,92 +5403,44 @@ lines, once each: `restriction winmm-acm absent: PlaySound ...`,
 winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
 session), `winmm: PlaySound could not start its thread`.
 
-## M9 XAudio2 (D549 to D562)
+## M9 XAudio2 (D549 to D567, D1601)
 
-M9 Task 34 appends window-bridge operation **115 `XAUDIO2`**
-(`nt_types::window::XAUDIO2`, `LAST` is now 115), `[selector, ...]`, the
-ledger's private `xaudio2-service-bridge`, and the guest DLL
-**`xaudio2_9.dll`** (`0x3FF8_1B00_0000`, imports ntdll and kernelbase;
-combase and mmdevapi are loaded by its engine threads). Like 112 to 114 the
-operation gives the calling thread no message queue. No syscall number is
-added.
+The guest DLL **`xaudio2_9.dll`** (`0x3FF8_1B00_0000`, imports ntdll,
+kernelbase and ucrtbase; combase and mmdevapi are loaded by its engine
+threads) holds XAudio2 2.9 and FAudio's core, which does the mixing. Nothing
+of it is on the host side: no syscall and no window-bridge operation. Operation
+**115** was XAudio2's until FAudio moved into the DLL (D1601); it is retired,
+and its number is never used again.
 
-**Answers.** The value's low 32 bits are an HRESULT, the high 32 an id, a
-count or an f32's bits; the bridge's Win32 error is always 0. An unknown
-selector is `E_NOTIMPL`; an unknown or stale id `XAUDIO2_E_INVALID_CALL`.
-Engine and voice ids are the runtime's slot (low 16 bits, from 1) and
-generation (high 16, never 0), per process; the guest never sees a host
-pointer. Program pointers (callback objects, `pContext`, the DLL's engine
-object) are opaque values the host never dereferences. Guest structures
-are read once through the guarded copy. A guest exit or thread exit inside
-a callback during `PASS` ends the gate call with that exit (D550 item 6).
+**FAudio in the DLL.** `cargo xtask guest-dlls` compiles FAudio's 14 core
+sources, unmodified, for the DLL's width (`docs/dependencies.md` §5). FAudio's
+structures are XAudio2's, packed the same way at both widths
+(`nt_types::abi`), so a program's structures and buffers reach it in place. The
+DLL gives FAudio its platform functions: a mutex is a critical section, memory
+is the process heap's, mathematics is ucrtbase's, and FAudio opens no device and
+makes no thread.
 
-| selector | arguments | does |
-|---|---|---|
-| 0 `ENGINE_CREATE` | flags, processor, engine object | `FAudioCreate` after D554 item 2's flag check; high half the engine id |
-| 1 `ENGINE_RELEASE` | engine | its voices (sources, then the mastering voice), then `FAudio_Release`; refused during its pass |
-| 2 `ENGINE_START`, 3 `ENGINE_STOP` | engine | `FAudio_StartEngine`; STOP leaves FAudio running (its StopEngine would apply pending operation sets, D558 item 7): the DLL's thread runs no pass while stopped |
-| 4 `THREAD_REGISTER` | engine, thunk, module | on the engine's thread: its D232 callback context for the DLL's thunk |
-| 5 `PASS` | engine, out\*, quanta (at most 64) | on that thread: `quanta` passes of FAudio's engine into `out` (32-bit float, the mastering voice's channels) |
-| 6 `MASTER_CREATE` | engine, channels, rate, details flags, out\* | the mastering voice; `out` gets its id and the quantum in frames (two u32); refused from a callback or with one already |
-| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 50), flags, max ratio, callback object, sends\*, send count, chain\*, chain count | D554 item 7's and D556's checks, the send list's (D558 item 2), then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback. Sends are `count` pairs of u64 `[voice id, send flags]`; the count `SENDS_DEFAULT` (`u64::MAX`) is a NULL list (the mastering voice); the chain as `CHAIN`'s |
-| 8 `VOICE_DESTROY` | voice | a source or submix voice from a callback on its engine's thread is destroyed after the pass, with no callback before (D550 item 7); a voice another voice sends to, and a mastering voice with other voices, stay (`XAUDIO2_E_INVALID_CALL`, D558 item 3) |
-| 9 `VOICE_DETAILS` | voice, out\* | the 16-byte `XAUDIO2_VOICE_DETAILS` |
-| 10 `SOURCE_START`, 11 `SOURCE_STOP` | voice, flags, operation set | with D554 item 8's flag checks |
-| 12 `SUBMIT` | voice, buffer\*, wma\* | the 44-byte `XAUDIO2_BUFFER`, D554 item 8's checks, the data range probed readable page by page (`E_INVALIDARG` and `restriction xaudio2-unreadable-buffer` when not, D551), then read in place |
-| 13 `FLUSH`, 19 `DISCONTINUITY` | voice | |
-| 14 `STATE` | voice, out\*, flags | the 20-byte `XAUDIO2_VOICE_STATE`; with `XAUDIO2_VOICE_NOSAMPLESPLAYED` its first 12 bytes |
-| 15 `VOLUME` | voice, volume, operation set | any voice; within ±2^24, NaN refused |
-| 16 `FREQ_RATIO`, 17 `FREQ_RATIO_GET` | voice, ratio, operation set / voice | clamped to [1/1024, MaxFrequencyRatio], NaN taken and ignored (D561); GET gives the ratio in effect after the last pass (D558 item 5) |
-| 18 `EXIT_LOOP` | voice, operation set | |
-| 20 `COMMIT` | engine, operation set | `XAUDIO2_INVALID_OPSET` refused |
-| 21 `ENGINE_EVENTS` | engine, on | whether the DLL has engine callbacks to call |
-| 22 `SUBMIX_CREATE` | engine, channels, rate, flags, stage, sends\*, send count, chain\*, chain count | D558 item 1's checks and the send list's; high half the voice id; refused from a callback or without a mastering voice |
-| 23 `OUTPUT_VOICES` | voice, sends\*, send count | SetOutputVoices (D558 item 2); the voice's matrices and output filters go back to the defaults |
-| 24 `CHANNEL_VOLUMES`, 25 `CHANNEL_VOLUMES_GET` | voice, count, levels\* or out\*, operation set | the voice's channel count of f32 levels, any value (FAudio gets NaN as 0 and the rest within ±2^24, D561); GET gives the levels most recently set, nothing for the mastering voice |
-| 26 `OUTPUT_MATRIX`, 27 `OUTPUT_MATRIX_GET` | voice, destination id (0: the only send), source channels, destination channels, levels\* or out\*, operation set | the counts must be the voices'; levels as 24's; GET gives the levels most recently set, else the matrix in effect (Windows' 5.1-to-stereo default set at each new send, D561) |
-| 28 `FILTER`, 29 `FILTER_GET` | voice, parameters\* or out\*, operation set | the 12-byte `XAUDIO2_FILTER_PARAMETERS`; `XAUDIO2_VOICE_USEFILTER` voices only; one-pole types given to FAudio as its two-pole ones (D558 item 6); GET gives the parameters in effect, taken after each pass that processed the voice (the one-pole low-pass at 1.0 before, D561) |
-| 30 `OUTPUT_FILTER`, 31 `OUTPUT_FILTER_GET` | voice, destination id, parameters\* or out\*, operation set | as 28 and 29 on a send with `XAUDIO2_SEND_USEFILTER` |
-| 32 `SOURCE_RATE` | voice, rate | SetSourceSampleRate (D558 item 5): 1000 to 200000, no buffer queued |
-| 33 `PERF` | engine, out\* | the 64-byte `XAUDIO2_PERFORMANCE_DATA` as the runtime knows it (D558 item 8); the DLL writes the latency and the glitches |
-| 34 `EFFECT_CREATE` | kind, init\*, init bytes | one of the DLL's effects (`xaudio2::effect::Kind::code`: 2.9 reverb, 2.8 reverb, volume meter, FXEQ, FXMasteringLimiter, FXReverb, FXEcho) over FAudio's; CreateFX's initial parameters used when their size is the effect's (D560 item 1), FXEcho's read as `FXECHO_INITDATA` (D561); high half the effect id |
-| 35 `EFFECT_RELEASE` | effect | the program's last reference; the effect lives while a chain holds it; high half the chains that still do (0 or 1) |
-| 36 `EFFECT_USES` | effect | high half the chains that hold it (AddRef and Release add two per chain, D560 item 2) |
-| 37 `EFFECT_PARAMS_GET`, 38 `EFFECT_PARAMS_SET` | effect, params\* or out\*, bytes | IXAPOParameters on the effect: as 43 and 42 |
-| 39 `CHAIN` | voice, chain\*, count | SetEffectChain: `count` (at most 64) triples of u64 `[effect id, initial state, output channels]`, 0 for none; D560 item 4's checks (each effect in one chain at a time, the channel rules, the output count unchanged; a mastering voice's must keep its channels) before FAudio |
-| 40 `EFFECT_ENABLE` | voice, index, enable, operation set | EnableEffect (1) or DisableEffect (0); an index past the chain `XAUDIO2_E_INVALID_CALL` |
-| 41 `EFFECT_STATE` | voice, index | high half GetEffectState's BOOL, the state in effect after the engine's last pass, a never-started source's too (D561, D563); `XAUDIO2_E_INVALID_CALL` past the chain (the DLL writes nothing) |
-| 42 `EFFECT_SET` | voice, index, params\*, bytes, operation set | SetEffectParameters: from 1 byte, the effect's size used (Microsoft's layouts: 2.9 reverb 57, 2.8 reverb 52, FXEQ 48, limiter 8, FXReverb 8, FXEcho 12; a longer block's first bytes, D563), a shorter block laid over the current parameters, FXEcho's Delay not held to MaxDelay (D563), the reverbs' fields clamped into their documented ranges (D561), nothing on the meter (D560 item 5) |
-| 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, ChannelCount of each (at most 64), those past the meter's channels 0 (D560 item 5, D561, D563) |
-| 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
-| 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
-| 46 `EFFECT_KIND` | voice, index | high half the effect's kind (34's code), `XAUDIO2_E_INVALID_CALL` past the chain; the 32-bit DLLs ask it to widen the meter's level pointers (D1185) |
+**Ids.** The voice, engine and effect objects keep an id: a slot (low 16 bits,
+from 1) and a generation (high 16, never 0) in the DLL's tables. A call on
+something destroyed finds nothing and is `XAUDIO2_E_INVALID_CALL`.
 
-**Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
-struct in `nt_types::window::xaudio2` that xaudio2_9 and the runtime both
-use (D715): a send list's entry `SendEntry` (16 bytes: u64 voice id at 0,
-u64 send flags at 8), an effect chain's entry `ChainEntry` (24 bytes: u64
-effect id at 0, initial state at 8, output channels at 16) and
-MASTER_CREATE's answer `MasterAnswer` (8 bytes: u32 voice id at 0, u32
-quantum in frames at 4). The SDK structures the selectors carry are
-`nt_types::abi`'s packed ones (`Xaudio2Buffer`, `VoiceDetails`,
-`VoiceState`, `FilterParameters`, `PerformanceData`,
-`VolumeMeterLevels`, the reverb and echo parameters, the X3DAudio
-structures).
+**Callbacks** (D550 item 6). FAudio calls cdecl functions of the DLL through
+its own tables, on the engine's thread inside a pass, and they call the
+program's callback objects. A voice destroyed from a callback is called no more
+at once, and FAudio destroys it after the pass (D550 item 7). An engine whose
+thread a callback ended (ExitThread) leaves FAudio's engine as it is in the
+middle of its pass: its memory stays allocated until the process ends.
 
-**Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
-nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A
-voice callback's `kind` is its IXAudio2VoiceCallback slot (0 to 6),
-`object` the program's callback, `a` BytesRequired or the buffer's
-context, `b` OnVoiceError's HRESULT; an engine callback's `kind` is 0x100
-plus its IXAudio2EngineCallback slot, `object` the DLL's engine object,
-whose list the thunk walks.
+**Buffers** are read in place (D551). Data that is not readable when it is
+submitted is `E_INVALIDARG` with `restriction xaudio2-unreadable-buffer`. Data
+freed while it is queued faults on the engine's thread, inside `xaudio2_9.dll`,
+as on Windows.
 
 **The DLL** (D550 item 2, D554). Each engine has one processing thread,
 made at XAudio2Create: its own MTA, a WASAPI event-driven shared client of
 our mmdevapi.dll for the mastering voice (following for NULL, fixed for
 `XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT` and endpoint IDs), 32-bit float at the
-voice's channels and rate, a buffer of four quanta, one `PASS` per quantum
+voice's channels and rate, a buffer of four quanta, one pass per quantum
 per buffer event; StopEngine stops the client (D554 item 6).
 CreateMasteringVoice answers `CO_E_NOTINITIALIZED` when combase's
 CoGetApartmentType shows its caller in no apartment, or in the implicit
@@ -5507,18 +5459,18 @@ X3DAudioInitialize 6, CreateAudioReverbV2_8 7,
 XAudio2CreateWithVersionInfo 9. IXAudio2SubmixVoice's vtable is
 IXAudio2Voice's 19 slots. The effect objects (D560) are heap blocks with
 an IXAPO vtable (IUnknown and IXAPO, 13 slots) and an IXAPOParameters one
-(5 slots) and the runtime's effect id; GetRegistrationProperties and the
+(5 slots) and the effect's id; GetRegistrationProperties and the
 format answers are the DLL's own (r1's values, CoTaskMemAlloc blocks);
-X3DAudioInitialize and X3DAudioCalculate read and write the handle in the
-program's memory themselves. Restriction lines: `restriction
+X3DAudioInitialize and X3DAudioCalculate give F3DAudio the program's own
+structures after D560 item 6's checks. Restriction lines: `restriction
 xaudio2-custom-xapo absent: a program's own XAPO in an effect chain ...`
 (E_NOTIMPL, D549 item 5), `restriction xaudio2-xapo-direct absent:
 IXAPO::<method> called by the program on this DLL's effect ...`,
 `restriction xaudio2-effects absent: a mastering voice's effect chain that
 changes its channel count`. Other lines:
 `xaudio2: the engine thread could not start`, `xaudio2: COM or mmdevapi is
-not available to the engine thread`, `xaudio2: the engine thread's callback
-context was refused`, `xaudio2: the engine thread did not end within 10 s`,
+not available to the engine thread`, `xaudio2: the engine thread did not end
+within 10 s`, `xaudio2: FAudio: ...` (a message of FAudio's own),
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 

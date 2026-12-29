@@ -334,7 +334,7 @@ mod tests {
         let config = util::read(&root.join(".cargo/config.toml")).unwrap();
         for value in [
             format!("\"{}/lib/pkgconfig\"", deps.sdl3.prefix),
-            format!("\"{}/lib\"", deps.faudio.prefix),
+            format!("\"{}\"", deps.faudio.prefix),
             format!("\"{}\"", deps.ffmpeg.prefix),
         ] {
             assert!(config.contains(&value), ".cargo/config.toml does not name {value}");

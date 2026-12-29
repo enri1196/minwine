@@ -2143,11 +2143,6 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.audio_call(operation, a) {
             return r.map_err(Error::Win);
         }
-        // Nor does xaudio2_9's (D550); a guest exit inside one of its
-        // callbacks ends the gate call.
-        if let Some(r) = self.xaudio2_call(operation, a) {
-            return r.map_err(Error::Terminal);
-        }
         // Nor does gdi32's D3DKMT adapter operation (D849).
         if operation == op::ADAPTER {
             self.display_ready();

@@ -6,14 +6,13 @@
 //! stored atomically (several threads use it).
 //!
 //! **The thread.** XAudio2Create makes one thread per engine, XAudio2's
-//! "audio processing thread". It initializes its own MTA, registers the
-//! engine's callback context (operation 115 `THREAD_REGISTER`) for
-//! [`crate::thunk`], then waits on its command event and, once a mastering
-//! voice exists, the client's buffer event. A command (made by a program
-//! thread, which waits for it; inline when the engine thread itself asks,
-//! from a callback) creates or destroys the mastering voice's client,
-//! starts or stops the engine, or ends the thread. A buffer event runs
-//! `PASS` for as many whole quanta as the buffer has room for.
+//! "audio processing thread". It initializes its own MTA, then waits on its
+//! command event and, once a mastering voice exists, the client's buffer
+//! event. A command (made by a program thread, which waits for it; inline
+//! when the engine thread itself asks, from a callback) creates or destroys
+//! the mastering voice's client, starts or stops the engine, or ends the
+//! thread. A buffer event runs [`graph::pass`] for as many whole quanta as
+//! the buffer has room for.
 //!
 //! **COM** (D557, D561): CreateMasteringVoice answers `CO_E_NOTINITIALIZED`
 //! when its calling thread is in no apartment (native run r2), or only in
@@ -44,24 +43,22 @@ use guest_common::com::{
 use guest_common::field;
 use nt_types::Ptr;
 use nt_types::abi::{EffectChain, PerformanceData, VoiceSends, WaveFormatEx, WaveFormatExtensible};
-use nt_types::window::xaudio2::{self as sel, MasterAnswer};
 use xaudio2::flags::{VIRTUAL_CLIENT_DETAIL, XAUDIO2_1024_QUANTUM, XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT};
 use xaudio2::guid;
 use xaudio2::hr::*;
 
 use crate::Handle;
-use crate::base::{self, answer, check, x, xh};
+use crate::base::{self, answer, check};
 use crate::com::CoTaskBlock;
 use crate::imports::{self as k, GuestMutex, HeapBlock};
 use crate::ptr::GuestPtr;
 use crate::voice::Voice;
-use crate::{com, f, voice};
+use crate::{com, f, graph, voice};
 
 /// An engine: a zeroed 528-byte process-heap block whose address the
 /// program holds as its IXAudio2 pointer, with its IUnknown pointer 8
 /// bytes on and its IXAudio2Extension pointer 16 bytes on (D554 item
-/// 3; the pointer differences stay, D688 rule 2). The runtime holds the
-/// address as an opaque value it never dereferences (ENGINE_CREATE).
+/// 3; the pointer differences stay, D688 rule 2).
 /// The program's threads and the engine thread use it at once, so it
 /// is reached only through `GuestPtr` projections (D688 rule 1): a word is
 /// loaded, stored or updated atomically, except those that are written once
@@ -78,7 +75,7 @@ pub struct Engine {
     pub refs: u32,
     /// 0 while the thread starts, 1 ready, 2 failed (waited on).
     pub ready: u32,
-    /// The operation 115 engine id.
+    /// Its id in [`graph`].
     pub id: u32,
     /// XAudio2Create's `XAUDIO2_PROCESSOR`.
     pub processor: u32,
@@ -233,14 +230,25 @@ pub fn init() -> bool {
     xa != 0 && unk != 0 && ext != 0
 }
 
-/// Engine `e`'s id, as operation 115 takes it.
-pub fn id(e: GuestPtr<Engine>) -> u64 {
-    u64::from(field!(e, Engine.id).load())
+/// Engine `e`'s id in [`graph`].
+pub fn id(e: GuestPtr<Engine>) -> u32 {
+    field!(e, Engine.id).load()
+}
+
+/// XAudio2Create's flags for `e`.
+pub fn flags(e: GuestPtr<Engine>) -> u32 {
+    field!(e, Engine.flags).load()
 }
 
 /// Is the caller the engine's thread, inside a pass (so inside a callback)?
 pub fn in_callback(e: GuestPtr<Engine>) -> bool {
     field!(e, Engine.in_pass).load() != 0 && on_thread(e)
+}
+
+/// Did a callback end the engine's thread (ExitThread), so that its pass never
+/// ends?
+pub fn ended_in_pass(e: GuestPtr<Engine>) -> bool {
+    field!(e, Engine.in_pass).load() != 0 && thread_ended(e)
 }
 
 fn on_thread(e: GuestPtr<Engine>) -> bool {
@@ -254,6 +262,7 @@ pub fn create(out: GuestPtr<GuestPtr<Engine>>, flags: u32, processor: u32) -> u3
     if out.is_null() || xaudio2::voice::create_flags(flags).is_err() {
         return XAUDIO2_E_INVALID_CALL;
     }
+    pin();
     let Some(object) = HeapBlock::new_zeroed(size_of::<Engine>() as u64) else {
         return E_OUTOFMEMORY;
     };
@@ -267,12 +276,13 @@ pub fn create(out: GuestPtr<GuestPtr<Engine>>, flags: u32, processor: u32) -> u3
     field!(e, Engine.processor).store(processor);
     field!(e, Engine.flags).store(flags);
     field!(e, Engine.running).store(1);
-    let (h, eid) = x(sel::ENGINE_CREATE, &[u64::from(flags), u64::from(processor), e.addr()]);
-    if h != S_OK {
-        free(object);
-        return h;
+    match graph::create_engine(e, flags, processor) {
+        Ok(id) => field!(e, Engine.id).store(id),
+        Err(h) => {
+            free(object);
+            return h;
+        }
     }
-    field!(e, Engine.id).store(eid);
     let cmd = Handle::from_wide(k::CreateEventW(0, 0, 0, 0));
     let buf = Handle::from_wide(k::CreateEventW(0, 0, 0, 0));
     field!(e, Engine.cmd_event).store(cmd);
@@ -284,7 +294,7 @@ pub fn create(out: GuestPtr<GuestPtr<Engine>>, flags: u32, processor: u32) -> u3
     };
     if thread.is_null() {
         base::log(&[b"xaudio2: the engine thread could not start; XAudio2Create failed"]);
-        xh(sel::ENGINE_RELEASE, &[u64::from(eid)]);
+        graph::release_engine(id(e), false);
         close(cmd);
         close(buf);
         free(object);
@@ -312,6 +322,15 @@ pub fn create(out: GuestPtr<GuestPtr<Engine>>, flags: u32, processor: u32) -> u3
     S_OK
 }
 
+/// Keep this DLL in the process: its engine threads run its code, and FAudio's
+/// tables have its addresses (D232).
+fn pin() {
+    /// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
+    const PIN_BY_ADDRESS: u32 = 0x1 | 0x4;
+    let mut module: Ptr = 0;
+    k::GetModuleHandleExW(PIN_BY_ADDRESS, f!(engine_thread), GuestPtr::of(&mut module));
+}
+
 fn close(h: Handle) {
     if !h.is_null() {
         k::CloseHandle(h);
@@ -336,24 +355,12 @@ extern "system" fn engine_thread(e: GuestPtr<Engine>) -> u32 {
         Ok(en) => en,
         Err(_) => {
             base::log(&[b"xaudio2: COM or mmdevapi is not available to the engine thread; XAudio2Create failed"]);
-            xh(sel::ENGINE_RELEASE, &[id(e)]);
+            graph::release_engine(id(e), false);
             ready(e, 2);
             return 0;
         }
     };
     field!(e, Engine.enumerator).store(enumerator);
-    let thunk = f!(crate::thunk::thunk);
-    let mut module: Ptr = 0;
-    // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | UNCHANGED_REFCOUNT: the
-    // context's registration pins the DLL itself (D232).
-    k::GetModuleHandleExW(0x4 | 0x2, thunk, GuestPtr::of(&mut module));
-    if xh(sel::THREAD_REGISTER, &[id(e), thunk, nt_types::wide(module)]) != S_OK {
-        base::log(&[b"xaudio2: the engine thread's callback context was refused; XAudio2Create failed"]);
-        xh(sel::ENGINE_RELEASE, &[id(e)]);
-        com::uninit(enumerator);
-        ready(e, 2);
-        return 0;
-    }
     ready(e, 1);
     loop {
         let mut events = [field!(e, Engine.cmd_event).load(), field!(e, Engine.buf_event).load()];
@@ -391,12 +398,13 @@ extern "system" fn engine_thread(e: GuestPtr<Engine>) -> u32 {
 }
 
 /// The engine ends: the client (its stream drains, D531), the mastering
-/// voice's object, then FAudio, outside any pass (D550 item 9).
+/// voice's object, then FAudio, outside any pass (D550 item 9), unless a
+/// callback ended the thread in one.
 fn end(e: GuestPtr<Engine>) {
     release_client(e);
     voice::free(field!(e, Engine.master).load());
     set_master(e, GuestPtr::null());
-    xh(sel::ENGINE_RELEASE, &[id(e)]);
+    graph::release_engine(id(e), field!(e, Engine.in_pass).load() != 0);
 }
 
 /// The ended engine's events, then its object, which [`create`] made.
@@ -531,7 +539,7 @@ fn fill(e: GuestPtr<Engine>) {
         field!(e, Engine.glitches).fetch_add(1);
     }
     field!(e, Engine.primed).store(1);
-    // One quantum per buffer and per PASS: a callback that stops or
+    // One quantum per buffer and per pass: a callback that stops or
     // releases the engine ends the passes at once (r1
     // `lifetime-cb-passes-after-release 0`).
     for _ in 0..capacity.saturating_sub(padding) / quantum {
@@ -548,9 +556,9 @@ fn fill(e: GuestPtr<Engine>) {
             return;
         }
         field!(e, Engine.in_pass).store(1);
-        let h = xh(sel::PASS, &[id(e), data.addr(), 1]);
+        let mixed = graph::pass(id(e), data.cast());
         field!(e, Engine.in_pass).store(0);
-        render.release_buffer(quantum, if failed(h) { AUDCLNT_BUFFERFLAGS_SILENT } else { 0 });
+        render.release_buffer(quantum, if mixed.is_err() { AUDCLNT_BUFFERFLAGS_SILENT } else { 0 });
     }
 }
 
@@ -642,31 +650,25 @@ fn create_master(e: GuestPtr<Engine>, request: MasterRequest) -> Result<(), u32>
     let (channels, rate) = mix_format(client).inspect_err(|_| client.release())?;
     let channels = if request.channels == 0 { channels } else { request.channels };
     let rate = if request.rate == 0 { rate } else { request.rate };
-    let details = if follows { u64::from(VIRTUAL_CLIENT_DETAIL) } else { 0 };
-    let mut created = MasterAnswer::default();
-    let (h, vid) = x(
-        sel::MASTER_CREATE,
-        &[id(e), u64::from(channels), u64::from(rate), details, GuestPtr::of(&mut created).addr()],
-    );
-    check(h).inspect_err(|_| client.release())?;
-    let made =
-        open(e, client, channels, rate, created.quantum).and_then(|(render, capacity)| {
-            match voice::make_master(e, vid, channels, rate) {
-                Some(voice) => Ok((render, capacity, voice)),
-                None => {
-                    render.release();
-                    Err(E_OUTOFMEMORY)
-                }
+    let details = if follows { VIRTUAL_CLIENT_DETAIL } else { 0 };
+    let (vid, quantum) = graph::create_master(id(e), channels, rate, details).inspect_err(|_| client.release())?;
+    let made = open(e, client, channels, rate, quantum).and_then(|(render, capacity)| {
+        match voice::make_master(e, vid, channels, rate) {
+            Some(voice) => Ok((render, capacity, voice)),
+            None => {
+                render.release();
+                Err(E_OUTOFMEMORY)
             }
-        });
+        }
+    });
     let (render, capacity, voice) = made.inspect_err(|_| {
         client.release();
-        xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
+        let _ = graph::destroy(vid);
     })?;
     field!(e, Engine.client).store(client);
     field!(e, Engine.render).store(render);
     field!(e, Engine.capacity).store(capacity);
-    field!(e, Engine.quantum).store(created.quantum);
+    field!(e, Engine.quantum).store(quantum);
     set_master(e, voice);
     request.out.write(voice);
     after_pass(e);
@@ -735,7 +737,7 @@ fn float_format(channels: u16, rate: u32) -> WaveFormatExtensible {
 /// item 10), with its client.
 fn master_gone(e: GuestPtr<Engine>) {
     let voice = field!(e, Engine.master).load();
-    if voice.is_null() || xh(sel::VOICE_DESTROY, &[voice::id(voice)]) != S_OK {
+    if voice.is_null() || graph::destroy(voice::id(voice)).is_err() {
         return;
     }
     release_client(e);
@@ -758,7 +760,7 @@ fn start(e: GuestPtr<Engine>) -> u32 {
         // D561: the lost endpoint's engine does not start (to check).
         return XAUDIO2_E_DEVICE_INVALIDATED;
     }
-    let h = xh(sel::ENGINE_START, &[id(e)]);
+    let h = graph::start_engine(id(e));
     if h == S_OK {
         field!(e, Engine.running).store(1);
         if field!(e, Engine.in_pass).load() == 0 {
@@ -768,8 +770,8 @@ fn start(e: GuestPtr<Engine>) -> u32 {
     h
 }
 
+/// FAudio's engine stays active: without passes it does nothing.
 fn stop(e: GuestPtr<Engine>) {
-    xh(sel::ENGINE_STOP, &[id(e)]);
     field!(e, Engine.running).store(0);
     if field!(e, Engine.in_pass).load() == 0 {
         after_pass(e);
@@ -874,9 +876,7 @@ extern "system" fn register(this: GuestPtr<Engine>, callback: GuestPtr<IXAudio2E
     if callback.is_null() || in_callback(this) {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let h = add_callback(this, callback);
-    tell_events(this);
-    h
+    add_callback(this, callback)
 }
 
 /// `callback` into a free slot, unless it has one.
@@ -905,21 +905,15 @@ extern "system" fn unregister(this: GuestPtr<Engine>, callback: GuestPtr<IXAudio
             field!(this, Engine.callback_count).fetch_sub(1);
         }
     }
-    drop(callbacks);
-    tell_events(this);
-}
-
-/// Tell the runtime whether anyone wants the engine's callbacks: not under
-/// their lock, which a pass takes.
-fn tell_events(e: GuestPtr<Engine>) {
-    let wanted = field!(e, Engine.callback_count).load() != 0;
-    xh(sel::ENGINE_EVENTS, &[id(e), u64::from(wanted)]);
 }
 
 /// Call `call` with each registered engine callback, on the engine thread
-/// inside its pass (from [`crate::thunk`]). A callback may unregister any of
-/// them, so each slot is read at its turn.
+/// inside its pass (from [`crate::faudio::callbacks`]). A callback may
+/// unregister any of them, so each slot is read at its turn.
 pub fn each_callback(e: GuestPtr<Engine>, call: impl Fn(GuestPtr<IXAudio2EngineCallback>)) {
+    if field!(e, Engine.callback_count).load() == 0 {
+        return;
+    }
     let callbacks = field!(e, Engine.callbacks).lock();
     for i in 0..MAX_CALLBACKS {
         let callback = callbacks.fields().element(i).read();
@@ -994,7 +988,7 @@ extern "system" fn create_mastering_voice(
         xaudio2::voice::category(category)?;
         // D560 item 4: the chain's effects are checked first, set once the
         // voice exists.
-        let fx = voice::chain_ids(chain)?;
+        let chain = voice::chain_entries(chain)?;
         if !device.is_null() {
             match wasapi::id::parse(|i| device.add(i).read()) {
                 Some((wasapi::device::Flow::Render, _)) => {}
@@ -1003,11 +997,11 @@ extern "system" fn create_mastering_voice(
         }
         let mut request = MasterRequest { device, out, flags, channels, rate };
         check(run(this, Command::CreateMaster(GuestPtr::of(&mut request))))?;
-        if fx.count() == 0 {
+        if chain.is_empty() {
             return Ok(());
         }
         let voice = field!(this, Engine.master).load();
-        check(xh(sel::CHAIN, &[voice::id(voice), fx.at(), fx.count()])).inspect_err(|_| {
+        graph::set_chain(voice::id(voice), &chain).inspect_err(|_| {
             run(this, Command::DestroyMaster);
             out.write(GuestPtr::null());
         })
@@ -1023,20 +1017,24 @@ extern "system" fn stop_engine(this: GuestPtr<Engine>) {
 }
 
 extern "system" fn commit_changes(this: GuestPtr<Engine>, set: u32) -> u32 {
-    xh(sel::COMMIT, &[id(this), u64::from(set)])
+    answer(|| graph::commit(id(this), set))
 }
 
 /// `void GetPerformanceData(XAUDIO2_PERFORMANCE_DATA *)` (D558 item 8):
-/// the runtime's fields, then the latency (the endpoint buffer, in frames)
-/// and the glitches this thread counted. NULL: nothing (r1 `perf-null`).
+/// the graph's fields, the latency (the endpoint buffer, in frames) and the
+/// glitches the engine thread counted. NULL: nothing (r1 `perf-null`).
 extern "system" fn get_performance_data(this: GuestPtr<Engine>, out: GuestPtr<PerformanceData>) {
-    if out.is_null() || xh(sel::PERF, &[id(this), out.addr()]) != S_OK {
+    if out.is_null() {
         return;
     }
+    let Ok(data) = graph::performance(id(this)) else { return };
     let has_master = !field!(this, Engine.master).load().is_null();
     let latency = if has_master { field!(this, Engine.capacity).load() } else { 0 };
-    field!(out, PerformanceData.current_latency_in_samples).write(latency);
-    field!(out, PerformanceData.glitches_since_engine_started).write(field!(this, Engine.glitches).load());
+    out.write(PerformanceData {
+        current_latency_in_samples: latency,
+        glitches_since_engine_started: field!(this, Engine.glitches).load(),
+        ..data
+    });
 }
 
 /// `void SetDebugConfiguration(...)`: accepted and ignored, NULL included

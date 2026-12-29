@@ -90,7 +90,7 @@ pub struct State {
     /// The stream latency (100 ns).
     pub latency: u64,
     /// The device position of the epochs before the last Reset, in
-    /// frames of SDL's device rate (D517).
+    /// frames of the device's rate (D517).
     pub device_base: u64,
     /// The session's handle (0 before Initialize).
     pub session_handle: u64,
@@ -736,8 +736,8 @@ extern "system" fn reset(this: GuestPtr<AudioClient>) -> u32 {
     }
 }
 
-/// The frames of the current epoch at SDL's device rate (the stream's
-/// rate when SDL reports none): what was played (render) or recorded
+/// The frames of the current epoch at the device's rate (the stream's
+/// rate when PipeWire reports none): what was played (render) or recorded
 /// (capture), rounded down.
 fn epoch_device_frames(o: GuestPtr<AudioClient>, s: &ClientGuard, st: &Status) -> u64 {
     let frames = if flow_of(o) == Flow::Capture { st.captured } else { st.consumed };
@@ -1031,7 +1031,7 @@ pub fn clock_frequency(o: GuestPtr<AudioClient>, out: GuestPtr<u64>) -> u32 {
 fn position(o: GuestPtr<AudioClient>, s: &mut ClientGuard) -> Result<(u64, Status), u32> {
     s.query()?;
     let st = stream_status(s)?;
-    // Capture counts what SDL recorded (D488 item 8).
+    // Capture counts what PipeWire recorded (D488 item 8).
     let frames = if flow_of(o) == Flow::Capture { st.captured } else { st.consumed };
     Ok((s.position(st.epoch, frames), st))
 }
@@ -1054,7 +1054,7 @@ pub fn clock_position(o: GuestPtr<AudioClient>, out: GuestPtr<u64>, qpc: GuestPt
     }
 }
 
-/// IAudioClock2::GetDevicePosition: the position in frames of SDL's
+/// IAudioClock2::GetDevicePosition: the position in frames of the
 /// device rate since Initialize, Resets included, and `S_OK` before Start
 /// too (D517: native run r4 `clock2-device-position-hr 0x0` with 19046
 /// frames after a Stop and a Reset that took GetPosition back to 0;
@@ -1108,7 +1108,7 @@ fn note_unmapped(unmapped: bool) {
 }
 
 /// GAIN with the stream's and the session's levels (D486 item 4, D489
-/// item 5): the per-channel factors and SDL's scalar gain. A capture stream
+/// item 5): the per-channel factors and the scalar gain. A capture stream
 /// gets none: its volumes are applied to the packets (D488 item 9).
 fn apply_volumes(o: GuestPtr<AudioClient>, s: &mut ClientGuard) -> u32 {
     if flow_of(o) == Flow::Capture {

@@ -537,7 +537,7 @@ impl Stream {
     }
 }
 
-/// What the client consumed last still has to leave SDL's resampler and
+/// What the client consumed last still has to leave the service's resampler and
 /// device buffer (D468, D473): a close lets it play (D514 item 4).
 const DRAIN: u64 = 60 * mm::time::TICKS_PER_MS;
 

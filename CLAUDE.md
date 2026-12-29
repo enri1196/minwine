@@ -388,7 +388,7 @@ cargo xtask check-platform-deps        # platform reaches no runtime, NT or gues
 cargo xtask check-lints                # only sys may omit the forbid(unsafe_code) lint
 cargo xtask check-nt-layer-deps        # nt-layer's dependency closure must not reach loader, pe or goblin
 cargo xtask sdl-build                  # build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
-cargo xtask faudio-build               # build the pinned FAudio against that SDL3
+cargo xtask faudio-check               # the FAudio in xaudio2_9.dll is the pinned one, unmodified (D1601); guest-dlls builds it
 cargo xtask decisions [--check|--index] # validate docs/decisions/ and regenerate its index ("Decisions")
 ```
 

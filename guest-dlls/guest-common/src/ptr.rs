@@ -1054,8 +1054,7 @@ pod!(
     nt_types::abi::EffectDescriptor,
     nt_types::abi::VoiceDetails,
     nt_types::abi::PerformanceData,
-    // X3DAudio's handle, which xaudio2_9 copies between the program and the
-    // host whole (D717).
+    // X3DAudio's handle, which xaudio2_9 writes to the program whole (D717).
     nt_types::abi::X3dAudioHandle,
     // Winsock's structures, which ws2_32 reads and writes in the program's
     // memory (D749).
@@ -1451,6 +1450,18 @@ pod!(
 pod!(nt_types::abi::PolyText);
 pod!(nt_types::abi::KerningPair);
 
+// XAudio2's and X3DAudio's packed structures that xaudio2_9.dll reads and
+// writes whole (D1601).
+pod!(
+    nt_types::abi::FilterParameters,
+    nt_types::abi::VoiceState,
+    nt_types::abi::VolumeMeterLevels,
+    nt_types::abi::WaveFormatExtensible,
+    nt_types::abi::X3dAudioDistanceCurve,
+    nt_types::abi::X3dAudioDspSettings,
+    nt_types::abi::X3dAudioEmitter,
+    nt_types::abi::Xaudio2Buffer,
+);
 // XAudio2's and X3DAudio's packed structures, ported to i686 (D1185).
 #[cfg(target_pointer_width = "32")]
 pod!(

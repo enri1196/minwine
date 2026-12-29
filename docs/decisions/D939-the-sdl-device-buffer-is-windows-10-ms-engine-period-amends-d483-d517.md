@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1600
 - **Superseded by:** —
 
 **Decision.** minwine asks SDL for a device buffer of 480 sample frames:

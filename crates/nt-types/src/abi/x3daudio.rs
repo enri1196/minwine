@@ -1,8 +1,7 @@
 //! X3DAudio's structures (`x3daudio.h`; D688 rules 5 and 6; the step 7
 //! audit's part 2 §J unit 11), which the program passes to our
-//! xaudio2_9.dll's X3DAudioCalculate and which the runtime's operation 115
-//! (`crates/runtime/src/xaudio2/fx.rs`) reads on its guarded host copies
-//! and writes the outputs of. `x3daudio.h` declares them under
+//! xaudio2_9.dll's X3DAudioCalculate and which F3DAudio reads and writes
+//! after the DLL's checks. `x3daudio.h` declares them under
 //! `#pragma pack(push, 1)`, so they are packed: a plain `#[repr(C)]` would
 //! move the emitter's `pChannelAzimuths` and every curve pointer after it.
 //! Fields are copied out by value, never borrowed.

@@ -189,7 +189,7 @@ fn render_gain_multiplies_the_stream_and_session_levels() {
     v.master = 0.5;
     v.levels[1] = 0.25;
     let g = session::render_gain(&[0.5, 1.0], &v);
-    assert_eq!(g.scalar, 0.5, "the master is SDL's scalar gain");
+    assert_eq!(g.scalar, 0.5, "the master is the stream's scalar gain");
     assert_eq!((g.count, g.factors[0], g.factors[1]), (2, 0.5, 0.25), "stream times session channel");
     v.mute = true;
     assert_eq!(session::render_gain(&[1.0, 1.0], &v).scalar, 0.0, "muted");

@@ -18,7 +18,7 @@ const DEVICE: guid::Guid = guid::of(0xA45C_254E, 0xDF1C, 0x4EFD, [0x80, 0x20, 0x
 /// `IPropertyStore::GetValue`.
 pub const PKEY_DEVICE_FRIENDLYNAME: PropertyKey = key(DEVICE, 14);
 /// `PKEY_Device_DeviceDesc`: documented for every endpoint but left out
-/// (D480 item 7: SDL gives one name, and splitting it would invent a
+/// (D480 item 7: PipeWire gives one name, and splitting it would invent a
 /// value).
 pub const PKEY_DEVICE_DEVICEDESC: PropertyKey = key(DEVICE, 2);
 
@@ -30,7 +30,7 @@ pub const PKEY_AUDIOENGINE_DEVICEFORMAT: PropertyKey =
 /// A property the store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prop {
-    /// SDL's device name, `VT_LPWSTR`.
+    /// The device's name, `VT_LPWSTR`.
     FriendlyName,
     /// The mix format as a 40-byte `WAVEFORMATEXTENSIBLE`, `VT_BLOB` (D490
     /// item 3).

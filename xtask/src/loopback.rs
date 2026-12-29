@@ -277,7 +277,7 @@ impl Instance {
                 .collect();
             if missing.is_empty() {
                 // WirePlumber's policy is up once it has chosen the defaults
-                // the real-SDL tests rely on.
+                // the real-PipeWire tests rely on.
                 for (what, node) in [("a default sink", SINK), ("a default source", MIC)] {
                     let target = if node == SINK { "@DEFAULT_AUDIO_SINK@" } else { "@DEFAULT_AUDIO_SOURCE@" };
                     let (ended, text) = bounded_output(

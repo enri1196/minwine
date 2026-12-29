@@ -1,7 +1,7 @@
 //! Window-bridge operation 114, AUDIO (M9 Task 31, D469 as amended by
-//! D475): the guest audio DLLs' private `audio-service-bridge` to the SDL
-//! audio service (D467, D468). Like GAMEPAD (112) and DINPUT (113) it gives
-//! the calling thread no message queue.
+//! D475): the guest audio DLLs' private `audio-service-bridge` to the
+//! audio service (D467, D468) over PipeWire (D1600). Like GAMEPAD (112) and
+//! DINPUT (113) it gives the calling thread no message queue.
 //!
 //! **The process's state** ([`AudioState`]) is made at the first call: the
 //! stream table (`platform::audio::stream::StreamTable`, at most 64
@@ -9,22 +9,23 @@
 //! process's queue of endpoint notifications. The platform's audio part
 //! starts at the first START, ENDPOINTS, NOTIFICATIONS, NOTIFY, FORMAT or
 //! OPEN (D475 item 3); a failed start is logged once as
-//! `restriction audio-unavailable: <error>` (D472 item 3).
+//! `restriction audio-unavailable: <error>` (D472 item 3). A connection that
+//! breaks later is logged the same way, by the next call (D1600).
 //!
 //! **Threads** (D467's table):
 //! - a guest thread in the operation: every selector, its guest copies (one
-//!   per selector, D468) and the stream's SDL calls, under the stream's
+//!   per selector, D468) and the stream's backend calls, under the stream's
 //!   own lock (`platform`);
 //! - the reactor thread: the relay ([`Relay`]), a background watch (D298)
 //!   on each stream's eventfd that runs the stream's wake handler and
 //!   signals its event;
 //! - the original main thread: the audio waker ([`AudioState::wake`]), after
 //!   a pump that queued records, with no lock held. It applies the stream
-//!   records (only the table's slot lock, never SDL) and signals the events
+//!   records (only the table's slot lock, never the backend) and signals the events
 //!   of the streams they changed and the NOTIFY event.
 //!
 //! **Locks.** `inner` (events and watch keys) is a leaf: it is held only to
-//! read or change those, never across an SDL call, a guest copy or a
+//! read or change those, never across a backend call, a guest copy or a
 //! signal. `notes` (the notification queue) is held across its own guest
 //! copy, so a record leaves the queue only once it was copied; nothing else
 //! takes it.
@@ -34,7 +35,8 @@
 //! or a flag in the high 32 bits. The Win32 error is always 0.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
@@ -52,7 +54,7 @@ use platform::audio::stream::{
 };
 use platform::audio::{Change, DeviceFormat, Direction, Guid, Notification, State};
 use platform::service::{Client, Command};
-use sys::sdl::audio::AudioStream;
+use sys::audio::AudioStream;
 use sys::uring::Holder;
 
 use crate::{
@@ -80,7 +82,7 @@ fn fail_with(s: NtStatus, high: u32) -> u64 {
     u64::from(s.to_raw()) | u64::from(high) << 32
 }
 
-/// How the process's streams are opened and watched: over SDL in
+/// How the process's streams are opened and watched: over PipeWire in
 /// production, over a mock backend in tests.
 pub(crate) trait Streams: StreamBackend + Sized {
     fn open(table: &StreamTable<Self>, client: &Client, request: &OpenRequest) -> Result<Opened, StreamError>;
@@ -139,6 +141,9 @@ pub(crate) struct AudioState<B: StreamBackend = AudioStream> {
     executor: Option<Arc<dyn Executor>>,
     inner: Mutex<Inner>,
     notes: Mutex<Notes>,
+    /// Why the connection to PipeWire broke, and whether that was logged.
+    server_lost: OnceLock<String>,
+    server_lost_logged: AtomicBool,
     me: Weak<Self>,
 }
 
@@ -161,7 +166,7 @@ impl<B: Streams> Readable for Relay<B> {
             }
             // Closed: the watch ends (a wake already being handled).
             Err(StreamError::BadId) => false,
-            // The eventfd was drained before SDL refused: keep watching.
+            // The eventfd was drained before the backend refused: keep watching.
             Err(_) => true,
         }
     }
@@ -234,9 +239,10 @@ fn record_guid(g: &Guid) -> nt_types::abi::Guid {
     nt_types::abi::Guid::from_bytes(g.to_bytes())
 }
 
-/// SDL's device format as the records hold it.
+/// A device format as the records hold it (0: a sample format of its own).
 fn record_format(f: &DeviceFormat) -> sel::DeviceFormat {
-    sel::DeviceFormat { sdl_format: f.sdl_format, channels: f.channels, rate: f.freq, buffer_frames: f.sample_frames }
+    let sample_format = f.format.map_or(0, |s| s.code());
+    sel::DeviceFormat { sample_format, channels: f.channels, rate: f.freq, buffer_frames: f.sample_frames }
 }
 
 /// One endpoint record (D475 item 5, D709).
@@ -248,7 +254,7 @@ fn endpoint_record(e: &platform::audio::Endpoint) -> EndpointRecord {
         state: u32::from(e.state == State::Absent),
         default: u32::from(e.default),
         name_len: units.len() as u32,
-        format: record_format(&e.sdl_format),
+        format: record_format(&e.device_format),
         ..EndpointRecord::ZERO
     };
     // At most 255 units and the NUL, never half a surrogate pair.
@@ -319,12 +325,19 @@ impl<B: Streams> AudioState<B> {
             executor,
             inner: Mutex::default(),
             notes: Mutex::default(),
+            server_lost: OnceLock::new(),
+            server_lost_logged: AtomicBool::new(false),
             me: me.clone(),
         })
     }
 
     /// Operation 114's value for `a` (D475 item 1).
     pub(crate) fn call(&self, a: &[u64; 12], env: &Env) -> u64 {
+        if let Some(e) = self.server_lost.get()
+            && !self.server_lost_logged.swap(true, Ordering::Relaxed)
+        {
+            (env.log)(&format!("restriction {}: {e}", platform::audio::UNAVAILABLE));
+        }
         let r = match a[0] {
             sel::START => match env.client {
                 Some(_) => Ok(0),
@@ -368,7 +381,7 @@ impl<B: Streams> AudioState<B> {
             StreamError::BadGain => NtStatus::INVALID_PARAMETER,
             StreamError::NoMemory => NtStatus::NO_MEMORY,
             StreamError::Backend(m) => {
-                (env.log)(&format!("audio: SDL: {m}"));
+                (env.log)(&format!("audio: PipeWire: {m}"));
                 NtStatus::IO_DEVICE_ERROR
             }
         })
@@ -394,6 +407,10 @@ impl<B: Streams> AudioState<B> {
     /// streams they changed, and the NOTIFY event when a notification
     /// waits.
     pub(crate) fn wake(&self, client: &Client) {
+        // The log needs a guest thread: the next call writes it.
+        if let Some(e) = client.take_audio_server_lost() {
+            let _ = self.server_lost.set(e);
+        }
         for n in self.table.apply_events(client) {
             self.signal(n.id);
         }
@@ -467,7 +484,7 @@ impl<B: Streams> AudioState<B> {
     /// audio waker signal from now on; 0 clears it. A stale id answers
     /// before the handle is looked at, a refused handle changes nothing, and
     /// every stream state is allowed. Only `inner` is taken (never the
-    /// stream's lock or SDL); a wake already past its read of `inner` may
+    /// stream's lock or the backend); a wake already past its read of `inner` may
     /// still signal the previous event once.
     fn set_event(&self, a: &[u64; 12], env: &Env) -> Answer {
         let raw = stream_id(a[1])?.to_raw();

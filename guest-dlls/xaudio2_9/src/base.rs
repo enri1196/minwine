@@ -1,13 +1,11 @@
-//! The shared helpers: a method's answer, vtables, window-bridge operation
-//! 115 and the log.
+//! The shared helpers: a method's answer, vtables and the log.
 
 use nt_types::abi::IUnknownVtbl;
-use nt_types::window::{self as op};
-use nt_types::{NtStatus, Ptr, RawCall, Sysno, narrow};
+use nt_types::{Ptr, narrow};
 use xaudio2::hr::S_OK;
 
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, Pod};
+use crate::ptr::{GuestPtr, Pod};
 
 /// A vtable on the heap holding `fns`, built once, at attach, for the
 /// rest of the process; 0 without memory. For the interfaces whose vtable
@@ -47,28 +45,6 @@ pub fn answer(f: impl FnOnce() -> Result<(), u32>) -> u32 {
 /// What a call answered, for `?`: anything but `S_OK` is a failure.
 pub fn check(h: u32) -> Result<(), u32> {
     if h == S_OK { Ok(()) } else { Err(h) }
-}
-
-/// One operation 115 call (D550 item 5): (HRESULT, value). A refused
-/// bridge call is `E_FAIL`.
-pub fn x(selector: u64, args: &[u64]) -> (u32, u32) {
-    let mut request = op::WindowCall::default();
-    request.args[0] = selector;
-    request.args[1..=args.len()].copy_from_slice(args);
-    let mut result = op::WindowResult::default();
-    let status = ptr::gate_call(&RawCall::new(
-        Sysno::MinwineWindow,
-        &[u64::from(op::XAUDIO2), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
-    ));
-    if status != NtStatus::SUCCESS || result.error != 0 || result.reserved != 0 {
-        return (xaudio2::hr::E_FAIL, 0);
-    }
-    (result.value as u32, (result.value >> 32) as u32)
-}
-
-/// The HRESULT of an operation 115 call.
-pub fn xh(selector: u64, args: &[u64]) -> u32 {
-    x(selector, args).0
 }
 
 use guest_common::log::Once;

@@ -22,7 +22,7 @@ pub const EXTENSIBLE_CB: u16 = (EXTENSIBLE_SIZE - WAVEFORMATEX_SIZE) as u16;
 /// The mix format's rate (D484 item 1).
 pub const MIX_RATE: u32 = 48_000;
 
-/// `KSAUDIO_SPEAKER_*` for the channel counts whose SDL layout is Windows'
+/// `KSAUDIO_SPEAKER_*` for the channel counts whose service layout is Windows'
 /// speaker order (D474 item 2); 0 for the others.
 pub fn speaker_mask(channels: u16) -> u32 {
     match channels {
@@ -58,7 +58,7 @@ pub struct Wave {
     /// `wValidBitsPerSample`, or `bits` for a plain `WAVEFORMATEX`.
     pub valid: u16,
     /// `dwChannelMask` with only its lowest `channels` speakers kept, or
-    /// `None` for a plain `WAVEFORMATEX` (SDL's order, D474 item 2).
+    /// `None` for a plain `WAVEFORMATEX` (the service's order, D474 item 2).
     pub mask: Option<u32>,
 }
 
@@ -108,7 +108,7 @@ fn lowest_speakers(mask: u32, channels: u16) -> u32 {
 /// Read the format in `b` (D484 item 2, amended by D517): its fixed part,
 /// and the extensible part when the tag and `cbSize` say so (see
 /// [`size_to_read`]). A mask naming fewer speakers than channels is kept
-/// as 0, SDL's order (native run r4 accepted a stereo format with the mask
+/// as 0, the service's order (native run r4 accepted a stereo format with the mask
 /// FL alone, `fs-shared-f32-48k-2-maskfl 0x0 null`); `nBlockAlign` is not
 /// read.
 pub fn parse(b: &[u8]) -> Result<Wave, Malformed> {
@@ -220,19 +220,19 @@ impl Wave {
     }
 }
 
-/// The channel count of the mix format: SDL's for the endpoint when its
+/// The channel count of the mix format: the device's for the endpoint when its
 /// layout is Windows' speaker order, else 2 (D484 item 1).
-pub fn mix_channels(sdl_channels: u32) -> u16 {
-    match sdl_channels {
-        1 | 2 | 4 | 6 | 8 => sdl_channels as u16,
+pub fn mix_channels(device_channels: u32) -> u16 {
+    match device_channels {
+        1 | 2 | 4 | 6 | 8 => device_channels as u16,
         _ => 2,
     }
 }
 
-/// The mix format for an endpoint whose SDL device has `sdl_channels`
-/// (0 when SDL reports none): 32-bit float at 48000 Hz (D484 item 1).
-pub fn mix(sdl_channels: u32) -> Wave {
-    let channels = mix_channels(sdl_channels);
+/// The mix format for an endpoint whose device has `device_channels`
+/// (0 when PipeWire reports none): 32-bit float at 48000 Hz (D484 item 1).
+pub fn mix(device_channels: u32) -> Wave {
+    let channels = mix_channels(device_channels);
     Wave {
         encoding: Encoding::Float,
         channels,

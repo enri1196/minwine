@@ -322,14 +322,12 @@ pub const GAMEPAD: u32 = 112;
 /// Task 30, D460 to D463). dinput8's and dinput's, not user32's: it gives
 /// the thread no message queue.
 pub const DINPUT: u32 = 113;
-/// `[selector, ...]`: the SDL audio service ([`audio`] selectors, M9
+/// `[selector, ...]`: the audio service ([`audio`] selectors, M9
 /// Task 31, D469, D475; the private `audio-service-bridge`). The audio
 /// DLLs', not user32's: it gives the thread no message queue.
 pub const AUDIO: u32 = 114;
-/// `[selector, ...]`: XAudio2's engines and voices over FAudio
-/// ([`xaudio2`] selectors, M9 Task 34, D550, D554; the private
-/// `xaudio2-service-bridge`). `xaudio2_9.dll`'s; no message queue.
-pub const XAUDIO2: u32 = 115;
+// 115 was XAudio2's, until FAudio moved into xaudio2_9.dll (D1601). It is
+// never used again.
 /// `[selector, ...]`: the host's network state ([`network`] selectors, M9
 /// Task 46, D737). sensapi's, not user32's: it gives the thread no
 /// message queue.
@@ -942,213 +940,6 @@ pub mod dinput {
     pub const MAX_RECORDS: u32 = 0x1_0000;
 }
 
-pub mod xaudio2 {
-    //! [`XAUDIO2`](super::XAUDIO2) selectors (M9 Task 34, D550, D554;
-    //! `docs/abi.md`, "M9 XAudio2"). Every
-    //! answer is an HRESULT in the low 32 bits and a value in the high 32
-    //! (an id, a count or an f32's bits). Engine and voice ids are the
-    //! runtime's slot and generation (never a host pointer); program
-    //! pointers (callback objects, buffer contexts, the facade's engine
-    //! object) are carried as opaque values and never dereferenced by the
-    //! host.
-
-    /// `[flags, processor, engine object]`: FAudioCreate; high half the
-    /// engine id. The engine object is what the engine callbacks' thunk
-    /// gets back.
-    pub const ENGINE_CREATE: u64 = 0;
-    /// `[engine]`: FAudio_Release, from a thread that runs no pass.
-    pub const ENGINE_RELEASE: u64 = 1;
-    /// `[engine]`.
-    pub const ENGINE_START: u64 = 2;
-    /// `[engine]`.
-    pub const ENGINE_STOP: u64 = 3;
-    /// `[engine, thunk, module]`: on the engine's thread, register its
-    /// callback context (D232) for the facade's thunk.
-    pub const THREAD_REGISTER: u64 = 4;
-    /// `[engine, out*, quanta]`: on the engine's thread, run `quanta`
-    /// engine passes into `out` (32-bit float, the mastering voice's
-    /// channels interleaved, one quantum after the other).
-    pub const PASS: u64 = 5;
-    /// `[engine, channels, rate, details flags, out*]`: the mastering voice
-    /// at the client's channels and rate; high half its voice id; `out`
-    /// gets the voice id and the quantum in frames (two u32).
-    pub const MASTER_CREATE: u64 = 6;
-    /// `[engine, format*, format bytes, flags, max ratio (f32 bits),
-    /// callback object, sends*, send count, chain*, chain count]`: high
-    /// half the voice id. The sends are `send count` pairs of u64 `[voice
-    /// id, send flags]`; a count of [`SENDS_DEFAULT`] is a NULL list (the
-    /// mastering voice). The chain is [`CHAIN`]'s.
-    pub const SOURCE_CREATE: u64 = 7;
-    /// `[voice]`: from inside a callback on the engine's thread, deferred
-    /// to the end of the pass (D550 item 7). `XAUDIO2_E_INVALID_CALL` when
-    /// the voice stays (another voice sends to it, D558 item 3).
-    pub const VOICE_DESTROY: u64 = 8;
-    /// `[voice, out*]`: the 16-byte XAUDIO2_VOICE_DETAILS.
-    pub const VOICE_DETAILS: u64 = 9;
-    /// `[voice, flags, operation set]`.
-    pub const SOURCE_START: u64 = 10;
-    /// `[voice, flags, operation set]`.
-    pub const SOURCE_STOP: u64 = 11;
-    /// `[voice, buffer*, wma*]`: the 44-byte XAUDIO2_BUFFER, its data read
-    /// in place (D551).
-    pub const SUBMIT: u64 = 12;
-    /// `[voice]`.
-    pub const FLUSH: u64 = 13;
-    /// `[voice, out*, flags]`: the 20-byte XAUDIO2_VOICE_STATE; with
-    /// `XAUDIO2_VOICE_NOSAMPLESPLAYED` SamplesPlayed is not written.
-    pub const STATE: u64 = 14;
-    /// `[voice, volume (f32 bits), operation set]`.
-    pub const VOLUME: u64 = 15;
-    /// `[voice, ratio (f32 bits), operation set]`.
-    pub const FREQ_RATIO: u64 = 16;
-    /// `[voice]`: high half the applied ratio's f32 bits.
-    pub const FREQ_RATIO_GET: u64 = 17;
-    /// `[voice, operation set]`.
-    pub const EXIT_LOOP: u64 = 18;
-    /// `[voice]`.
-    pub const DISCONTINUITY: u64 = 19;
-    /// `[engine, operation set]`.
-    pub const COMMIT: u64 = 20;
-    /// `[engine, on]`: whether the facade has engine callbacks to call.
-    pub const ENGINE_EVENTS: u64 = 21;
-    /// `[engine, channels, rate, flags, stage, sends*, send count, chain*,
-    /// chain count]`: high half the voice id (D558 item 1); the sends as
-    /// SOURCE_CREATE's, the chain as [`CHAIN`]'s.
-    pub const SUBMIX_CREATE: u64 = 22;
-    /// `[voice, sends*, send count]`: SetOutputVoices (D558 item 2).
-    pub const OUTPUT_VOICES: u64 = 23;
-    /// `[voice, count, levels*, operation set]`: SetChannelVolumes.
-    pub const CHANNEL_VOLUMES: u64 = 24;
-    /// `[voice, count, out*]`: GetChannelVolumes (nothing written for a
-    /// wrong count).
-    pub const CHANNEL_VOLUMES_GET: u64 = 25;
-    /// `[voice, destination voice id (0: NULL), source channels,
-    /// destination channels, levels*, operation set]`: SetOutputMatrix.
-    pub const OUTPUT_MATRIX: u64 = 26;
-    /// `[voice, destination voice id (0: NULL), source channels,
-    /// destination channels, out*]`: GetOutputMatrix.
-    pub const OUTPUT_MATRIX_GET: u64 = 27;
-    /// `[voice, parameters*, operation set]`: SetFilterParameters (the
-    /// 12-byte XAUDIO2_FILTER_PARAMETERS).
-    pub const FILTER: u64 = 28;
-    /// `[voice, out*]`: GetFilterParameters.
-    pub const FILTER_GET: u64 = 29;
-    /// `[voice, destination voice id (0: NULL), parameters*, operation
-    /// set]`: SetOutputFilterParameters.
-    pub const OUTPUT_FILTER: u64 = 30;
-    /// `[voice, destination voice id (0: NULL), out*]`:
-    /// GetOutputFilterParameters.
-    pub const OUTPUT_FILTER_GET: u64 = 31;
-    /// `[voice, rate]`: SetSourceSampleRate.
-    pub const SOURCE_RATE: u64 = 32;
-    /// `[engine, out*]`: the 64-byte XAUDIO2_PERFORMANCE_DATA as the
-    /// runtime knows it (D558 item 8; the facade writes the latency and
-    /// the glitches).
-    pub const PERF: u64 = 33;
-    /// `[kind, init*, init bytes]`: one of the DLL's effects
-    /// (`xaudio2::effect::Kind::code`, D560 item 1); high half the effect
-    /// id. CreateFX's initial parameters are used when their size is the
-    /// effect's parameter size.
-    pub const EFFECT_CREATE: u64 = 34;
-    /// `[effect]`: the program's last reference went; the effect lives on
-    /// while a chain holds it.
-    pub const EFFECT_RELEASE: u64 = 35;
-    /// `[effect]`: high half the number of chains that hold it (0 or 1).
-    pub const EFFECT_USES: u64 = 36;
-    /// `[effect, out*, bytes]`: IXAPOParameters::GetParameters.
-    pub const EFFECT_PARAMS_GET: u64 = 37;
-    /// `[effect, params*, bytes]`: IXAPOParameters::SetParameters.
-    pub const EFFECT_PARAMS_SET: u64 = 38;
-    /// `[voice, chain*, count]`: SetEffectChain; the chain is `count`
-    /// triples of u64 `[effect id, initial state, output channels]` (count
-    /// 0: no chain).
-    pub const CHAIN: u64 = 39;
-    /// `[voice, index, enable, operation set]`: EnableEffect (1) or
-    /// DisableEffect (0).
-    pub const EFFECT_ENABLE: u64 = 40;
-    /// `[voice, index]`: high half GetEffectState's BOOL.
-    pub const EFFECT_STATE: u64 = 41;
-    /// `[voice, index, params*, bytes, operation set]`:
-    /// SetEffectParameters.
-    pub const EFFECT_SET: u64 = 42;
-    /// `[voice, index, out*, bytes]`: GetEffectParameters.
-    pub const EFFECT_GET: u64 = 43;
-    /// `[mask, speed (f32 bits), out*]`: X3DAudioInitialize's 20-byte
-    /// handle into `out`.
-    pub const X3D_INIT: u64 = 44;
-    /// `[handle*, listener*, emitter*, flags, dsp*]`: X3DAudioCalculate;
-    /// S_FALSE when the structures are out of bounds (nothing written).
-    pub const X3D_CALC: u64 = 45;
-    /// `[voice, index]`: high half the kind of that effect of the voice's
-    /// chain (`xaudio2::effect::Kind::code`). A 32-bit program's volume
-    /// meter levels hold 4-byte pointers, which `xaudio2_9.dll` widens
-    /// before [`EFFECT_GET`] (D1185).
-    pub const EFFECT_KIND: u64 = 46;
-
-    /// The send count that stands for a NULL send list (the mastering
-    /// voice).
-    pub const SENDS_DEFAULT: u64 = u64::MAX;
-
-    /// The thunk's first argument for an engine callback: this plus the
-    /// IXAudio2EngineCallback slot. A voice callback's is its
-    /// IXAudio2VoiceCallback slot.
-    pub const ENGINE_KIND: u64 = 0x100;
-
-    // The bridge records (D715): one definition, written and read by
-    // xaudio2_9 (`voice.rs`, `engine.rs`) and the runtime (`xaudio2.rs`,
-    // `xaudio2/fx.rs`). Each size and offset is a literal from `docs/abi.md`
-    // ("M9 XAudio2"), the offsets both sides wrote and read by hand before.
-    // None has a hole: each is written whole.
-
-    crate::abi_struct! {
-        #[layout(size = 16, no_padding, plain)]
-        /// One entry of a send list ([`SOURCE_CREATE`], [`SUBMIX_CREATE`],
-        /// [`OUTPUT_VOICES`]). Before: xaudio2_9 `send_ids`' `[u64; 2]`;
-        /// the runtime's `read_sends` (`w(0)`, `w(8)` of each 16 bytes).
-        #[repr(C)]
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        pub struct SendEntry {
-            /// The target's voice id.
-            pub voice: u64 = 0,
-            /// The send's `XAUDIO2_SEND_*` flags.
-            pub flags: u64 = 8,
-        }
-    }
-
-    crate::abi_struct! {
-        #[layout(size = 24, no_padding, plain)]
-        /// One effect of an effect chain ([`CHAIN`], and the chains of
-        /// [`SOURCE_CREATE`] and [`SUBMIX_CREATE`]). Before: xaudio2_9
-        /// `chain_ids`' `[u64; 3]`; the runtime's `read_chain` (`24 * i`,
-        /// `+ 8`, `+ 16`).
-        #[repr(C)]
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        pub struct ChainEntry {
-            /// The effect id.
-            pub effect: u64 = 0,
-            /// The descriptor's `InitialState` (a BOOL).
-            pub initial_state: u64 = 8,
-            /// The descriptor's `OutputChannels`.
-            pub output_channels: u64 = 16,
-        }
-    }
-
-    crate::abi_struct! {
-        #[layout(size = 8, no_padding, plain)]
-        /// What [`MASTER_CREATE`] writes to its `out*`. Before: the runtime's
-        /// `master_create` (`out[..4]`, `out[4..]`); xaudio2_9
-        /// `cmd_master_create`'s `[u32; 2]`.
-        #[repr(C)]
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        pub struct MasterAnswer {
-            /// The mastering voice's id (the answer's high half too).
-            pub voice: u32 = 0,
-            /// The engine's quantum, in frames.
-            pub quantum: u32 = 4,
-        }
-    }
-}
-
 /// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio
 /// service"). The value's low 32 bits are the NTSTATUS; some selectors put
 /// a count or a flag in the high 32 bits. The bridge's Win32 error is
@@ -1227,14 +1018,14 @@ pub mod audio {
     pub const REASON_RATE: u32 = 3;
     /// The mask names fewer speakers than there are channels.
     pub const REASON_MASK_TOO_FEW: u32 = 4;
-    /// A speaker SDL's layout for the channel count lacks.
+    /// A speaker the service's layout for the channel count lacks.
     pub const REASON_SPEAKER: u32 = 5;
-    /// Two of the mask's speakers take one place in SDL's layout.
+    /// Two of the mask's speakers take one place in the service's layout.
     pub const REASON_SAME_PLACE: u32 = 6;
 
     /// The most records ENDPOINTS and NOTIFICATIONS copy in one call.
     pub const MAX_RECORDS: usize = 64;
-    /// The most factors GAIN takes (SDL's layouts end at 7.1).
+    /// The most factors GAIN takes (the service's layouts end at 7.1).
     pub const MAX_FACTORS: usize = 8;
 
     /// [`EndpointsHeader`]'s size.
@@ -1286,18 +1077,19 @@ pub mod audio {
 
     crate::abi_struct! {
         #[layout(size = 16, no_padding, plain)]
-        /// SDL's choice of format for a device (D467), inside
+        /// The service's format for a device (D467, D1600), inside
         /// [`EndpointRecord`], [`NotificationRecord`] and [`StatusRecord`].
         /// Before: runtime `put_format`; wasapi `table::device_format`
         /// (channels 4, rate 8, buffer frames 12 from the record's 32).
         #[repr(C)]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct DeviceFormat {
-            /// `SDL_AudioFormat`.
-            pub sdl_format: u32 = 0,
+            /// The sample's bits, 0x100 for float, 0x8000 for signed; 0:
+            /// none of the known formats (D1600).
+            pub sample_format: u32 = 0,
             pub channels: u32 = 4,
             pub rate: u32 = 8,
-            /// SDL's device buffer, in the device's frames.
+            /// The engine period, in the device's frames.
             pub buffer_frames: u32 = 12,
         }
     }
@@ -1342,7 +1134,7 @@ pub mod audio {
             pub kind: u32 = 12,
             /// The endpoint, or all zero for "no default".
             pub guid: Guid = 16,
-            /// SDL's new format for a [`KIND_FORMAT_CHANGED`]; else zero.
+            /// The new format for a [`KIND_FORMAT_CHANGED`]; else zero.
             pub format: DeviceFormat = 32,
         }
     }
@@ -1380,18 +1172,18 @@ pub mod audio {
             /// 0, then one more per RESET.
             pub epoch: u64 = 8,
             pub capacity: u32 = 16,
-            /// Playback: written and not yet taken by SDL; capture: ready
+            /// Playback: written and not yet taken by PipeWire; capture: ready
             /// to read.
             pub padding: u32 = 20,
             /// Playback: frames written.
             pub written: u64 = 24,
-            /// Playback: frames SDL took (the position).
+            /// Playback: frames PipeWire took (the position).
             pub consumed: u64 = 32,
             /// Capture: frames handed to the guest.
             pub delivered: u64 = 40,
-            /// Capture: frames SDL captured, discarded ones included.
+            /// Capture: frames PipeWire captured, discarded ones included.
             pub captured: u64 = 48,
-            /// SDL's device buffer frames (no latency).
+            /// The device's buffer frames (no latency).
             pub device_buffer_frames: u32 = 56,
             /// [`STATUS_FORMAT_KNOWN`].
             pub flags: u32 = 60,
@@ -1419,7 +1211,7 @@ pub mod audio {
             state: 0,
             default: 0,
             name_len: 0,
-            format: DeviceFormat { sdl_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
+            format: DeviceFormat { sample_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
             name: [0; NAME_UNITS],
         };
     }
@@ -2695,7 +2487,7 @@ crate::abi_struct! {
     /// The call's arguments (D694): twelve slots, those an operation does
     /// not use zero. Written on its stack by each guest DLL's bridge
     /// wrapper (user32, gdi32, shcore, imm32, kernelbase `power.rs`,
-    /// xinput1_4, dinput-core, mmdevapi, xaudio2_9); read once by nt-abi
+    /// xinput1_4, dinput-core, mmdevapi); read once by nt-abi
     /// `window.rs` `decode`. Before: `ARG_BYTES` (96) and a `[u64; 12]` in
     /// each wrapper.
     #[repr(C)]

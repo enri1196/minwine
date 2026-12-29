@@ -8,11 +8,19 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: Ptr, flags: u32, size: Ptr) -> Ptr as wide;
+    fn RtlReAllocateHeap(heap: Ptr, flags: u32, block: Ptr, size: Ptr) -> Ptr as wide;
     fn RtlFreeHeap(heap: Ptr, flags: u32, block: Ptr) -> u32;
     fn RtlInitializeCriticalSection(section: Ptr) -> u32;
     fn RtlEnterCriticalSection(section: Ptr) -> u32;
     fn RtlLeaveCriticalSection(section: Ptr) -> u32;
     fn RtlDeleteCriticalSection(section: Ptr) -> u32;
+    fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
+    fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
+    fn RtlReleaseSRWLockShared(lock: Ptr) -> ();
+    fn RtlQueryPerformanceCounter(counter: (crate::ptr::GuestPtr<i64>)) -> u8;
+    fn RtlQueryPerformanceFrequency(frequency: (crate::ptr::GuestPtr<i64>)) -> u8;
+    fn NtQueryVirtualMemory(process: SPtr, address: Ptr, class: u32, info: Ptr, length: Ptr, returned: Ptr) -> u32;
     fn RtlWaitOnAddress(
         address: (crate::ptr::GuestPtr<u32>),
         compare: (crate::ptr::GuestPtr<u32>),
@@ -36,10 +44,24 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CloseHandle(handle: (crate::Handle)) -> u32;
 }
 
-guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
 guest_common::guest_mutex!(
     RtlInitializeCriticalSection,
     RtlEnterCriticalSection,
     RtlLeaveCriticalSection,
     RtlDeleteCriticalSection
 );
+
+/// The slim lock and what it guards, in a module of its own: `srw_locks!`
+/// makes a `GuestMutex` too, and this DLL's is the critical section above,
+/// which its owner may take again.
+mod slim {
+    guest_common::srw_locks!(
+        super::RtlAcquireSRWLockExclusive,
+        super::RtlReleaseSRWLockExclusive,
+        super::RtlAcquireSRWLockShared,
+        super::RtlReleaseSRWLockShared
+    );
+}
+pub use guest_common::sync::SpinLock;
+pub use slim::RwLock;

@@ -1,7 +1,7 @@
 //! The stream model (M9 Task 31, D468 as amended by D473): a process's
-//! table of at most [`MAX_STREAMS`] guest audio streams over SDL streams,
+//! table of at most [`MAX_STREAMS`] guest audio streams over `sys`'s (D1600),
 //! with Windows' buffer model (an endpoint buffer the engine reads, padding,
-//! a position, packet flags) in the units SDL can measure.
+//! a position, packet flags) in units of frames.
 //!
 //! **Where it lives.** The runtime holds one [`StreamTable`] per process and
 //! calls it from the audio bridge's selectors (D469: OPEN, CLOSE,
@@ -12,11 +12,11 @@
 //!
 //! **Locking.** The table's slot lock is held only to look a stream up, to
 //! insert or to remove one, and to set a stream's event flags; never across
-//! an SDL call. Each stream has its own lock, held across that stream's SDL
-//! calls on a runtime or reactor thread; SDL's device thread never takes it
+//! a backend call. Each stream has its own lock, held across that stream's
+//! backend calls on a runtime or reactor thread; PipeWire's thread never takes it
 //! (the callback touches atomics and an eventfd only, D468). The endpoint
 //! table's lock (`service`) is taken only to resolve a fixed endpoint or to
-//! drain the stream records, and released before any SDL call. No lock is
+//! drain the stream records, and released before any backend call. No lock is
 //! held while another of these is taken, except the slot lock around a
 //! flag store.
 //!
@@ -25,8 +25,8 @@
 //! calls [`StreamTable::apply_events`], which drains them and marks streams:
 //! - `DeviceLost{key}`: that stream is *invalidated* (D467): only status and
 //!   close work after it;
-//! - `FormatChanged{key}` of a following stream, and a `DefaultChanged` of
-//!   its direction: the stream is *rerouted* (SDL moved it; its format,
+//! - a `DefaultChanged` of a following stream's direction: the stream is
+//!   *rerouted* (the session manager moved it; its format,
 //!   counters and epoch stay).
 //!
 //! The waker never takes a stream's lock: it sets atomics the stream reads on
@@ -35,19 +35,17 @@
 //!
 //! **The clock** is in the stream's own frames (D468): `written`, `consumed`
 //! (`written - padding`, the position: monotonic between Resets, frozen while
-//! stopped), `delivered` and `captured` for capture. Padding is SDL's queued
-//! bytes divided by SDL's frame size (D473: 24-bit packed samples are
-//! widened before SDL sees them). Nothing here measures a latency.
+//! stopped), `delivered` and `captured` for capture. Padding is the
+//! queued bytes divided by the stream's frame size (24-bit packed samples are
+//! widened before they are queued). Nothing here measures a latency.
 //!
 //! **Closing drains (D531).** A playback stream whose callback ran within
-//! its drain time (twice SDL's device buffer, at most [`MAX_DRAIN`]) leaves
-//! its slot at once, has SDL's queue cleared (the frames the engine has not
-//! read go, as at Windows' `Release`) and keeps its SDL stream and logical
-//! device until the deadline, so what SDL already took still plays: SDL's
-//! PipeWire backend destroys its stream undrained when the last logical
-//! device closes. A host thread, running only while a stream drains and
+//! its drain time (twice the engine period, at most [`MAX_DRAIN`]) leaves
+//! its slot at once, has its queue cleared (the frames the engine has not
+//! read go, as at Windows' `Release`) and keeps its PipeWire stream until
+//! the deadline, so what PipeWire already took still plays. A host thread, running only while a stream drains and
 //! woken when one is added, destroys each at its deadline with no list lock
-//! held across SDL; `close_all` waits at most [`MAX_DRAIN`] in all, then for
+//! held across a drop; `close_all` waits at most [`MAX_DRAIN`] in all, then for
 //! any drop in progress.
 
 use std::fmt;
@@ -55,7 +53,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use sys::sdl::audio::{AudioStream, StreamCounters, StreamSpec, Target};
+use sys::audio::{AudioStream, Position, StreamCounters, StreamSpec, Target};
 
 use super::format::{self, FormatError, Layout, WaveFormat};
 use super::{DeviceFormat, Direction, Guid, StreamEvent};
@@ -67,28 +65,24 @@ pub const MAX_STREAMS: usize = 64;
 pub const MAX_SECONDS: u32 = 2;
 
 /// The longest a closed playback stream drains, and the longest
-/// [`StreamTable::close_all`] waits (D531): SDL's own bound for its threaded
-/// backends.
+/// [`StreamTable::close_all`] waits (D531).
 pub const MAX_DRAIN: Duration = Duration::from_millis(100);
 
-/// The calls the model makes on one SDL stream: `sys`'s [`AudioStream`] in
+/// The calls the model makes on one stream: `sys`'s [`AudioStream`] in
 /// production, a mock with explicit device steps in tests (D468).
 pub trait StreamBackend: Send + 'static {
-    /// Queue whole frames of the stream's SDL-side format (playback).
+    /// Queue whole frames of the stream's format (playback).
     fn put(&self, bytes: &[u8]) -> Result<(), String>;
     /// Take up to `out.len()` bytes of whole frames (capture): the bytes.
     fn get(&self, out: &mut [u8]) -> Result<usize, String>;
-    /// `SDL_GetAudioStreamQueued`, in the stream's input format.
+    /// The bytes queued: not yet taken by the engine (playback), or ready to
+    /// get (capture).
     fn queued_bytes(&self) -> Result<usize, String>;
-    /// `SDL_GetAudioStreamAvailable`, in the stream's output format.
-    fn available_bytes(&self) -> Result<usize, String>;
     fn clear(&self) -> Result<(), String>;
-    /// `SDL_FlushAudioStream` (D473).
-    fn flush(&self) -> Result<(), String>;
     fn pause(&self) -> Result<(), String>;
     fn resume(&self) -> Result<(), String>;
     fn set_gain(&self, gain: f32) -> Result<(), String>;
-    /// SDL's format of the device under the stream now.
+    /// The format of the device under the stream now.
     fn device_format(&self) -> Result<DeviceFormat, String>;
     fn counters(&self) -> StreamCounters;
     /// Read and reset the callback's eventfd count.
@@ -109,14 +103,8 @@ impl StreamBackend for AudioStream {
     fn queued_bytes(&self) -> Result<usize, String> {
         AudioStream::queued_bytes(self)
     }
-    fn available_bytes(&self) -> Result<usize, String> {
-        AudioStream::available_bytes(self)
-    }
     fn clear(&self) -> Result<(), String> {
         AudioStream::clear(self)
-    }
-    fn flush(&self) -> Result<(), String> {
-        AudioStream::flush(self)
     }
     fn pause(&self) -> Result<(), String> {
         AudioStream::pause(self)
@@ -174,7 +162,7 @@ impl StreamId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Endpoint {
     /// The default of the stream's direction: a *following* stream, which
-    /// SDL moves when the default changes.
+    /// the session manager moves when the default changes.
     Default,
     /// A *fixed* stream on the endpoint with this GUID (D467), invalidated
     /// when its device goes.
@@ -187,7 +175,7 @@ pub struct OpenRequest {
     pub direction: Direction,
     pub endpoint: Endpoint,
     pub format: WaveFormat,
-    /// The capacity in frames. Below the minimum (one SDL device buffer at
+    /// The capacity in frames. Below the minimum (one engine period at
     /// the stream's rate) it is raised to it, as Windows'
     /// `IAudioClient::Initialize` allocates "a buffer that is at least this
     /// large"; above [`MAX_SECONDS`] at the stream's rate it is refused.
@@ -206,7 +194,7 @@ pub struct Opened {
 /// A stream's state (D468).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamState {
-    /// Opened, or after Stop or Reset: SDL's logical device paused, the
+    /// Opened, or after Stop or Reset: the stream paused, the
     /// queued data kept.
     Stopped,
     Running,
@@ -219,7 +207,7 @@ pub enum StreamState {
 pub enum StreamChange {
     /// The stream is now [`StreamState::Invalidated`].
     Invalidated,
-    /// SDL moved the following stream to another device (D467).
+    /// The following stream moved to another device (D467).
     Rerouted,
 }
 
@@ -248,8 +236,8 @@ pub enum StreamError {
     /// The fixed endpoint is unknown or absent.
     NoEndpoint,
     Format(FormatError),
-    /// The capacity asked for exceeds `max` frames, or the minimum (one SDL
-    /// device buffer) exceeds it.
+    /// The capacity asked for exceeds `max` frames, or the minimum (one
+    /// engine period) exceeds it.
     Capacity {
         requested: u32,
         min: u32,
@@ -268,7 +256,7 @@ pub enum StreamError {
     BadGain,
     /// The staging buffer could not be allocated.
     NoMemory,
-    /// SDL refused.
+    /// `sys` refused.
     Backend(String),
 }
 
@@ -290,7 +278,7 @@ impl fmt::Display for StreamError {
             }
             Self::BadGain => f.write_str("a gain must be finite and non-negative, one factor per channel"),
             Self::NoMemory => f.write_str("no memory for the staging buffer"),
-            Self::Backend(e) => write!(f, "SDL: {e}"),
+            Self::Backend(e) => write!(f, "PipeWire: {e}"),
         }
     }
 }
@@ -326,8 +314,6 @@ pub struct WakeOutcome {
     /// Signal the guest's event: a callback ran since the last wake, or the
     /// stream was found invalidated.
     pub signal: bool,
-    /// A drained playback stream was flushed (D473).
-    pub flushed: bool,
     /// Capture frames discarded as overflow.
     pub trimmed: u64,
 }
@@ -341,24 +327,24 @@ pub struct StreamStatus {
     /// it.
     pub epoch: u64,
     pub capacity: u32,
-    /// Playback: frames written and not yet taken by SDL's device thread.
+    /// Playback: frames written and not yet taken by PipeWire.
     /// Capture: frames ready to read.
     pub padding: u32,
     /// Playback: frames accepted from the guest since the last Reset.
     pub written: u64,
     /// Playback: `written - padding`, the position. Monotonic between
-    /// Resets, frozen while stopped. Frames SDL took, not frames played.
+    /// Resets, frozen while stopped. Frames PipeWire took, not frames played.
     pub consumed: u64,
     /// Capture: frames handed to the guest since the last Reset.
     pub delivered: u64,
-    /// Capture: frames SDL put since the last Reset, discarded ones
+    /// Capture: frames PipeWire put since the last Reset, discarded ones
     /// included.
     pub captured: u64,
-    /// SDL's choice of format for the device under the stream now, `None`
-    /// when SDL no longer reports one.
+    /// The format of the device under the stream now, `None` when there is
+    /// no device.
     pub device_format: Option<DeviceFormat>,
-    /// SDL's device buffer, in the device's frames ([`DeviceFormat`]'s
-    /// `sample_frames`); SDL's buffer only, no latency.
+    /// The engine period, in the device's frames ([`DeviceFormat`]'s
+    /// `sample_frames`); no latency.
     pub device_buffer_frames: u32,
     /// `CLOCK_MONOTONIC` ns of the latest callback, 0 before the first.
     pub last_callback_ns: u64,
@@ -367,14 +353,13 @@ pub struct StreamStatus {
     /// Playback callbacks that found the stream short while running and
     /// written to: exact. Cumulative over the stream's life.
     pub underflows: u64,
-    /// The frames those callbacks were short: an **upper bound** (SDL's
-    /// request may overestimate a little).
+    /// The frames those callbacks were short: exact.
     pub silent_frames: u64,
     /// Writes refused as would-overflow.
     pub overflows: u64,
     /// Capture trims (and lost reads) that set the discontinuity flag.
     pub discontinuities: u64,
-    /// Times SDL moved a following stream.
+    /// Times a following stream moved.
     pub reroutes: u64,
 }
 
@@ -385,7 +370,7 @@ struct Flags {
     reroutes: AtomicU64,
 }
 
-/// One stream. Its lock is held across its SDL calls.
+/// One stream. Its lock is held across its backend calls.
 #[derive(Debug)]
 struct Stream<B> {
     backend: B,
@@ -395,7 +380,7 @@ struct Stream<B> {
     state: StreamState,
     epoch: u64,
     /// Allocated once at open: `capacity` frames of the larger of the
-    /// guest's and SDL's frame sizes.
+    /// guest's and the stream's frame sizes.
     staging: Vec<u8>,
     written: u64,
     /// The last position reported (keeps it monotonic).
@@ -409,8 +394,6 @@ struct Stream<B> {
     discontinuities: u64,
     /// Data was discarded since the last read that returned frames.
     discontinuity: bool,
-    /// The callback's underflow count at the last wake (D473's rule).
-    underflows_seen: u64,
     /// One factor per channel, when any is not 1.
     factors: Option<[f32; format::MAX_CHANNELS as usize]>,
     flags: Arc<Flags>,
@@ -422,7 +405,7 @@ struct Entry<B> {
     generation: u64,
     key: u32,
     direction: Direction,
-    /// The endpoint and SDL instance of a fixed stream.
+    /// The endpoint and device instance of a fixed stream.
     fixed: Option<(Guid, u32)>,
     flags: Arc<Flags>,
     stream: Arc<Mutex<Stream<B>>>,
@@ -445,7 +428,7 @@ struct Drains<B> {
     added: Condvar,
     /// Held across the drop of entries taken out of the list, so
     /// [`StreamTable::close_all`] can wait for a drop in progress before
-    /// SDL's audio quits. Lock order: `reaping` before `list`, never the
+    /// the audio part stops. Lock order: `reaping` before `list`, never the
     /// reverse.
     reaping: Mutex<()>,
 }
@@ -496,8 +479,8 @@ impl<B: StreamBackend> Drains<B> {
     }
 }
 
-/// A process's streams (D468): at most [`MAX_STREAMS`], each one SDL
-/// logical device with one bound SDL stream.
+/// A process's streams (D468): at most [`MAX_STREAMS`], each one
+/// PipeWire stream.
 #[derive(Debug)]
 pub struct StreamTable<B = AudioStream> {
     slots: Mutex<Slots<B>>,
@@ -558,15 +541,15 @@ impl<B: StreamBackend> StreamTable<B> {
     }
 
     /// Open a stream: check the format, resolve a fixed endpoint through
-    /// `instance_of` (no lock held after it answers), open the SDL stream
+    /// `instance_of` (no lock held after it answers), open the backend stream
     /// through `opener` (paused), settle the capacity, allocate the staging
-    /// buffer and take a slot. [`StreamTable::open`] is this over SDL; the
+    /// buffer and take a slot. [`StreamTable::open`] is this over `sys`; the
     /// runtime's tests call it with a mock backend.
     pub fn open_with(
         &self,
         request: &OpenRequest,
         instance_of: impl FnOnce(Direction, &Guid) -> Option<u32>,
-        opener: impl FnOnce(Direction, Target, StreamSpec, Option<&[i32]>) -> Result<B, String>,
+        opener: impl FnOnce(Direction, Target, StreamSpec, &[Position]) -> Result<B, String>,
     ) -> Result<Opened, StreamError> {
         let layout = format::check(&request.format).map_err(StreamError::Format)?;
         let rate = layout.spec.freq;
@@ -585,16 +568,15 @@ impl<B: StreamBackend> StreamTable<B> {
                 (Target::Device(instance), Some((guid, instance)))
             }
         };
-        let map = layout.channel_map(direction);
-        let backend = opener(direction, target, layout.spec, map.as_deref()).map_err(StreamError::Backend)?;
-        // From here a failure drops `backend`, which closes the SDL stream.
+        let backend = opener(direction, target, layout.spec, layout.positions()).map_err(StreamError::Backend)?;
+        // From here a failure drops `backend`, which closes the stream.
         let device = backend.device_format().map_err(StreamError::Backend)?;
         let min = convert_frames(device.sample_frames, device.freq, rate).max(1);
         if min > max {
             return Err(StreamError::Capacity { requested: request.capacity, min, max });
         }
         let capacity = request.capacity.max(min);
-        let frame = layout.guest_frame_bytes.max(layout.sdl_frame_bytes) as usize;
+        let frame = layout.guest_frame_bytes.max(layout.stream_frame_bytes) as usize;
         let size = (capacity as usize).checked_mul(frame).ok_or(StreamError::NoMemory)?;
         let mut staging = Vec::new();
         staging.try_reserve_exact(size).map_err(|_| StreamError::NoMemory)?;
@@ -618,7 +600,6 @@ impl<B: StreamBackend> StreamTable<B> {
             overflows: 0,
             discontinuities: 0,
             discontinuity: false,
-            underflows_seen: counters.underflows,
             factors: None,
             flags: flags.clone(),
         };
@@ -649,8 +630,8 @@ impl<B: StreamBackend> StreamTable<B> {
         Ok(f(&mut g))
     }
 
-    /// Close: free the slot, then (outside the slot lock) drop the SDL
-    /// stream, which detaches its callback first (`sys`), or, for a
+    /// Close: free the slot, then (outside the slot lock) drop the
+    /// stream, or, for a
     /// playback stream that ran within its drain time, clear its queue and
     /// keep it until its deadline (D531). A wake handler still holding the
     /// stream drops it when it finishes.
@@ -706,7 +687,7 @@ impl<B: StreamBackend> StreamTable<B> {
         lock(&self.drains.list).entries.len()
     }
 
-    /// Close every stream (`stop_platform`, before SDL's audio quits): the
+    /// Close every stream (`stop_platform`, before the audio part stops): the
     /// playback streams that ran and the streams still draining get the
     /// rest of their drain time, at most [`MAX_DRAIN`] in all (D531); then
     /// everything is dropped, and a drop in progress on the drain thread is
@@ -732,11 +713,11 @@ impl<B: StreamBackend> StreamTable<B> {
         drop(draining);
         // A drop the drain thread (or `reap_drained`) started on entries it
         // had already taken out of the list ends before this returns, so
-        // SDL's audio never quits under it. `list` is not held here.
+        // the audio part never stops under it. `list` is not held here.
         drop(lock(&self.drains.reaping));
     }
 
-    /// Start (`SDL_ResumeAudioStreamDevice`): true when it was stopped.
+    /// Start: true when it was stopped.
     pub fn start(&self, id: StreamId) -> Result<bool, StreamError> {
         self.with(id, |s| s.start())?
     }
@@ -747,7 +728,7 @@ impl<B: StreamBackend> StreamTable<B> {
         self.with(id, |s| s.stop())?
     }
 
-    /// Reset, only when stopped: clear SDL's queue, zero `written`,
+    /// Reset, only when stopped: clear the queue, zero `written`,
     /// `consumed`, `delivered` and `captured`, start a new epoch.
     pub fn reset(&self, id: StreamId) -> Result<(), StreamError> {
         self.with(id, |s| s.reset())?
@@ -795,25 +776,23 @@ impl<B: StreamBackend> StreamTable<B> {
         self.with(id, |s| s.status())?
     }
 
-    /// GAIN: SDL's scalar gain, and optional per-channel factors (one per
+    /// GAIN: the stream's scalar gain, and optional per-channel factors (one per
     /// channel) applied by the copy. `None` drops the factors.
     pub fn set_gain(&self, id: StreamId, gain: f32, factors: Option<&[f32]>) -> Result<(), StreamError> {
         self.with(id, |s| s.set_gain(gain, factors))?
     }
 
     /// The relay's wake handler (D469), on the reactor thread: drain the
-    /// eventfd; trim a capture stream past its capacity (a discontinuity);
-    /// flush a running playback stream whose callback counted an underflow
-    /// since the last wake while frames are still queued (D473). Holds no
-    /// lock but the stream's.
+    /// eventfd; trim a capture stream past its capacity (a discontinuity).
+    /// Holds no lock but the stream's.
     pub fn on_wake(&self, id: StreamId) -> Result<WakeOutcome, StreamError> {
         self.with(id, |s| s.on_wake())?
     }
 
     /// Apply `sys`'s stream records and the default changes (see the module
     /// docs). `lost` says records were dropped: then each fixed stream whose
-    /// SDL instance `active` no longer confirms is invalidated. Takes only
-    /// the slot lock; never a stream's, never SDL.
+    /// device instance `active` no longer confirms is invalidated. Takes only
+    /// the slot lock; never a stream's, never the backend.
     pub(crate) fn apply_stream_events(
         &self,
         lost: bool,
@@ -834,10 +813,6 @@ impl<B: StreamBackend> StreamTable<B> {
             for ev in events {
                 match *ev {
                     StreamEvent::DeviceLost { key, .. } if key == e.key => lose = true,
-                    StreamEvent::FormatChanged { key, .. } if key == e.key && e.fixed.is_none() => {
-                        e.flags.reroutes.fetch_add(1, Ordering::Relaxed);
-                        note(id, StreamChange::Rerouted);
-                    }
                     StreamEvent::DefaultChanged { direction } if direction == e.direction && e.fixed.is_none() => {
                         e.flags.reroutes.fetch_add(1, Ordering::Relaxed);
                         note(id, StreamChange::Rerouted);
@@ -867,8 +842,8 @@ impl<B: StreamBackend> StreamTable<B> {
 }
 
 impl StreamTable<AudioStream> {
-    /// OPEN on SDL: a fixed endpoint resolves through the service's endpoint
-    /// table (its lock released before SDL is called).
+    /// OPEN on PipeWire: a fixed endpoint resolves through the service's endpoint
+    /// table (its lock released before `sys` is called).
     pub fn open(&self, client: &crate::service::Client, request: &OpenRequest) -> Result<Opened, StreamError> {
         self.open_with(request, |d, g| client.audio_instance(d, g), AudioStream::open)
     }
@@ -893,7 +868,7 @@ impl<B: StreamBackend> Stream<B> {
         if self.state == StreamState::Invalidated { Err(StreamError::Invalidated) } else { Ok(()) }
     }
 
-    fn sdl<T>(r: Result<T, String>) -> Result<T, StreamError> {
+    fn backend<T>(r: Result<T, String>) -> Result<T, StreamError> {
         r.map_err(StreamError::Backend)
     }
 
@@ -902,7 +877,7 @@ impl<B: StreamBackend> Stream<B> {
         if self.state == StreamState::Running {
             return Ok(false);
         }
-        Self::sdl(self.backend.resume())?;
+        Self::backend(self.backend.resume())?;
         self.state = StreamState::Running;
         self.frozen = None;
         Ok(true)
@@ -910,7 +885,7 @@ impl<B: StreamBackend> Stream<B> {
 
     /// D531: a closing playback stream's drain time, its queue cleared
     /// first; `None` to destroy it at once (capture, invalidated, no
-    /// callback within the drain time, or SDL refused).
+    /// callback within the drain time, or `sys` refused).
     fn drain_time(&mut self) -> Option<Duration> {
         if self.direction != Direction::Playback || self.live().is_err() {
             return None;
@@ -934,7 +909,7 @@ impl<B: StreamBackend> Stream<B> {
         if self.state == StreamState::Stopped {
             return Ok(false);
         }
-        Self::sdl(self.backend.pause())?;
+        Self::backend(self.backend.pause())?;
         self.state = StreamState::Stopped;
         // The position stops here (after the pause, so no callback moves it).
         let c = match self.padding() {
@@ -950,27 +925,22 @@ impl<B: StreamBackend> Stream<B> {
         if self.state != StreamState::Stopped {
             return Err(StreamError::NotStopped);
         }
-        Self::sdl(self.backend.clear())?;
+        Self::backend(self.backend.clear())?;
         let c = self.backend.counters();
         self.written = 0;
         self.consumed = 0;
         self.frozen = Some(0);
         self.delivered = 0;
         self.captured_base = c.frames;
-        self.underflows_seen = c.underflows;
         self.discontinuity = false;
         self.epoch += 1;
         Ok(())
     }
 
-    /// Frames SDL holds: queued (playback, input side) or available
-    /// (capture, output side), in SDL's frames (D473).
+    /// The frames queued.
     fn padding(&self) -> Result<u64, StreamError> {
-        let bytes = match self.direction {
-            Direction::Playback => Self::sdl(self.backend.queued_bytes())?,
-            Direction::Recording => Self::sdl(self.backend.available_bytes())?,
-        };
-        Ok(bytes as u64 / u64::from(self.layout.sdl_frame_bytes))
+        let bytes = Self::backend(self.backend.queued_bytes())?;
+        Ok(bytes as u64 / u64::from(self.layout.stream_frame_bytes))
     }
 
     /// `written - padding`, never below the last answer; frozen while
@@ -1008,8 +978,8 @@ impl<B: StreamBackend> Stream<B> {
         }
         let n = frames as usize;
         let l = self.layout;
-        let (guest, sdl) = (n * l.guest_frame_bytes as usize, n * l.sdl_frame_bytes as usize);
-        let buf = &mut self.staging[..guest.max(sdl)];
+        let (guest, stream) = (n * l.guest_frame_bytes as usize, n * l.stream_frame_bytes as usize);
+        let buf = &mut self.staging[..guest.max(stream)];
         match fill {
             Some(fill) => {
                 fill(&mut buf[..guest]).map_err(DataError::Copy)?;
@@ -1017,12 +987,12 @@ impl<B: StreamBackend> Stream<B> {
                     format::widen24(buf, n * l.spec.channels as usize);
                 }
                 if let Some(f) = &self.factors {
-                    format::apply_factors(&mut buf[..sdl], l.spec.format, &f[..l.spec.channels as usize]);
+                    format::apply_factors(&mut buf[..stream], l.spec.format, &f[..l.spec.channels as usize]);
                 }
             }
-            None => buf[..sdl].fill(format::silence(l.spec.format)),
+            None => buf[..stream].fill(l.spec.format.silence()),
         }
-        Self::sdl(self.backend.put(&buf[..sdl]))?;
+        Self::backend(self.backend.put(&buf[..stream]))?;
         self.written += u64::from(frames);
         Ok(())
     }
@@ -1038,21 +1008,21 @@ impl<B: StreamBackend> Stream<B> {
         }
         let l = self.layout;
         let n = max_frames.min(self.capacity) as usize;
-        let got = Self::sdl(self.backend.get(&mut self.staging[..n * l.sdl_frame_bytes as usize]))?;
-        let frames = got / l.sdl_frame_bytes as usize;
+        let got = Self::backend(self.backend.get(&mut self.staging[..n * l.stream_frame_bytes as usize]))?;
+        let frames = got / l.stream_frame_bytes as usize;
         if frames == 0 {
             return Ok(ReadResult { frames: 0, discontinuity: false });
         }
-        let sdl = frames * l.sdl_frame_bytes as usize;
+        let stream = frames * l.stream_frame_bytes as usize;
         if let Some(f) = &self.factors {
-            format::apply_factors(&mut self.staging[..sdl], l.spec.format, &f[..l.spec.channels as usize]);
+            format::apply_factors(&mut self.staging[..stream], l.spec.format, &f[..l.spec.channels as usize]);
         }
         if l.packed24 {
             format::narrow24(&mut self.staging, frames * l.spec.channels as usize);
         }
         let guest = frames * l.guest_frame_bytes as usize;
         if let Err(e) = sink(&self.staging[..guest]) {
-            // The frames left SDL and reached no one.
+            // The frames left the queue and reached no one.
             self.discontinuity = true;
             self.discontinuities += 1;
             return Err(DataError::Copy(e));
@@ -1076,7 +1046,7 @@ impl<B: StreamBackend> Stream<B> {
             }
             Some(_) => return Err(StreamError::BadGain),
         };
-        Self::sdl(self.backend.set_gain(gain))?;
+        Self::backend(self.backend.set_gain(gain))?;
         self.factors = factors;
         Ok(())
     }
@@ -1116,40 +1086,29 @@ impl<B: StreamBackend> Stream<B> {
     }
 
     fn on_wake(&mut self) -> Result<WakeOutcome, StreamError> {
-        let wakes = Self::sdl(self.backend.drain_wakes())?;
+        let wakes = Self::backend(self.backend.drain_wakes())?;
         let mut out = WakeOutcome { signal: wakes > 0, ..WakeOutcome::default() };
         let was = self.state;
         if self.live().is_err() {
             out.signal |= was != StreamState::Invalidated;
             return Ok(out);
         }
-        match self.direction {
-            Direction::Playback => {
-                let underflows = self.backend.counters().underflows;
-                let ran_dry = underflows > self.underflows_seen;
-                self.underflows_seen = underflows;
-                if ran_dry && self.state == StreamState::Running && Self::sdl(self.backend.queued_bytes())? > 0 {
-                    Self::sdl(self.backend.flush())?;
-                    out.flushed = true;
-                }
+        if self.direction == Direction::Recording {
+            let fb = self.layout.stream_frame_bytes as usize;
+            let mut excess = self.padding()?.saturating_sub(u64::from(self.capacity));
+            if excess > 0 {
+                self.discontinuity = true;
+                self.discontinuities += 1;
             }
-            Direction::Recording => {
-                let fb = self.layout.sdl_frame_bytes as usize;
-                let mut excess = self.padding()?.saturating_sub(u64::from(self.capacity));
-                if excess > 0 {
-                    self.discontinuity = true;
-                    self.discontinuities += 1;
+            // The oldest frames first, a staging buffer at a time.
+            while excess > 0 {
+                let n = excess.min(u64::from(self.capacity)) as usize;
+                let got = Self::backend(self.backend.get(&mut self.staging[..n * fb]))? / fb;
+                if got == 0 {
+                    break;
                 }
-                // The oldest frames first, a staging buffer at a time.
-                while excess > 0 {
-                    let n = excess.min(u64::from(self.capacity)) as usize;
-                    let got = Self::sdl(self.backend.get(&mut self.staging[..n * fb]))? / fb;
-                    if got == 0 {
-                        break;
-                    }
-                    out.trimmed += got as u64;
-                    excess -= got as u64;
-                }
+                out.trimmed += got as u64;
+                excess -= got as u64;
             }
         }
         Ok(out)

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** —
-- **Amended by:** D550
+- **Amended by:** D550, D1601
 - **Superseded by:** —
 
 Recorded 2026-11-07 from the user's M9 plan (§4). This amends the earlier

@@ -7,10 +7,21 @@ xtask = "run --quiet --package xtask --"
 [env]
 PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative = true, force = true }
 
-# FAudio's core archive for `sys` (M9 Task 34, D550): the pinned build installed
-# by `cargo xtask faudio-build` (docs/dependencies.md §5), read by
-# `crates/sys/build.rs`. Forced, so no FAudio outside the pinned prefix is linked.
-MINWINE_FAUDIO_LIBDIR = { value = "target/deps/faudio-26.11/lib", relative = true, force = true }
+# PipeWire for `pipewire-sys` and `libspa-sys` (D1600): the system's, by its
+# usual header folders, since PKG_CONFIG_LIBDIR above hides its pkg-config
+# files. Not forced: a system that keeps it elsewhere sets its own. libspa is
+# headers only.
+SYSTEM_DEPS_LIBPIPEWIRE_NO_PKG_CONFIG = "1"
+SYSTEM_DEPS_LIBPIPEWIRE_LIB = "pipewire-0.3"
+SYSTEM_DEPS_LIBPIPEWIRE_INCLUDE = "/usr/include/pipewire-0.3:/usr/include/spa-0.2"
+SYSTEM_DEPS_LIBSPA_NO_PKG_CONFIG = "1"
+SYSTEM_DEPS_LIBSPA_LIB = "pipewire-0.3"
+SYSTEM_DEPS_LIBSPA_INCLUDE = "/usr/include/spa-0.2"
+
+# FAudio's core for our `xaudio2_9.dll` (D1601): `cargo xtask guest-dlls` makes
+# it there, in a folder for each width, and `guest-dlls/xaudio2_9/build.rs`
+# links it. Forced, so no FAudio but the pinned one is linked.
+MINWINE_FAUDIO_DIR = { value = "target/deps/faudio-26.11", relative = true, force = true }
 
 # FFmpeg 9.1 for `ffmpeg-sys-next` (D1004): the pinned build installed by
 # `cargo xtask ffmpeg-build`, its libraries named `lib*_minwine.so` and

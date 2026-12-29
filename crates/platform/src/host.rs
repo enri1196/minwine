@@ -129,7 +129,7 @@ fn wayland_socket() -> Outcome {
 }
 
 /// Probe the host. `requested` only records which optional probes the caller
-/// asked for; SDL display and audio are not started by this function.
+/// asked for; neither display nor audio is started without it.
 pub fn gather(requested: ProbeRequest) -> HostFacts {
     let (io_uring_setup, io_uring_opcodes) = io_uring();
     HostFacts {
@@ -151,29 +151,32 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         tpm: tpm(),
         wayland_socket: wayland_socket(),
         sdl: sdl_facts(requested),
+        audio_pipewire: audio_pipewire(requested),
         requested,
     }
 }
 
 /// SDL3 as this build sees it: the linked version and, only when asked, the
-/// Wayland and PipeWire driver probes (D228).
+/// Wayland driver probe (D228).
 fn sdl_facts(requested: ProbeRequest) -> SdlFacts {
-    let not_asked = |what: &str| Outcome::NotRun(format!("{what} probe not requested"));
     let video_wayland = if requested.display {
         match sys::sdl::probe_video_wayland() {
             Ok(_) => Outcome::Available,
             Err(e) => Outcome::Missing(format!("SDL video (wayland): {e}")),
         }
     } else {
-        not_asked("display")
+        Outcome::NotRun("display probe not requested".into())
     };
-    let audio_pipewire = if requested.audio {
-        match sys::sdl::probe_audio_pipewire() {
-            Ok(_) => Outcome::Available,
-            Err(e) => Outcome::Missing(format!("SDL audio (pipewire): {e}")),
-        }
-    } else {
-        not_asked("audio")
-    };
-    SdlFacts { version: sys::sdl::version(), video_wayland, audio_pipewire }
+    SdlFacts { version: sys::sdl::version(), video_wayland }
+}
+
+/// A PipeWire server answers (D1600); asked only on request.
+fn audio_pipewire(requested: ProbeRequest) -> Outcome {
+    if !requested.audio {
+        return Outcome::NotRun("audio probe not requested".into());
+    }
+    match sys::audio::probe() {
+        Ok(_) => Outcome::Available,
+        Err(e) => Outcome::Missing(e),
+    }
 }

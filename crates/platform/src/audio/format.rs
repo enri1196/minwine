@@ -1,5 +1,5 @@
 //! Guest stream formats (M9 Task 31, D468): the accepted set, the channel
-//! mask mapped speaker by speaker to SDL's layout, and the sample work the
+//! mask as each channel's position, and the sample work the
 //! copy does in safe code (24-bit widening and narrowing, per-channel
 //! factors, silence).
 //!
@@ -12,7 +12,7 @@
 //! set and answers a [`Layout`] or the reason it refused, a [`FormatError`].
 //! It never picks a "closest" format.
 //!
-//! | tag | container | valid | SDL sees |
+//! | tag | container | valid | the stream has |
 //! |---|---|---|---|
 //! | PCM | 8 | 8 | U8 (unsigned, as Windows' 8-bit PCM) |
 //! | PCM | 16 | 16 | S16 |
@@ -26,41 +26,36 @@
 //! the mask's set bits, lowest first; when the mask has more bits than there
 //! are channels, the extra (highest) bits are ignored (Microsoft's
 //! WAVEFORMATEXTENSIBLE documentation). A channel with no bit has no
-//! speaker, so a mask with fewer bits than channels is refused. SDL has one
-//! layout per channel count (`SDL_audio.h`, "Channel layouts", SDL 3.4.20):
+//! speaker, so a mask with fewer bits than channels is refused. One layout
+//! per channel count is accepted (D468; the set SDL had, kept by D1600):
 //!
-//! | channels | SDL's order |
+//! | channels | speakers |
 //! |---|---|
-//! | 1 | FC (mono, "FRONT") |
+//! | 1 | FC (mono) |
 //! | 2 | FL FR |
 //! | 3 | FL FR LFE |
 //! | 4 | FL FR BL BR |
 //! | 5 | FL FR LFE BL BR |
-//! | 6 | FL FR FC LFE BL BR (SDL: the last two can also be SL SR) |
+//! | 6 | FL FR FC LFE BL BR (either of the last two can be SL or SR) |
 //! | 7 | FL FR FC LFE BC SL SR |
 //! | 8 | FL FR FC LFE BL BR SL SR |
 //!
-//! Each of the guest's speakers is placed at its position in that layout,
-//! and the stream gets SDL's channel map for the permutation. SDL's order is
-//! Windows' bit order ("the same order as DirectSound expects", SDL's
-//! documentation), so every mask that fits needs no map, except 6 channels
-//! naming BR and SL, whose bit order is the reverse of SDL's places. A speaker the
+//! Each channel's position goes to PipeWire as the mask names it, so the
+//! channels stay in the guest's order and PipeWire routes them. A speaker the
 //! layout lacks (a front-left-of-centre, any top speaker, a side speaker in
 //! quad, ...) is refused, so no channel is silently dropped (D468). A mask of
 //! 0 (`KSAUDIO_SPEAKER_DIRECTOUT`: no speaker positions) and no mask at all
-//! both take SDL's own order for the channel count.
+//! both take the table's order for the channel count.
 
 use std::fmt;
 
-use sys::sdl::audio::{SampleFormat, StreamSpec};
-
-use super::Direction;
+use sys::audio::{Position, SampleFormat, StreamSpec};
 
 /// The lowest rate a stream takes (D468).
 pub const MIN_RATE: u32 = 1000;
 /// The highest rate a stream takes (D468).
 pub const MAX_RATE: u32 = 384_000;
-/// The most channels a stream takes: SDL's layouts end at 7.1 (D468).
+/// The most channels a stream takes: 7.1 (D468).
 pub const MAX_CHANNELS: u16 = 8;
 
 /// Windows' speaker bits (`ksmedia.h`, `SPEAKER_*`).
@@ -81,9 +76,9 @@ pub mod speaker {
 
 use speaker::*;
 
-/// SDL's layout per channel count: each position's speaker bits (6
-/// channels: SDL lets the last two be the back or the side pair).
-const SDL_LAYOUTS: [&[u32]; MAX_CHANNELS as usize] = [
+/// The layout per channel count: each place's speaker bits (6 channels: the
+/// last two are of the back or the side pair).
+const LAYOUTS: [&[u32]; MAX_CHANNELS as usize] = [
     &[FRONT_CENTER],
     &[FRONT_LEFT, FRONT_RIGHT],
     &[FRONT_LEFT, FRONT_RIGHT, LOW_FREQUENCY],
@@ -135,12 +130,12 @@ pub enum FormatError {
         channels: u16,
         mask: u32,
     },
-    /// SDL's layout for this channel count has no place for `speaker`.
+    /// The layout for this channel count has no place for `speaker`.
     Speaker {
         channels: u16,
         speaker: u32,
     },
-    /// Two of the mask's speakers take one place in SDL's layout (6
+    /// Two of the mask's speakers take one place in the layout (6
     /// channels with both the back and the side pair, say).
     SamePlace {
         channels: u16,
@@ -162,10 +157,10 @@ impl fmt::Display for FormatError {
                 write!(f, "channel mask {mask:#x} names fewer speakers than {channels} channels")
             }
             Self::Speaker { channels, speaker } => {
-                write!(f, "speaker {speaker:#x} has no place in SDL's {channels}-channel layout")
+                write!(f, "speaker {speaker:#x} has no place in the {channels}-channel layout")
             }
             Self::SamePlace { channels, speaker } => {
-                write!(f, "speaker {speaker:#x} shares its place in SDL's {channels}-channel layout")
+                write!(f, "speaker {speaker:#x} shares its place in the {channels}-channel layout")
             }
         }
     }
@@ -173,40 +168,27 @@ impl fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
-/// A format [`check`] accepted: what SDL sees and what the copy does.
+/// A format [`check`] accepted: the stream's side and what the copy does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub format: WaveFormat,
-    /// The stream's side as SDL sees it.
+    /// The stream's side.
     pub spec: StreamSpec,
     /// Bytes per frame in the guest's memory.
     pub guest_frame_bytes: u32,
-    /// Bytes per frame as SDL queues them ([`Layout::spec`]'s).
-    pub sdl_frame_bytes: u32,
+    /// Bytes per frame as the stream queues them ([`Layout::spec`]'s).
+    pub stream_frame_bytes: u32,
     /// 24-bit packed samples: widened to S32 on playback, narrowed back on
     /// capture.
     pub packed24: bool,
-    /// The place in SDL's layout of each guest channel; `None` when the
-    /// channels are already in SDL's order.
-    places: Option<[u8; MAX_CHANNELS as usize]>,
+    /// Each channel's position; those past the channels are unused.
+    positions: [Position; MAX_CHANNELS as usize],
 }
 
 impl Layout {
-    /// SDL's channel map for the stream (`None`: none needed). Playback:
-    /// the input map, where SDL's channel `p` takes guest channel
-    /// `map[p]`. Capture: the output map, where guest channel `i` takes
-    /// SDL's channel `map[i]`. (SDL 3.4.20 gathers: `dst[ch] = src[map[ch]]`.)
-    pub fn channel_map(&self, direction: Direction) -> Option<Vec<i32>> {
-        let places = self.places?;
-        let n = self.spec.channels as usize;
-        let mut map = vec![0i32; n];
-        for (i, &p) in places[..n].iter().enumerate() {
-            match direction {
-                Direction::Playback => map[p as usize] = i as i32,
-                Direction::Recording => map[i] = i32::from(p),
-            }
-        }
-        Some(map)
+    /// Each channel's position, in the guest's order.
+    pub fn positions(&self) -> &[Position] {
+        &self.positions[..self.spec.channels as usize]
     }
 }
 
@@ -226,27 +208,47 @@ pub fn check(format: &WaveFormat) -> Result<Layout, FormatError> {
         return Err(FormatError::Rate(format.rate));
     }
     let channels = format.channels;
-    let places = match format.channel_mask {
-        None | Some(0) => None,
-        Some(mask) => places(channels, mask)?,
-    };
+    let positions = positions(channels, format.channel_mask.unwrap_or(0))?;
     let spec = StreamSpec { format: sample, channels: u32::from(channels), freq: format.rate };
     let packed24 = format.bits_per_sample == 24;
     Ok(Layout {
         format: *format,
         spec,
         guest_frame_bytes: u32::from(format.bits_per_sample / 8) * u32::from(channels),
-        sdl_frame_bytes: spec.frame_bytes(),
+        stream_frame_bytes: spec.frame_bytes(),
         packed24,
-        places,
+        positions,
     })
 }
 
-/// Each guest channel's place in SDL's layout for `channels`, or `None`
-/// for SDL's own order.
-fn places(channels: u16, mask: u32) -> Result<Option<[u8; MAX_CHANNELS as usize]>, FormatError> {
-    let layout = SDL_LAYOUTS[usize::from(channels) - 1];
-    let mut out = [0u8; MAX_CHANNELS as usize];
+/// A speaker of [`LAYOUTS`] as a position.
+fn position(speaker: u32) -> Position {
+    match speaker {
+        FRONT_LEFT => Position::FrontLeft,
+        FRONT_RIGHT => Position::FrontRight,
+        FRONT_CENTER => Position::FrontCenter,
+        LOW_FREQUENCY => Position::LowFrequency,
+        BACK_LEFT => Position::BackLeft,
+        BACK_RIGHT => Position::BackRight,
+        BACK_CENTER => Position::BackCenter,
+        SIDE_LEFT => Position::SideLeft,
+        SIDE_RIGHT => Position::SideRight,
+        _ => unreachable!("not in LAYOUTS"),
+    }
+}
+
+/// Each channel's position by `mask`, or in the layout's order without one.
+fn positions(channels: u16, mask: u32) -> Result<[Position; MAX_CHANNELS as usize], FormatError> {
+    let layout = LAYOUTS[usize::from(channels) - 1];
+    let mut out = [Position::Mono; MAX_CHANNELS as usize];
+    if mask == 0 {
+        if channels > 1 {
+            for (slot, place) in out.iter_mut().zip(layout) {
+                *slot = position(place.isolate_lowest_one());
+            }
+        }
+        return Ok(out);
+    }
     let mut used = 0u32;
     let mut bits = mask;
     for slot in out.iter_mut().take(usize::from(channels)) {
@@ -262,15 +264,11 @@ fn places(channels: u16, mask: u32) -> Result<Option<[u8; MAX_CHANNELS as usize]
             return Err(FormatError::SamePlace { channels, speaker });
         }
         used |= 1 << p;
-        *slot = p as u8;
+        if channels > 1 {
+            *slot = position(speaker);
+        }
     }
-    let identity = out.iter().take(usize::from(channels)).enumerate().all(|(i, &p)| usize::from(p) == i);
-    Ok((!identity).then_some(out))
-}
-
-/// The byte a silent sample of `format` repeats (8-bit PCM is unsigned).
-pub(crate) fn silence(format: SampleFormat) -> u8 {
-    if format == SampleFormat::U8 { 0x80 } else { 0 }
+    Ok(out)
 }
 
 /// Widen `samples` 24-bit packed samples at the start of `buf` to 32-bit,
@@ -298,28 +296,7 @@ pub(crate) fn apply_factors(buf: &mut [u8], format: SampleFormat, factors: &[f32
     let frame = width * factors.len();
     for f in buf.chunks_exact_mut(frame) {
         for (s, &k) in f.chunks_exact_mut(width).zip(factors) {
-            match format {
-                SampleFormat::U8 => {
-                    s[0] = ((f32::from(s[0]) - 128.0) * k + 128.0).round().clamp(0.0, 255.0) as u8;
-                }
-                SampleFormat::S8 => {
-                    let v = (f32::from(s[0] as i8) * k).round().clamp(-128.0, 127.0) as i8;
-                    s[0] = v as u8;
-                }
-                SampleFormat::S16 => {
-                    let v = f32::from(i16::from_le_bytes([s[0], s[1]])) * k;
-                    s.copy_from_slice(&(v.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes());
-                }
-                SampleFormat::S32 => {
-                    let v = f64::from(i32::from_le_bytes([s[0], s[1], s[2], s[3]])) * f64::from(k);
-                    let v = v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
-                    s.copy_from_slice(&v.to_le_bytes());
-                }
-                SampleFormat::F32 => {
-                    let v = f32::from_le_bytes([s[0], s[1], s[2], s[3]]) * k;
-                    s.copy_from_slice(&v.to_le_bytes());
-                }
-            }
+            format.scale(s, k);
         }
     }
 }
@@ -344,13 +321,13 @@ mod tests {
         let ok = |f: WaveFormat| check(&f).unwrap();
         let l = ok(pcm(8, 8));
         assert_eq!(
-            (l.spec.format, l.guest_frame_bytes, l.sdl_frame_bytes, l.packed24),
+            (l.spec.format, l.guest_frame_bytes, l.stream_frame_bytes, l.packed24),
             (SampleFormat::U8, 2, 2, false)
         );
         assert_eq!(ok(pcm(16, 16)).spec.format, SampleFormat::S16);
         let l = ok(pcm(24, 24));
         assert_eq!(
-            (l.spec.format, l.guest_frame_bytes, l.sdl_frame_bytes, l.packed24),
+            (l.spec.format, l.guest_frame_bytes, l.stream_frame_bytes, l.packed24),
             (SampleFormat::S32, 6, 8, true)
         );
         let l = ok(pcm(32, 24));
@@ -398,57 +375,43 @@ mod tests {
     }
 
     #[test]
-    fn masks_in_sdl_s_order_need_no_map() {
+    fn a_mask_positions_each_channel() {
+        use Position::*;
+        let at = |channels, mask| masked(channels, mask).unwrap().positions().to_vec();
+        let front = [FrontLeft, FrontRight, FrontCenter, LowFrequency];
         // ksmedia.h's KSAUDIO_SPEAKER_MONO, STEREO, QUAD, 5POINT1 (back),
         // 5POINT1_SURROUND (side) and 7POINT1_SURROUND.
-        for (channels, mask) in [(1, 0x4), (2, 0x3), (4, 0x33), (6, 0x3F), (6, 0x60F), (8, 0x63F)] {
-            let l = masked(channels, mask).unwrap();
-            assert_eq!(l.channel_map(Direction::Playback), None, "{mask:#x}");
-            assert_eq!(l.channel_map(Direction::Recording), None);
-        }
-        assert_eq!(masked(2, 0).unwrap().channel_map(Direction::Playback), None, "DIRECTOUT: SDL's order");
-        assert_eq!(check(&pcm(16, 16)).unwrap().channel_map(Direction::Playback), None);
+        assert_eq!(at(1, 0x4), [Mono]);
+        assert_eq!(at(2, 0x3), front[..2]);
+        assert_eq!(at(4, 0x33), [FrontLeft, FrontRight, BackLeft, BackRight]);
+        assert_eq!(at(6, 0x3F), [&front[..], &[BackLeft, BackRight]].concat());
+        assert_eq!(at(6, 0x60F), [&front[..], &[SideLeft, SideRight]].concat());
+        assert_eq!(at(8, 0x63F), [&front[..], &[BackLeft, BackRight, SideLeft, SideRight]].concat());
+        // 2.1, 4.1 and 6.1.
+        assert_eq!(at(3, 0xB), [FrontLeft, FrontRight, LowFrequency]);
+        assert_eq!(at(5, 0x3B), [FrontLeft, FrontRight, LowFrequency, BackLeft, BackRight]);
+        assert_eq!(at(7, 0x70F), [&front[..], &[BackCenter, SideLeft, SideRight]].concat());
+        // 5.1 with the pairs mixed keeps the guest's order: BL SR, BR SL.
+        assert_eq!(at(6, 0x41F), [&front[..], &[BackLeft, SideRight]].concat());
+        assert_eq!(at(6, 0x22F), [&front[..], &[BackRight, SideLeft]].concat());
         // More bits than channels: the highest are ignored, as Windows does.
-        assert_eq!(masked(2, 0x3F).unwrap().channel_map(Direction::Playback), None);
+        assert_eq!(at(2, 0x3F), front[..2]);
     }
 
     #[test]
-    fn masks_map_speaker_by_speaker() {
-        // Windows' bit order is SDL's order (SDL: "the same order as
-        // DirectSound expects") for every mask that fits: 2.1, 4.1, 6.1,
-        // and 5.1 with the back and side pairs mixed (BL at 4, SR at 5).
-        for (channels, mask) in [(3, 0xB), (5, 0x3B), (7, 0x70F), (6, 0x41F)] {
-            assert_eq!(masked(channels, mask).unwrap().channel_map(Direction::Playback), None, "{mask:#x}");
+    fn without_a_mask_the_layout_s_order_holds() {
+        for channels in 1..=8u16 {
+            let l = check(&WaveFormat { channels, ..pcm(16, 16) }).unwrap();
+            let mask = LAYOUTS[usize::from(channels) - 1].iter().fold(0, |m, s| m | s.isolate_lowest_one());
+            assert_eq!(l.positions(), masked(channels, mask).unwrap().positions(), "{channels}");
+            assert_eq!(l.positions(), masked(channels, 0).unwrap().positions(), "DIRECTOUT, {channels}");
         }
-        // The one permutation the layouts allow: 6 channels with BR (bit 5)
-        // and SL (bit 9). The guest's channel 4 is BR, SDL's place 5; its
-        // channel 5 is SL, SDL's place 4.
-        let l = masked(6, 0x22F).unwrap();
-        assert_eq!(l.channel_map(Direction::Playback), Some(vec![0, 1, 2, 3, 5, 4]));
-        assert_eq!(l.channel_map(Direction::Recording), Some(vec![0, 1, 2, 3, 5, 4]));
     }
 
     #[test]
-    fn a_layout_permutation_gathers_one_way_and_scatters_back() {
-        // The map's two directions are inverse permutations: build one by
-        // hand (guest channels in the order FR FL).
-        let mut l = check(&pcm(16, 16)).unwrap();
-        l.places = Some([1, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(l.channel_map(Direction::Playback), Some(vec![1, 0]));
-        assert_eq!(l.channel_map(Direction::Recording), Some(vec![1, 0]));
-        let mut l = check(&WaveFormat { channels: 3, ..pcm(16, 16) }).unwrap();
-        // Guest channel 0 goes to SDL place 2, 1 to 0, 2 to 1.
-        l.places = Some([2, 0, 1, 0, 0, 0, 0, 0]);
-        // Playback: SDL place p takes guest channel map[p].
-        assert_eq!(l.channel_map(Direction::Playback), Some(vec![1, 2, 0]));
-        // Capture: guest channel i takes SDL place map[i].
-        assert_eq!(l.channel_map(Direction::Recording), Some(vec![2, 0, 1]));
-    }
-
-    #[test]
-    fn speakers_sdl_lacks_are_refused() {
+    fn speakers_the_layouts_lack_are_refused() {
         let fl = FRONT_LEFT;
-        // Mono as front-left: SDL's mono is the front centre.
+        // Mono as front-left: mono is the front centre.
         assert_eq!(masked(1, fl), Err(FormatError::Speaker { channels: 1, speaker: fl }));
         // KSAUDIO_SPEAKER_SURROUND (FL FR FC BC) in 4 channels.
         assert_eq!(masked(4, 0x107), Err(FormatError::Speaker { channels: 4, speaker: FRONT_CENTER }));
@@ -457,7 +420,7 @@ mod tests {
         // Stereo with a top speaker, 3 channels as FL FR FC.
         assert_eq!(masked(2, fl | TOP_CENTER), Err(FormatError::Speaker { channels: 2, speaker: TOP_CENTER }));
         assert_eq!(masked(3, 0x7), Err(FormatError::Speaker { channels: 3, speaker: FRONT_CENTER }));
-        // SPEAKER_ALL and reserved bits are no speaker SDL has.
+        // SPEAKER_ALL and reserved bits are no speaker here.
         assert!(matches!(masked(1, 0x8000_0000), Err(FormatError::Speaker { .. })));
         // Fewer speakers than channels: a channel without a speaker.
         assert_eq!(masked(6, 0x3), Err(FormatError::MaskTooFew { channels: 6, mask: 0x3 }));
@@ -496,6 +459,5 @@ mod tests {
         apply_factors(&mut f, SampleFormat::F32, &[1.0, 0.0]);
         assert_eq!(f32::from_le_bytes(f[..4].try_into().unwrap()), 0.5);
         assert_eq!(f32::from_le_bytes(f[4..].try_into().unwrap()), 0.0);
-        assert_eq!((silence(SampleFormat::U8), silence(SampleFormat::S16)), (0x80, 0));
     }
 }

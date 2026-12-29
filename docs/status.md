@@ -14,7 +14,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
-  relative mode, gamepads and XInput, DirectInput, the SDL audio
+  relative mode, gamepads and XInput, DirectInput, the PipeWire audio
   service, mmdevapi with WASAPI's shared mode, waveOut, PlaySound and
   the winmm timers, and XAudio2 over FAudio), and
   the ledger rows those tasks owned but had left missing are implemented,
@@ -341,13 +341,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     scripted steps on SDL virtual pads and joysticks, and a physical
     session with the keyboard, the mouse, a DualSense and a Steam
     Controller (D465).
-- The SDL audio service (M9 Task 31, D466 to D476), with no Windows
+- The audio service (M9 Task 31, D466 to D476; since D1600 minwine's own
+  PipeWire client through the `pipewire` crate, not SDL's), with no Windows
   export yet (the audio DLLs are Tasks 32 to 34):
-  - playback and capture endpoints from the pinned SDL on PipeWire, with
+  - playback and capture endpoints from PipeWire, with
     GUIDs that stay the same across lists and restarts, hotplug, default
     changes and device loss as notifications (D467, D472);
   - streams with a fixed format, a bounded capacity, writes accepted or
-    refused whole, a position that counts frames SDL took (no latency
+    refused whole, a position that counts frames PipeWire took (no latency
     figure is claimed), and underflow, overflow and discontinuity
     counters; Stop, Start and Reset with epochs (D468, D473, D474);
   - window-bridge operation 114 (`AUDIO`), with each stream's progress
@@ -409,11 +410,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (D496), not run yet.
 - Fixed audio clients stay on their endpoint (M9 Task 32, D497): a client
   from IMMDevice::Activate or an endpoint's SWD path keeps playing there
-  when the default device changes. The pinned SDL is built with one
-  verified patch (`xtask/patches/`) that sets `node.dont-reconnect` on
-  its PipeWire streams to a specific node, so WirePlumber's
-  `linking.follow-default-target` no longer moves them; following
-  clients move through SDL's own default migration. The m9_wasapi_fixed
+  when the default device changes. minwine sets `node.dont-reconnect` on
+  its PipeWire streams to a specific node (D1600), so WirePlumber's
+  `linking.follow-default-target` does not move them; following clients
+  name no node, and WirePlumber moves them with the default. The m9_wasapi_fixed
   case checks it in the `audio-loopback` profile.
 - mmdevapi as native runs r1 and r2 show Windows without an endpoint (M9
   Task 32 slice 7, D507): Windows' export ordinals, one enumerator per
@@ -527,21 +527,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     matrix.
 - XAudio2 over FAudio (M9 Task 34, D549 to D567):
   - a new `xaudio2_9.dll` (XAudio2 2.9 only, its eight documented exports
-    at Windows' ordinals) over FAudio 26.11's unmodified, pinned core with
-    minwine's own platform layer, reached through window-bridge operation
-    115; `cargo xtask faudio-check` checks its provenance and that no Wine
+    at Windows' ordinals) with FAudio 26.11's unmodified, pinned core inside
+    it, in 64-bit and 32-bit programs, over minwine's own platform layer
+    (D1601); `cargo xtask faudio-check` checks its provenance and that no Wine
     or other XAudio2 DLL ships.
   - Each engine's processing thread is an event-driven WASAPI client of
-    mmdevapi, and the callbacks run on it through a registered guest
-    callback context; source voices (PCM, float, MS-ADPCM; buffers read
+    mmdevapi, and the callbacks run on it; source voices (PCM, float, MS-ADPCM; buffers read
     in place), submix voices, the voice graph, volumes, matrices, filters,
     ratios, operation sets, performance data, the effects (2.9 and 2.8
     reverbs, the volume meter, the four XAPOFX effects), effect chains and
     X3DAudio through F3DAudio. xWMA and a program's own XAPO are refused
     with a logged restriction.
   - Device loss reaches OnCriticalError; a default-following engine moves
-    with the default device; a freed queued buffer ends the process with
-    STATUS_ACCESS_VIOLATION, as on Windows.
+    with the default device; a freed queued buffer faults in the program,
+    with STATUS_ACCESS_VIOLATION, as on Windows.
   - Native runs r1 to r12 settled the open answers. m9_xaudio2 (r12),
     m9_xaudio2_stress and m9_xaudio2_freed (r11) claim their passing
     Windows runs; m9_xaudio2_hotplug checks device loss and default

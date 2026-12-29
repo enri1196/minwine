@@ -146,11 +146,9 @@ Checks
   nvapi-check                                 DXVK-NVAPI's own unit tests, from the pinned archive, under minwine (D1080; needs
                                               guest-dlls, dxvk-stage and vkd3d-stage, no card, Vulkan driver or display)
   sdl-build                                   build and install the pinned SDL3 into target/deps
-  faudio-build                                build and install the pinned FAudio into target/deps (after sdl-build)
   nasm-build                                  build and install the pinned NASM into target/deps
   ffmpeg-build                                build and install the pinned FFmpeg (_minwine shared libraries) into target/deps (after nasm-build)
-                                              and make libFAudio-core.a from its 14 core objects (D550)
-  faudio-check                                provenance of libFAudio-core.a and the guest XAudio2 DLLs (D552)
+  faudio-check                                provenance of the FAudio in our xaudio2_9.dll and of the guest XAudio2 DLLs (D552, D1601)
   faudio-tests                                FAudio's own tests/xaudio2.c, unmodified, on SDL's dummy driver (D552, D553)
   m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json
@@ -496,7 +494,6 @@ fn main() -> ExitCode {
         "package-check" => package::check(&root, &args),
         "private-sink" => privatesink::run(&args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
-        "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "nasm-build" => no_more(&args).and_then(|()| ffmpeg::nasm_build(&root)),
         "ffmpeg-build" => no_more(&args).and_then(|()| ffmpeg::ffmpeg_build(&root)),
         "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),

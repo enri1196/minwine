@@ -1,18 +1,22 @@
-//! FAudio's provenance check and its upstream test program (M9 Task 34,
-//! D550 item 3, D552 items 3 and 5, D553).
+//! FAudio in our `xaudio2_9.dll` (D1601): its build for the program's side,
+//! its provenance check and its upstream test program (D552 items 3 and 5,
+//! D553).
+//!
+//! [`build`] compiles FAudio's 14 core sources, unmodified, from the pinned
+//! archive with llvm-mingw's clang, once for each width, into the static
+//! library that `guest-dlls/xaudio2_9/build.rs` links. `cargo xtask
+//! guest-dlls` runs it first; it does nothing while the archive, the compiler
+//! and the options stay the same.
 //!
 //! `cargo xtask faudio-check` checks what minwine links and ships of FAudio:
-//! the core archive `faudio-build` made holds exactly the objects of D550's
-//! 14 sources, each byte-identical to the object FAudio's own CMake compiled
-//! (and to the member of FAudio's own `libFAudio.a`), each compiled from the
-//! pinned, unmodified tree (every FAudio file the compiler read equals its copy
-//! in the pinned archive, whose SHA-256 is checked), with upstream's compile
-//! definitions; no member or defined symbol is an XAudio2 wrapper; every
-//! symbol the archive needs comes from the pinned SDL3, libc or minwine's
-//! platform layer, and the platform functions `crates/sys` provides are
-//! exactly the ones the archive references; the vendored licence equals the
-//! archive's; and the guest `system32` ships no XAudio2-family DLL but our
-//! own `xaudio2_9.dll`.
+//! each library is the one [`build`] made, of exactly the objects of the 14
+//! sources; every FAudio file the compiler read equals its copy in the pinned
+//! archive, whose SHA-256 is checked; no member or defined symbol is an XAudio2
+//! wrapper; every symbol the library needs comes from FAudio's platform layer,
+//! which our DLL has, or from the short list of C functions, and the DLL has
+//! exactly the platform functions that FAudio asks for; the vendored licence
+//! equals the archive's; and the guest `system32` ships no XAudio2-family DLL
+//! but our own `xaudio2_9.dll`.
 //!
 //! `cargo xtask faudio-tests` builds FAudio's `tests/xaudio2.c` with the same
 //! pinned sources, unmodified, in a build directory of its own, as upstream
@@ -20,28 +24,115 @@
 //! driver: evidence about the native library, never about minwine, and
 //! never near an audio device.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::deps::{self, Pin};
-use crate::m9::{self, FAUDIO_BUILD, FAUDIO_CMAKE_OPTIONS, FAUDIO_CORE_LIB, FAUDIO_CORE_SOURCES, FAUDIO_OBJECT_DIR};
+use crate::m9;
 use crate::util::{self, Result};
 
-/// FAudio's licence, vendored byte-identical beside the gamepad database's.
-pub const LICENSE_COPY: &str = "crates/sys/data/FAudio-LICENSE.txt";
+/// FAudio's licence, vendored byte-identical beside the DLL that has its code.
+pub const LICENSE_COPY: &str = "guest-dlls/xaudio2_9/FAudio-LICENSE.txt";
 
-/// The platform layer's source: its `#[no_mangle]` `FAudio_*` functions are
-/// the ones the core archive may leave undefined (D550 item 4).
-const PLATFORM_SOURCE: &str = "crates/sys/src/faudio/platform.rs";
+/// Our side of FAudio's platform layer: the `FAudio_*` names of its
+/// `own_entry!` are the ones the library may leave undefined (D1601).
+const PLATFORM_SOURCE: &str = "guest-dlls/xaudio2_9/src/faudio/imports.rs";
 
-/// The compile definitions FAudio's CMake gives every object in this
-/// configuration (`BUILD_SDL3=ON`, Release).
-const UPSTREAM_DEFINES: &str = "-DFAUDIO_DISABLE_DEBUGCONFIGURATION -DFAUDIO_SDL3_PLATFORM";
+/// The 14 core sources of FAudio 26.11 (D550 item 3), in the library's member
+/// order. Left out: the platform files, `FACT.c`, `FACT3D.c`,
+/// `FACT_internal.c` and `XNA_Song.c`.
+const SOURCES: [&str; 14] = [
+    "F3DAudio.c",
+    "FAPOBase.c",
+    "FAPOFX.c",
+    "FAPOFX_echo.c",
+    "FAPOFX_eq.c",
+    "FAPOFX_masteringlimiter.c",
+    "FAPOFX_reverb.c",
+    "FAudio.c",
+    "FAudioFX_collector.c",
+    "FAudioFX_reverb.c",
+    "FAudioFX_volumemeter.c",
+    "FAudio_internal.c",
+    "FAudio_internal_simd.c",
+    "FAudio_operationset.c",
+];
 
-/// Undefined symbols of the archive that libc (or the static linker itself)
-/// provides.
-const LIBC_SYMBOLS: [&str; 5] = ["memcpy", "memmove", "memset", "__stack_chk_fail", "_GLOBAL_OFFSET_TABLE_"];
+/// The static library [`build`] makes, in a folder named after the target.
+pub const LIB: &str = "libminwine_faudio.a";
+/// What the library was made from, beside it.
+const STAMP: &str = "build.txt";
+
+/// One of the two widths of the guest DLLs.
+struct Target {
+    /// rustc's name, which `build.rs` looks for.
+    triple: &'static str,
+    clang: &'static str,
+    /// What this width needs besides [`FLAGS`].
+    flags: &'static [&'static str],
+}
+
+/// On i686 the SSE2 code needs its option and an aligned stack, which a
+/// 32-bit program does not promise; the scalar code computes in SSE registers
+/// too, so that both widths give the same samples.
+const TARGETS: [Target; 2] = [
+    Target { triple: "x86_64-pc-windows-gnu", clang: "x86_64-w64-mingw32-clang", flags: &[] },
+    Target {
+        triple: "i686-pc-windows-gnu",
+        clang: "i686-w64-mingw32-clang",
+        flags: &["-msse2", "-mfpmath=sse", "-mstackrealign"],
+    },
+];
+
+/// `FAUDIO_WIN32_PLATFORM` chooses the C runtime's functions over SDL's; the
+/// platform file of that name is not built. Every function has a section of
+/// its own, so the linker leaves out what the DLL does not reach.
+const FLAGS: [&str; 7] = [
+    "-O3",
+    "-DNDEBUG",
+    "-DFAUDIO_WIN32_PLATFORM",
+    "-DFAUDIO_DISABLE_DEBUGCONFIGURATION",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-I../include",
+];
+
+/// The functions FAudio takes from the C runtime and the compiler: the memory
+/// ones are the DLL's own, the mathematics is our ucrtbase's, and `__udivdi3`
+/// (i686) rustc's.
+const C_SYMBOLS: [&str; 18] = [
+    "__udivdi3",
+    "acosf",
+    "atan2f",
+    "calloc",
+    "ceil",
+    "cosf",
+    "free",
+    "log10",
+    "malloc",
+    "memcpy",
+    "memmove",
+    "memset",
+    "pow",
+    "realloc",
+    "sinf",
+    "sqrtf",
+    "tan",
+    "_fltused",
+];
+
+/// The CMake options of the upstream tests' build: static, against the pinned
+/// static SDL3.
+const TESTS_OPTIONS: [&str; 7] = [
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DBUILD_SDL3=ON",
+    "-DBUILD_TESTS=ON",
+    "-DBUILD_UTILS=OFF",
+    "-DFAUDIO_INSTALL=OFF",
+    "-DCMAKE_BUILD_TYPE=Release",
+    TESTS_LINK_FLAGS,
+];
 
 /// The build directory of the upstream test program (D552 item 3 (a), D553).
 const TESTS_BUILD: &str = "target/deps/faudio-tests-build";
@@ -56,6 +147,87 @@ pub const TESTS_LOG: &str = "target/m9/task-34/logs/faudio-tests.log";
 /// our own `xaudio2_9.dll`.
 const XAUDIO_FAMILY: [&str; 5] = ["xaudio2", "x3daudio", "xapofx", "xactengine", "faudio"];
 
+// ------------------------------------------------------------ the build
+
+/// The options every object of `target` is compiled with.
+fn flags(target: &Target) -> Vec<&'static str> {
+    FLAGS.iter().chain(target.flags).copied().collect()
+}
+
+/// What the library of `target` is made from: the same text, the same bytes.
+fn recipe(pin: &Pin, target: &Target) -> Result<String> {
+    let clang = util::output(Command::new(target.clang).arg("--version"))
+        .map_err(|e| format!("{e}\nFAudio's build needs llvm-mingw's bin folder on PATH"))?;
+    Ok(format!(
+        "{} {}\n{}\n{} {}\n{}\n",
+        pin.label(),
+        pin.sha256,
+        clang.lines().next().unwrap_or(""),
+        target.clang,
+        flags(target).join(" "),
+        SOURCES.join(" "),
+    ))
+}
+
+/// FAudio's core for our `xaudio2_9.dll`, in both widths (D1601).
+pub fn build(root: &Path) -> Result<()> {
+    let deps = deps::load(root)?;
+    let pin = &deps.faudio.archive;
+    let cmakelists = m9::fetch(root, pin)?;
+    let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.join("src");
+    for target in &TARGETS {
+        let dir = root.join(&deps.faudio.prefix).join(target.triple);
+        build_target(&source, &dir, target, &recipe(pin, target)?)?;
+    }
+    Ok(())
+}
+
+fn build_target(source: &Path, dir: &Path, target: &Target, recipe: &str) -> Result<()> {
+    let (lib, stamp) = (dir.join(LIB), dir.join(STAMP));
+    if lib.is_file() && std::fs::read_to_string(&stamp).is_ok_and(|s| s == made(recipe, &lib).unwrap_or_default()) {
+        return Ok(());
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // From the source folder, so that no path of this machine gets into an
+    // object.
+    let mut running = Vec::new();
+    for src in SOURCES {
+        let mut cmd = Command::new(target.clang);
+        cmd.current_dir(source).args(flags(target)).arg("-MD").arg("-MF").arg(dir.join(format!("{src}.d")));
+        cmd.arg("-c").arg(src).arg("-o").arg(dir.join(format!("{src}.o")));
+        running.push((src, cmd.spawn().map_err(|e| format!("{}: {e}", target.clang))?));
+    }
+    let mut failed = Vec::new();
+    for (src, mut child) in running {
+        if !child.wait().map_err(|e| format!("{src}: {e}"))?.success() {
+            failed.push(src);
+        }
+    }
+    if !failed.is_empty() {
+        return Err(format!("{} did not compile FAudio's {}", target.clang, failed.join(", ")));
+    }
+    let objects: Vec<PathBuf> = SOURCES.iter().map(|s| dir.join(format!("{s}.o"))).collect();
+    for o in &objects {
+        // FAudio's headers mark its functions `dllexport`, which is a linker
+        // directive in the object: none of them is an export of our DLL.
+        util::run(Command::new("llvm-objcopy").arg("--remove-section=.drectve").arg(o))?;
+    }
+    util::run(Command::new("llvm-ar").arg("rcsD").arg(&lib).args(&objects))?;
+    util::write(&stamp, &made(recipe, &lib)?)?;
+    println!("{} made from {} objects of FAudio's core", lib.display(), objects.len());
+    Ok(())
+}
+
+/// The stamp of `lib`, made by `recipe`.
+fn made(recipe: &str, lib: &Path) -> Result<String> {
+    Ok(format!("{recipe}{LIB} {}\n", m9::sha256_of(lib)?))
+}
+
+// ------------------------------------------------------------ the check
+
 /// Run a command and capture stdout as bytes.
 fn bytes(cmd: &mut Command) -> Result<Vec<u8>> {
     let desc = format!("{cmd:?}");
@@ -66,14 +238,17 @@ fn bytes(cmd: &mut Command) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-/// The names `nm` prints for an archive: `(defined, undefined)` external symbols.
-fn symbols(archive: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+/// The names `llvm-nm` prints for the library of `target`: `(defined,
+/// undefined)` external symbols, without i686's leading underscore.
+fn symbols(archive: &Path, target: &Target) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     let names = |args: &[&str]| -> Result<BTreeSet<String>> {
-        let text = util::output(Command::new("nm").args(args).arg(archive))?;
+        let text = util::output(Command::new("llvm-nm").args(args).arg(archive))?;
         Ok(text
             .lines()
             .filter(|l| !l.is_empty() && !l.ends_with(':'))
-            .filter_map(|l| l.split_whitespace().last().map(str::to_string))
+            .filter_map(|l| l.split_whitespace().last())
+            .map(|n| if target.triple.starts_with("i686") { n.strip_prefix('_').unwrap_or(n) } else { n })
+            .map(str::to_string)
             .collect())
     };
     let defined = names(&["-g", "--defined-only"])?;
@@ -81,22 +256,12 @@ fn symbols(archive: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     Ok((defined, undefined))
 }
 
-/// The `FAudio_*` functions `crates/sys`'s platform layer defines.
+/// The `FAudio_*` functions our DLL gives FAudio: the labels of its
+/// `own_entry!` ([`PLATFORM_SOURCE`]).
 fn platform_functions(root: &Path) -> Result<BTreeSet<String>> {
     let text = util::read(&root.join(PLATFORM_SOURCE))?;
-    let mut out = BTreeSet::new();
-    let mut lines = text.lines().map(str::trim).peekable();
-    while let Some(l) = lines.next() {
-        if l != "#[unsafe(no_mangle)]" {
-            continue;
-        }
-        let Some(next) = lines.peek() else { break };
-        if let Some(rest) = next.split("extern \"C\" fn ").nth(1) {
-            let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-            out.insert(name);
-        }
-    }
-    Ok(out)
+    let labels = text.lines().filter_map(|l| l.trim().split_once(" => ")).map(|(name, _)| name);
+    Ok(labels.filter(|n| n.starts_with("FAudio_")).map(str::to_string).collect())
 }
 
 /// A file of the pinned FAudio archive (`FAudio-<version>/<rel>`), which is
@@ -119,11 +284,11 @@ fn xaudio_wrapper_name(name: &str) -> bool {
         || lower.contains("xaudio_")
 }
 
-/// `p` with its symbolic links resolved (`p` itself when it does not
-/// exist): a worktree whose `target/deps` links to another checkout's holds
-/// a build that recorded that checkout's paths.
-fn real(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+/// The files a depfile of clang's names (`object: file file \` lines), as
+/// paths from FAudio's `src` folder.
+fn read_files(depfile: &str) -> Vec<&str> {
+    let after = depfile.split_once(".o:").map_or("", |(_, files)| files);
+    after.split_whitespace().filter(|w| *w != "\\").collect()
 }
 
 /// `cargo xtask faudio-check` (D552 item 5): the errors, after printing what
@@ -131,146 +296,124 @@ fn real(p: &Path) -> PathBuf {
 pub fn check(root: &Path) -> Result<Vec<String>> {
     let mut errs = Vec::new();
     let deps = deps::load(root)?;
-    let faudio = &deps.faudio.archive;
-    let build = root.join(FAUDIO_BUILD);
-    let tree = real(&faudio.source(root));
-    let sdl_prefix = real(&root.join(&deps.sdl3.prefix));
-    let core = root.join(&deps.faudio.prefix).join("lib").join(FAUDIO_CORE_LIB);
-    let upstream = build.join("libFAudio.a");
-    let sdl = root.join(&deps.sdl3.prefix).join("lib/libSDL3.a");
-    let archive = root.join("target/downloads").join(&faudio.file);
-    for p in [&core, &upstream, &sdl, &archive] {
-        if !p.is_file() {
-            return Err(format!(
-                "{} is missing: run `cargo xtask sdl-build` and `cargo xtask faudio-build`",
-                p.display()
-            ));
-        }
+    let pin = &deps.faudio.archive;
+    let archive = root.join("target/downloads").join(&pin.file);
+    let prefix = root.join(&deps.faudio.prefix);
+    if let Some(missing) =
+        TARGETS.iter().map(|t| prefix.join(t.triple).join(LIB)).chain([archive.clone()]).find(|p| !p.is_file())
+    {
+        return Err(format!("{} is missing: run `cargo xtask guest-dlls`", missing.display()));
     }
     let got = m9::sha256_of(&archive)?;
-    if got != faudio.sha256 {
-        return Err(format!("{}: sha256 {got} is not the pin {}", archive.display(), faudio.sha256));
+    if got != pin.sha256 {
+        return Err(format!("{}: sha256 {got} is not the pin {}", archive.display(), pin.sha256));
     }
-
-    // Members: exactly the 14 core objects, in order.
-    let want: Vec<String> = FAUDIO_CORE_SOURCES.iter().map(|s| format!("{s}.o")).collect();
-    let members: Vec<String> =
-        util::output(Command::new("ar").arg("t").arg(&core))?.lines().map(str::to_string).collect();
-    if members != want {
-        errs.push(format!("{FAUDIO_CORE_LIB} holds {members:?}, not D550's 14 objects {want:?}"));
-    }
-    for m in members.iter().filter(|m| xaudio_wrapper_name(m)) {
-        errs.push(format!("{FAUDIO_CORE_LIB} has a member named like an XAudio2 wrapper: {m}"));
-    }
-    let upstream_members: BTreeSet<String> =
-        util::output(Command::new("ar").arg("t").arg(&upstream))?.lines().map(str::to_string).collect();
-
-    // Each member: the CMake object, FAudio's own archive member, the pinned
-    // sources and upstream's definitions.
-    let ninja = util::read(&build.join("build.ninja"))?;
+    let provided = platform_functions(root)?;
     let mut faudio_files: BTreeSet<String> = BTreeSet::new();
-    for (src, member) in FAUDIO_CORE_SOURCES.iter().zip(&want) {
-        let ours = bytes(Command::new("ar").arg("p").arg(&core).arg(member))?;
-        let object = build.join(FAUDIO_OBJECT_DIR).join(member);
-        let cmake = std::fs::read(&object).map_err(|e| format!("{}: {e}", object.display()))?;
-        if ours != cmake {
-            errs.push(format!("{member}: differs from FAudio's CMake object {}", object.display()));
-        }
-        if !upstream_members.contains(member) {
-            errs.push(format!("{member}: not a member of FAudio's own libFAudio.a"));
-        } else if bytes(Command::new("ar").arg("p").arg(&upstream).arg(member))? != ours {
-            errs.push(format!("{member}: differs from the member of FAudio's own libFAudio.a"));
-        }
-        // The build edge: the pinned source and upstream's definitions.
-        let target = format!("{FAUDIO_OBJECT_DIR}/{member}");
-        let source = tree.join("src").join(src);
-        let edge = ninja.split("\nbuild ").find(|e| e.starts_with(&format!("{target}:")));
-        match edge {
-            None => errs.push(format!("{member}: no build edge in {}", build.join("build.ninja").display())),
-            Some(e) => {
-                let head = e.lines().next().unwrap_or("");
-                if !head.split_whitespace().any(|w| real(Path::new(w)) == source) {
-                    errs.push(format!("{member}: not compiled from {}", source.display()));
-                }
-                let defines = e.lines().find_map(|l| l.trim().strip_prefix("DEFINES = ")).unwrap_or("");
-                if defines != UPSTREAM_DEFINES {
-                    errs.push(format!("{member}: compiled with {defines:?}, not upstream's {UPSTREAM_DEFINES:?}"));
-                }
-            }
-        }
-        // Every file the compiler read: FAudio's (checked against the pinned
-        // archive below), the pinned SDL3's headers, or the system's.
-        let deps = util::output(Command::new("ninja").arg("-C").arg(&build).args(["-t", "deps"]).arg(&target))?;
-        if !deps.lines().next().is_some_and(|l| l.contains("(VALID)")) {
-            errs.push(format!(
-                "{member}: ninja's dependency record is not valid: {}",
-                deps.lines().next().unwrap_or("")
-            ));
-        }
-        let mut first = true;
-        for dep in deps.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()) {
-            let p = real(Path::new(dep));
-            if first && p != source {
-                errs.push(format!("{member}: its first input is {dep}, not {}", source.display()));
-            }
-            first = false;
-            if let Ok(rel) = p.strip_prefix(&tree) {
-                faudio_files.insert(rel.to_string_lossy().into_owned());
-            } else if !(p.starts_with(&sdl_prefix) || p.starts_with("/usr/")) {
-                errs.push(format!("{member}: read {dep}, outside FAudio's tree, the SDL3 prefix and /usr"));
-            }
-        }
+    let mut referenced = BTreeSet::new();
+    for target in &TARGETS {
+        check_target(&prefix.join(target.triple), target, pin, &mut faudio_files, &mut referenced, &mut errs)?;
     }
     for rel in &faudio_files {
-        let local = tree.join(rel);
+        let local = pin.source(root).join(rel);
         let here = std::fs::read(&local).map_err(|e| format!("{}: {e}", local.display()))?;
-        if archive_file(&archive, faudio, rel)? != here {
+        if archive_file(&archive, pin, rel)? != here {
             errs.push(format!("{}: differs from the pinned archive's copy", local.display()));
         }
         if rel.contains("stb") || rel.contains("qoa") {
             errs.push(format!("{rel}: the core includes a third-party decoder (record it in docs/dependencies.md)"));
         }
     }
-
-    // Symbols.
-    let (defined, undefined) = symbols(&core)?;
-    for s in defined.iter().filter(|s| xaudio_wrapper_name(s)) {
-        errs.push(format!("{FAUDIO_CORE_LIB} defines {s}, an XAudio2 or wrapper name"));
-    }
-    let (sdl_defined, _) = symbols(&sdl)?;
-    let provided = platform_functions(root)?;
-    let mut sources: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut referenced_platform = BTreeSet::new();
-    for s in undefined.difference(&defined) {
-        let from = if s.starts_with("FAudio_") {
-            referenced_platform.insert(s.clone());
-            "minwine's platform layer (crates/sys)"
-        } else if sdl_defined.contains(s) {
-            "SDL3 (the pinned libSDL3.a)"
-        } else if LIBC_SYMBOLS.contains(&s.as_str()) {
-            "libc / the linker"
-        } else {
-            errs.push(format!("{FAUDIO_CORE_LIB} needs {s}, which is not SDL3's, libc's or the platform layer's"));
-            "unknown"
-        };
-        sources.entry(from).or_default().push(s);
-    }
-    if referenced_platform != provided {
-        let missing: Vec<_> = referenced_platform.difference(&provided).collect();
-        let extra: Vec<_> = provided.difference(&referenced_platform).collect();
+    if referenced != provided {
+        let missing: Vec<_> = referenced.difference(&provided).collect();
+        let extra: Vec<_> = provided.difference(&referenced).collect();
         errs.push(format!(
-            "{PLATFORM_SOURCE} must define exactly the platform functions the archive references \
-             (D550 item 4): missing {missing:?}, not referenced {extra:?}"
+            "{PLATFORM_SOURCE} must define exactly the platform functions FAudio asks for (D1601): missing \
+             {missing:?}, not asked for {extra:?}"
         ));
     }
 
     // The licence.
     let vendored = std::fs::read(root.join(LICENSE_COPY)).map_err(|e| format!("{LICENSE_COPY}: {e}"))?;
-    if vendored != archive_file(&archive, faudio, "LICENSE")? {
+    if vendored != archive_file(&archive, pin, "LICENSE")? {
         errs.push(format!("{LICENSE_COPY} differs from the pinned archive's LICENSE"));
     }
 
-    // What the guest system32 ships, and which guest DLL sources exist.
+    let shipped = check_shipped(root, &mut errs)?;
+    println!("FAudio files the compiler read ({}), each equal to the pinned archive's:", faudio_files.len());
+    for f in &faudio_files {
+        println!("  {f}");
+    }
+    println!("platform functions in {PLATFORM_SOURCE}: {}", provided.iter().cloned().collect::<Vec<_>>().join(" "));
+    println!("{LICENSE_COPY}: equal to the pinned archive's LICENSE");
+    print!("{shipped}");
+    Ok(errs)
+}
+
+/// The library of `target`, in `dir`: its stamp, members and symbols. The
+/// FAudio files the compiler read go into `files`, and the platform functions
+/// the library asks for into `referenced`.
+fn check_target(
+    dir: &Path,
+    target: &Target,
+    pin: &Pin,
+    files: &mut BTreeSet<String>,
+    referenced: &mut BTreeSet<String>,
+    errs: &mut Vec<String>,
+) -> Result<()> {
+    let lib = dir.join(LIB);
+    let name = format!("{}/{LIB}", target.triple);
+    if util::read(&dir.join(STAMP))? != made(&recipe(pin, target)?, &lib)? {
+        errs.push(format!("{name} is not what `cargo xtask guest-dlls` makes now: run it"));
+    }
+    let want: Vec<String> = SOURCES.iter().map(|s| format!("{s}.o")).collect();
+    let members: Vec<String> =
+        util::output(Command::new("llvm-ar").arg("t").arg(&lib))?.lines().map(str::to_string).collect();
+    if members != want {
+        errs.push(format!("{name} holds {members:?}, not the core's 14 objects {want:?}"));
+    }
+    for src in SOURCES {
+        let object = dir.join(format!("{src}.o"));
+        let ours = bytes(Command::new("llvm-ar").arg("p").arg(&lib).arg(format!("{src}.o")))?;
+        if std::fs::read(&object).map_err(|e| format!("{}: {e}", object.display()))? != ours {
+            errs.push(format!("{name}: {src}.o differs from the object beside it"));
+        }
+        let read = util::read(&dir.join(format!("{src}.d")))?;
+        let read = read_files(&read);
+        if read.first() != Some(&src) {
+            errs.push(format!("{name}: {src}.o was compiled from {:?}", read.first()));
+        }
+        for f in read {
+            // FAudio's own files are named from its `src` folder, the
+            // compiler's by their whole path.
+            if let Some(rel) = f.strip_prefix("../") {
+                files.insert(rel.to_string());
+            } else if !f.starts_with('/') {
+                files.insert(format!("src/{f}"));
+            }
+        }
+    }
+    let (defined, undefined) = symbols(&lib, target)?;
+    for s in defined.iter().filter(|s| xaudio_wrapper_name(s)) {
+        errs.push(format!("{name} defines {s}, an XAudio2 or wrapper name"));
+    }
+    let mut c = Vec::new();
+    for s in undefined.difference(&defined) {
+        if s.starts_with("FAudio_") {
+            referenced.insert(s.clone());
+        } else if C_SYMBOLS.contains(&s.as_str()) {
+            c.push(s.as_str());
+        } else {
+            errs.push(format!("{name} needs {s}, which is no platform function and no C function of the list"));
+        }
+    }
+    println!("{name}: {} members, {} symbols, none an XAudio2 or wrapper name", members.len(), defined.len());
+    println!("  from the C runtime and the compiler: {}", c.join(" "));
+    Ok(())
+}
+
+/// What the guest `system32` ships, and which guest DLL sources exist.
+fn check_shipped(root: &Path, errs: &mut Vec<String>) -> Result<String> {
     let ours_xaudio = root.join("guest-dlls/xaudio2_9/Cargo.toml").is_file();
     let mut shipped = Vec::new();
     let mut absent = Vec::new();
@@ -329,31 +472,15 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             }
         }
     }
-
-    println!("{FAUDIO_CORE_LIB}: {} members, each the CMake object of the pinned source:", members.len());
-    for m in &members {
-        println!("  {m}");
-    }
-    println!("FAudio files the compiler read ({}), each equal to the pinned archive's:", faudio_files.len());
-    for f in &faudio_files {
-        println!("  {f}");
-    }
-    println!("undefined symbols of {FAUDIO_CORE_LIB} by source:");
-    for (from, names) in &sources {
-        println!("  {from}: {}", names.join(" "));
-    }
-    println!("platform functions in {PLATFORM_SOURCE}: {}", provided.iter().cloned().collect::<Vec<_>>().join(" "));
-    println!("defined symbols: {}, none an XAudio2 or wrapper name", defined.len());
-    println!("{LICENSE_COPY}: equal to the pinned archive's LICENSE");
-    if shipped.is_empty() {
-        println!("{}: no XAudio2-family DLL (xaudio2_9.dll not built yet)", sys32.display());
+    let mut said = if shipped.is_empty() {
+        format!("{}: no XAudio2-family DLL (xaudio2_9.dll not built yet)\n", sys32.display())
     } else {
-        println!("{}: ships {} (ours, guest-dlls/xaudio2_9)", sys32.display(), shipped.join(" "));
-    }
+        format!("{}: ships {} (ours, guest-dlls/xaudio2_9)\n", sys32.display(), shipped.join(" "))
+    };
     if !absent.is_empty() {
-        println!("{}: absent DLLs (D735, D898, no exports): {}", sys32.display(), absent.join(" "));
+        said += &format!("{}: absent DLLs (D735, D898, no exports): {}\n", sys32.display(), absent.join(" "));
     }
-    Ok(errs)
+    Ok(said)
 }
 
 /// `cargo xtask faudio-tests` (D552 item 3 (a), D553): build FAudio's own
@@ -372,23 +499,13 @@ pub fn run_tests(root: &Path) -> Result<()> {
     let cmakelists = m9::fetch(root, faudio)?;
     let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
     let build = root.join(TESTS_BUILD);
-    // The same options as `faudio-build`, with the tests on and nothing
-    // installed. `tests/xaudio2.c` defines `DATAFORMAT_SUBTYPE_PCM`, which
+    // `tests/xaudio2.c` defines `DATAFORMAT_SUBTYPE_PCM`, which
     // `FAudio.c` defines too: upstream's default shared library lets the
     // program's copy interpose (one definition, the program's), but a static
     // link refuses the duplicate, and a shared FAudio cannot take the pinned
     // static SDL3 (not PIC). `--allow-multiple-definition` gives the static
     // link the shared build's outcome (the first definition, the program's;
     // both are the same GUID) without touching a source file (D553).
-    let mut options: Vec<&str> = FAUDIO_CMAKE_OPTIONS
-        .iter()
-        .map(|o| match *o {
-            "-DBUILD_TESTS=OFF" => "-DBUILD_TESTS=ON",
-            "-DFAUDIO_INSTALL=ON" => "-DFAUDIO_INSTALL=OFF",
-            other => other,
-        })
-        .collect();
-    options.push(TESTS_LINK_FLAGS);
     util::run(
         Command::new(&cmake)
             .env_remove("PKG_CONFIG_LIBDIR")
@@ -398,7 +515,7 @@ pub fn run_tests(root: &Path) -> Result<()> {
             .arg(&build)
             .args(["-G", "Ninja"])
             .arg(format!("-DCMAKE_PREFIX_PATH={}", sdl_prefix.display()))
-            .args(&options),
+            .args(TESTS_OPTIONS),
     )?;
     util::run(
         Command::new(&cmake)
@@ -424,7 +541,7 @@ pub fn run_tests(root: &Path) -> Result<()> {
          # options: {}\n# run: SDL_AUDIO_DRIVER=dummy timeout 300s faudio_tests\n# exit: {:?}\n\
          ## stdout\n{stdout}## stderr\n{stderr}",
         faudio.label(),
-        options.join(" "),
+        TESTS_OPTIONS.join(" "),
         out.status.code()
     );
     util::write(&root.join(TESTS_LOG), &log)?;
@@ -455,5 +572,11 @@ mod tests {
         let names = platform_functions(&util::root()).unwrap();
         assert!(names.contains("FAudio_PlatformInit"), "{names:?}");
         assert!(names.iter().all(|n| n.starts_with("FAudio_")), "{names:?}");
+    }
+
+    #[test]
+    fn a_depfile_names_the_files_read() {
+        let d = "/t/FAudio.c.o: FAudio.c FAudio_internal.h \\\n  ../include/FAudio.h /usr/x.h\n";
+        assert_eq!(read_files(d), ["FAudio.c", "FAudio_internal.h", "../include/FAudio.h", "/usr/x.h"]);
     }
 }

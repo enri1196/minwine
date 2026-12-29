@@ -1,13 +1,12 @@
-//! A real-SDL check of the platform's audio part (M9 Task 31, D467, D470):
+//! A real-PipeWire check of the platform's audio part (D467, D470, D1600):
 //! the service's owner on the process's main thread (so no libtest
-//! harness) starts SDL's audio through the `Audio(Start)` command, without
+//! harness) starts audio through the `Audio(Start)` command, without
 //! video, and the endpoint table and its notifications follow a hotplugged
 //! sink, a default change, its removal and its return under the same GUID.
-//! Then the stream model (D468, D473) runs on real SDL: the format hint, a
-//! written-once stream draining to padding 0 (with and without SDL
-//! resampling, the second through the relay's flush), an underflow,
+//! Then the stream model (D468) runs on real PipeWire: a written-once
+//! stream draining to padding 0 (with and without resampling), an underflow,
 //! backpressure, capture with its trimming, device loss and rerouting.
-//! It runs only when asked (`cargo test -p platform --test sdl_audio --
+//! It runs only when asked (`cargo test -p platform --test pipewire_audio --
 //! --ignored`) and only inside an owned PipeWire instance: it skips unless
 //! `MINWINE_AUDIO_LOOPBACK` names a directory and `XDG_RUNTIME_DIR` is that
 //! directory (D470), so it never reaches the user's session. The instance
@@ -33,7 +32,7 @@ type Notices = Arc<Mutex<Vec<StreamNotice>>>;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if !args.iter().any(|a| a == "--ignored" || a == "--include-ignored") {
-        println!("sdl_audio: skipped (real SDL; run with --ignored)");
+        println!("pipewire_audio: skipped (real PipeWire; run with --ignored)");
         return;
     }
     let owned = std::env::var_os("MINWINE_AUDIO_LOOPBACK");
@@ -42,7 +41,7 @@ fn main() {
         (Some(o), Some(r)) if !o.is_empty() && o == r && std::path::Path::new(o).is_dir() => {}
         _ => {
             println!(
-                "sdl_audio: skipped (needs an owned PipeWire instance: MINWINE_AUDIO_LOOPBACK must name a directory \
+                "pipewire_audio: skipped (needs an owned PipeWire instance: MINWINE_AUDIO_LOOPBACK must name a directory \
                  equal to XDG_RUNTIME_DIR, D470)"
             );
             return;
@@ -70,7 +69,7 @@ fn main() {
             checks(&c, &seen);
             streams(&c, &table, &seen, &notices);
         }));
-        // Every stream closes before SDL's audio quits (D469).
+        // Every stream closes before the audio part stops (D469).
         table.close_all();
         c.stop();
         if let Err(p) = r {
@@ -81,7 +80,7 @@ fn main() {
     worker.join().expect("the checks passed");
     assert_eq!(client.phase(), Phase::Stopped);
     assert!(!*lost.lock().unwrap(), "no notification was dropped");
-    println!("sdl_audio: ok");
+    println!("pipewire_audio: ok");
 }
 
 fn checks(c: &Client, seen: &Seen) {
@@ -89,7 +88,7 @@ fn checks(c: &Client, seen: &Seen) {
         let command = Command::Audio(A::Start { stream_name: name.into() });
         c.submit(c.generation(), command).unwrap().wait(Duration::from_secs(10))
     };
-    let done = start("minwine sdl_audio platform test").expect("SDL audio through PipeWire");
+    let done = start("minwine pipewire_audio platform test").expect("audio through PipeWire");
     assert!(done.pumps > 0, "answered after a pump");
     let snap = c.audio_endpoints();
     print_table("at start", &snap);
@@ -109,7 +108,7 @@ fn checks(c: &Client, seen: &Seen) {
         let e = find(&snap, dir, name);
         assert_eq!((e.state, e.occurrence), (State::Active, 0));
         assert_eq!(e.guid, endpoint_guid(dir, name, 0), "the GUID of D467's canonical name");
-        assert!(e.sdl_format.channels > 0 && e.sdl_format.freq > 0, "SDL's choice of format: {e:?}");
+        assert!(e.device_format.channels > 0 && e.device_format.freq > 0, "a format: {e:?}");
     }
     for dir in [Direction::Playback, Direction::Recording] {
         let n = snap.endpoints.iter().filter(|e| e.direction == dir && e.default).count();
@@ -144,7 +143,7 @@ fn checks(c: &Client, seen: &Seen) {
         "each notification has its own, rising generation: {added:?}"
     );
 
-    // It becomes the default: SDL raises no event, the pump reads the name.
+    // It becomes the default.
     let mark = seen.lock().unwrap().len();
     let info = tool(&["pw-cli", "info", "minwine-hotplug-sink"]);
     let id = info
@@ -175,7 +174,7 @@ fn checks(c: &Client, seen: &Seen) {
     assert_eq!((e.guid, e.state, e.default), (hot, State::Absent, false), "absent, kept");
     let count = snap.endpoints.len();
 
-    // It comes back with a new SDL instance id: the same endpoint.
+    // It comes back with a new instance: the same endpoint.
     let mark = seen.lock().unwrap().len();
     create();
     let back = wait_for(seen, mark, |n| n.change == Change::Added(hot));
@@ -185,8 +184,8 @@ fn checks(c: &Client, seen: &Seen) {
     let e = find(&snap, Direction::Playback, HOTPLUG);
     assert_eq!((e.guid, e.state), (hot, State::Active), "the same GUID, active again");
     assert_eq!(snap.endpoints.len(), count, "no new record");
-    tool(&["pw-cli", "destroy", "minwine-hotplug-sink"]);
     let mark = seen.lock().unwrap().len();
+    tool(&["pw-cli", "destroy", "minwine-hotplug-sink"]);
     wait_for(seen, mark, |n| n.change == Change::Removed(hot));
 }
 
@@ -205,19 +204,16 @@ fn tone(frames: u32, rate: u32) -> Vec<u8> {
 }
 
 /// The relay in small (D469): call the wake handler every 5 ms until
-/// `done`, for up to `limit`; the flushes it did.
-fn relay(t: &StreamTable, id: StreamId, limit: Duration, mut done: impl FnMut() -> bool) -> (bool, u32) {
+/// `done`, for up to `limit`.
+fn relay(t: &StreamTable, id: StreamId, limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
-    let mut flushes = 0;
     loop {
-        if t.on_wake(id).expect("wake").flushed {
-            flushes += 1;
-        }
+        t.on_wake(id).expect("wake");
         if done() {
-            return (true, flushes);
+            return true;
         }
         if Instant::now() >= end {
-            return (false, flushes);
+            return false;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -244,29 +240,28 @@ fn write(t: &StreamTable, id: StreamId, data: &[u8], frame: usize) -> Result<(),
 
 /// A stream written once and left running drains to padding 0, with
 /// `consumed == written` (D473's verification), and counts an underflow
-/// once dry. Answers the flushes the relay did.
-fn drains(t: &StreamTable, id: StreamId, rate: u32, what: &str) -> u32 {
+/// once dry.
+fn drains(t: &StreamTable, id: StreamId, rate: u32, what: &str) {
     let data = tone(rate / 4, rate);
     write(t, id, &data, 8).expect("write");
     let st = t.status(id).unwrap();
     assert_eq!((st.written, st.padding, st.consumed), (u64::from(rate / 4), rate / 4, 0), "{what}: queued, stopped");
     assert!(t.start(id).unwrap());
-    let (ok, flushes) = relay(t, id, Duration::from_secs(3), || {
+    let ok = relay(t, id, Duration::from_secs(3), || {
         let st = t.status(id).unwrap();
         st.padding == 0 && st.consumed == st.written && st.underflows > 0
     });
     let st = t.status(id).unwrap();
-    println!("{what}: {flushes} flush(es), {st:?}");
+    println!("{what}: {st:?}");
     assert!(ok, "{what}: padding reaches 0 with consumed == written and an underflow: {st:?}");
     assert_eq!(st.state, StreamState::Running);
     assert!(st.last_callback_ns > 0 && st.query_ns >= st.last_callback_ns);
     // The position stays put once drained.
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(t.status(id).unwrap().consumed, st.written);
-    flushes
 }
 
-/// The stream model on real SDL (D468, D473).
+/// The stream model on real PipeWire (D468).
 fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
     let snap = c.audio_endpoints();
     let guid = |dir: Direction, name: &str| -> Guid {
@@ -276,13 +271,12 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
     let mic = guid(Direction::Recording, "minwine test mic");
     let request = |direction, endpoint, format, capacity| OpenRequest { direction, endpoint, format, capacity };
 
-    // 1. The format hint: the first stream on the sink opens it at 48000.
+    // 1. A stream on the sink.
     let p = t.open(c, &request(Direction::Playback, Endpoint::Fixed(sink), f32_stereo(48000), 48_000)).expect("open");
     let st = t.status(p.id).unwrap();
     println!("48000 Hz stream: {p:?}, {st:?}");
-    let dev = st.device_format.expect("SDL's device format");
-    assert_eq!(dev.freq, 48000, "D473: the stream's spec as SDL's hint opens the device at 48000 Hz: {dev:?}");
-    assert_eq!(st.device_buffer_frames, dev.sample_frames);
+    let dev = st.device_format.expect("the device's format");
+    assert_eq!((dev.freq, st.device_buffer_frames), (48000, 480), "a 10 ms period: {dev:?}");
     assert_eq!((st.state, st.capacity, st.epoch), (StreamState::Stopped, 48_000, 0));
 
     // 2. Backpressure, while stopped: refused whole.
@@ -297,20 +291,18 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
     assert_eq!((st.epoch, st.padding, st.written), (1, 0, 0));
 
     // 3. Written once and left running: padding 0 (no resampling here).
-    let flushes = drains(t, p.id, 48000, "48000 Hz on a 48000 Hz device");
-    println!("48000 Hz: the relay flushed {flushes} time(s)");
+    drains(t, p.id, 48000, "48000 Hz on a 48000 Hz device");
     t.stop(p.id).unwrap();
 
-    // 4. A 44100 Hz stream joins the device at 48000: SDL resamples and
-    // keeps frames back; the relay's flush lets them play (D473).
+    // 4. A 44100 Hz stream on the same device: PipeWire resamples, and the
+    // stream still drains whole.
     let q = t
         .open(c, &request(Direction::Playback, Endpoint::Fixed(sink), f32_stereo(44100), 44_100))
         .expect("open a 44100 Hz stream");
     let st = t.status(q.id).unwrap();
     println!("44100 Hz stream: {q:?}, {st:?}");
-    assert_eq!(st.device_format.unwrap().freq, 48000, "it joins the open device's format");
-    let flushes = drains(t, q.id, 44100, "44100 Hz on a 48000 Hz device");
-    assert!(flushes >= 1, "the drained resampling stream was flushed");
+    assert_eq!(st.device_format.unwrap().freq, 48000, "the device keeps its rate");
+    drains(t, q.id, 44100, "44100 Hz on a 48000 Hz device");
     t.close(q.id).unwrap();
     assert_eq!(t.status(q.id).unwrap_err(), StreamError::BadId);
     t.close(p.id).unwrap();
@@ -331,7 +323,7 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
     assert!(t.write_silent(r.id, 1).is_err(), "no write on a capture stream");
     t.start(r.id).unwrap();
     let mut frames = 0u64;
-    let (ok, _) = relay(t, r.id, Duration::from_secs(3), || {
+    let ok = relay(t, r.id, Duration::from_secs(3), || {
         let got = t
             .read(r.id, 4800, |b: &[u8]| {
                 assert_eq!(b.len() % 4, 0);
@@ -369,7 +361,7 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
         t.open(c, &request(Direction::Playback, Endpoint::Default, f32_stereo(48000), 48_000)).expect("following");
     write(t, following.id, &tone(24_000, 48000), 8).unwrap();
     t.start(following.id).unwrap();
-    let (ok, _) = relay(t, following.id, Duration::from_secs(2), || t.status(following.id).unwrap().consumed > 0);
+    let ok = relay(t, following.id, Duration::from_secs(2), || t.status(following.id).unwrap().consumed > 0);
     assert!(ok, "the following stream plays on the test sink");
     let mark = seen.lock().unwrap().len();
     let marked = notices.lock().unwrap().len();
@@ -386,7 +378,7 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
         t.open(c, &request(Direction::Playback, Endpoint::Fixed(hot), f32_stereo(48000), 48_000)).expect("fixed");
     write(t, fixed.id, &tone(24_000, 48000), 8).unwrap();
     t.start(fixed.id).unwrap();
-    let (ok, _) = relay(t, fixed.id, Duration::from_secs(2), || t.status(fixed.id).unwrap().consumed > 0);
+    let ok = relay(t, fixed.id, Duration::from_secs(2), || t.status(fixed.id).unwrap().consumed > 0);
     assert!(ok, "the fixed stream plays on the hotplugged sink");
     let info = tool(&["pw-cli", "info", "minwine-hotplug-sink"]);
     let node = info.lines().find_map(|l| l.trim().strip_prefix("id: ")).expect("node id").trim().to_string();
@@ -414,7 +406,7 @@ fn streams(c: &Client, t: &StreamTable, seen: &Seen, notices: &Notices) {
     assert_eq!(st.state, StreamState::Running);
     write(t, following.id, &tone(4800, 48000), 8).expect("the following stream still plays");
     let before = t.status(following.id).unwrap().consumed;
-    let (ok, _) = relay(t, following.id, Duration::from_secs(2), || t.status(following.id).unwrap().consumed > before);
+    let ok = relay(t, following.id, Duration::from_secs(2), || t.status(following.id).unwrap().consumed > before);
     assert!(ok, "its position advances on the new device");
     t.close(fixed.id).unwrap();
     t.close(following.id).unwrap();
@@ -425,14 +417,14 @@ fn print_table(when: &str, snap: &Snapshot) {
     println!("table {when}: generation {}", snap.generation);
     for e in &snap.endpoints {
         println!(
-            "  {:?} {} {:?} occurrence {} {:?}{} SDL's choice {:?}",
+            "  {:?} {} {:?} occurrence {} {:?}{} format {:?}",
             e.direction,
             e.guid,
             e.name,
             e.occurrence,
             e.state,
             if e.default { " default" } else { "" },
-            e.sdl_format
+            e.device_format
         );
     }
 }

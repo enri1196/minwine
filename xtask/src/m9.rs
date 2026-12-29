@@ -27,10 +27,11 @@ pub fn fetched(deps: &Deps) -> [&Pin; 6] {
 }
 
 /// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
-/// library, X11 off, Wayland on, PipeWire loaded at runtime, no other audio or
-/// video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
+/// library, X11 off, Wayland on, no audio driver but SDL's dummy and disk ones
+/// (D1600: minwine's sound is its own PipeWire client; FAudio's own tests use
+/// the dummy driver), no other video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
 /// minwine's wl_shm presenter, D1031).
-pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
+pub const SDL_CMAKE_OPTIONS: [&str; 24] = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_INSTALL_LIBDIR=lib",
     "-DBUILD_SHARED_LIBS=OFF",
@@ -44,8 +45,7 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_WAYLAND=ON",
     "-DSDL_WAYLAND_LIBDECOR=ON",
     "-DSDL_WAYLAND_LIBDECOR_SHARED=ON",
-    "-DSDL_PIPEWIRE=ON",
-    "-DSDL_PIPEWIRE_SHARED=ON",
+    "-DSDL_PIPEWIRE=OFF",
     "-DSDL_PULSEAUDIO=OFF",
     "-DSDL_ALSA=OFF",
     "-DSDL_JACK=OFF",
@@ -58,13 +58,9 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_RPATH=OFF",
 ];
 
-/// minwine's patches to the pinned SDL source (D497, D1100, D1105), applied in this order
+/// minwine's patches to the pinned SDL source (D1100, D1105; D497's was dropped by D1600), applied in this order
 /// by `sdl-build`: the path under the repository and the file's SHA-256.
-pub const SDL_PATCHES: [(&str, &str); 3] = [
-    (
-        "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
-        "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
-    ),
+pub const SDL_PATCHES: [(&str, &str); 2] = [
     (
         "xtask/patches/sdl-3.4.20-wayland-released-output.patch",
         "6cde329a039c024c376b184274579fb5e34d1e3230b67fd4ee5c79224e017702",
@@ -148,7 +144,7 @@ pub fn sdl_build(root: &Path) -> Result<()> {
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
     // `.cargo/config.toml` sets PKG_CONFIG_LIBDIR for every process cargo starts,
     // including this one. That path is the prefix this build has not made yet, so
-    // SDL's configure would see no Wayland, PipeWire or X11 modules. The SDL build
+    // SDL's configure would see no Wayland modules. The SDL build
     // must use the host's pkg-config for its dependencies; `sdl3-sys` reads the
     // pinned prefix later, through the same variable, in its own build.
     util::run(
@@ -179,123 +175,6 @@ pub fn sdl_build(root: &Path) -> Result<()> {
         }
     }
     println!("{} installed to {}", sdl.label(), prefix.display());
-    Ok(())
-}
-
-/// The CMake options of the pinned FAudio build (docs/dependencies.md §5): a
-/// static library linked against the pinned static SDL3, and no tests or tools.
-pub const FAUDIO_CMAKE_OPTIONS: [&str; 6] = [
-    "-DBUILD_SHARED_LIBS=OFF",
-    "-DBUILD_SDL3=ON",
-    "-DBUILD_TESTS=OFF",
-    "-DBUILD_UTILS=OFF",
-    "-DFAUDIO_INSTALL=ON",
-    "-DCMAKE_BUILD_TYPE=Release",
-];
-
-/// FAudio's CMake build directory (`faudio-build`), whose objects the core
-/// archive is made from.
-pub const FAUDIO_BUILD: &str = "target/deps/faudio-build";
-
-/// Where FAudio's CMake writes the static library's objects, under [`FAUDIO_BUILD`].
-pub const FAUDIO_OBJECT_DIR: &str = "CMakeFiles/FAudio-static.dir/src";
-
-/// The archive minwine links (D550 item 3), under the FAudio prefix's `lib`.
-pub const FAUDIO_CORE_LIB: &str = "libFAudio-core.a";
-
-/// The 14 core sources of FAudio 26.11 whose objects make [`FAUDIO_CORE_LIB`]
-/// (D550 item 3), in the archive's member order. Left out: the four platform
-/// files, `FACT.c`, `FACT3D.c`, `FACT_internal.c` and `XNA_Song.c`.
-pub const FAUDIO_CORE_SOURCES: [&str; 14] = [
-    "F3DAudio.c",
-    "FAPOBase.c",
-    "FAPOFX.c",
-    "FAPOFX_echo.c",
-    "FAPOFX_eq.c",
-    "FAPOFX_masteringlimiter.c",
-    "FAPOFX_reverb.c",
-    "FAudio.c",
-    "FAudioFX_collector.c",
-    "FAudioFX_reverb.c",
-    "FAudioFX_volumemeter.c",
-    "FAudio_internal.c",
-    "FAudio_internal_simd.c",
-    "FAudio_operationset.c",
-];
-
-/// The value of `key` in a CMake cache (`KEY:TYPE=value`).
-pub fn cmake_cache_value(build: &Path, key: &str) -> Result<String> {
-    let cache = build.join("CMakeCache.txt");
-    util::read(&cache)?
-        .lines()
-        .find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(':')).and_then(|r| r.split_once('=')))
-        .map(|(_, v)| v.to_string())
-        .ok_or_else(|| format!("{}: no {key}", cache.display()))
-}
-
-/// Make [`FAUDIO_CORE_LIB`] from the CMake build's objects of
-/// [`FAUDIO_CORE_SOURCES`] (D550 item 3), with the archiver FAudio's own
-/// build used (`CMAKE_AR` of its cache) in deterministic mode (`D`: zero
-/// timestamps, owners and modes), so the same objects give the same bytes.
-fn faudio_core_archive(build: &Path, lib: &Path) -> Result<PathBuf> {
-    let ar = cmake_cache_value(build, "CMAKE_AR")?;
-    let out = lib.join(FAUDIO_CORE_LIB);
-    if out.exists() {
-        std::fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    }
-    let objects: Vec<PathBuf> =
-        FAUDIO_CORE_SOURCES.iter().map(|s| build.join(FAUDIO_OBJECT_DIR).join(format!("{s}.o"))).collect();
-    if let Some(missing) = objects.iter().find(|o| !o.is_file()) {
-        return Err(format!("{} is missing: FAudio's CMake build did not make it", missing.display()));
-    }
-    util::run(Command::new(&ar).arg("rcsD").arg(&out).args(&objects))?;
-    println!("{} made from {} objects with {ar} rcsD", out.display(), objects.len());
-    Ok(out)
-}
-
-/// `cargo xtask faudio-build`: build and install the pinned FAudio against
-/// the pinned SDL3 prefix, then make [`FAUDIO_CORE_LIB`] from its 14 core
-/// objects (D550 item 3). It needs `sdl-build` first, so the SDL3 config that
-/// FAudio's `find_package(SDL3)` reads is the pinned one.
-pub fn faudio_build(root: &Path) -> Result<()> {
-    let deps = deps::load(root)?;
-    let sdl_prefix = root.join(&deps.sdl3.prefix);
-    let sdl_config = sdl_prefix.join("lib/cmake/SDL3/SDL3Config.cmake");
-    if !sdl_config.is_file() {
-        return Err(format!("{} is missing: run `cargo xtask sdl-build` first", sdl_config.display()));
-    }
-    let cmake = fetch(root, &deps.cmake.archive)?;
-    let cmakelists = fetch(root, &deps.faudio.archive)?;
-    let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
-    let build = root.join(FAUDIO_BUILD);
-    let prefix = root.join(&deps.faudio.prefix);
-    let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
-    let sdl_arg = format!("-DCMAKE_PREFIX_PATH={}", sdl_prefix.display());
-    // As in `sdl_build`, `.cargo/config.toml`'s PKG_CONFIG_LIBDIR is removed: FAudio
-    // finds SDL3 through its CMake package, not pkg-config.
-    util::run(
-        Command::new(&cmake)
-            .env_remove("PKG_CONFIG_LIBDIR")
-            .arg("-S")
-            .arg(&source)
-            .arg("-B")
-            .arg(&build)
-            .args(["-G", "Ninja"])
-            .arg(&prefix_arg)
-            .arg(&sdl_arg)
-            .args(FAUDIO_CMAKE_OPTIONS),
-    )?;
-    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--build").arg(&build))?;
-    util::run(Command::new(&cmake).env_remove("PKG_CONFIG_LIBDIR").arg("--install").arg(&build))?;
-    let lib = prefix.join("lib");
-    let installed = std::fs::read_dir(&lib)
-        .map(|d| d.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("libFAudio.a")))
-        .unwrap_or(false);
-    if !installed {
-        return Err(format!("no libFAudio.a under {}", lib.display()));
-    }
-    faudio_core_archive(&build, &lib)?;
-    println!("{} installed to {}", deps.faudio.archive.label(), prefix.display());
     Ok(())
 }
 

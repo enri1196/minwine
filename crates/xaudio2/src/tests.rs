@@ -9,7 +9,9 @@ use crate::flags::*;
 use crate::format::{self, Encoding, RESTRICTION_XWMA};
 use crate::guid;
 use crate::hr::*;
+use crate::mix;
 use crate::slots;
+use crate::table::{MAX_SLOTS, Table};
 use crate::voice;
 
 fn pcm(tag: u16, ch: u16, rate: u32, bits: u16) -> [u8; 40] {
@@ -259,8 +261,8 @@ fn slot_tables_are_microsofts_order() {
     assert_eq!(slots::source("GetState"), 25);
     assert_eq!(slots::source("SetSourceSampleRate"), 28);
     assert_eq!(slots::IXAUDIO2_VOICE.len() + slots::IXAUDIO2_MASTERING_VOICE.len(), 20);
-    assert_eq!(slots::callback::BUFFER_END, 4);
-    assert_eq!(slots::callback::PASS_END, 1);
+    assert_eq!(slots::index(&slots::IXAUDIO2_VOICE_CALLBACK, "OnBufferEnd"), 4);
+    assert_eq!(slots::index(&slots::IXAUDIO2_ENGINE_CALLBACK, "OnProcessingPassEnd"), 1);
 }
 
 #[test]
@@ -577,4 +579,51 @@ fn xapo_slots() {
     assert_eq!(slots::index(&slots::IXAPO, "Process"), 10);
     assert_eq!(slots::index(&slots::IXAPO, "CalcOutputFrames"), 12);
     assert_eq!(slots::index(&slots::IXAPO_PARAMETERS, "GetParameters"), 4);
+}
+
+#[test]
+fn ids_carry_a_generation() {
+    let mut t: Table<u32, _> = Table::new_in(std::alloc::System);
+    let a = t.insert(1).unwrap();
+    let b = t.insert(2).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(t.get(a), Some(&1));
+    assert_eq!(t.remove(a), Some(1));
+    assert_eq!(t.get(a), None, "stale");
+    assert_eq!(t.id_at(0), None, "a free slot has no id");
+    let c = t.insert(3).unwrap();
+    assert_eq!(c & 0xFFFF, a & 0xFFFF, "the slot is reused");
+    assert_ne!(c, a, "with a new generation");
+    assert_eq!(t.get(a), None);
+    assert_eq!(t.get_mut(c), Some(&mut 3));
+    assert_eq!(t.get(0), None);
+    assert!(t.iter().eq([(c, &3), (b, &2)]));
+    assert_eq!((t.slots(), t.id_at(0), t.id_at(1), t.id_at(2)), (2, Some(c), Some(b), None));
+}
+
+#[test]
+fn a_full_table_gives_the_value_back() {
+    let mut t: Table<usize, _> = Table::new_in(std::alloc::System);
+    for i in 0..MAX_SLOTS {
+        t.insert(i).unwrap();
+    }
+    assert_eq!(t.insert(7), Err(7));
+}
+
+#[test]
+fn the_quantum_is_faudios() {
+    assert_eq!(mix::quantum(48_000, 0), 480);
+    assert_eq!(mix::quantum(44_100, 0), 441);
+    assert_eq!(mix::quantum(48_000, XAUDIO2_1024_QUANTUM), 1024);
+    assert_eq!(mix::quantum(44_100, XAUDIO2_1024_QUANTUM), 940);
+}
+
+#[test]
+fn the_float_format_is_written_as_faudio_writes_it() {
+    let f = mix::float_format(2, 48_000);
+    assert_eq!({ f.format.block_align }, 8);
+    assert_eq!({ f.format.avg_bytes_per_sec }, 384_000);
+    assert_eq!({ f.channel_mask }, 3);
+    assert_eq!(usize::from({ f.format.cb_size }), size_of_val(&f) - 18);
+    assert_eq!((mix::channel_mask(6), mix::channel_mask(8), mix::channel_mask(7)), (0x3F, 0x63F, 0));
 }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1600
 - **Superseded by:** —
 
 **Decision.** Two changes to D468:

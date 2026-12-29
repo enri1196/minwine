@@ -77,19 +77,19 @@ pub fn endpoint(b: &[u8]) -> Option<Endpoint> {
     })
 }
 
-/// SDL's device format in an endpoint record (offset 32), labelled SDL's
-/// choice (D467): what the client half derives its periods and the mix
+/// The device format in an endpoint record (offset 32), the service's
+/// choice (D467, D1600): what the client half derives its periods and the mix
 /// format's channel count from (D483 item 5, D484 item 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceFormat {
     pub channels: u32,
     pub rate: u32,
-    /// SDL's device buffer, in the device's frames.
+    /// The device's buffer, in the device's frames.
     pub buffer_frames: u32,
 }
 
-/// SDL's device format in the endpoint record at the start of `b`; `None`
-/// when `b` is short or SDL reported no rate or buffer.
+/// The device format in the endpoint record at the start of `b`; `None`
+/// when `b` is short or the record has no rate or buffer.
 pub fn device_format(b: &[u8]) -> Option<DeviceFormat> {
     if b.len() < NAME {
         return None;
@@ -107,7 +107,7 @@ pub struct Note {
     pub kind: u32,
     /// All zero for "no default".
     pub guid: Guid,
-    /// A format change's SDL channel count (offset 36), else 0.
+    /// A format change's channel count (offset 36), else 0.
     pub channels: u32,
 }
 

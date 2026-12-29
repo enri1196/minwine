@@ -51,7 +51,9 @@ release-profiles = audio-loopback native-windows
 windows-evidence = docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_activate
 audio-record-ms = 12000
 audio-tone = left 880 0.5 500 0..2500
-audio-tone = right 1320 0.25 500 6500..11000
+# The hotplug sink's removal at 6000 already makes the test sink the
+# default; the program plays its last tone 500 ms after it sees that (D1600).
+audio-tone = right 1320 0.25 500 6000..11000
 audio-hotplug = add 3000
 audio-default = hotplug 3500
 audio-hotplug = remove 6000

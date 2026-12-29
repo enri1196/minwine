@@ -35,7 +35,7 @@ pub const KINDS: [Kind; 7] =
     [Kind::Reverb, Kind::Reverb28, Kind::VolumeMeter, Kind::Eq, Kind::MasteringLimiter, Kind::FxReverb, Kind::Echo];
 
 impl Kind {
-    /// The kind's number on operation 115.
+    /// The kind's number, as an effect object keeps it.
     pub fn code(self) -> u64 {
         KINDS.iter().position(|&k| k == self).unwrap_or(0) as u64
     }
