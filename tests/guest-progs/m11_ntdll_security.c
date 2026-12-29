@@ -9,7 +9,9 @@
 // call reads is on a page that nobody may read, and the handler changes what the
 // call has read before.
 //
-// With the argument `own`: what Windows itself does not pass.
+// With the argument `own`: what Windows itself does not pass, or was not asked.
+// Windows passed the others in run A44 (52535212718); `sd-places`, which is newer,
+// checks the answers of m11_ntdll_sd_probe in run A45 (52550382965).
 #include "m11_ntdll_parts.h"
 
 typedef struct { USHORT Length, MaximumLength; WCHAR *Buffer; } STRING16;
@@ -309,7 +311,8 @@ static void acl_leaks(void) {
 }
 
 /// `good` succeeds, and `bad`, whose last part is bad, raises and leaves nothing of the
-/// parts before.
+/// parts before. Places that are computed are `volatile` for it: clang may compute them
+/// behind the guard, and once more when the call has raised.
 #define MIDWAY(what, good, bad)                                                 \
     do {                                                                        \
         volatile LONG good_ = -1;                                               \
@@ -324,7 +327,7 @@ static void acl_leaks(void) {
 static void acl_midway(void) {
     BYTE room[1024];
     BIGSID everyone;
-    ACL *a = (ACL *)room;
+    ACL *volatile a = (ACL *)room;
     P none = no_page();
     ULONG used;
     make_sid(&everyone, 1, 0), everyone.authority[5] = 1;
@@ -340,7 +343,7 @@ static void acl_midway(void) {
     c.type = 0x10, counted[2].bytes = &everyone;
     MIDWAY("acl.last-octets", ADD, (counted[2].bytes = none, ADD));
     // The array of the values ends before the last one.
-    BYTE *short_one = at_end(2 * sizeof *texts);
+    BYTE *volatile short_one = at_end(2 * sizeof *texts);
     memcpy(short_one, texts, 2 * sizeof *texts), texts[2] = L"three";
     c.type = 3, c.values = texts;
     MIDWAY("acl.last-place", ADD, (c.values = short_one, ADD));
@@ -392,6 +395,13 @@ static void check_made(LONG r, SECURITY_DESCRIPTOR *sd, const char *what) {
     BOOL ok = !r && faults == 1 && inside(sd, room, &length) && HeapValidate(heap(), 0, NULL);
     SAY(ok, "%#lx, faults %d, a descriptor of %lu bytes in a block of %d", r, faults, length, (int)room);
     check(ok, what);
+}
+
+/// The medium integrity level.
+static P integrity(void) {
+    static BIGSID s;
+    make_sid(&s, 1, 0x2000), s.authority[5] = 16;
+    return &s;
 }
 
 static BIGSID owner_sid, group_sid;
@@ -486,6 +496,36 @@ static void sd_partly(void) {
     check(ok, "sd.replace-with-shorter");
 }
 
+/// Answers that Windows was not asked for, and that are as they were (D1429).
+static void sd_unasked(void) {
+    SECURITY_DESCRIPTOR sd, *made = NULL;
+    BYTE copy[512], everyone[12];
+    ULONG n = 256, room = sizeof copy, used;
+    descriptor(&sd, NULL);
+    volatile LONG r = F(RtlMakeSelfRelativeSD, P, P, ULONG *)(&sd, copy, &n);
+    if (!r) r = F(RtlSelfRelativeToAbsoluteSD2, P, ULONG *)(copy, &room);
+    BOOL ok = !r && room < sizeof copy && room >= sizeof sd + 24;
+    SAY(ok, "%#lx, a length of %lu", r, room);
+    check(ok, "sd.length-in-place");
+    sd.Revision = 2;
+    r = F(RtlConvertToAutoInheritSecurityObject, P, P, P, P, BOOLEAN, P)(NULL, &sd, &made, NULL, FALSE, &mapping);
+    SAY(r == (LONG)0xC0000058, "%#lx", r);
+    check(r == (LONG)0xC0000058, "sd.convert-of-revision-2");
+    // A list of which the header can be read, and not its entry.
+    ACL *volatile a = (ACL *)at_end(sizeof(ACL));
+    *a = (ACL){.AclRevision = 2, .AclSize = 200, .AceCount = 1};
+    DWORD64 number = 1;
+    CLAIM c = {L"n", 1, 0, 0, 1, &number};
+    CLAIMS all = {1, 0, 1, &c};
+    make_sid(everyone, 1, 0), everyone[7] = 1;
+    CAUGHT(F(RtlAddResourceAttributeAce, P, ULONG, ULONG, ULONG, P, P, ULONG *)(a, 2, 0, 0, everyone, &all, &used));
+    SAY(raised == STATUS_ACCESS_VIOLATION, "it does not raise");
+    check(raised == STATUS_ACCESS_VIOLATION, "acl.claim-into-a-header");
+    CAUGHT(r = F(RtlAddMandatoryAce, P, ULONG, ULONG, P, BYTE, ULONG)(a, 2, 0, integrity(), 0x11, 1));
+    SAY(!raised && r == (LONG)0xC0000077, "%#lx, raises %#lx", r, raised);
+    check(!raised && r == (LONG)0xC0000077, "acl.label-into-a-header");
+}
+
 /// The program's own buffer, for as many bytes as the function asked.
 static void sd_query(void) {
     SECURITY_DESCRIPTOR sd;
@@ -567,7 +607,7 @@ static void sd_entries(void) {
 }
 
 /// Which SIDs of `RtlCreateAndSetSD` are looked at: an entry's, and not the owner
-/// and the group (run A45).
+/// and the group (run A45, 52550382965).
 static void sd_places(void) {
     BIGSID good;
     make_sid(&good, 1, 18);
@@ -632,7 +672,7 @@ static void sd_midway(void) {
     ULONG n = sizeof relative;
     BIGSID good;
     P none = no_page();
-    P half = half_a_sid();
+    P volatile half = half_a_sid();
     P object;
     P sid = &good;
     P last = &good;
@@ -680,7 +720,7 @@ static void sd_midway(void) {
     MIDWAY("sd.read-only", r ? r : (memcpy(copy, relative, n), SD2(copy)), SD2(fixed));
     // One whose parts can be written and whose header, which is written last, cannot.
     two_pages();
-    SECURITY_DESCRIPTOR_RELATIVE *head = (SECURITY_DESCRIPTOR_RELATIVE *)(split - sizeof(SECURITY_DESCRIPTOR));
+    SECURITY_DESCRIPTOR_RELATIVE *volatile head = (SECURITY_DESCRIPTOR_RELATIVE *)(split - sizeof(SECURITY_DESCRIPTOR));
     *head = (SECURITY_DESCRIPTOR_RELATIVE){.Revision = 1, .Control = SE_SELF_RELATIVE, .Owner = 20, .Group = 20};
     make_sid(head + 1, 1, 18), memcpy(copy, head, 32);
     DWORD old;
@@ -884,6 +924,7 @@ static const Part parts[] = {
     {"sd-relative", sd_relative, FALSE},
     {"sd-query", sd_query, FALSE},
     {"sd-partly", sd_partly, FALSE},
+    {"sd-unasked", sd_unasked, TRUE},
     {"sd-new", sd_new, FALSE},
     {"sd-set", sd_set, TRUE},
     {"sd-convert", sd_convert, FALSE},
