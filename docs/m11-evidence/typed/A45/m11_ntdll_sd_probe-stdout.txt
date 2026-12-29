@@ -1,0 +1,14 @@
+observe all can be read: 0, the place is written
+observe first entry, no page: raises 0xc0000005, the place is untouched
+observe first entry, the header: raises 0xc0000005, the place is untouched
+observe first entry, NULL: raises 0xc0000005, the place is untouched
+observe last entry, no page: raises 0xc0000005, the place is untouched
+observe last entry, the header: raises 0xc0000005, the place is untouched
+observe last entry, NULL: raises 0xc0000005, the place is untouched
+observe owner, no page: 0, the place is written
+observe owner, the header: 0, the place is written
+observe owner, NULL: 0, the place is written
+observe group, no page: 0, the place is written
+observe group, the header: 0, the place is written
+observe group, NULL: 0, the place is written
+done
