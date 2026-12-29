@@ -1,5 +1,5 @@
 // level: crt
-// link: ntdll, advapi32
+// link: ntdll advapi32
 // cflags: -fms-extensions
 //
 // M11, D1429: what ntdll of Windows answers for SIDs, ACLs and security descriptors
