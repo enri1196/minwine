@@ -1,0 +1,9 @@
+# M11, D1429: the checks of m11_ntdll_security that ask for more than Windows gives: it leaves a handle or a
+# block behind, or answers for two states of the memory at once (docs/m11-evidence/typed/A40, A41, A42).
+# Self-checking, no golden.
+exe = m11_ntdll_security.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display
