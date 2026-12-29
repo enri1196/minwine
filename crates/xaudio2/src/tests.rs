@@ -734,5 +734,5 @@ fn effects_get_the_frames_of_the_targets_rate() {
     assert_eq!(crate::mix::frames(480, 48_000, 48_000), 480);
     assert_eq!(crate::mix::frames(480, 44_100, 48_000), 441);
     assert_eq!(crate::mix::frames(480, 22_050, 48_000), 221);
-    assert_eq!(crate::mix::frames(480, 48_000, 0), u32::MAX.min(480 * 48_000));
+    assert_eq!(crate::mix::frames(480, 48_000, 0), 480 * 48_000);
 }
