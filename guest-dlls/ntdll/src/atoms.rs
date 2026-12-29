@@ -28,14 +28,26 @@ fn table_at(handle: TablePtr) -> Result<(u64, GuestPtr<SrwLock>), NtStatus> {
 /// What the program names an atom with: a number below 0x10000, or a text.
 enum Name {
     Number(u16),
+    Short([u16; Name::SHORT]),
     Text(Text),
 }
 
 impl Name {
+    /// The units of most names, with their terminator.
+    const SHORT: usize = 64;
+
     /// The name at `name`, copied with a terminator.
     fn of(name: GuestPtr<u16>) -> Result<Name, NtStatus> {
         if let Ok(number) = u16::try_from(name.addr()) {
             return Ok(Name::Number(number));
+        }
+        let mut short = [0; Name::SHORT];
+        let read = |(i, unit): (usize, &mut u16)| {
+            *unit = name.add(i).read_once();
+            *unit == 0
+        };
+        if attempt(|| short.iter_mut().enumerate().any(read)).ok_or(NtStatus::ACCESS_VIOLATION)? {
+            return Ok(Name::Short(short));
         }
         // The copy owns nothing when the text is read for the first time, and faults then.
         let units = attempt(|| text::terminated(name)).ok_or(NtStatus::ACCESS_VIOLATION)?;
@@ -49,6 +61,7 @@ impl Name {
     fn addr(&self) -> u64 {
         match self {
             Name::Number(number) => (*number).into(),
+            Name::Short(text) => text.as_ptr() as u64,
             Name::Text(text) => text.as_ptr() as u64,
         }
     }

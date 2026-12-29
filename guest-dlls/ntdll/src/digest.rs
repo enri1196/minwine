@@ -24,10 +24,10 @@ fn state<T, const N: usize>(ctx: GuestPtr<T>) -> [u8; N] {
 /// Call `f` with a copy of each piece of the program's bytes: other threads may
 /// change them meanwhile.
 fn pieces(input: GuestPtr<c_void>, len: usize, mut f: impl FnMut(&[u8])) {
-    let mut room = [0; 1024];
+    let mut room = [0; 256];
     let mut done = 0;
     while done < len {
-        let piece = &mut room[..(len - done).min(1024)];
+        let piece = &mut room[..(len - done).min(256)];
         GuestSlice::new(input.cast::<u8>().add(done), piece.len()).read_into(piece);
         f(piece);
         done += piece.len();

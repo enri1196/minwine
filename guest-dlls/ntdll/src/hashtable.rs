@@ -61,12 +61,8 @@ pub extern "system" fn RtlInsertEntryHashTable(
     signature: usize,
     context: ContextPtr,
 ) -> u8 {
-    let (mut m, table, signature) = (links(), table.addr(), signature as u64);
-    // Where it goes, for the check of `InsertHeadList`.
-    let mut place = Context::<Ptr> { chain_head: 0, prev_linkage: 0, signature: 0 };
-    table::lookup(&mut m, table, signature, GuestPtr::of(&mut place).addr());
-    check_next(&m, nt_types::wide(place.prev_linkage));
-    table::insert(&mut m, table, entry.addr(), signature, context.addr());
+    // With the check of `InsertHeadList`.
+    table::insert_checked(&mut links(), table.addr(), entry.addr(), signature as u64, context.addr(), check_next);
     1
 }
 
