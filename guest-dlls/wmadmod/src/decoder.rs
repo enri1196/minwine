@@ -20,10 +20,10 @@ use crate::imports::{ProcessHeap, RwLock};
 use crate::types::{INPUTS, Input, Sample, audio};
 
 const SET_TYPE_TEST_ONLY: u32 = 1;
-const INPUT_WHOLE_SAMPLES: u32 = 1;
-const OUTPUT_WHOLE_SAMPLES: u32 = 1;
 const INPUT_ACCEPTS_DATA: u32 = 1;
 const OUTPUT_READY: u32 = 1;
+/// `MFT_OUTPUT_DATA_BUFFER_INCOMPLETE`: there is more.
+const INCOMPLETE: u32 = 0x100_0000;
 
 const COMMAND_FLUSH: u32 = 0;
 const COMMAND_DRAIN: u32 = 1;
@@ -56,7 +56,8 @@ struct State {
     stream: Stream,
     /// There may be samples that the program has not taken.
     ready: bool,
-    /// The time of the next sample, if the program gives its input a time.
+    /// The time of the next sample: the first packet's, or 0 if the program
+    /// gave it none (Windows gives a time then too, D1604).
     time: Option<i64>,
 }
 
@@ -106,7 +107,7 @@ impl State {
             host.send(data, len, sample).map_err(|_| hr::E_FAIL)?;
             (self.stream, self.ready) = (Stream::Running, true);
         }
-        self.time = self.time.or(time);
+        self.time = self.time.or(time).or(Some(0));
         Ok(())
     }
 
@@ -213,7 +214,7 @@ implement! {
             }
             let input = s.types().0.ok_or(hr::MF_E_TRANSFORM_TYPE_NOT_SET)?;
             field!(info, MftInputStreamInfo.max_latency).write(0);
-            field!(info, MftInputStreamInfo.flags).write(INPUT_WHOLE_SAMPLES);
+            field!(info, MftInputStreamInfo.flags).write(0);
             field!(info, MftInputStreamInfo.size).write(input.format.block_align);
             field!(info, MftInputStreamInfo.max_lookahead).write(0);
             field!(info, MftInputStreamInfo.alignment).write(1);
@@ -227,7 +228,7 @@ implement! {
             let (Some(input), Some(sample)) = s.types() else {
                 return Err(hr::MF_E_TRANSFORM_TYPE_NOT_SET);
             };
-            field!(info, MftOutputStreamInfo.flags).write(OUTPUT_WHOLE_SAMPLES);
+            field!(info, MftOutputStreamInfo.flags).write(0);
             field!(info, MftOutputStreamInfo.size).write(OUTPUT_FRAMES * input.frame(sample));
             field!(info, MftOutputStreamInfo.alignment).write(1);
             OK
@@ -382,11 +383,13 @@ implement! {
                 return Err(hr::E_INVALIDARG);
             }
             let buffer = received(|out| sample.convert_to_contiguous_buffer(out))?;
-            let (bytes, time, lasts) = {
+            let ((bytes, time, lasts), room) = {
                 let to = Locked::of(&buffer)?;
                 let mut state = s.0.write();
-                state.take(to.data, to.max)?
+                (state.take(to.data, to.max)?, to.max)
             };
+            // A full buffer: there may be more (native run 52524971790).
+            field!(buffers, MftOutputDataBuffer.status).write(if bytes == room { INCOMPLETE } else { 0 });
             check(buffer.ptr().set_current_length(bytes))?;
             if let Some(time) = time {
                 sample.set_sample_time(time);

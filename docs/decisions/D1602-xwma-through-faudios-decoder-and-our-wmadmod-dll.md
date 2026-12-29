@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-29
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1604
 - **Superseded by:** —
 
 **Decision.** XAudio2 source voices take xWMA: WMA v2 (`0x161`) and WMA Pro

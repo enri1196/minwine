@@ -272,11 +272,12 @@ impl Registered {
         self.flags & (XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED) != 0
     }
 
-    /// [`effect_channels`] for it: one buffer in and one out, and the same
-    /// channels where its flags ask for them (inferred).
+    /// [`effect_channels`] for it: one buffer in and one out. That the channels
+    /// must match is a flag that Windows leaves to the effect's LockForProcess
+    /// (native run 52524971790, D1604).
     pub fn channels(&self, input: u32, output: u32) -> Result<u32, u32> {
         let one = |(least, most): (u32, u32)| least <= 1 && most >= 1;
-        let same = self.flags & (XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_INPLACE_REQUIRED) == 0 || input == output;
+        let same = self.flags & XAPO_FLAG_INPLACE_REQUIRED == 0 || input == output;
         let ok = one(self.inputs) && one(self.outputs) && same && (1..=XAUDIO2_MAX_AUDIO_CHANNELS).contains(&output);
         if ok { Ok(output) } else { Err(XAUDIO2_E_INVALID_CALL) }
     }

@@ -787,10 +787,12 @@ fn faudio_state(raw: GuestPtr<Voice>, flags: u32) -> VoiceState {
 
 /// SubmitSourceBuffer (D551, D554 item 8, D556); `wma` comes with an xWMA
 /// voice's buffer alone (D1602).
-pub fn submit(id: u32, mut buffer: Xaudio2Buffer, wma: GuestPtr<Xaudio2BufferWma>) -> Result<(), u32> {
+pub fn submit(id: u32, buffer: Xaudio2Buffer, wma: GuestPtr<Xaudio2BufferWma>) -> Result<(), u32> {
     let (raw, shape) = of_source(id, |v| (v.raw, v.shape))?;
     let queued = faudio_state(raw, XAUDIO2_VOICE_NOSAMPLESPLAYED).buffers_queued;
-    let packets = packets::read(wma)?;
+    let whole = buffer.audio_bytes.checked_div(shape.block_align).unwrap_or(0);
+    let packets = packets::read(wma, whole)?;
+    let mut buffer = buffer::fit(buffer, &shape, packets);
     buffer::check(&buffer, &shape, queued, packets)?;
     if !readable(nt_types::wide(buffer.audio_data), u64::from(buffer.audio_bytes)) {
         base::restriction(

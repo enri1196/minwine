@@ -176,3 +176,12 @@ No free tool writes xWMA, so `media/xwma.py` packs the frames of FFmpeg's
 WMA_FRAMES=f.bin ffmpeg -i tone.wav -c:a wmav2 -b:a 48000 -f asf /dev/null
 python3 tests/fixtures/media/xwma.py f.bin 44100 2 6000 744 tone-wmav2.xwma
 ```
+
+## `media/tone-wmapro.xwma`
+
+WMA Pro as xWMA, 44100 Hz stereo, 8003 bytes a second, 3 packets of 2973 bytes
+(D1604): a second of 1000 Hz, the left at 0.5 and the right at 0.25.
+`m11_xaudio2_native_probe` made the tone and gave it to Windows' own encoder in
+native run 52524971790. The packets are the `pro-file` lines of its output in
+`docs/m11-evidence/xaudio2-r1-windows/`; the decoded sizes are those that
+Windows' decoder gave in the same run, as 16-bit samples.

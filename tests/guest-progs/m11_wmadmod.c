@@ -17,8 +17,9 @@
 //   again   the same transform after NOTIFY_START_OF_STREAM and after a flush
 //
 // Self-checking: "<check>: ok" or "<check>: FAIL (got, wanted)"; exits with
-// the failures. The statuses are Microsoft's documentation's of IMFTransform
-// where it names them, and inferred elsewhere, until a native run.
+// the failures. The statuses are native run 52524971790's where it has them
+// (docs/m11-evidence/xaudio2-r1-windows, D1604); so are the times that the
+// samples have although the packets have none. The rest is inferred.
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -31,6 +32,9 @@
 
 static const _Alignas(4) unsigned char file_[] = {
 #embed "../fixtures/media/tone-wmav2.xwma"
+};
+static const _Alignas(4) unsigned char pro_[] = {
+#embed "../fixtures/media/tone-wmapro.xwma"
 };
 
 DEFINE_GUID(CLSID_Decoder, 0x2eeb4adf, 0x4578, 0x4d10, 0xbc, 0xa7, 0xbb, 0x95, 0x5f, 0x56, 0x32, 0x0a);
@@ -75,6 +79,8 @@ static IMFTransform *decoder(HMODULE dll) {
 
 /// FAudio's own data for WMA v2: the codec's flags at 4.
 static const BYTE extra_v8[16] = {0, 0, 0, 0, 31};
+/// Windows' encoder's for tone-wmapro.xwma (native run 52524971790).
+static const BYTE extra_v9[18] = {16, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe0, 0, 0x42, 0xc0};
 
 static IMFMediaType *input_type(const GUID *subtype, UINT32 channels, UINT32 rate, UINT32 align) {
     IMFMediaType *t = NULL;
@@ -86,7 +92,10 @@ static IMFMediaType *input_type(const GUID *subtype, UINT32 channels, UINT32 rat
     IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, x_.format.nAvgBytesPerSec);
     IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_BLOCK_ALIGNMENT, align);
     IMFMediaType_SetUINT32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-    IMFMediaType_SetBlob(t, &MF_MT_USER_DATA, extra_v8, sizeof extra_v8);
+    if (subtype == &SUBTYPE_V9)
+        IMFMediaType_SetBlob(t, &MF_MT_USER_DATA, extra_v9, sizeof extra_v9);
+    else
+        IMFMediaType_SetBlob(t, &MF_MT_USER_DATA, extra_v8, sizeof extra_v8);
     return t;
 }
 
@@ -248,13 +257,12 @@ static HRESULT drain(IMFTransform *t, UINT32 bits) {
     }
 }
 
-static void decode(IMFTransform *t, UINT32 bits, DWORD end) {
+/// Decode the whole sound: `less` frames fewer than its table says.
+static void decode(IMFTransform *t, UINT32 bits, DWORD end, UINT32 less) {
     memset(&got_, 0, sizeof got_);
     HR("NOTIFY_START_OF_STREAM", IMFTransform_ProcessMessage(t, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0), S_OK);
     for (UINT32 at = 0; at < x_.bytes; at += x_.format.nBlockAlign) {
         IMFSample *s = sample_of(x_.data + at, x_.format.nBlockAlign, x_.format.nBlockAlign);
-        if (!at)
-            IMFSample_SetSampleTime(s, 0);
         HR("ProcessInput", IMFTransform_ProcessInput(t, 0, s, 0), S_OK);
         HR("  another", IMFTransform_ProcessInput(t, 0, s, 0), MF_E_NOTACCEPTING);
         IMFSample_Release(s);
@@ -262,7 +270,7 @@ static void decode(IMFTransform *t, UINT32 bits, DWORD end) {
     }
     HR("its end", IMFTransform_ProcessMessage(t, end, 0), S_OK);
     HR("  taken", drain(t, bits), MF_E_TRANSFORM_NEED_MORE_INPUT);
-    check("frames", got_.frames, x_.dpds[x_.packets - 1] / 4);
+    check("frames", got_.frames, x_.dpds[x_.packets - 1] / 4 - less);
     // The codec's error where the tone begins is a little above it.
     check("left's peak", got_.peak[0] > 0.47 && got_.peak[0] < 0.52, 1);
     check("right's peak", got_.peak[1] > 0.23 && got_.peak[1] < 0.28, 1);
@@ -286,10 +294,10 @@ int main(void) {
     IMFSample *any = sample_of(NULL, 0, 65536);
     HR("nothing yet", take(t, any), MF_E_TRANSFORM_NEED_MORE_INPUT);
     IMFSample_Release(any);
-    decode(t, 32, MFT_MESSAGE_COMMAND_DRAIN);
-    decode(t, 32, MFT_MESSAGE_NOTIFY_END_OF_STREAM);
+    decode(t, 32, MFT_MESSAGE_COMMAND_DRAIN, 0);
+    decode(t, 32, MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
     set_output(t, &MFAudioFormat_PCM, 16);
-    decode(t, 16, MFT_MESSAGE_COMMAND_DRAIN);
+    decode(t, 16, MFT_MESSAGE_COMMAND_DRAIN, 0);
     // Half a stream, forgotten.
     IMFSample *s = sample_of(x_.data, x_.format.nBlockAlign, x_.format.nBlockAlign);
     HR("ProcessInput", IMFTransform_ProcessInput(t, 0, s, 0), S_OK);
@@ -298,7 +306,15 @@ int main(void) {
     any = sample_of(NULL, 0, 65536);
     HR("nothing after it", take(t, any), MF_E_TRANSFORM_NEED_MORE_INPUT);
     IMFSample_Release(any);
-    decode(t, 16, MFT_MESSAGE_COMMAND_DRAIN);
+    decode(t, 16, MFT_MESSAGE_COMMAND_DRAIN, 0);
+    // WMA Pro, from Windows' encoder. Windows gives 44100 frames; the host's
+    // decoder cuts 512 more off the end (a known difference, D1604).
+    x_ = xwma_of(pro_, sizeof pro_);
+    IMFMediaType *m = input_type(&SUBTYPE_V9, 2, 44100, x_.format.nBlockAlign);
+    HR("WMA Pro", IMFTransform_SetInputType(t, 0, m, 0), S_OK);
+    IMFMediaType_Release(m);
+    set_output(t, &MFAudioFormat_Float, 32);
+    decode(t, 32, MFT_MESSAGE_COMMAND_DRAIN, 512);
     check("references left", IMFTransform_Release(t), 0);
     printf("%s\n", failures ? "wmadmod: fail" : "wmadmod: pass");
     return failures;

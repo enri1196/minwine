@@ -19,10 +19,13 @@
 //   loop     (at 4.9 s) the first second, played twice: left 600 Hz for 2 s
 //   queue    (at 8.5 s) both regions queued on a voice with the extensible
 //            format: left 600 Hz, and right 900 Hz right after it
+//   pro      (at 16 s) a second of tone-wmapro.xwma, which Windows' encoder
+//            made: left 1000 Hz at 0.5
 //
 // Self-checking: "<check>: ok" or "<check>: FAIL (got, wanted)"; exits with
 // the failures. Windows takes the formats (native run r1, `src-xwma2` and
-// `src-xwma3`, D554); the other answers are inferred until a native run.
+// `src-xwma3`, D554), parts of packets and regions past the end (native run
+// 52524971790, D1604), and faults on arrays without sizes, which are refused here.
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -32,6 +35,9 @@
 
 static const _Alignas(4) unsigned char file_[] = {
 #embed "../fixtures/media/parts-wmav2.xwma"
+};
+static const _Alignas(4) unsigned char pro_[] = {
+#embed "../fixtures/media/tone-wmapro.xwma"
 };
 
 #define INVALID_CALL 0x88960001u
@@ -190,18 +196,18 @@ static void buffers(void) {
     bad.PacketCount = 1;
     SUBMIT("nothing decoded", v, &b, &bad, INVALID_CALL);
     b.AudioBytes = x_.format.nBlockAlign + 1;
-    SUBMIT("a part of a packet", v, &b, &w, INVALID_CALL);
+    SUBMIT("a part of a packet", v, &b, &w, S_OK);
     b = buffer(frames - 1, 1, 0);
     SUBMIT("the last frame", v, &b, &w, S_OK);
     b = buffer(frames, 0, 0);
     SUBMIT("PlayBegin at the end", v, &b, &w, INVALID_CALL);
     b = buffer(1, frames, 0);
-    SUBMIT("PlayLength past the end", v, &b, &w, INVALID_CALL);
+    SUBMIT("PlayLength past the end", v, &b, &w, S_OK);
     b = buffer(0, 0, XAUDIO2_LOOP_INFINITE);
     SUBMIT("looped", v, &b, &w, S_OK);
     XAUDIO2_VOICE_STATE s;
     IXAudio2SourceVoice_GetState(v, &s, 0);
-    check("queued", s.BuffersQueued, 3);
+    check("queued", s.BuffersQueued, 5);
     IXAudio2SourceVoice_DestroyVoice(v);
 
     WAVEFORMATEX pcm = format_of(WAVE_FORMAT_PCM, 2, 44100, 16, 176400, 4);
@@ -285,6 +291,27 @@ static void play(void) {
     IXAudio2SourceVoice_DestroyVoice(v);
 }
 
+/// WMA Pro, from Windows' own encoder.
+static void pro(void) {
+    x_ = xwma_of(pro_, sizeof pro_);
+    IXAudio2SourceVoice *v = voice(&x_.format);
+    // The left alone: a recording tells its tones apart by their pitch.
+    static const float left[4] = {1, 0, 0, 0};
+    HR("the left alone", IXAudio2SourceVoice_SetOutputMatrix(v, NULL, 2, 2, left, 0), S_OK);
+    at_ms(16000);
+    // More than there is: it plays to the end.
+    submit(v, 0, 200000, 0);
+    HR("WMA Pro", IXAudio2SourceVoice_Start(v, 0, 0), S_OK);
+    XAUDIO2_VOICE_STATE s;
+    at_ms(16500);
+    IXAudio2SourceVoice_GetState(v, &s, 0);
+    check("  plays", s.BuffersQueued, 1);
+    at_ms(17500);
+    IXAudio2SourceVoice_GetState(v, &s, 0);
+    check("  to its end", s.BuffersQueued, 0);
+    IXAudio2SourceVoice_DestroyVoice(v);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     t0_ = GetTickCount64();
@@ -308,6 +335,7 @@ int main(void) {
     buffers();
     play();
     whole();
+    pro();
     IXAudio2MasteringVoice_DestroyVoice(master);
     IXAudio2_Release(engine_);
     printf("%s\n", failures ? "xwma: fail" : "xwma: pass");

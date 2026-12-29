@@ -5472,7 +5472,7 @@ an IXAPO vtable (IUnknown and IXAPO, 13 slots) and an IXAPOParameters one
 (5 slots) and the effect's id; GetRegistrationProperties and the
 format answers are the DLL's own (r1's values, CoTaskMemAlloc blocks). A
 program's own `IXAPO` is called through an FAudio effect that the DLL makes for
-it while a chain holds it (D1603);
+it for each place in a chain that it has (D1603, D1604);
 X3DAudioInitialize and X3DAudioCalculate give F3DAudio the program's own
 structures after D560 item 6's checks. Restriction lines:
 `restriction xaudio2-xapo-direct absent:

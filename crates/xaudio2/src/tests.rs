@@ -694,6 +694,23 @@ fn the_float_format_is_written_as_faudio_writes_it() {
     assert_eq!((mix::channel_mask(6), mix::channel_mask(8), mix::channel_mask(7)), (0x3F, 0x63F, 0));
 }
 
+/// Windows plays what there is of a longer region (native run 52524971790).
+#[test]
+fn xwma_buffers_are_cut_to_their_sound() {
+    let whole = Some(Packets { count: 2, decoded: 180_224 });
+    let fit = |b: Xaudio2Buffer| {
+        let b = buffer::fit(b, &WMA, whole);
+        (b.audio_bytes, b.play_length)
+    };
+    assert_eq!(fit(buf(1488, 0, 0, 0, 0, 0)), (1488, 0));
+    assert_eq!(fit(buf(1481, 0, 0, 0, 0, 0)), (744, 0), "a part of a packet");
+    assert_eq!(fit(buf(1488, 0, 200_000, 0, 0, 0)), (1488, 45_056));
+    assert_eq!(fit(buf(1488, 45_000, 100, 0, 0, 0)), (1488, 56));
+    let pcm = Shape { block_align: 4, samples_per_block: 1, decoded_frame: None };
+    let b = buf(6, 0, 9, 0, 0, 0);
+    assert_eq!(buffer::fit(b, &pcm, None), b, "another format's is as it was");
+}
+
 /// A program's own effect in a chain (D1603).
 #[test]
 fn a_programs_effect_says_which_channels_it_takes() {
@@ -705,11 +722,11 @@ fn a_programs_effect_says_which_channels_it_takes() {
     assert_eq!(any.channels(2, 0), Err(XAUDIO2_E_INVALID_CALL));
     assert_eq!(any.channels(2, 65), Err(XAUDIO2_E_INVALID_CALL));
     assert!(!any.in_place());
-    for flag in [XAPO_FLAG_CHANNELS_MUST_MATCH, XAPO_FLAG_INPLACE_REQUIRED] {
-        let same = Registered { flags: flag, ..any };
-        assert_eq!(same.channels(2, 2), Ok(2));
-        assert_eq!(same.channels(2, 1), Err(XAUDIO2_E_INVALID_CALL));
-    }
+    let asks = Registered { flags: XAPO_FLAG_CHANNELS_MUST_MATCH, ..any };
+    assert_eq!(asks.channels(2, 1), Ok(1), "the effect's own to refuse");
+    let same = Registered { flags: XAPO_FLAG_INPLACE_REQUIRED, ..any };
+    assert_eq!(same.channels(2, 2), Ok(2));
+    assert_eq!(same.channels(2, 1), Err(XAUDIO2_E_INVALID_CALL));
     assert!(Registered { flags: XAPO_FLAG_INPLACE_SUPPORTED, ..any }.in_place());
     // One buffer in and one out is all that a voice has.
     assert_eq!(Registered { inputs: (2, 2), ..any }.channels(2, 2), Err(XAUDIO2_E_INVALID_CALL));

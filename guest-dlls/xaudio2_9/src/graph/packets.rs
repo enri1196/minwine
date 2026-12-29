@@ -9,8 +9,10 @@ use super::List;
 use crate::imports::{HeapBlock, ProcessHeap, RwLock};
 use crate::ptr::GuestPtr;
 
-/// What the program's structure at `wma` says; `None` for NULL.
-pub fn read(wma: GuestPtr<Xaudio2BufferWma>) -> Result<Option<Packets>, u32> {
+/// What the program's structure at `wma` says of a buffer that holds `whole`
+/// packets; `None` for NULL. Entries past those say nothing (Windows takes a
+/// longer array, D1604).
+pub fn read(wma: GuestPtr<Xaudio2BufferWma>, whole: u32) -> Result<Option<Packets>, u32> {
     if wma.is_null() {
         return Ok(None);
     }
@@ -19,6 +21,7 @@ pub fn read(wma: GuestPtr<Xaudio2BufferWma>) -> Result<Option<Packets>, u32> {
     if sizes.is_null() || !(1..=MAX_PACKETS).contains(&count) {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
+    let count = count.min(whole.max(1));
     Ok(Some(Packets { count, decoded: sizes.add(count as usize - 1).read() }))
 }
 

@@ -112,6 +112,7 @@ impl Input {
         t.put_uint32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, self.frame(sample));
         t.put_uint32(&MF_MT_AUDIO_BITS_PER_SAMPLE, sample.bytes() * 8);
         t.put_uint32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1);
+        t.put_uint32(&MF_MT_AUDIO_PREFER_WAVEFORMATEX, 1);
         Ok(made)
     }
 

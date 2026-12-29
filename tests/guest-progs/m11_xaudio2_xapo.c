@@ -7,8 +7,8 @@
 // (their parameters), exchange the left and the right, put one channel on the
 // right of two, and say that their output is silence.
 //
-//   refused  no effect, one that cannot be locked, one that wants equal
-//            channels, one twice in a chain, an effect without parameters
+//   refused  no effect, one that cannot be locked or registered; taken: one
+//            twice in a chain and in two, an effect without parameters
 //   order    the calls of a silent voice's effect and the threads they come on,
 //            its references, what LockForProcess and Process are given, and its
 //            parameters, of two sizes
@@ -23,9 +23,10 @@
 //            of two
 //
 // Self-checking: "<check>: ok" or "<check>: FAIL (got, wanted)"; exits with
-// the failures. The order and the references are Windows' (native run r1,
-// `xapo-*`, D554); what it refuses, the rate that a source voice's effect gets
-// and the silence rules are Microsoft's documentation's or inferred.
+// the failures. The order, the references, what is refused and the rate that a
+// source voice's effect gets are Windows' (native runs r1, `xapo-*`, D554, and
+// 52524971790, docs/m11-evidence/xaudio2-r1-windows, D1604); the answer for an
+// object without IXAPO and the silence rules are inferred.
 #define COBJMACROS
 #define INITGUID
 #include <windows.h>
@@ -67,8 +68,9 @@ struct effect {
     IXAPOVtbl *vtbl;
     IXAPOParametersVtbl *params;
     enum mode mode;
-    UINT32 flags;
+    UINT32 flags, buffers;
     BOOL no_params;
+    HRESULT reg_answer;
     HRESULT lock_answer;
     IXAudio2Voice *ask;  // Asked for its volume in LockForProcess and Process.
     LONG asked;
@@ -116,11 +118,13 @@ static ULONG WINAPI release(IXAPO *i) {
 }
 static HRESULT WINAPI registration(IXAPO *i, XAPO_REGISTRATION_PROPERTIES **out) {
     trace(of(i), 'r');
+    if (of(i)->reg_answer != S_OK)
+        return of(i)->reg_answer;
     XAPO_REGISTRATION_PROPERTIES *r = CoTaskMemAlloc(sizeof *r);
     memset(r, 0, sizeof *r);
     r->Flags = of(i)->flags;
     r->MajorVersion = 1;
-    r->MinInputBufferCount = r->MaxInputBufferCount = r->MinOutputBufferCount = r->MaxOutputBufferCount = 1;
+    r->MinInputBufferCount = r->MaxInputBufferCount = r->MinOutputBufferCount = r->MaxOutputBufferCount = of(i)->buffers;
     *out = r;
     return S_OK;
 }
@@ -255,6 +259,7 @@ static struct effect make(enum mode mode, UINT32 flags) {
     e.params = &params_;
     e.mode = mode;
     e.flags = flags;
+    e.buffers = 1;
     e.level = 1;
     e.refs = 1;
     e.made_on = GetCurrentThreadId();
@@ -321,21 +326,44 @@ static void refused(void) {
     HR("no IXAPO", source(&v, 2, RATE, NULL, &c0), E_NOINTERFACE);
 
     struct effect e = make(GAIN, SAME), f = make(GAIN, SAME);
-    XAUDIO2_EFFECT_DESCRIPTOR one[] = {DESCRIBE(&e, 1)}, two[] = {DESCRIBE(&e, 2), DESCRIBE(&f, 2)},
+    XAUDIO2_EFFECT_DESCRIPTOR one[] = {DESCRIBE(&f, 2)}, two[] = {DESCRIBE(&e, 2), DESCRIBE(&f, 2)},
                               twice[] = {DESCRIBE(&e, 2), DESCRIBE(&e, 2)};
     XAUDIO2_EFFECT_CHAIN c1 = CHAIN(one), c2 = CHAIN(two), c3 = CHAIN(twice);
-    HR("other channels", source(&v, 2, RATE, NULL, &c1), INVALID_CALL);
-    check("  not locked", strchr(e.trace, 'l') != NULL, 0);
-    check("  references", e.refs, 1);
-    HR("twice in a chain", source(&v, 2, RATE, NULL, &c3), INVALID_CALL);
-    check("  references", e.refs, 1);
+    f.buffers = 2;
+    HR("two buffers", source(&v, 2, RATE, NULL, &c1), INVALID_CALL);
+    check("  asked once, not locked", strcmp(f.trace, "r"), 0);
+    check("  references", f.refs, 1);
+    f = make(GAIN, SAME);
+    f.reg_answer = (HRESULT)REFUSES;
+    HR("not registered", source(&v, 2, RATE, NULL, &c1), INVALID_CALL);
+    f = make(GAIN, SAME);
+    // The flag is the effect's to keep.
+    one[0].OutputChannels = 1;
+    HR("other channels", source(&v, 2, RATE, NULL, &c1), S_OK);
+    check("  locked", f.in_channels * 100 + f.out_channels, 201);
+    if (v)
+        IXAudio2SourceVoice_DestroyVoice(v);
+    f = make(GAIN, SAME);
+    HR("twice in a chain", source(&v, 2, RATE, NULL, &c3), S_OK);
+    check("  its calls", strcmp(e.trace, "rrrlrl"), 0);
+    check("  references", e.refs, 5);
+    IXAudio2SourceVoice *w;
+    HR("in another chain too", source(&w, 2, RATE, NULL, &c2), S_OK);
+    check("  references", e.refs, 7);
+    if (w)
+        IXAudio2SourceVoice_DestroyVoice(w);
+    if (v)
+        IXAudio2SourceVoice_DestroyVoice(v);
+    v = NULL;
+    check("  released", e.refs + f.refs, 2);
+    f = make(GAIN, SAME);
     memset(e.trace, 0, sizeof e.trace);
     e.traced = 0;
     f.lock_answer = (HRESULT)REFUSES;
     HR("the second is not locked", source(&v, 2, RATE, NULL, &c2), REFUSES);
     check("  no voice", v == NULL, 1);
     check("  the first is unlocked", strcmp(e.trace, "rrlu"), 0);
-    check("  the second is not", strcmp(f.trace, "rrl"), 0);
+    check("  and the second", strcmp(f.trace, "rrlu"), 0);
     check("  references", e.refs + f.refs, 2);
 
     f = make(GAIN, SAME);
@@ -346,8 +374,8 @@ static void refused(void) {
     HR("no IXAPOParameters", source(&v, 2, RATE, NULL, &c4), S_OK);
     if (!v)
         return;
-    HR("  SetEffectParameters", IXAudio2SourceVoice_SetEffectParameters(v, 0, &level, 4, 0), INVALID_CALL);
-    HR("  GetEffectParameters", IXAudio2SourceVoice_GetEffectParameters(v, 0, &level, 4), INVALID_CALL);
+    HR("  SetEffectParameters", IXAudio2SourceVoice_SetEffectParameters(v, 0, &level, 4, 0), S_OK);
+    HR("  GetEffectParameters", IXAudio2SourceVoice_GetEffectParameters(v, 0, &level, 4), S_OK);
     IXAudio2SourceVoice_DestroyVoice(v);
     check("  references", f.refs, 1);
 }
@@ -396,6 +424,10 @@ static void order(void) {
     check("  processed, not enabled", e.disabled, 1);
 
     // Another chain, whose effect calls XAudio2 while it is locked.
+    HR("SetEffectChain, the same", IXAudio2SourceVoice_SetEffectChain(v, &c), S_OK);
+    LONG n = (LONG)strlen(e.trace);
+    check("  locked before the old one is unlocked", n > 4 && !strcmp(e.trace + n - 4, "rrlu"), 1);
+    check("  references", e.refs, 3);
     struct effect f = make(GAIN, SAME);
     f.level = 0;
     f.ask = (IXAudio2Voice *)v;
@@ -411,7 +443,7 @@ static void order(void) {
     XAUDIO2_EFFECT_DESCRIPTOR d3[] = {DESCRIBE(&wide, 1)};
     XAUDIO2_EFFECT_CHAIN c3 = CHAIN(d3);
     HR("SetEffectChain, other channels", IXAudio2SourceVoice_SetEffectChain(v, &c3), INVALID_CALL);
-    check("  not locked", strcmp(wide.trace, "rr"), 0);
+    check("  not locked", strcmp(wide.trace, "r"), 0);
     check("  released", wide.refs, 1);
     HR("SetEffectChain, none", IXAudio2SourceVoice_SetEffectChain(v, NULL), S_OK);
     check("  released", f.refs, 1);

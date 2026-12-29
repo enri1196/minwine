@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1378 entries: 1365 active, 13 superseded.
+1379 entries: 1366 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1401,7 +1401,8 @@ is in `claude.md`, section "Decisions".
 | D1506 | M11: the small DLLs are typed, and D3DReflect reads shaders as Windows | active | M11 | — | — | [D1506-m11-the-small-dlls-are-typed-and-d3dreflect-reads-shaders-as-windows.md](D1506-m11-the-small-dlls-are-typed-and-d3dreflect-reads-shaders-as-windows.md) |
 | D1600 | Audio is minwine's own PipeWire client, through the `pipewire` crate, and SDL's audio is not used | active | M11 | — | — | [D1600-audio-is-minwine-s-own-pipewire-client-through-the-pipewire-crate-and-sdl-s-audio-is-not-used.md](D1600-audio-is-minwine-s-own-pipewire-client-through-the-pipewire-crate-and-sdl-s-audio-is-not-used.md) |
 | D1601 | FAudio runs inside the program, in `xaudio2_9.dll` | active | M11 | — | — | [D1601-faudio-runs-inside-the-program-in-xaudio2-9-dll.md](D1601-faudio-runs-inside-the-program-in-xaudio2-9-dll.md) |
-| D1602 | xWMA through FAudio's decoder and our `wmadmod.dll` | active | M11 | — | — | [D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md](D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md) |
-| D1603 | A program's own effects in XAudio2 | active | M11 | — | — | [D1603-a-programs-own-effects-in-xaudio2.md](D1603-a-programs-own-effects-in-xaudio2.md) |
+| D1602 | xWMA through FAudio's decoder and our `wmadmod.dll` | active | M11 | D1604 | — | [D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md](D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md) |
+| D1603 | A program's own effects in XAudio2 | active | M11 | D1604 | — | [D1603-a-programs-own-effects-in-xaudio2.md](D1603-a-programs-own-effects-in-xaudio2.md) |
+| D1604 | What Windows answers for xWMA and a program's own effects | active | M11 | — | — | [D1604-what-windows-answers-for-xwma-and-a-programs-own-effects.md](D1604-what-windows-answers-for-xwma-and-a-programs-own-effects.md) |
 
 <!-- index:end -->

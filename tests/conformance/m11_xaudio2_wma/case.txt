@@ -1,21 +1,22 @@
 # M11, D1602: xWMA in XAudio2 (tests/guest-progs/m11_xaudio2_wma.c), FAudio's
-# WMA decoder in xaudio2_9.dll over wmadmod.dll, the host decoding. WMA v2
-# only: a WMA Pro sound needs Windows' encoder. The tones are a region of the
+# WMA decoder in xaudio2_9.dll over wmadmod.dll, the host decoding. WMA v2,
+# and at the end WMA Pro from Windows' own encoder. The tones are a region of the
 # sound, another after Stop and FlushSourceBuffers, its first second played
-# twice, and two regions queued one after the other. What Windows refuses is
-# inferred; no native run is filed.
+# twice, and two regions queued one after the other. What Windows takes is
+# native run 52524971790's (docs/m11-evidence/xaudio2-r1-windows, D1604).
 exe = m11_xaudio2_wma.exe
 since = M11
 oracle = no
 timeout-seconds = 60
 profiles = audio-loopback
 release-profiles = audio-loopback
-audio-record-ms = 13500
+audio-record-ms = 18500
 audio-tone = left 600 0.488 1200 300..1500
 audio-tone = right 900 0.488 1200 2500..3700
 audio-tone = left 600 0.488 2000 4700..5900
 audio-tone = left 600 0.488 1200 8300..9500
 audio-tone = right 900 0.488 1200 9500..10700
+audio-tone = left 1000 0.5 1000 15800..17000
 stderr-lacks = minwine[guest]: xaudio2:
 stderr-lacks = minwine[guest]: restriction xaudio2
 stderr-lacks = minwine[guest]: mmdevapi:

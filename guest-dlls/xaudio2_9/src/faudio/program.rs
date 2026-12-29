@@ -22,7 +22,7 @@ use guest_common::field;
 use nt_types::abi::{XapoLockBuffer, XapoProcessBuffer, XapoRegistrationProperties};
 use nt_types::{narrow, wide};
 use xaudio2::effect::{Registered, XAPO_FLAG_INPLACE_SUPPORTED};
-use xaudio2::hr::{E_NOTIMPL, E_OUTOFMEMORY, S_OK, XAUDIO2_E_XAPO_CREATION_FAILED};
+use xaudio2::hr::{E_NOTIMPL, E_OUTOFMEMORY, S_OK, XAUDIO2_E_INVALID_CALL};
 use xaudio2::mix;
 
 use super::{Fapo, check, platform};
@@ -71,17 +71,25 @@ pub struct Sound {
     pub output: u32,
     pub rate: u32,
     pub frames: u32,
+    /// Its input's channel mask. Only an effect that works in place has it for
+    /// its output too; else that is 0 (native run 52524971790, D1604).
+    pub mask: u32,
 }
 
-/// The program's `effect` as FAudio takes one, with one reference, the object
-/// that it is, and what it says of itself. An object that is no `IXAPO` is
-/// refused with what it answered.
-pub fn adopt(effect: GuestPtr<IUnknown>) -> Result<(GuestPtr<Fapo>, GuestPtr<IXAPO>, Registered), u32> {
+impl Sound {
+    /// The channel mask of the output of an effect that can work `in_place`.
+    pub fn output_mask(&self, in_place: bool) -> u32 {
+        if in_place && self.input == self.output { self.mask } else { 0 }
+    }
+}
+
+/// The program's `effect` as FAudio takes one, with one reference, and
+/// what it says of itself. An object that is no `IXAPO` is refused with what
+/// it answered.
+pub fn adopt(effect: GuestPtr<IUnknown>) -> Result<(GuestPtr<Fapo>, Registered), u32> {
     let effect: Com<IXAPO> = effect.query()?;
     let parameters = effect.query::<IXAPOParameters>().ok();
-    // Windows asks twice (native run r1, `xapo-create-trace`).
-    registration(&effect)?;
-    let registered = registration(&effect)?;
+    let registered = registration(effect.ptr())?;
     let block = HeapBlock::new_zeroed(size_of::<Adapter>() as u64).ok_or(E_OUTOFMEMORY)?;
     let a = GuestPtr::<Adapter>::new(block.into_raw());
     field!(a, Adapter.table).write(Fapo {
@@ -102,24 +110,25 @@ pub fn adopt(effect: GuestPtr<IUnknown>) -> Result<(GuestPtr<Fapo>, GuestPtr<IXA
     });
     field!(a, Adapter.refs).store(1);
     field!(a, Adapter.in_place).write(u32::from(registered.in_place()));
-    let object = effect.into_raw();
-    field!(a, Adapter.effect).write(object);
+    field!(a, Adapter.effect).write(effect.into_raw());
     field!(a, Adapter.parameters).write(parameters.map_or(GuestPtr::null(), Com::into_raw));
-    Ok((a.cast(), object, registered))
+    Ok((a.cast(), registered))
 }
 
 /// What the program's `effect` says of itself, in a block that is ours to free.
-fn registration(effect: &Com<IXAPO>) -> Result<Registered, u32> {
+/// Its failure is not passed on (native run 52524971790, D1604).
+fn registration(effect: GuestPtr<IXAPO>) -> Result<Registered, u32> {
     let mut out = GuestPtr::<XapoRegistrationProperties>::null();
-    check(effect.ptr().get_registration_properties(GuestPtr::of(&mut out)))?;
-    let block = CoTaskBlock::from_raw(out.addr()).ok_or(XAUDIO2_E_XAPO_CREATION_FAILED)?;
+    check(effect.get_registration_properties(GuestPtr::of(&mut out))).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
+    let block = CoTaskBlock::from_raw(out.addr()).ok_or(XAUDIO2_E_INVALID_CALL)?;
     let registered = Registered::of(&out.read());
     drop(block);
     Ok(registered)
 }
 
 /// Lock the program's effect `fapo`, which [`adopt`] made and FAudio does not
-/// have yet, for `sound`. What it answers is the failure.
+/// have yet, for `sound`. Windows asks it a second time what it is, and unlocks
+/// one that refuses too (native run 52524971790, D1604).
 pub fn lock(fapo: GuestPtr<Fapo>, sound: Sound) -> Result<(), u32> {
     let a = fapo.cast::<Adapter>();
     field!(a, Adapter.input).write(sound.input);
@@ -130,15 +139,17 @@ pub fn lock(fapo: GuestPtr<Fapo>, sound: Sound) -> Result<(), u32> {
         let room = HeapBlock::new_zeroed(bytes).ok_or(E_OUTOFMEMORY)?;
         field!(a, Adapter.room).write(GuestPtr::new(room.into_raw()));
     }
+    let effect = field!(a, Adapter.effect).read();
+    registration(effect)?;
     let mut formats = [sound.input, sound.output].map(|channels| mix::float_format(channels as u16, sound.rate));
+    formats[0].channel_mask = sound.mask;
+    formats[1].channel_mask = sound.output_mask(field!(a, Adapter.in_place).read() != 0);
     let [input, output] = &mut formats;
     let mut buffers = [input, output]
         .map(|format| XapoLockBuffer { format: GuestPtr::of(format).arg(), max_frame_count: sound.frames });
     let [input, output] = &mut buffers;
-    let effect = field!(a, Adapter.effect).read();
-    check(effect.lock_for_process(1, GuestPtr::of(input), 1, GuestPtr::of(output)))?;
     field!(a, Adapter.locked).write(1);
-    Ok(())
+    check(effect.lock_for_process(1, GuestPtr::of(input), 1, GuestPtr::of(output)))
 }
 
 /// Does the program's effect `fapo` take parameters?
@@ -235,7 +246,10 @@ extern "C" fn process(
     let room = field!(this, Adapter.room).read();
     let apart = !room.is_null() && from.buffer == to.buffer;
     let target = if apart { room.arg() } else { to.buffer };
-    let mut made = XapoProcessBuffer { buffer: target, buffer_flags: VALID, valid_frame_count: frames };
+    // What an effect that writes elsewhere does not say is sound is silence
+    // (native run 52524971790, D1604).
+    let flags = if target == from.buffer { from.buffer_flags } else { SILENT };
+    let mut made = XapoProcessBuffer { buffer: target, buffer_flags: flags, valid_frame_count: frames };
     let effect = field!(this, Adapter.effect).read();
     effect.process(1, GuestPtr::of(&mut from), 1, GuestPtr::of(&mut made), enabled as u32);
 

@@ -1811,8 +1811,8 @@ static void fx_chain(IXAudio2 *x, IUnknown *u, UINT32 size) {
     M(v, DestroyVoice);
 }
 
-/// A program's own XAPO that does not say what it is: its answer is
-/// CreateSourceVoice's (D1603). m11_xaudio2_xapo.c has ones that work.
+/// A program's own XAPO that does not say what it is is refused (native run
+/// 52524971790, D1604). m11_xaudio2_xapo.c has ones that work.
 static volatile LONG custom_calls_;
 static HRESULT STDMETHODCALLTYPE cx_qi(IXAPO *t, REFIID r, void **o) {
     InterlockedIncrement(&custom_calls_);
@@ -2116,7 +2116,7 @@ static void family_fx(void) {
             custom_vt_[1] = custom_vt_[2] = (void *)cx_ref;
             dn.pEffect = (IUnknown *)&custom_;
             sv = PAT;
-            mw("custom-xapo", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), E_NOTIMPL);
+            mw("custom-xapo", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), INVALID_CALL);
             mw("custom-xapo-untouched", sv == PAT, 1);
             mw("custom-xapo-calls", custom_calls_ > 0, 1);
         } else {

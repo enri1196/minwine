@@ -53,6 +53,18 @@ fn frames(b: &Xaudio2Buffer, shape: &Shape, packets: Option<Packets>) -> Option<
     }
 }
 
+/// `b` as a voice of the format `shape` plays it: Windows takes an xWMA buffer
+/// that ends in a part of a packet, and a play region past the sound's end,
+/// which it plays up to there (native run 52524971790, D1604).
+pub fn fit(mut b: Xaudio2Buffer, shape: &Shape, packets: Option<Packets>) -> Xaudio2Buffer {
+    if let (Some(frame), Some(p)) = (shape.decoded_frame, packets) {
+        b.audio_bytes -= b.audio_bytes.checked_rem(shape.block_align).unwrap_or(0);
+        let rest = p.decoded.checked_div(frame).unwrap_or(0).saturating_sub(b.play_begin);
+        b.play_length = b.play_length.min(rest);
+    }
+    b
+}
+
 /// Check `b`, with the `packets` that came with it, for a voice of the format
 /// `shape` that has `queued` buffers. On an ADPCM voice `PlayLength` and
 /// `LoopLength` are whole blocks (documented, D556), and so are `PlayBegin` and

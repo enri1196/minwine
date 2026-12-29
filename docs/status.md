@@ -540,12 +540,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - A program's own effects (D1603): its `IXAPO` objects work in the chains of
     source, submix and mastering voices, in 64-bit and 32-bit programs, with
     parameters through `IXAPOParameters`. They are called in the order that
-    Windows calls them.
+    Windows calls them (D1604).
   - xWMA (D1602): WMA v2 and WMA Pro source voices, with regions and loops,
     through FAudio's own decoder over our `wmadmod.dll`, whose
     `CWMADecMediaObject` a program can use as a Media Foundation transform
-    too. The host decodes with FFmpeg. How Windows' decoder answers, and what
-    XAudio2 refuses of an xWMA buffer, is not observed yet.
+    too. The host decodes with FFmpeg. The last 11.6 ms of a WMA Pro
+    sound are missing (D1604).
   - Device loss reaches OnCriticalError; a default-following engine moves
     with the default device; a freed queued buffer faults in the program,
     with STATUS_ACCESS_VIOLATION, as on Windows.
