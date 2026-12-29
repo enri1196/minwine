@@ -1,0 +1,216 @@
+// level: crt
+// cflags: -fms-extensions -Wno-unused-function
+//
+// M11, D1431: ntdll's exceptions, function tables and unwinding when a table of the
+// program is bad or goes away, when another thread changes what is walked, and when the
+// stack is another thread's. The argument `own` runs the parts whose rule is minwine's own.
+#include <stddef.h>
+
+#include "m11_ntdll_parts.h"
+
+typedef void *P;
+typedef ULONG_PTR U;
+#define F(name, ...) ((U(NTAPI *)(__VA_ARGS__))nt(#name))
+#define ST(name, ...) ((ULONG(NTAPI *)(__VA_ARGS__))nt(#name))
+#define B(name, ...) ((BYTE(NTAPI *)(__VA_ARGS__))nt(#name))
+static volatile LONG stop, looked;
+
+static BYTE *at_end(SIZE_T n) {
+    SIZE_T room = (n + 4095) & ~(SIZE_T)4095;
+    BYTE *p = VirtualAlloc(NULL, room + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    VirtualProtect(p + room, 4096, PAGE_NOACCESS, &old);
+    return p + room - n;
+}
+
+#ifdef _WIN64
+typedef RUNTIME_FUNCTION RF;
+// sub rsp, 0x28; mov eax, [0]; add rsp, 0x28; ret
+static const BYTE code[] = {0x48, 0x83, 0xEC, 0x28, 0x8B, 4, 0x25, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3};
+static const BYTE info[] = {1, 4, 1, 0, 4, 0x42, 0, 0};
+#define INFO_AT 0x8000
+/// 0x800 functions of 16 bytes, one after another, and their unwind information.
+static BYTE *functions(void) {
+    BYTE *p = VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    for (int i = 0; i < 0x800; i++) memcpy(p + i * 16, code, 16);
+    memcpy(p + INFO_AT, info, sizeof info);
+    return p;
+}
+static void entries(RF *t, DWORD first, DWORD n) {
+    for (DWORD i = 0; i < n; i++) t[i] = (RF){(first + i) * 16, (first + i) * 16 + 16, INFO_AT};
+}
+static RF *look(BYTE *pc) {
+    U base = 0;
+    return (RF *)F(RtlLookupFunctionEntry, U, U *, P)((U)pc, &base, NULL);
+}
+static DWORD WINAPI add_one(P arg) {
+    static RF t[1];
+    entries(t, 0, 1);
+    return !B(RtlAddFunctionTable, RF *, DWORD, U)(t, 1, (U)arg);
+}
+static BOOL list_is_free(void) { return ends(start(add_one, functions()), 5000); }
+
+/// Entries behind the first ones that nobody can read: growing the table is no exception,
+/// and leaves the list free.
+static void grows(void) {
+    BYTE *p = functions();
+    RF *t = (RF *)at_end(4 * sizeof(RF));
+    P g = NULL;
+    entries(t, 0, 4);
+    check(!ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(&g, t, 4, 64, (U)p, (U)p + 0x9000), "grow.added");
+    CAUGHT(F(RtlGrowFunctionTable, P, DWORD)(g, 8));
+    SAY(!raised, "raises %#lx", raised), check(!raised, "grow.reads-no-entry");
+    check(list_is_free(), "grow.list-is-free");
+}
+
+/// A thread looks entries up while another takes the table away and frees it, as a program
+/// does that throws its generated code away. After RtlDeleteFunctionTable nothing reads it.
+static BYTE *region;
+static volatile LONG bad_looks;
+static DWORD WINAPI looker(P arg) {
+    while (!stop) {
+        U base;
+        CAUGHT(F(RtlLookupFunctionEntry, U, U *, P)((U)region + 0x7FF4, &base, NULL));
+        if (raised) InterlockedIncrement(&bad_looks), stop = 1;
+        InterlockedIncrement(&looked);
+    }
+    return 0;
+}
+static void deletes(void) {
+    enum { N = 0x800 };
+    region = functions();
+    HANDLE h[3];
+    for (int i = 0; i < 3; i++) h[i] = start(looker, NULL);
+    int rounds = 0;
+    for (DWORD t = GetTickCount(); !stop && GetTickCount() - t < 4000; rounds++) {
+        RF *t2 = VirtualAlloc(NULL, N * sizeof(RF), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        entries(t2, 0, N);
+        RF first = t2[0];
+        t2[0] = t2[1], t2[1] = first; // Not sorted: a lookup reads them all.
+        B(RtlAddFunctionTable, RF *, DWORD, U)(t2, N, (U)region);
+        for (volatile int i = rounds % 7 * 500; i > 0; i--) {}
+        B(RtlDeleteFunctionTable, RF *)(t2);
+        VirtualFree(t2, 0, MEM_RELEASE);
+    }
+    stop = 1;
+    for (int i = 0; i < 3; i++) ends(h[i], 10000);
+    SAY(!bad_looks, "a lookup raised in round %d", rounds), check(!bad_looks && looked > 100, "delete.nothing-reads-the-table-after");
+}
+
+/// The caller's frames, with unwind data and a stack that only the arguments name.
+static void unwinds(void) {
+    BYTE *p = functions();
+    RF f = {0, 16, INFO_AT};
+    U *stack = HeapAlloc(GetProcessHeap(), 0, 16 * sizeof(U)), frame = 0;
+    P data;
+    CONTEXT c = {0};
+    for (int i = 0; i < 16; i++) stack[i] = 0x1000 + i;
+    c.Rsp = (U)stack;
+    F(RtlVirtualUnwind, DWORD, U, U, RF *, CONTEXT *, P *, U *, P)(0, (U)p, (U)p + 4, &f, &c, &data, &frame, NULL);
+    check(c.Rip == 0x1005 && c.Rsp == (U)stack + 0x30 && frame == (U)stack, "unwind.data-of-the-arguments");
+}
+
+/// What a debugger, a profiler or a crash reporter does: the stack of a thread that is held.
+static HANDLE waiting;
+static DWORD WINAPI sleeper(P arg) { SetEvent(waiting); for (;;) Sleep(1000); return 0; }
+static void other_thread(void) {
+    waiting = event(FALSE);
+    HANDLE h = start(sleeper, NULL);
+    CONTEXT c = {.ContextFlags = CONTEXT_FULL};
+    BOOL ours = FALSE;
+    int n = 0;
+    ends(waiting, 5000), Sleep(100), SuspendThread(h);
+    GetThreadContext(h, &c);
+    for (; n < 64 && c.Rip; n++) {
+        U rsp = c.Rsp, base, frame;
+        P data;
+        RF *e = (RF *)F(RtlLookupFunctionEntry, U, U *, P)(c.Rip, &base, NULL);
+        ours |= base == (U)GetModuleHandleA(NULL);
+        if (e) F(RtlVirtualUnwind, DWORD, U, U, RF *, CONTEXT *, P *, U *, P)(0, base, c.Rip, e, &c, &data, &frame, NULL);
+        else c.Rip = *(U *)c.Rsp, c.Rsp += 8;
+        if (c.Rsp <= rsp) break;
+    }
+    SAY(ours && !c.Rip, "%d frames, our function %s", n, ours ? "among them" : "not"), check(ours && !c.Rip, "unwind.other-thread");
+}
+
+/// Added tables that cannot be read, or whose handle cannot be given, leave nothing.
+static void adds(void) {
+    BYTE *p = functions();
+    RF *none = no_page();
+    LEAVES_NOTHING("add.no-entries-there", B(RtlAddFunctionTable, RF *, DWORD, U)(none, 2, (U)p));
+}
+static void adds_own(void) {
+    BYTE *p = functions();
+    RF t[4];
+    P *none = no_page();
+    entries(t, 0, 4);
+    LEAVES_NOTHING("growable.no-place", ST(RtlAddGrowableFunctionTable, P *, RF *, DWORD, DWORD, U, U)(none, t, 4, 8, (U)p, (U)p + 0x9000));
+    check(!look(p + 4), "growable.no-place-no-table");
+}
+
+/// A fault in generated code whose table, or unwind information, cannot be read: the
+/// program hears of its fault, once.
+static int heard;
+static LONG CALLBACK count_faults(EXCEPTION_POINTERS *e) {
+    if (e->ExceptionRecord->ExceptionCode != STATUS_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    if (++heard > 40) printf("check fault.once no\n"), fflush(stdout), TerminateProcess(GetCurrentProcess(), 1);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static LONG WINAPI last(EXCEPTION_POINTERS *e) {
+    BOOL ok = heard == 1 && !e->ExceptionRecord->ExceptionInformation[1];
+    SAY(ok, "%d exceptions", heard), check(ok, "fault.once");
+    TerminateProcess(GetCurrentProcess(), !ok);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void fault_in(BOOL table) {
+    BYTE *p = functions();
+    RF *t = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    entries(t, 0, 4);
+    B(RtlAddFunctionTable, RF *, DWORD, U)(t, 4, (U)p);
+    AddVectoredExceptionHandler(1, count_faults), SetUnhandledExceptionFilter(last);
+    VirtualProtect(table ? (P)t : (P)(p + INFO_AT), 1, PAGE_NOACCESS, &old);
+    ((void (*)(void))p)();
+}
+static void fault_table(void) { fault_in(TRUE); }
+static void fault_info(void) { fault_in(FALSE); }
+#endif
+
+/// While one thread loads and frees a DLL, the others find the program's own code: an
+/// exception that comes then is dispatched as any other.
+static volatile LONG lost;
+static DWORD WINAPI finder(P arg) {
+    P base;
+    while (!stop) {
+        for (int i = 0; i < 1000; i++) {
+            if (!F(RtlPcToFileHeader, P, P)((P)check, &base)) InterlockedIncrement(&lost), stop = 1;
+#ifdef _WIN64
+            if (!look((BYTE *)check + 8)) InterlockedIncrement(&lost), stop = 1;
+#endif
+        }
+        InterlockedIncrement(&looked);
+    }
+    return 0;
+}
+static DWORD WINAPI loader(P arg) {
+    while (!stop) FreeLibrary(LoadLibraryA("version.dll"));
+    return 0;
+}
+static void loads(void) {
+    HANDLE h[17];
+    stop = looked = 0;
+    for (int i = 0; i < 17; i++) h[i] = start(i ? finder : loader, NULL);
+    for (DWORD t = GetTickCount(); !stop && GetTickCount() - t < 10000;) Sleep(10);
+    stop = 1;
+    for (int i = 0; i < 17; i++) ends(h[i], 10000);
+    check(!lost && looked > 100, "load.code-is-found");
+}
+
+static const Part parts[] = {
+#ifdef _WIN64
+    {"grows", grows}, {"deletes", deletes}, {"unwinds", unwinds}, {"other_thread", other_thread}, {"adds", adds},
+    {"adds_own", adds_own, TRUE}, {"fault_table", fault_table, TRUE}, {"fault_info", fault_info, TRUE},
+#endif
+    {"loads", loads},
+};
+int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }
