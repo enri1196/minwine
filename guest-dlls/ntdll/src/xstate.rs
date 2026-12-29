@@ -112,7 +112,6 @@ pub extern "system" fn RtlInitializeExtendedContext2(
     if let Err(status) = check(flags) {
         return status;
     }
-    // raw-address: rounded up.
     let context = GuestPtr::<Context>::new(buffer.addr().next_multiple_of(align_of::<Context>() as u64));
     field!(context, Context.context_flags).write(flags);
     let e = context.add(1).cast::<ContextEx>();
@@ -145,7 +144,7 @@ pub extern "system" fn RtlLocateLegacyContext(
     if !length.is_null() {
         length.write(legacy.length);
     }
-    // raw-address: the chunk's offset is a signed number of bytes.
+    // The chunk's offset is a signed number of bytes.
     GuestPtr::new(context_ex.addr().wrapping_add_signed(legacy.offset.into()))
 }
 

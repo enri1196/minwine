@@ -109,8 +109,7 @@ fn head() -> GuestPtr<Table> {
 /// Let `next` follow `t`. If `t` is the head, [`lookup`] reads that link without the lock,
 /// and needs no order: who has code to look up has seen its table added.
 fn link(t: GuestPtr<Table>, next: GuestPtr<Table>) {
-    // raw-address: the word of the link.
-    field!(t, Table.next).cast::<u64>().store_relaxed(next.addr());
+    field!(t, Table.next).cast::<u64>().store_relaxed(next.addr()); // raw-address: the word of the link.
 }
 
 impl Tables {
@@ -197,7 +196,7 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
         return 0;
     }
     let end = base.wrapping_add(length.into());
-    // raw-address: an identifier is where the entries of the others are.
+    // A number: an identifier is where the entries of the others are.
     let table = Table::new(function_table_type::CALLBACK, GuestPtr::new(id), 0, base, base, end);
     let table = Table { callback, context, out_of_process_callback_dll: dll, ..table };
     let Some(block) = table.boxed() else { return 0 };

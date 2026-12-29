@@ -141,7 +141,6 @@ pub(crate) fn after_wait(status: u32) -> u32 {
 /// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
 /// D1106), and in 32-bit code on any (D1190): the broker answers.
 pub(crate) fn context_thread(nr: Sysno, thread: Handle, context: GuestPtr<ThreadContext>) -> NtStatus {
-    // raw-address: a system call has numbers.
     NtStatus(call(nr, &[thread.wide(), context.addr()]))
 }
 

@@ -283,7 +283,7 @@ static STATE: AtomicU32 = AtomicU32::new(0);
 /// This image's `Zw*` exports in address order, into `TABLE`.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 fn build() {
-    // raw-address: a function of this image.
+    // A number: a function of this image.
     let here = GuestPtr::new(raw_syscall_target as extern "system" fn(u32) -> u64 as usize as u64);
     let mut place = HModule::NULL;
     let base = except::RtlPcToFileHeader(here, GuestPtr::of(&mut place)).wide();

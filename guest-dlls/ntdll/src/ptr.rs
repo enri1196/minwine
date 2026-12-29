@@ -306,8 +306,8 @@ mod loads {
     pub(crate) fn try_give<T: Pod>(to: GuestPtr<T>, n: usize, v: &mut T) -> bool {
         const PAGE: u64 = 0x1000;
         let (at, bytes) = (to.add(n), size_of::<T>() as u64);
-        // raw-address: its place in the page.
         if n != 0 && at.addr().wrapping_add(bytes - 1) % PAGE >= bytes {
+            // A number: its place in the page.
             at.write(*v);
             return true;
         }
@@ -317,8 +317,7 @@ mod loads {
     /// The `T` at `p`, as the program has it now; `None` if it cannot be read.
     pub(crate) fn try_read<T: Pod>(p: GuestPtr<T>) -> Option<T> {
         let mut v = MaybeUninit::<T>::uninit();
-        // raw-address: a local that holds no `T` yet.
-        let to = GuestPtr::new(v.as_mut_ptr() as u64);
+        let to = GuestPtr::new(v.as_mut_ptr() as u64); // raw-address: a local that holds no `T` yet.
         // SAFETY: the copy filled `v`, and every bit pattern is a `T` (`Pod`).
         try_copy(to, p.cast(), size_of::<T>()).then(|| unsafe { v.assume_init() })
     }
@@ -587,11 +586,10 @@ mod attempts {
     /// The handler of the frame that [`attempt`] calls in: the call ends there.
     #[cfg(target_arch = "x86")]
     extern "system" fn ended(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
-        // raw-address: guest-common's `guarded_call32` has numbers.
         if crate::except::unwinding(GuestPtr::<ExceptionRecord>::new(record.into())) {
             return disposition::CONTINUE_SEARCH;
         }
-        rtl_unwind32(GuestPtr::new(frame.into()));
+        rtl_unwind32(GuestPtr::new(frame.into())); // raw-address: guest-common's `guarded_call32` has numbers.
         guarded_caught32(frame.into(), 0)
     }
 
@@ -604,8 +602,7 @@ mod attempts {
         _dispatcher: GuestPtr<rtl::except::DispatcherContext>,
     ) -> u32 {
         if !crate::except::unwinding(record) {
-            // raw-address: a label's.
-            let landing = GuestPtr::new(minwine_attempt_ended as *const () as u64);
+            let landing = GuestPtr::new(minwine_attempt_ended as *const () as u64); // raw-address: a label's.
             crate::except::RtlUnwindEx(frame, landing, record, 0, context, GuestPtr::null());
         }
         disposition::CONTINUE_SEARCH
@@ -739,14 +736,14 @@ mod x64 {
 
     /// Where `RtlCopyMappedMemory` returns its status (except.rs).
     pub fn copy_mapped_done() -> GuestPtr<Code> {
-        // raw-address: a label's.
+        // A number: a label's.
         GuestPtr::new(minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64)
     }
 
     /// Where `minwine_call_tls_callback` resumes after an exception ended the
     /// callback (except.rs, D981).
     pub fn tls_callback_done() -> GuestPtr<Code> {
-        // raw-address: a label's.
+        // A number: a label's.
         GuestPtr::new(minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64)
     }
 

@@ -40,7 +40,7 @@ pub(crate) fn being_debugged() -> bool {
 /// thread goes on with `context` as it is now.
 #[cold]
 fn ask(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>, flags: u32) -> bool {
-    // raw-address: a system call has numbers.
+    // A number: a system call has numbers.
     call(Sysno::MinwineDebugReport, &[record.addr(), context.addr(), flags.into()]) == NtStatus::DBG_CONTINUE.0
 }
 

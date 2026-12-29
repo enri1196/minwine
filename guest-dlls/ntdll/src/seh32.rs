@@ -85,14 +85,13 @@ struct Table {
 }
 
 fn table3(frame: GuestPtr<TryFrame>) -> Table {
-    // raw-address: a word that the fourth version encodes.
+    // A number: a word that the fourth version encodes.
     Table { entries: GuestPtr::new(field!(frame, TryFrame.scope_table).read().into()), none: NONE3 }
 }
 
 /// Where the fourth version's starts, decoded with the image's cookie.
 fn cookies(cookie: GuestPtr<u32>, frame: GuestPtr<TryFrame>) -> GuestPtr<Cookies> {
-    // raw-address: decoded.
-    GuestPtr::new((field!(frame, TryFrame.scope_table).read() ^ cookie.read()).into())
+    GuestPtr::new((field!(frame, TryFrame.scope_table).read() ^ cookie.read()).into()) // raw-address: decoded.
 }
 
 fn table4(cookies: GuestPtr<Cookies>) -> Table {
@@ -134,7 +133,7 @@ fn destroy_thrown(record: GuestPtr<ExceptionRecord>) {
     if object == 0 || info == 0 {
         return;
     }
-    // raw-address: a parameter of the exception.
+    // A number: a parameter of the exception.
     let destructor = field!(GuestPtr::<ThrowInfo>::new(info.into()), ThrowInfo.p_mfn_unwind).read();
     if destructor != 0 {
         frame32::call_this(destructor, object, &[]);
@@ -228,7 +227,7 @@ pub extern "C" fn _except_handler4_common(
     let c = at.read();
     let validate = |saved: i32, xor: i32| {
         let ebp = ebp(frame);
-        // raw-address: on the function's frame.
+        // A number: on the function's frame.
         let saved = GuestPtr::<u32>::new(ebp.wrapping_add_signed(saved).into()).read();
         frame32::call_this(check.addr() as u32, saved ^ ebp.wrapping_add_signed(xor), &[]);
     };
@@ -369,7 +368,7 @@ extern "C" fn fill_jump_buffer(b: GuestPtr<JumpBuffer>, args: GuestPtr<u32>) {
     let arg = |i: u32| args.add(1 + i as usize).read();
     if !args.is_null() {
         field!(b, JumpBuffer.cookie).write(JMPBUF_COOKIE);
-        // raw-address: one of the variadic arguments.
+        // A number: one of the variadic arguments.
         let function = if framed && count > 0 { FnPtr::new(arg(0).into()) } else { FnPtr::null() };
         field!(b, JumpBuffer.unwind_func).write(function);
     }
@@ -419,7 +418,7 @@ pub extern "system" fn _seh_longjmp_unwind(b: GuestPtr<JumpBuffer>) {
 /// fourth-version one, whose cookie's address the buffer has.
 #[unsafe(no_mangle)]
 pub extern "system" fn _seh_longjmp_unwind4(b: GuestPtr<JumpBuffer>) {
-    // raw-address: one of `_setjmp3`'s variadic arguments.
+    // A number: one of `_setjmp3`'s variadic arguments.
     let cookie = GuestPtr::new(GuestSlice::from(field!(b, JumpBuffer.unwind_data)).get(0).into());
     let frame = field!(b, JumpBuffer.registration).read();
     local_unwind(frame, field!(b, JumpBuffer.try_level).read(), table4(cookies(cookie, frame)));

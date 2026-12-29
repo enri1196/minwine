@@ -582,8 +582,8 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
             add_flags(record, STACK_INVALID);
             return false;
         }
-        // raw-address: compared.
         if frame.addr() <= below.addr() && is_ring(frame, stack) {
+            // A number: compared.
             return false;
         }
         let mut dc = GuestPtr::null();
@@ -604,8 +604,8 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
             disp::CONTINUE_SEARCH => {}
             disp::NESTED_EXCEPTION => {
                 add_flags(record, ExceptionRecord::NESTED_CALL);
-                // raw-address: the outer one lies higher.
                 if dc.addr() > nested_frame.addr() {
+                    // A number: the outer one lies higher.
                     nested_frame = dc;
                 }
             }
@@ -655,11 +655,10 @@ impl Line {
     /// The module and offset of `pc`, for the 32-bit DLLs' `nm` (D1131);
     /// false if no module holds it.
     fn module(&mut self, pc: u32) -> bool {
-        // raw-address: a word of the stack or a register.
         let Some(e) = crate::image::entry_for(GuestPtr::<u8>::new(pc.into())) else { return false };
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
-        let chars = GuestPtr::<u16>::new(name.buffer.addr());
+        let chars = GuestPtr::<u16>::new(name.buffer.addr()); // raw-address: a word of the stack or a register.
         for i in 0..usize::from(name.length / 2).min(32) {
             self.put(&[chars.add(i).read() as u8]);
         }
@@ -720,8 +719,8 @@ pub(crate) fn log_stack(_code: u32, context: GuestPtr<Context32>) {
             break;
         }
         line.log();
-        // raw-address: compared.
         if caller.addr() <= frame.addr() {
+            // A number: compared.
             break;
         }
         frame = caller;
@@ -806,8 +805,8 @@ extern "C" fn walk_frames(
             n += 1;
         }
         seen += 1;
-        // raw-address: compared.
         if caller.addr() <= f.addr() {
+            // A number: compared.
             break;
         }
         f = caller;
@@ -943,8 +942,8 @@ extern "system" fn unwind(
         if frame == target {
             resume(context)
         }
-        // raw-address: compared.
         if !target.is_null() && target.addr() < frame.addr() {
+            // A number: compared.
             raise_nested(NtStatus::INVALID_UNWIND_TARGET, record);
         }
         if !stack.holds(frame) {

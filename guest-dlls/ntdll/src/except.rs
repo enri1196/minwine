@@ -665,8 +665,7 @@ pub(crate) struct Tried;
 #[cfg(not(target_arch = "x86"))]
 impl Memory for Tried {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
-        // raw-address: rtl's walks have numbers for addresses.
-        let from = GuestPtr::new(addr);
+        let from = GuestPtr::new(addr); // raw-address: rtl's walks have numbers for addresses.
         // A register's worth, as nearly all of them are.
         if let Ok(word) = <&mut [u8; 8]>::try_from(&mut *buf) {
             let v = ptr::try_load(from, ptr::LoadSize::Eight);
@@ -677,8 +676,7 @@ impl Memory for Tried {
     }
 
     fn write(&mut self, addr: u64, buf: &[u8]) -> bool {
-        // raw-address: as above.
-        ptr::try_copy(GuestPtr::new(addr), GuestPtr::new(buf.as_ptr() as u64), buf.len())
+        ptr::try_copy(GuestPtr::new(addr), GuestPtr::new(buf.as_ptr() as u64), buf.len()) // raw-address: as above.
     }
 }
 
@@ -857,9 +855,8 @@ pub(crate) fn search(
     let offset = u32::try_from(pc.checked_sub(base)?).ok()?;
     let at = ptr::search_functions(table, count, offset)?;
     let entry = ptr::try_read(at)?;
-    // raw-address: rtl's, both.
     if entry.unwind_data & 1 == 0 {
-        return Some((at.addr(), entry));
+        return Some((at.addr(), entry)); // raw-address: rtl's, both.
     }
     unwind::search_table(&Tried, at.addr(), 1, base, pc).ok()?
 }
@@ -971,8 +968,8 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
     if vectored::handled(e) {
         return true;
     }
-    // raw-address: rtl's.
     match rtl::except::dispatch(&mut Walk::new(), record.addr(), context.addr()) {
+        // A number: rtl's.
         Ok(Dispatched::Continue) => {
             vectored::continued(e);
             true
@@ -1177,7 +1174,7 @@ pub extern "system" fn minwine_report_unhandled(pointers: GuestPtr<ExceptionPoin
     {
         return;
     }
-    // raw-address: rtl's.
+    // A number: rtl's.
     report(|p| stackwalk::filter_report(p, pointers.addr(), &mut |line| stubs::minwine_log(line)));
 }
 
@@ -1397,18 +1394,23 @@ pub(crate) type ConsolidateCallback = extern "system" fn(GuestPtr<ExceptionRecor
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRestoreContext(context: GuestPtr<Context>, record: GuestPtr<ExceptionRecord>) -> ! {
-    let mut c = context.read();
+    continue_for(&mut context.read(), record)
+}
+
+/// Continue at `c` as `record` says ([`RtlRestoreContext`]).
+#[cfg(not(target_arch = "x86"))]
+fn continue_for(c: &mut Context, record: GuestPtr<ExceptionRecord>) -> ! {
     if !record.is_null() && field!(record, ExceptionRecord.number_parameters).read() >= 1 {
         let code = NtStatus(field!(record, ExceptionRecord.exception_code).read());
         let info = GuestSlice::from(field!(record, ExceptionRecord.exception_information)).get(0);
         if code == NtStatus::LONGJUMP {
-            apply_jump_buffer(&mut c, &GuestPtr::<JumpBuffer>::new(info).read());
+            apply_jump_buffer(c, &GuestPtr::<JumpBuffer>::new(info).read());
         } else if code == NtStatus::UNWIND_CONSOLIDATE {
             // In a frame that unwinds to the target (D168), not directly.
-            c.rip = ptr::consolidate(&c, record, FnPtr::new(info)).addr(); // raw-address: a register.
+            c.rip = ptr::consolidate(c, record, FnPtr::new(info)).addr(); // raw-address: a register.
         }
     }
-    restore(GuestPtr::of(&mut c))
+    restore(GuestPtr::of(c))
 }
 
 /// `NTSTATUS NtContinue(PCONTEXT ContextRecord, BOOLEAN TestAlert)`: there
@@ -1483,10 +1485,9 @@ pub extern "system" fn RtlUnwindEx(
     } else {
         record
     };
-    // raw-address: rtl's.
-    let (to, ip, why) = (frame.addr(), target_ip.addr(), record.addr());
+    let (to, ip, why) = (frame.addr(), target_ip.addr(), record.addr()); // raw-address: rtl's.
     match rtl::except::unwind(&mut Walk::new(), to, ip, why, retval, &mut c) {
-        Ok(()) => RtlRestoreContext(GuestPtr::of(&mut c), record),
+        Ok(()) => continue_for(&mut c, record),
         Err(status) => raise_nested(status, record),
     }
 }
@@ -1526,7 +1527,7 @@ pub extern "system" fn longjmp(buf: GuestPtr<JumpBuffer>, value: i32) -> ! {
             ..ExceptionRecord::default()
         };
         r.exception_information[0] = buf.addr(); // raw-address: the ABI's.
-        // raw-address: the buffer has registers.
+        // A number: the buffer has registers.
         RtlUnwind(GuestPtr::new(j.frame), GuestPtr::new(j.rip), GuestPtr::of(&mut r), value);
     }
     let mut c = ptr::here();
@@ -1594,7 +1595,7 @@ pub extern "system" fn RtlLookupFunctionTable(
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPcToFileHeader(pc: GuestPtr<Code>, base: GuestPtr<HModule>) -> HModule {
-    // raw-address: the inverted table has numbers.
+    // A number: the inverted table has numbers.
     let b = image_entry(pc.addr()).map_or(HModule::NULL, |e| HModule::from_wide(e.image_base));
     base.write(b);
     b
@@ -1723,7 +1724,7 @@ impl Memory for Scopes {
     }
 }
 
-// raw-address: rtl's walks have numbers for addresses.
+// A number: rtl's walks have numbers for addresses.
 #[cfg(not(target_arch = "x86"))]
 impl ScopeEnv for Scopes {
     fn call_filter(&mut self, filter: u64, record: u64, context: u64, frame: u64) -> i32 {
@@ -1752,8 +1753,7 @@ pub extern "system" fn __C_specific_handler(
     context: GuestPtr<Context>,
     dc: GuestPtr<DispatcherContext>,
 ) -> u32 {
-    // raw-address: rtl's.
-    let (record, frame, context, dc) = (record.addr(), frame.addr(), context.addr(), dc.addr());
+    let (record, frame, context, dc) = (record.addr(), frame.addr(), context.addr(), dc.addr()); // raw-address: rtl's.
     rtl::except::c_specific_handler(&mut Scopes, record, frame, context, dc)
 }
 
@@ -2008,8 +2008,7 @@ pub extern "system" fn RtlInitializeContext(
 ) {
     let mut c = Context {
         context_flags: Context::FULL | Context::SEGMENTS,
-        // raw-address: registers.
-        rcx: parameter.addr(),
+        rcx: parameter.addr(), // raw-address: registers.
         rip: pc.addr(),
         rsp: sp.addr(),
         eflags: EFLAGS_FIXED,
