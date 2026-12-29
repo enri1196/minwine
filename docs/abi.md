@@ -557,6 +557,11 @@ by a `u32` id. The runtime knows no extension by name.
     length; result 1), 15 `CLIENT_TEXT` (client address, game buffer, size;
     result the length with its NUL, written only when it fits) and 16
     `CLIENT_WRITE` (client address, game address, length; result 1).
+  - Operation 17, `DOS_PATH` (D1611): slot 0 an absolute host path
+    (NUL-terminated, at most 4096 bytes with the NUL), slot 1 a buffer of
+    UTF-16 units, slot 2 its length. The result is the length of the path's
+    DOS name with its NUL, written there, or 0 for a path that has none. It
+    needs no client library.
   - A block of another size: `STATUS_INVALID_PARAMETER`.
   - A fault in the block's strings: `STATUS_ACCESS_VIOLATION`.
   - No client library: `STATUS_DLL_NOT_FOUND`.
@@ -595,6 +600,18 @@ by a `u32` id. The runtime knows no extension by name.
   `steamclient64.dll` to `minwine_steamclient64.dll`, and `steamclient.dll` to
   `minwine_steamclient.dll` (D1181). The jump written over an export is 14 bytes
   in a PE32+ image and 5 (`E9`, relative) in a PE32 one.
+- **Added exports** (D1610). `RunConfig.host` also carries up to 64 added
+  exports, each a module's file name, an export name, a target DLL's DOS path
+  and an export of the target. When `LdrGetProcedureAddress` asks the module
+  for that name, exactly spelled, and the module has none, the loader loads the
+  target (its `DllMain` runs before the call returns) and gives the address of
+  the target's export. The module's export table does not change; ordinals,
+  static imports, other modules and other names are as without it. A target
+  that does not load (a 64-bit one in a 32-bit process) or lacks the export
+  leaves the plain miss, `STATUS_ENTRYPOINT_NOT_FOUND`, and a log line. The
+  one use is `minwine run --steam --steam-install-script`: kernel32's
+  `wine_get_dos_file_name` leads to the bridge's `minwine_dos_file_name`
+  (D1611).
 
 `MinwinePowerInformation(level, output, length)` (161, D778) is
 powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
@@ -2154,9 +2171,9 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, 11 since D1610, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301, 10 since D1326,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 9 since D1301, 10 since D1326, 11 since D1610,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
@@ -2164,7 +2181,11 @@ guests.
   data, section 11, "M9 CreateProcess" below; since D837 the host setup,
   section 12 `HOST`: a `u32` count and that many extension ids, then a
   `u32` count of export redirects, each two UTF-16 paths (a `u32` unit
-  count, then the units), the module's and the target's; since D1326 the
+  count, then the units), the module's and the target's, then since D1610 a
+  `u32` count of added exports, each four such strings: the module's file
+  name, the export's name, the target's path and the target's export, and a
+  `u32` that is 1 when the log names each program that ends (D1614), else 0; since
+  D1326 the
   debugger the child comes to, section 13 `DEBUG`: the debugger's Windows and
   host process ids, `u32`, and a `u64` nonce), descriptor 1 the family
   arena, the rest one per file object,
@@ -6339,7 +6360,9 @@ that function. Everything else takes syscall 159 as above.
   and named there by `HKCU\Software\Valve\Steam\ActiveProcess\SteamClientDll64`,
   which the `steam.exe` helper writes (D837, "Host extensions" above).
   It exports the 41 names of Valve's Windows `steamclient64.dll`
-  (`exports.def`, generated). Its interface objects are 16 bytes, the
+  (`exports.def`, generated) and minwine's own `minwine_dos_file_name`:
+  `WCHAR *__cdecl (const char *unix_path)`, the path's DOS name in a block of
+  the process heap that the caller frees, or NULL (D1611). Its interface objects are 16 bytes, the
   vtable then the host object, in a fixed pool of 256; each vtable slot is
   a thunk generated from `api/steam/interfaces.txt` (`cargo xtask
   steam-gen`) that fills a block and makes one Steam extension call.

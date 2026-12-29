@@ -424,6 +424,9 @@ pub struct Modules {
     /// images are mapped but never run, their exports leading to another
     /// module's.
     redirects: Vec<ExportRedirect>,
+    /// The embedder's added exports (D1610): names a dynamic lookup finds
+    /// though the module has no such export.
+    added_exports: Vec<AddedExport>,
     /// The process was created by `NtCreateUserProcess`, which takes a DLL
     /// as its image (D991): the main image may be one.
     dll_main_image: bool,
@@ -448,6 +451,23 @@ pub struct ExportRedirect {
     pub module: String,
     /// DOS path of the DLL whose exports serve it.
     pub target: String,
+}
+
+/// An added export (D1610): a dynamic lookup (`LdrGetProcedureAddress`) of
+/// `name` in `module` that finds no such export answers with `export` of
+/// `target`, which loads for it. The module's own exports come first, its
+/// export table does not change, and static imports, ordinals and every other
+/// name are untouched. The embedder fills the table; children inherit it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedExport {
+    /// File name of the module that is asked.
+    pub module: String,
+    /// The name asked for, compared exactly.
+    pub name: String,
+    /// DOS path of the DLL whose export answers.
+    pub target: String,
+    /// That export's name.
+    pub export: String,
 }
 
 /// `jmp [rip+0]` followed by the 8-byte target: the jump written at each
@@ -550,6 +570,11 @@ impl Modules {
     /// The export redirects (D790, D837): replaces the table.
     pub fn set_export_redirects(&mut self, redirects: Vec<ExportRedirect>) {
         self.redirects = redirects;
+    }
+
+    /// The added exports (D1610): replaces the table.
+    pub fn set_added_exports(&mut self, added: Vec<AddedExport>) {
+        self.added_exports = added;
     }
 
     /// Let the main image be a DLL (D991): a process `NtCreateUserProcess`
@@ -1704,7 +1729,8 @@ impl Modules {
 
     /// `LdrGetProcedureAddress`: the address of `symbol` in the module at
     /// `base`, following forwarders and loading their DLLs, and the
-    /// initialization steps of what that loaded. Never a thunk.
+    /// initialization steps of what that loaded. A name the module lacks may
+    /// be an added export (D1610). Never a thunk.
     pub fn procedure<E: ModuleEnv>(
         &mut self,
         env: &mut E,
@@ -1724,15 +1750,21 @@ impl Modules {
                     self.setup_tls(env, &all).map_err(|e| status_of(&e))?;
                     steps.extend(self.init_steps(&key));
                 }
-                Err(LoadError::ExportNotFound { dll, symbol }) => {
+                Err(LoadError::ExportNotFound { dll, symbol: missing }) => {
+                    if let Symbol::Name(asked) = symbol
+                        && let Some((addr, more)) = self.added_export(env, &name, asked)
+                    {
+                        steps.extend(more);
+                        return Ok((addr, steps));
+                    }
                     // D745: name every miss in the lookup-miss log (D735's
                     // absent DLLs marked, not a real one of the name, which
                     // exports something: D1215); the answer is Windows' for
                     // a missing export.
                     let empty = self.table.get(&dll).is_some_and(|m| m.exports.targets().next().is_none());
                     let absent = if empty && thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
-                    env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
-                    return Err(match symbol {
+                    env.lookup_miss(&format!("{dll}!{missing}{absent}"));
+                    return Err(match missing {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,
                         Symbol::Name(_) => NtStatus::ENTRYPOINT_NOT_FOUND,
                     });
@@ -1746,6 +1778,47 @@ impl Modules {
         }
         env.lookup_miss(&format!("{name}!{symbol} (forwarder chain too deep)"));
         Err(NtStatus::ENTRYPOINT_NOT_FOUND)
+    }
+
+    /// The added export (D1610) `name` of the module `module` (its key), and
+    /// the initialization steps of what it loaded. `None` when there is none,
+    /// or, logged, when its target cannot be loaded or lacks the export: the
+    /// lookup then misses as without it.
+    fn added_export<E: ModuleEnv>(&mut self, env: &mut E, module: &str, name: &str) -> Option<(u64, Vec<InitStep>)> {
+        let a = self.added_exports.iter().find(|a| a.name == name && module_key(&a.module) == module)?.clone();
+        let mut added = Vec::new();
+        match self.added_export_target(env, &a, module, &mut added) {
+            Ok(found) => Some(found),
+            Err(e) => {
+                self.roll_back(env, &added);
+                env.log(&format!("{module}!{name}: {} of {} does not answer it: {e} (D1610)", a.export, a.target));
+                None
+            }
+        }
+    }
+
+    /// Load `a`'s target, unless it is loaded, and find its export. What was
+    /// loaded and is to go again after an error is left in `added`.
+    fn added_export_target<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        a: &AddedExport,
+        importer: &str,
+        added: &mut Vec<String>,
+    ) -> Result<(u64, Vec<InitStep>), RunError> {
+        let target = parse_request(&a.target)?;
+        let base = self.load_dll_inner(env, &target, importer, Search::DEFAULT, 0, false, added)?;
+        let key = self.by_base(base).map(|m| m.name.clone()).expect("just loaded");
+        let (_, addr) = self.table.resolve(&key, &key, &Symbol::Name(a.export.clone()))?;
+        // The target stays loaded, pinned, as a forwarder's does.
+        let new = std::mem::take(added);
+        self.commit_refs(&new, None);
+        if let Some(m) = self.get_mut(&key) {
+            m.pinned = true;
+        }
+        self.write_function_table(env);
+        self.setup_tls(env, &new)?;
+        Ok((addr, self.init_steps(&key)))
     }
 }
 

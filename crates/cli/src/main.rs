@@ -16,7 +16,8 @@ const USAGE: &str = "\
 usage:
   minwine run [--env K=V]... [--keep] [--app-id ID] [--console=auto|none]
               [--new-console-terminal=COMMAND] [--steam] [--user NAME]
-              [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
+              [--prefix DIR] [--cwd DIR | --work-dir DIR] [--system32 DIR] [--status-fd N]
+              [--steam-install-script] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine steam-compat <verb> [args...]
   minwine inspect <image>
@@ -28,7 +29,8 @@ usage:
 terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
 Prefixes persist at $HOME/.local/share/minwine/prefix, or --prefix DIR.
-C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd.
+C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd;
+--cwd DIR starts in the host directory DIR instead.
 C:\\Windows\\System32 is minwine's own DLL set, ../guest/system32 beside this
 binary (where `cargo xtask guest-dlls` puts it), and below it the prefix's
 own System32, for the names the set lacks and for what programs write (D1084).
@@ -74,8 +76,11 @@ run, waitforexitandrun and runinprefix start the program with --steam in
 the prefix $STEAM_COMPAT_DATA_PATH/minwine as the user steamuser, whose
 profile is Proton's pfx/drive_c/users/steamuser when there is one, backed
 up once to minwine/backup first (D816; nothing else of pfx/ is touched); getcompatpath and getnativepath convert a path;
-destroyprefix removes nothing. Steam's install-script step
-(iscriptevaluator.exe) is skipped. The runs it starts set
+destroyprefix removes nothing. Steam's install-script step, Valve's
+iscriptevaluator.exe, which runs a game's own installers (the Visual C++
+runtimes, DirectX) before its first start, runs in the directory Steam starts
+it in, with --steam-install-script: that program, and the installers it
+starts, find a function that names host paths (D1611). The runs it starts set
 MINWINE_STEAM_LAUNCH=1: Steam's launch settings for the shader caches
 stand (the Fossilize layer is not switched off, D804, D814).
 
@@ -129,6 +134,9 @@ struct RunOpts {
     keep: bool,
     prefix: Option<PathBuf>,
     work_dir: Option<PathBuf>,
+    /// `--cwd DIR` (D1612): the host directory the program starts in; None: the
+    /// exe's.
+    cwd: Option<PathBuf>,
     system32: Option<PathBuf>,
     status_fd: Option<i32>,
     app_id: Option<String>,
@@ -136,6 +144,9 @@ struct RunOpts {
     console: bool,
     /// `--steam` (D787): the Steam client bridge.
     steam: bool,
+    /// `--steam-install-script` (D1611): the program is Steam's install-script
+    /// evaluator.
+    install_script: bool,
     /// `--new-console-terminal=COMMAND` (D655 item 2); None: the
     /// environment's `MINWINE_NEW_CONSOLE_TERMINAL`.
     new_console_terminal: Option<String>,
@@ -210,11 +221,13 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 keep: false,
                 prefix: None,
                 work_dir: None,
+                cwd: None,
                 system32: None,
                 status_fd: None,
                 app_id: None,
                 console: true,
                 steam: false,
+                install_script: false,
                 new_console_terminal: None,
                 user: None,
                 exe: PathBuf::new(),
@@ -231,10 +244,12 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                         o.prefix = Some(PathBuf::from(it.next().ok_or("--prefix needs a directory")?));
                     }
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
+                    "--cwd" => o.cwd = Some(PathBuf::from(it.next().ok_or("--cwd needs a directory")?)),
                     "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
                     "--console=auto" => o.console = true,
                     "--console=none" => o.console = false,
                     "--steam" => o.steam = true,
+                    "--steam-install-script" => o.install_script = true,
                     "--user" => {
                         if o.user.is_some() {
                             return Err("--user may only be specified once".into());
@@ -282,6 +297,12 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 }
             }
             o.args = it.cloned().collect();
+            if o.cwd.is_some() && o.work_dir.is_some() {
+                return Err("--cwd and --work-dir both name the initial directory; give one".into());
+            }
+            if o.install_script && !o.steam {
+                return Err("--steam-install-script needs --steam".into());
+            }
             Ok(Command::Run(o))
         }
         Some("desktop-entry") => {
@@ -507,10 +528,20 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     let exe = o.exe.canonicalize()?;
     let app = exe.parent().ok_or_else(|| std::io::Error::other("exe has no directory"))?;
     let image_path = prefix.dos_path(&exe)?;
-    let current_directory = match &o.work_dir {
-        Some(dir) if dir.is_dir() => r"C:\work\".to_string(),
-        Some(_) => return Err(std::io::Error::other("--work-dir must name an existing directory")),
-        None => format!("{}\\", prefix.dos_path(app)?.trim_end_matches('\\')),
+    let current_directory = match (&o.work_dir, &o.cwd) {
+        (Some(dir), _) if dir.is_dir() => r"C:\work\".to_string(),
+        (Some(_), _) => return Err(std::io::Error::other("--work-dir must name an existing directory")),
+        (None, cwd) => {
+            // D1612: a relative one from minwine's own directory.
+            let given = match cwd {
+                Some(dir) if dir.is_dir() => Some(dir.canonicalize()?),
+                Some(dir) => {
+                    return Err(std::io::Error::other(format!("--cwd: {} is no directory", dir.display())));
+                }
+                None => None,
+            };
+            format!("{}\\", prefix.dos_path(given.as_deref().unwrap_or(app))?.trim_end_matches('\\'))
+        }
     };
     let mut env = loader_environment(&prefix.user);
     env.extend(gallium_driver(&o.env, platform::vulkan::software_only));
@@ -519,7 +550,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     let (image_path, args, mut host) = if o.steam {
         let mut args = vec![image_path];
         args.extend(o.args.iter().cloned());
-        (steam::client_dir_path(steam_abi::HELPER_EXE), args, steam_host(steam_signed_client))
+        (steam::client_dir_path(steam_abi::HELPER_EXE), args, steam_host(steam_signed_client, o.install_script))
     } else {
         (image_path, o.args.clone(), runtime::extension::HostSetup::default())
     };
@@ -570,8 +601,11 @@ fn provide(id: u32) -> Option<std::sync::Arc<dyn runtime::extension::Extension>>
 
 /// D837: what `--steam` asks of the runtime: the Steam extension, and with
 /// the user's Valve-signed client DLLs (D790, D1181) their exports redirected
-/// to the bridges beside them.
-fn steam_host(signed_client: [bool; 2]) -> runtime::extension::HostSetup {
+/// to the bridges beside them. For Steam's install-script program (D1611),
+/// which asks kernel32 for Wine's `wine_get_dos_file_name` and gives up
+/// without it, that one name too, and a line in the log for each installer's
+/// end (D1614); no other run has them.
+fn steam_host(signed_client: [bool; 2], install_script: bool) -> runtime::extension::HostSetup {
     let redirects = steam_abi::CLIENTS
         .into_iter()
         .zip(signed_client)
@@ -581,7 +615,22 @@ fn steam_host(signed_client: [bool; 2]) -> runtime::extension::HostSetup {
             target: steam::client_dir_path(bridge),
         })
         .collect();
-    runtime::extension::HostSetup { extensions: vec![steam_abi::EXTENSION_ID], redirects }
+    let (client, bridge) = steam_abi::CLIENTS[0];
+    let added_exports = install_script
+        .then(|| runtime::modules::AddedExport {
+            module: "kernel32.dll".into(),
+            name: "wine_get_dos_file_name".into(),
+            target: steam::client_dir_path(if signed_client[0] { bridge } else { client }),
+            export: steam_abi::DOS_FILE_NAME_EXPORT.into(),
+        })
+        .into_iter()
+        .collect();
+    runtime::extension::HostSetup {
+        extensions: vec![steam_abi::EXTENSION_ID],
+        redirects,
+        added_exports,
+        report_programs: install_script,
+    }
 }
 
 /// D790: the bytes of the user's Valve-signed client DLL `name`, in the
@@ -791,6 +840,43 @@ mod tests {
         };
         assert_eq!(o.prefix, Some(PathBuf::from("/p")));
         assert_eq!((o.work_dir, o.system32), (Some(PathBuf::from("/w")), Some(PathBuf::from("/s"))));
+    }
+
+    /// D1612: `--cwd` names the initial directory alone, not beside
+    /// `--work-dir`.
+    #[test]
+    fn the_initial_directory() {
+        let Command::Run(o) = p(&["run", "--cwd", "/c", "a.exe", "--cwd", "x"]).unwrap() else { panic!() };
+        assert_eq!((o.cwd, o.work_dir), (Some(PathBuf::from("/c")), None));
+        assert_eq!(o.args, ["--cwd", "x"]);
+        assert!(p(&["run", "--cwd"]).is_err());
+        for both in [["--cwd", "/c", "--work-dir", "/w"], ["--work-dir", "/w", "--cwd", "/c"]] {
+            assert!(p(&[&["run"][..], &both, &["a.exe"]].concat()).unwrap_err().contains("give one"));
+        }
+    }
+
+    /// D1611: the added export is the install-script run's only, and leads to
+    /// the bridge under the name it has there.
+    #[test]
+    fn only_the_install_script_run_has_the_added_export() {
+        let Command::Run(o) = p(&["run", "--steam", "a.exe", "--steam-install-script"]).unwrap() else { panic!() };
+        assert!(!o.install_script);
+        let Command::Run(o) = p(&["run", "--steam", "--steam-install-script", "a.exe"]).unwrap() else { panic!() };
+        assert!(o.install_script);
+        assert!(p(&["run", "--steam-install-script", "a.exe"]).unwrap_err().contains("needs --steam"));
+        for signed in [[false; 2], [true; 2]] {
+            let game = steam_host(signed, false);
+            assert!(game.added_exports.is_empty() && !game.report_programs);
+            assert!(steam_host(signed, true).report_programs);
+        }
+        let target = |signed| {
+            let added = steam_host([signed; 2], true).added_exports;
+            let [a] = &added[..] else { panic!("{added:?}") };
+            assert_eq!((&*a.module, &*a.name), ("kernel32.dll", "wine_get_dos_file_name"));
+            assert!(steam_abi::EXPORTS.iter().any(|e| e.name == a.export), "{}", a.export);
+            a.target.rsplit('\\').next().unwrap().to_string()
+        };
+        assert_eq!((target(false), target(true)), ("steamclient64.dll".into(), "minwine_steamclient64.dll".into()));
     }
 
     /// D1084: the folder beside the binary is the overlay when it holds a guest

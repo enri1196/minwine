@@ -155,6 +155,20 @@ fn exec_status(errno: i32) -> NtStatus {
     }
 }
 
+/// The log's line for the program `image`, which ended with `code` (D1614).
+pub(crate) fn ended(image: &str, code: u32) -> String {
+    format!("program {} ended with exit code {code} ({code:#010x})", file_name(image))
+}
+
+/// The log's line for the program `image`, which was not started (D1614).
+fn not_started(image: &str, status: NtStatus) -> String {
+    format!("program {} did not start: status {:#010x}", file_name(image), status.to_raw())
+}
+
+fn file_name(image: &str) -> &str {
+    image.rsplit(['\\', '/']).next().unwrap_or(image)
+}
+
 /// A started child that has not been handed to the NT layer: dropping it
 /// kills (it is ours) and reaps it.
 struct Started {
@@ -204,8 +218,19 @@ impl<H: Host> Runtime<H> {
 
     /// [`Runtime::launch`]; with `dll_image`, the image may be a DLL, as
     /// `NtCreateUserProcess` allows (D991): the child runs its entry as the
-    /// process's start.
+    /// process's start. A failure is a line in the log if the host setup
+    /// asks for it (D1614).
     pub(crate) fn launch_image(&self, req: &CreateProcess, dll_image: bool) -> Result<Created, NtStatus> {
+        let created = self.start_image(req, dll_image);
+        if let Err(status) = created
+            && self.launch.get().is_some_and(|l| l.host.report_programs)
+        {
+            self.log(&not_started(&String::from_utf16_lossy(&req.image), status));
+        }
+        created
+    }
+
+    fn start_image(&self, req: &CreateProcess, dll_image: bool) -> Result<Created, NtStatus> {
         let gateway = self.in_process.clone().ok_or(NtStatus::NOT_SUPPORTED)?;
         let launch = self.launch.get().cloned().ok_or(NtStatus::NOT_SUPPORTED)?;
         check_flags(req.creation_flags)?;

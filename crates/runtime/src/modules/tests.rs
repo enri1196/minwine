@@ -1014,6 +1014,66 @@ fn a_redirected_dll_with_a_forwarded_export_is_refused() {
     assert!(m.get("sc.dll").is_none() && m.get("bridge.dll").is_none(), "the load is rolled back");
 }
 
+fn added(module: &str, name: &str, target: &str, export: &str) -> AddedExport {
+    AddedExport { module: module.into(), name: name.into(), target: target.into(), export: export.into() }
+}
+
+/// D1610: a name lookup that misses answers with the added export's target,
+/// which loads for it, once, and is to be initialized.
+#[test]
+fn an_added_export_answers_a_lookup_that_misses() {
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    e.app("bridge.dll", signed_client_like());
+    m.set_added_exports(vec![
+        added("FixDll.dll", "extra", r"C:\app\bridge.dll", "DllEntry"),
+        added("fixdll.dll", "fix_add", r"C:\app\bridge.dll", "DllEntry"),
+    ]);
+    let load = |m: &mut Modules, e: &mut _, n: &str| m.load_dynamic(e, &Request::Name(n.into()), Search::DEFAULT);
+    let fix = load(&mut m, &mut e, "fixdll.dll").unwrap().base;
+    let name = |n: &str| Symbol::Name(n.into());
+
+    // The module's own exports come first, and what is not in the table misses.
+    let (own, _) = m.procedure(&mut e, fix, &name("fix_add")).unwrap();
+    assert!((fix..fix + 0x10_0000).contains(&own));
+    for other in ["Extra", "extra2", ""] {
+        assert_eq!(m.procedure(&mut e, fix, &name(other)).unwrap_err(), NtStatus::ENTRYPOINT_NOT_FOUND, "{other:?}");
+    }
+    assert_eq!(m.procedure(&mut e, fix, &Symbol::Ordinal(0x7FFF)).unwrap_err(), NtStatus::ORDINAL_NOT_FOUND);
+    assert!(m.get("bridge.dll").is_none(), "nothing loaded it yet");
+
+    let (at, steps) = m.procedure(&mut e, fix, &name("extra")).unwrap();
+    let bridge = m.get("bridge.dll").expect("loaded for the lookup").base;
+    assert_eq!(at, bridge + 0x1000);
+    assert_eq!(steps.iter().map(|s| (s.name.as_str(), s.entry)).collect::<Vec<_>>(), [("bridge.dll", Some(at))]);
+    assert!(m.get("bridge.dll").unwrap().pinned);
+    // Another module of the process does not have it.
+    assert_eq!(m.procedure(&mut e, bridge, &name("extra")).unwrap_err(), NtStatus::ENTRYPOINT_NOT_FOUND);
+    // Again: the same address, from the module that is there.
+    assert_eq!(m.procedure(&mut e, fix, &name("extra")).unwrap().0, at);
+}
+
+/// D1610: a target that is not there or lacks the export leaves a plain,
+/// logged miss, and what was loaded for it goes again.
+#[test]
+fn an_added_export_without_its_target_is_a_miss() {
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    e.app("bridge.dll", signed_client_like());
+    m.set_added_exports(vec![
+        added("fixdll.dll", "gone", r"C:\app\absent.dll", "DllEntry"),
+        added("fixdll.dll", "other", r"C:\app\bridge.dll", "NoSuchExport"),
+    ]);
+    let fix = m.load_dynamic(&mut e, &Request::Name("fixdll.dll".into()), Search::DEFAULT).unwrap().base;
+    for name in ["gone", "other"] {
+        let r = m.procedure(&mut e, fix, &Symbol::Name(name.into()));
+        assert_eq!(r.unwrap_err(), NtStatus::ENTRYPOINT_NOT_FOUND, "{name}");
+        assert!(m.get("bridge.dll").is_none() && m.get("absent.dll").is_none());
+        let told = e.logs.iter().filter(|l| l.contains(&format!("fixdll.dll!{name}: "))).count();
+        assert_eq!(told, 1, "{:?}", e.logs);
+    }
+}
+
 /// D957: `LOAD_WITH_ALTERED_SEARCH_PATH` (0x8, which kernelbase passes for
 /// a path) searches the DLL's directory for its dependencies, in the
 /// application directory's place, then System32; a search flag beside it

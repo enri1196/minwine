@@ -988,6 +988,41 @@ fn a_file_name_reaches_the_client_as_its_host_path() {
     assert_eq!(names(), [None]);
 }
 
+/// D1611: a host path as the guest names it, without a client library; what has
+/// no DOS name gives 0, and a bad address or a short buffer nothing.
+#[test]
+fn a_host_path_gets_its_dos_name() {
+    let mut r = Run::new();
+    r.m.put(0x3000, "/c/Caf\u{e9}/a b\0".as_bytes());
+    r.m.put(0x4000, b"/home/x\0");
+    r.m.put(0x5000, b"/none/x\0");
+    let want = |s: &str| wide(s);
+    for (at, dos) in [(0x3000, "C:\\Caf\u{e9}\\a b"), (0x4000, "Z:\\home\\x")] {
+        let units = dos.encode_utf16().count() as u64 + 1;
+        assert_eq!(r.call(op::DOS_PATH, &[at, OUT, units]), Ok(units));
+        assert_eq!(r.m.get(OUT, 2 * units as usize), want(dos));
+        assert_eq!(r.call(op::DOS_PATH, &[at, OUT, units - 1]), Err(CallError::Fault), "no room for the NUL");
+        assert_eq!(r.call(op::DOS_PATH, &[at, 0, units]), Err(CallError::Fault));
+        assert_eq!(r.call(op::DOS_PATH, &[at, 0x3000, units]), Err(CallError::Fault), "a buffer that faults");
+    }
+    for _ in 0..2 {
+        assert_eq!(r.call(op::DOS_PATH, &[0x5000, OUT, 100]), Ok(0));
+    }
+    let lines = r.lines.borrow().clone();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("has no DOS name") && !lines[0].contains("/none"), "{lines:?}");
+    assert_eq!(r.call(op::DOS_PATH, &[0, OUT, 100]), Err(CallError::Fault));
+    assert_eq!(r.call(op::DOS_PATH, &[0xDEAD_0000, OUT, 100]), Err(CallError::Fault));
+    // The longest path, and one without its NUL in that room.
+    let mut long = vec![b'a'; steam::MAX_HOST_PATH];
+    long[0] = b'/';
+    r.m.put(0x6000, &long);
+    r.m.put(0x6000 + long.len() as u64, b"\0");
+    assert_eq!(r.call(op::DOS_PATH, &[0x6000, OUT, 5000]), Err(CallError::Fault));
+    r.m.put(0x6000 + long.len() as u64 - 1, b"\0");
+    assert_eq!(r.call(op::DOS_PATH, &[0x6000, OUT, 5000]), Ok(long.len() as u64 + 2));
+}
+
 /// What the test object's methods below write.
 static DIR: Mutex<&str> = Mutex::new("");
 

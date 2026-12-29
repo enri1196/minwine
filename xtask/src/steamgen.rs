@@ -929,7 +929,7 @@ fn render_def(d: &Desc) -> String {
     let mut s = format!("; {HEADER}\n");
     s.push_str(
         "; Exports of our steamclient64.dll (M11, D787): the 41 names Valve's\n\
-         ; Windows steamclient64.dll exports.\n\
+         ; Windows steamclient64.dll exports, and minwine's own (minwine_*).\n\
          LIBRARY steamclient64.dll\nEXPORTS\n",
     );
     for (name, _) in &d.exports {

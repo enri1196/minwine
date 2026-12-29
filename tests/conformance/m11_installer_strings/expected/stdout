@@ -1,0 +1,9 @@
+string 0x00000004: 4 "four" 4 "four"
+string 0x00000014: 6 "twenty" 6 "twenty"
+string 0x20000004: 4 "four" 4 "four"
+string 0xffff0014: 6 "twenty" 6 "twenty"
+string 0x00000005: 0 "" 0 ""
+10 0x0409.ini
+10 0x0409.ini
+30 0X040A|0x40a|0x40a|040a|0x040a
+32      0x409|0x409     |0x00000409

@@ -32,8 +32,9 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// section; 6 since D674's runtime data section; 7 since D837's host
 /// section; 8 since D1138's show command in the process section; 9 since
 /// D1301's packed objects and the devices' opens; 10 since D1326's debug
-/// section).
-pub const VERSION: u32 = 10;
+/// section; 11 since D1610's added exports and D1614's program report in the
+/// host section).
+pub const VERSION: u32 = 11;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
@@ -47,7 +48,7 @@ const MAX_STRING: usize = 1 << 20;
 const CRITICAL: u16 = 1;
 /// The most runtime data a child takes: `cbReserved2` is a WORD.
 pub const MAX_RUNTIME_DATA: usize = 65_535;
-/// The longest export redirect path, in UTF-16 units (D837).
+/// The longest path or name of the host section, in UTF-16 units (D837).
 const MAX_PATH_UNITS: usize = 32_767;
 
 /// Section tags (D271).
@@ -73,7 +74,8 @@ mod tag {
     /// Optional: a child without it has an empty `RuntimeData`.
     pub const RUNTIME_DATA: u16 = 11;
     /// The creator's host setup (D837): the host extension ids its embedder
-    /// enabled and the loader's export redirects, which the child inherits.
+    /// enabled and the loader's export redirects and added exports (D1610),
+    /// which the child inherits.
     /// Optional: a child without it has none.
     pub const HOST: u16 = 12;
     /// Where the child's debugger listens (D1326). Optional: a child without
@@ -612,6 +614,13 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
             p.units(&r.module.encode_utf16().collect::<Vec<u16>>());
             p.units(&r.target.encode_utf16().collect::<Vec<u16>>());
         }
+        p.u32(b.host.added_exports.len() as u32);
+        for a in &b.host.added_exports {
+            for s in [&a.module, &a.name, &a.target, &a.export] {
+                p.units(&s.encode_utf16().collect::<Vec<u16>>());
+            }
+        }
+        p.u32(u32::from(b.host.report_programs));
         body.section(tag::HOST, p);
     }
     if let Some(DebuggerPlace { pid, host_pid, nonce }) = b.debugger {
@@ -1059,14 +1068,28 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 if n > crate::extension::MAX_REDIRECTS {
                     return Err(bad("too many export redirects"));
                 }
-                let path = |p: &mut Reader<'_>| {
-                    String::from_utf16(&p.units(MAX_PATH_UNITS)?).map_err(|_| bad("an export redirect is not UTF-16"))
-                };
+                let text =
+                    |p: &mut Reader<'_>, what| String::from_utf16(&p.units(MAX_PATH_UNITS)?).map_err(|_| bad(what));
+                let path = |p: &mut Reader<'_>| text(p, "an export redirect is not UTF-16");
                 for _ in 0..n {
                     let module = path(&mut p)?;
                     let target = path(&mut p)?;
                     b.host.redirects.push(crate::modules::ExportRedirect { module, target });
                 }
+                let n = p.u32()? as usize;
+                if n > crate::extension::MAX_ADDED_EXPORTS {
+                    return Err(bad("too many added exports"));
+                }
+                let mut field = || text(&mut p, "an added export is not UTF-16");
+                for _ in 0..n {
+                    let (module, name, target, export) = (field()?, field()?, field()?, field()?);
+                    b.host.added_exports.push(crate::modules::AddedExport { module, name, target, export });
+                }
+                b.host.report_programs = match p.u32()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(bad("the program report is neither on nor off")),
+                };
             }
             tag::DEBUG => {
                 let DebugSection { pid, host_pid, nonce } = p.value()?;

@@ -14,6 +14,13 @@
 //!   removes nothing (a prefix holds the user's saves) and says so;
 //! - anything else: an error, as Proton's "Need a verb.".
 //!
+//! Before a game's first start Steam runs its install script through the same
+//! `run`: Valve's `legacycompat/iscriptevaluator.exe` with a script Steam wrote
+//! for it, which starts the game's own installers (vcredist, DirectX, .NET).
+//! It runs as any program, but in the directory Steam starts it in, for the
+//! script's name is relative, and with the one function it needs (D1611,
+//! D1612). Steam asks how far it is with a second run, `--get-current-step`.
+//!
 //! The per-game folder is `STEAM_COMPAT_DATA_PATH`; minwine's prefix is its
 //! subfolder `minwine/`. Of Proton's `pfx/` beside it, only the user
 //! profile `drive_c/users/steamuser` is used, as minwine's own (D816,
@@ -34,6 +41,9 @@ pub const PREFIX_DIR: &str = "minwine";
 /// Steam as its compatibility tool, so Steam's own launch settings for
 /// the shader caches stand (the Fossilize layer is not switched off).
 pub const STEAM_LAUNCH_ENV: &str = "MINWINE_STEAM_LAUNCH";
+
+/// The program of Steam's install-script step, in lower case.
+const INSTALL_SCRIPT_EXE: &str = "iscriptevaluator.exe";
 
 /// What a verb does.
 #[derive(Debug, PartialEq, Eq)]
@@ -165,22 +175,16 @@ pub fn plan(verb: &str, args: &[OsString], vars: &[(OsString, OsString)], minwin
         "run" | "waitforexitandrun" | "runinprefix" => {
             let exe = args.first().ok_or_else(|| format!("{verb} needs a program"))?;
             let name = Path::new(exe).file_name().map(|n| n.to_string_lossy().to_ascii_lowercase());
-            // Steam's first-launch step: legacycompat's iscriptevaluator.exe
-            // runs the installscript.vdf redistributables (vcredist, DirectX,
-            // .NET). minwine brings its own CRT and Direct3D, and cannot run
-            // those installers yet: the step is skipped.
-            if name.as_deref() == Some("iscriptevaluator.exe") {
-                return Ok(Action::Skip(format!(
-                    "{verb}: skipped Steam's install-script step ({}): minwine cannot run the redistributable \
-                     installers yet, and brings its own CRT and Direct3D",
-                    Path::new(exe).display()
-                )));
-            }
             let tool = minwine.parent().and_then(Path::parent).ok_or("the minwine binary has no tool folder")?;
             let mut argv: Vec<OsString> = ["run", "--steam", "--console=none", "--prefix"].map(OsString::from).into();
             argv.push(prefix.clone().into());
             argv.push("--system32".into());
             argv.push(tool.join("guest/system32").into());
+            // Steam's install-script step (D1611, D1612). `minwine run` inherits
+            // this process's directory, which is `.` to it.
+            if name.as_deref() == Some(INSTALL_SCRIPT_EXE) {
+                argv.extend(["--steam-install-script", "--cwd", "."].map(OsString::from));
+            }
             // Proton's user, whose profile the prefix shares (D816), unless
             // the prefix was made for another user before D816.
             if !crate::shared_profile::predates(&prefix) {
@@ -717,12 +721,30 @@ mod tests {
     }
 
     #[test]
-    fn the_install_script_step_and_destroyprefix_change_nothing() {
+    fn the_install_script_step_runs_where_steam_starts_it() {
+        let env = env_of(&[("STEAM_COMPAT_DATA_PATH", "/s/compatdata/7")]);
+        let argv_of = |args: &[&str]| {
+            let a = plan("run", &os(args), &env, Path::new("/t/bin/minwine")).unwrap();
+            let Action::Run { argv, wait: false, .. } = a else { panic!("{a:?}") };
+            argv
+        };
+        for rest in [&[r"legacycompat\evaluatorscript_7.vdf"][..], &["--get-current-step", "7"]] {
+            for exe in ["/s/legacycompat/iscriptevaluator.exe", "/s/legacycompat/IScriptEvaluator.EXE"] {
+                let argv = argv_of(&[&[exe][..], rest].concat());
+                let split = argv.iter().position(|a| a == "--").unwrap();
+                assert!(argv[..split].windows(3).any(|w| w == os(&["--steam-install-script", "--cwd", "."])));
+                assert_eq!(argv[split + 1..], os(&[&[exe][..], rest].concat()));
+            }
+        }
+        // A game starts in its own folder, without the function.
+        let game = argv_of(&["/g/game.exe", "/s/iscriptevaluator.exe"]);
+        assert!(!game.iter().any(|a| a == "--cwd" || a == "--steam-install-script"));
+    }
+
+    #[test]
+    fn destroyprefix_changes_nothing_and_a_bad_command_is_an_error() {
         let env = env_of(&[("STEAM_COMPAT_DATA_PATH", "/s/compatdata/7")]);
         let m = Path::new("/t/bin/minwine");
-        let a =
-            plan("run", &os(&["/s/legacycompat/iscriptevaluator.exe", "--get-current-step", "7"]), &env, m).unwrap();
-        assert!(matches!(a, Action::Skip(_)));
         assert!(matches!(plan("destroyprefix", &[], &env, m).unwrap(), Action::Skip(_)));
         assert!(plan("frobnicate", &[], &env, m).is_err());
         assert!(plan("run", &[], &env, m).is_err());

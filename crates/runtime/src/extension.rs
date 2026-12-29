@@ -3,7 +3,8 @@
 //!
 //! The embedder (the CLI) gives the runtime a [`Provider`]: extension ids
 //! to implementations. A process's [`HostSetup`] names the ids it enables
-//! and the loader's export redirects (D790); a child process inherits the
+//! and the loader's export redirects (D790) and added exports (D1610); a
+//! child process inherits the
 //! setup through its bootstrap (D271) and gets its own instances from its
 //! embedder's provider. The runtime knows nothing of what an extension
 //! does: it copies the call's block in, runs the extension on the calling
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::NtStatus;
 
-use crate::modules::ExportRedirect;
+use crate::modules::{AddedExport, ExportRedirect};
 
 mod paths;
 
@@ -58,19 +59,27 @@ pub trait Extension: Send + Sync {
 pub type Provider<'a> = &'a dyn Fn(u32) -> Option<Arc<dyn Extension>>;
 
 /// What the embedder set up for a process, inherited by its children: the
-/// extensions it enables and the loader's export redirects.
+/// extensions it enables, the loader's export redirects and added exports, and
+/// whether the log follows the programs it starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostSetup {
     /// Extension ids, each given to the embedder's [`Provider`].
     pub extensions: Vec<u32>,
     /// Export redirects (D790, D837).
     pub redirects: Vec<ExportRedirect>,
+    /// Added exports (D1610).
+    pub added_exports: Vec<AddedExport>,
+    /// The log gets a line for each program that ends, with its exit code,
+    /// and for each that does not start (D1614).
+    pub report_programs: bool,
 }
 
 /// The most extension ids a setup holds.
 pub const MAX_EXTENSIONS: usize = 64;
 /// The most export redirects a setup holds.
 pub const MAX_REDIRECTS: usize = 64;
+/// The most added exports a setup holds.
+pub const MAX_ADDED_EXPORTS: usize = 64;
 
 /// A process's extensions by id.
 #[derive(Clone, Default)]

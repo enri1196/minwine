@@ -31059,140 +31059,140 @@ pub extern "C" fn Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId() -> 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn Steam_BConnected() -> u64 {
-    unbridged_export(7)
+    unbridged_export(8)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn Steam_BLoggedOn() -> u64 {
-    unbridged_export(9)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn Steam_BReleaseSteamPipe() -> u64 {
     unbridged_export(10)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_ConnectToGlobalUser() -> u64 {
+pub extern "C" fn Steam_BReleaseSteamPipe() -> u64 {
     unbridged_export(11)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_CreateGlobalUser() -> u64 {
+pub extern "C" fn Steam_ConnectToGlobalUser() -> u64 {
     unbridged_export(12)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_CreateLocalUser() -> u64 {
+pub extern "C" fn Steam_CreateGlobalUser() -> u64 {
     unbridged_export(13)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_CreateSteamPipe() -> u64 {
+pub extern "C" fn Steam_CreateLocalUser() -> u64 {
     unbridged_export(14)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GetGSHandle() -> u64 {
-    unbridged_export(17)
+pub extern "C" fn Steam_CreateSteamPipe() -> u64 {
+    unbridged_export(15)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSBLoggedOn() -> u64 {
+pub extern "C" fn Steam_GetGSHandle() -> u64 {
     unbridged_export(18)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSBSecure() -> u64 {
+pub extern "C" fn Steam_GSBLoggedOn() -> u64 {
     unbridged_export(19)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSGetSteam2GetEncryptionKeyToSendToNewClient() -> u64 {
+pub extern "C" fn Steam_GSBSecure() -> u64 {
     unbridged_export(20)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSGetSteamID() -> u64 {
+pub extern "C" fn Steam_GSGetSteam2GetEncryptionKeyToSendToNewClient() -> u64 {
     unbridged_export(21)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSLogOff() -> u64 {
+pub extern "C" fn Steam_GSGetSteamID() -> u64 {
     unbridged_export(22)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSLogOn() -> u64 {
+pub extern "C" fn Steam_GSLogOff() -> u64 {
     unbridged_export(23)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSRemoveUserConnect() -> u64 {
+pub extern "C" fn Steam_GSLogOn() -> u64 {
     unbridged_export(24)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSendSteam2UserConnect() -> u64 {
+pub extern "C" fn Steam_GSRemoveUserConnect() -> u64 {
     unbridged_export(25)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSendSteam3UserConnect() -> u64 {
+pub extern "C" fn Steam_GSSendSteam2UserConnect() -> u64 {
     unbridged_export(26)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSendUserDisconnect() -> u64 {
+pub extern "C" fn Steam_GSSendSteam3UserConnect() -> u64 {
     unbridged_export(27)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSendUserStatusResponse() -> u64 {
+pub extern "C" fn Steam_GSSendUserDisconnect() -> u64 {
     unbridged_export(28)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSetServerType() -> u64 {
+pub extern "C" fn Steam_GSSendUserStatusResponse() -> u64 {
     unbridged_export(29)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSSetSpawnCount() -> u64 {
+pub extern "C" fn Steam_GSSetServerType() -> u64 {
     unbridged_export(30)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_GSUpdateStatus() -> u64 {
+pub extern "C" fn Steam_GSSetSpawnCount() -> u64 {
     unbridged_export(31)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_InitiateGameConnection() -> u64 {
+pub extern "C" fn Steam_GSUpdateStatus() -> u64 {
     unbridged_export(32)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_LogOff() -> u64 {
-    unbridged_export(34)
+pub extern "C" fn Steam_InitiateGameConnection() -> u64 {
+    unbridged_export(33)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_LogOn() -> u64 {
+pub extern "C" fn Steam_LogOff() -> u64 {
     unbridged_export(35)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_ReleaseUser() -> u64 {
-    unbridged_export(38)
+pub extern "C" fn Steam_LogOn() -> u64 {
+    unbridged_export(36)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_SetLocalIPBinding() -> u64 {
+pub extern "C" fn Steam_ReleaseUser() -> u64 {
     unbridged_export(39)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_TerminateGameConnection() -> u64 {
+pub extern "C" fn Steam_SetLocalIPBinding() -> u64 {
     unbridged_export(40)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn Steam_TerminateGameConnection() -> u64 {
+    unbridged_export(41)
 }

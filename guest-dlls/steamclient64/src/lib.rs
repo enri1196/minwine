@@ -31,6 +31,8 @@
 //! - The game's answer to "is this callback registered?" (D1057): asked here,
 //!   before a `RunFrame`, for the few callbacks the client asks about in one.
 //! - Networking messages (D1053): `messages`.
+//! - A host path as a DOS path (D1611): [`minwine_dos_file_name`], minwine's
+//!   own export, for the program of Steam's install-script step.
 //!
 //! The 32-bit build of this crate is `steamclient.dll`, for a 32-bit game's
 //! `steam_api.dll` (D1180): thunks of its own, and `x86`, which converts what has
@@ -639,6 +641,28 @@ pub extern "C" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
     if INIT.load(Ordering::Acquire) == 2 {
         let _ = call(op::RELEASE_THREAD_LOCAL_MEMORY, &[u64::from(thread_exit & 0xff != 0)]);
     }
+}
+
+/// `WCHAR *minwine_dos_file_name(const char *unix_path)` (D1611): the DOS path
+/// of an absolute host path, in a block of the process heap that the caller
+/// frees with `HeapFree`; NULL when it has none. Minwine's own: an added export
+/// (D1610) leads here from the name Steam's install-script program asks for. It
+/// needs no Steam client.
+#[unsafe(no_mangle)]
+pub extern "C" fn minwine_dos_file_name(path: Ptr) -> Ptr {
+    nt_types::narrow(dos_file_name(wide(path)).map_or(0, HeapBlock::into_raw))
+}
+
+fn dos_file_name(path: u64) -> Option<HeapBlock> {
+    const ROOM: u64 = st::MAX_PATH_UNITS as u64 + 1;
+    if path == 0 {
+        return None;
+    }
+    let mut name = HeapBlock::new(2 * ROOM)?;
+    let units = call(op::DOS_PATH, &[path, name.addr(), ROOM]).ok().filter(|&n| n != 0)?;
+    // Only as long as it is; the whole room when it cannot be made shorter.
+    name.reallocate(0, 2 * units);
+    Some(name)
 }
 
 // ------------------------------------------------------------- callbacks

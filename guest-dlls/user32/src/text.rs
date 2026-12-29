@@ -520,8 +520,10 @@ fn format(buf: u64, fmt: u64, args: u64, ansi: bool) -> i32 {
 const RT_STRING: u64 = 6;
 
 /// String `id` of `module`'s RT_STRING blocks (16 strings a block, each a
-/// length and its units): its address and length.
+/// length and its units): its address and length. Only the low word of `id`
+/// is the string's number (D1613).
 fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
+    let id = id & 0xFFFF;
     let res = k::FindResourceW(module, u64::from((id >> 4) + 1), RT_STRING);
     if res == 0 {
         return None;

@@ -624,6 +624,11 @@ runtimes or DirectX. One of them can open a window with a question, such as a
 licence to accept, or with a message. Answer it: the game starts after the last
 one. Microsoft's DirectX setup does not work yet and says so; close its message.
 
+Before a game starts, Steam may run the installers it ships, for the Visual C++
+runtimes or DirectX. One of them can open a window with a question, such as a
+licence to accept, or with a message. Answer it: the game starts after the last
+one. Microsoft's DirectX setup does not work yet and says so; close its message.
+
 To go back to Proton, choose a Proton version in the same list.
 
 To update to a newer test build, quit Steam, delete the old

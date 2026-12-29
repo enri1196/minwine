@@ -163,7 +163,7 @@ noref combase.dll
 noref vulkan-1.dll
 # Nor has steamclient64 (D787): not a Windows DLL but Valve's, its 41
 # exports from the export table of Valve's own steamclient64.dll
-# (api/steam/interfaces.txt).
+# (api/steam/interfaces.txt), and one of minwine's own (D1611).
 noref steamclient64.dll
 # Nor has atiadlxx (D848): not a Windows DLL but AMD's, installed with its
 # driver. Its 33 exports are the names a third-party DLL 6.1 looks up.

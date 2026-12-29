@@ -553,7 +553,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &8u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &9u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &11u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &10u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &12u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);
@@ -849,8 +850,8 @@ fn a_pipe_end_record_survives_a_round_trip_and_is_checked() {
     assert!(decode(&bytes, 7).is_err());
 }
 
-/// D837: the host section carries the creator's extension ids and export
-/// redirects; an empty setup writes no section; its counts are bounded.
+/// D837, D1610: the host section carries the creator's extension ids, export
+/// redirects and added exports; an empty setup writes no section; its counts are bounded.
 #[test]
 fn a_host_section_round_trips_and_is_checked() {
     let b = sample(6);
@@ -862,6 +863,13 @@ fn a_host_section_round_trips_and_is_checked() {
             module: r"C:\dir\a.dll".into(),
             target: "C:\\dir\\b\u{e9}.dll".into(),
         }],
+        added_exports: vec![crate::modules::AddedExport {
+            module: "kernel32.dll".into(),
+            name: "extra".into(),
+            target: "C:\\dir\\b\u{e9}.dll".into(),
+            export: "it".into(),
+        }],
+        report_programs: true,
     };
     let bytes = encode(&b);
     assert_eq!(decode(&bytes, 6).unwrap(), b);
@@ -880,4 +888,28 @@ fn a_host_section_round_trips_and_is_checked() {
     // A lone surrogate in a path.
     let first_unit = sec + 8 + 16 + 4;
     assert_eq!(malformed(patch(first_unit, &0xD800u16.to_le_bytes())), "an export redirect is not UTF-16");
+    // The added exports follow the redirect: their count, then four strings.
+    let name = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let module = name("kernel32.dll");
+    let at = bytes.windows(module.len()).position(|w| w == module).unwrap();
+    let count = at - 8;
+    assert_eq!(bytes[count..count + 4], 1u32.to_le_bytes());
+    let too_many = (crate::extension::MAX_ADDED_EXPORTS as u32 + 1).to_le_bytes();
+    assert_eq!(malformed(patch(count, &too_many)), "too many added exports");
+    assert_eq!(malformed(patch(at, &0xD800u16.to_le_bytes())), "an added export is not UTF-16");
+    assert!(patch(count, &2u32.to_le_bytes()).is_err(), "more than there are");
+    assert!(patch(at - 4, &u32::MAX.to_le_bytes()).is_err(), "a string without an end");
+
+    // The program report is the section's last word.
+    let end = sec + 8 + u32::from_le_bytes(bytes[sec + 4..sec + 8].try_into().unwrap()) as usize;
+    assert_eq!(malformed(patch(end - 4, &2u32.to_le_bytes())), "the program report is neither on nor off");
+
+    // A setup of added exports alone has a section too, and one of the
+    // report alone.
+    b.host.extensions.clear();
+    b.host.redirects.clear();
+    b.host.report_programs = false;
+    assert_eq!(decode(&encode(&b), 6).unwrap(), b);
+    b.host = crate::extension::HostSetup { report_programs: true, ..Default::default() };
+    assert_eq!(decode(&encode(&b), 6).unwrap(), b);
 }

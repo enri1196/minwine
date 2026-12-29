@@ -3370,12 +3370,12 @@ user32.dll CharToOemW                               partial   # post-M9 row; no 
 user32.dll OemToCharA                               partial   # post-M9 row; no best-fit mappings (D387)
 user32.dll OemToCharBuffA                           partial   # post-M9 row; no best-fit mappings (D387)
 user32.dll OemToCharW                               partial   # post-M9 row; no best-fit mappings (D387)
-user32.dll wsprintfW                                implemented   # post-M9 row; no floating point, as Windows (D387)
+user32.dll wsprintfW                                tested  tests=conformance:m11_installer_strings # post-M9 row; no floating point, as Windows (D387); the width does not count the 0x (D1613)
 user32.dll wvsprintfW                               implemented   # post-M9 row; as wsprintfW
-user32.dll wsprintfA                                tested  tests=conformance:m11_wow64_user32   # wsprintfW in ANSI (D1134)
+user32.dll wsprintfA                                tested  tests=conformance:m11_wow64_user32,conformance:m11_installer_strings   # wsprintfW in ANSI (D1134); the width does not count the 0x (D1613)
 user32.dll wvsprintfA                               implemented   # as wsprintfA (D1134)
-user32.dll LoadStringW                              tested   tests=conformance:m9_mui   # the block in the thread's UI-language order, satellites included; an empty string 0 with the last error untouched; a missing block FindResource's error (m9_mui_probe r2 fallback, satellite; D668 item 3)
-user32.dll LoadStringA                              tested   tests=conformance:m9_mui   # as LoadStringW, converted whole in the ANSI code page then cut
+user32.dll LoadStringW                              tested   tests=conformance:m9_mui,conformance:m11_installer_strings   # the identifier's low word (D1613); the block in the thread's UI-language order, satellites included; an empty string 0 with the last error untouched; a missing block FindResource's error (m9_mui_probe r2 fallback, satellite; D668 item 3)
+user32.dll LoadStringA                              tested   tests=conformance:m9_mui,conformance:m11_installer_strings   # the identifier's low word (D1613); as LoadStringW, converted whole in the ANSI code page then cut
 user32.dll GetSysColor                              implemented   # post-M9 row
 user32.dll GetSysColorBrush                         tested   tests=gdi::objects    # post-M9 row
 user32.dll DrawTextW                                partial   # post-M9 row; the installed fonts' widths, no DT_RTLREADING (D387)
@@ -5024,6 +5024,7 @@ steamclient64.dll Breakpad_SteamSetSteamID                                 stub 
 steamclient64.dll Breakpad_SteamWriteMiniDumpSetComment                    stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll CreateInterface                                          partial  tests=steam::tests,steam_abi::tests   # the interface versions api/steam/interfaces.txt describes (D787); others NULL
+steamclient64.dll minwine_dos_file_name                                    implemented  tests=steam::tests   # minwine's own: a host path as a DOS path, for Steam's install-script step (D1611)
 steamclient64.dll Steam_BConnected                                         stub         # not bridged yet: logged once, returns 0 (D787)
 steamclient64.dll Steam_BGetCallback                                       partial  tests=steam::tests,steam_abi::tests   # converted to the Windows layout by callback id for the callbacks api/steam/interfaces.txt describes; others passed as the client laid them out, logged (D788)
 steamclient64.dll Steam_BLoggedOn                                          stub         # not bridged yet: logged once, returns 0 (D787)

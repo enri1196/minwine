@@ -279,6 +279,9 @@ export Breakpad_SteamSetSteamID                                stub
 export Breakpad_SteamWriteMiniDumpSetComment                   stub
 export Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub
 export CreateInterface                                         bridge
+# minwine's own, no name of Valve's: a host path as a DOS path, for Steam's
+# install-script step (D1611)
+export minwine_dos_file_name                                   bridge
 export Steam_BConnected                                        unbridged
 export Steam_BGetCallback                                      bridge
 export Steam_BLoggedOn                                         unbridged

@@ -36,6 +36,10 @@
 //! with the DLL's functions, and once as an app id nobody has, of those whose games
 //! find the DLL by its name. That one calls no function, so the client is not asked.
 //!
+//! `cargo xtask steam-check --install-script` (D1610 to D1612) runs
+//! `m11_steam_install_script.exe` as Steam's install-script step runs Valve's
+//! program, and once as any other. It needs no Steam client.
+//!
 //! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
 
@@ -280,6 +284,21 @@ const NOT_ASKED: [&str; 12] = [
 /// the place the client knows is missing or older than an hour.
 const RELAYS_ASKED_FOR: &str = "steam: callback 1200002 ";
 
+/// The lines a good `--install-script` run prints with the step's options, and
+/// without them.
+const EXPECTED_INSTALL_SCRIPT: [&str; 8] = [
+    "cwd: root",
+    "name: found",
+    "elsewhere: missing",
+    "folder: dos-path",
+    "absent: dos-path",
+    "bad-paths: null",
+    "again: same",
+    "child-name: found",
+];
+const EXPECTED_NO_INSTALL_SCRIPT: [&str; 4] =
+    ["cwd: exe-folder", "name: missing", "elsewhere: missing", "child-name: missing"];
+
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -380,9 +399,16 @@ fn skip(why: &str) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask steam-check [--x86] [--bridge [--only <name>...]]`, or
-/// `--x86 --steam-dll`.
+/// `cargo xtask steam-check [--x86] [--bridge [--only <name>...]]`,
+/// `--x86 --steam-dll` or `--install-script`.
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    if matches!(args, [a] if a == "--install-script") {
+        build(root)?;
+        let (app, exe) = app_folder(root, "install-script", "m11_steam_install_script.exe")?;
+        let step = ["--steam-install-script", "--cwd", "/"];
+        launch(root, &app, &exe, 480, &step, &[], &EXPECTED_INSTALL_SCRIPT)?;
+        return launch(root, &app, &exe, 480, &[], &[], &EXPECTED_NO_INSTALL_SCRIPT);
+    }
     let (x86, args) = match args {
         [x, rest @ ..] if x == "--x86" => (true, rest),
         _ => (false, args),
@@ -394,7 +420,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         [b, o, names @ ..] if b == "--bridge" && o == "--only" && !names.is_empty() => {
             (true, Some((names, only_expected(names)?)))
         }
-        _ => return Err("usage: steam-check [--x86] [--bridge [--only <name>...]] | --x86 --steam-dll".into()),
+        _ => {
+            return Err(
+                "usage: steam-check [--x86] [--bridge [--only <name>...]] | --x86 --steam-dll | --install-script"
+                    .into(),
+            );
+        }
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let Some(pid) = steam_pid(&home) else { return skip("no Steam client is running (~/.steam/steam.pid)") };
@@ -408,8 +439,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         }
         build(root)?;
         let (app, exe) = app_folder(root, "steam-dll", "m11_wow64_steam_dll.exe")?;
-        launch(root, &app, &exe, 480, &[], &EXPECTED_STEAM_DLL)?;
-        return launch(root, &app, &exe, OLD_APP, &["name".into()], &EXPECTED_BY_NAME);
+        launch(root, &app, &exe, 480, &[], &[], &EXPECTED_STEAM_DLL)?;
+        return launch(root, &app, &exe, OLD_APP, &[], &["name".into()], &EXPECTED_BY_NAME);
     }
     if bridge {
         let versions = asked_versions(root)?;
@@ -419,7 +450,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         let (app, exe) = app_folder(root, name, exe)?;
         util::write(&app.join("versions.txt"), &versions_file(&versions))?;
         let (names, expected) = only.unwrap_or_else(|| (&[], bridge_expected(&versions)));
-        return launch(root, &app, &exe, 480, names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
+        return launch(root, &app, &exe, 480, &[], names, &expected.iter().map(String::as_str).collect::<Vec<_>>());
     }
     let (name, variable, known, folder, program, expected): (_, _, &[&str], _, _, &[&str]) = if x86 {
         ("steam_api.dll", "MINWINE_STEAM_API", &KNOWN_X86, "app-x86", "m11_wow64_steam_api.exe", &EXPECTED_X86)
@@ -437,7 +468,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     perms.set_readonly(true);
     std::fs::set_permissions(&copy, perms).map_err(|e| e.to_string())?;
     println!("steam-check: {} copied read-only into {}", dll.display(), app.display());
-    launch(root, &app, &exe, 480, &[], expected)
+    launch(root, &app, &exe, 480, &[], &[], expected)
 }
 
 /// Build what a run uses: the CLI, the guest DLLs and the guest programs.
@@ -471,9 +502,17 @@ fn show(stdout: &str, stderr: &str) {
     }
 }
 
-/// Run `exe` with `args` in `app` under `minwine run --steam` as app `id`, show
-/// its lines and want exactly the `expected` ones.
-fn launch(root: &Path, app: &Path, exe: &Path, id: u32, args: &[String], expected: &[&str]) -> Result<()> {
+/// Run `exe` with `args` in `app` under `minwine run --steam` and `options` as app
+/// `id`, show its lines and want exactly the `expected` ones.
+fn launch(
+    root: &Path,
+    app: &Path,
+    exe: &Path,
+    id: u32,
+    options: &[&str],
+    args: &[String],
+    expected: &[&str],
+) -> Result<()> {
     let mut child = Command::new(root.join("target/debug/minwine"))
         .arg("run")
         .arg("--steam")
@@ -483,6 +522,7 @@ fn launch(root: &Path, app: &Path, exe: &Path, id: u32, args: &[String], expecte
         .arg("--system32")
         .arg(root.join("target/guest/system32"))
         .args(["--env", &format!("SteamAppId={id}")])
+        .args(options)
         .arg(exe)
         .args(args)
         .current_dir(app)

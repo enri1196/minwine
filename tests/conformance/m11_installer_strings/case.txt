@@ -1,0 +1,4 @@
+# M11, D1613: LoadString's identifier is its low word, and wsprintf's `%#04x`
+# is "0x" and four digits (tests/guest-progs/m11_installer_strings.c).
+exe = m11_installer_strings.exe
+since = M11

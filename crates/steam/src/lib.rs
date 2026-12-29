@@ -513,11 +513,16 @@ fn arg_slice<'a>(block: &'a [u64; BLOCK_SLOTS], m: &Method) -> &'a [u64] {
 /// A guest string of at most [`MAX_VERSION`] bytes, read a byte at a time
 /// so a string that ends just before an unmapped page reads.
 fn read_cstr(mem: &dyn Memory, addr: u64) -> Result<CString, CallError> {
+    read_cstr_of(mem, addr, MAX_VERSION)
+}
+
+/// [`read_cstr`] with room for `max` bytes, the NUL included.
+fn read_cstr_of(mem: &dyn Memory, addr: u64, max: usize) -> Result<CString, CallError> {
     if addr == 0 {
         return Err(CallError::Fault);
     }
     let mut out = Vec::new();
-    for i in 0..MAX_VERSION as u64 {
+    for i in 0..max as u64 {
         let mut b = [0u8];
         mem.read(addr.checked_add(i).ok_or(CallError::Fault)?, &mut b).map_err(|_| CallError::Fault)?;
         if b[0] == 0 {
@@ -753,8 +758,36 @@ impl Engine {
                 }
                 Ok(text.len() as u64)
             }
+            op::DOS_PATH => self.dos_path(mem, paths, log, &block[..3]),
             _ => Err(CallError::NotBridged),
         }
+    }
+
+    /// DOS_PATH (D1611): the host path at `args[0]` as the guest names it, into
+    /// its buffer at `args[1]` of `args[2]` units.
+    fn dos_path(
+        &self,
+        mem: &dyn Memory,
+        paths: &dyn PathMap,
+        log: &dyn Fn(&str),
+        args: &[u64],
+    ) -> Result<u64, CallError> {
+        let host = read_cstr_of(mem, args[0], steam::MAX_HOST_PATH)?;
+        let name = match paths.dos_path(host.as_bytes()) {
+            Ok(name) if name.len() <= steam::MAX_PATH_UNITS => name,
+            Ok(_) => return Ok(0),
+            Err(s) => {
+                self.once(log, format!("steam: a host path has no DOS name: {s}; the program gets none (D1611)"));
+                return Ok(0);
+            }
+        };
+        let units = name.len() as u64 + 1;
+        if args[1] == 0 || args[2] < units {
+            return Err(CallError::Fault);
+        }
+        let bytes: Vec<u8> = name.into_iter().chain([0]).flat_map(u16::to_le_bytes).collect();
+        mem.write(args[1], &bytes).map_err(|_| CallError::Fault)?;
+        Ok(units)
     }
 
     /// INIT: load the library once, with the first call's app ID. A later

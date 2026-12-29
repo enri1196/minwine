@@ -181,19 +181,21 @@ fn integer(t: u16, s: &Spec, form: Form, call: &mut impl Call) {
     let least = if pointer { form.pointer } else { s.precision.unwrap_or(0) };
     n = n.max(least.min(text.len()));
     let prefix = s.hash && hex && value != 0 && !pointer;
-    let fill = s.width.saturating_sub(n + 2 * usize::from(prefix) + usize::from(minus));
+    // The width does not count the prefix (D1613): `%#04x` of 0x409 is
+    // "0x0409".
+    let fill = s.width.saturating_sub(n + usize::from(minus));
     if !s.left && !s.zero {
         pad(call, form, b' ', fill);
     }
     if minus {
         call.push(ch(b'-'), form.ansi);
     }
-    if !s.left && s.zero {
-        pad(call, form, b'0', fill);
-    }
     if prefix {
         call.push(ch(b'0'), form.ansi);
         call.push(t, form.ansi);
+    }
+    if !s.left && s.zero {
+        pad(call, form, b'0', fill);
     }
     for &d in text[..n].iter().rev() {
         call.push(ch(d), form.ansi);
@@ -251,6 +253,7 @@ mod tests {
         assert_eq!(run("[%5d|%-5d|%05d]", &[u64::from(-42i32 as u32); 3], &[]), "[  -42|-42  |-0042]");
         assert_eq!(run("%.3d %6.3d", &[7, 7], &[]), "007    007");
         assert_eq!(run("%x %X %#x %#X %#x", &[0xBEEF, 0xBEEF, 0xBEEF, 0xBEEF, 0], &[]), "beef BEEF 0xbeef 0XBEEF 0");
+        assert_eq!(run("%#04x|%#2x|%#8X|%-#6x|%#.4x", &[0x409; 5], &[]), "0x0409|0x409|     0X409|0x409   |0x0409");
         assert_eq!(run("%I64d %I64x", &[1 << 40, 1 << 40], &[]), "1099511627776 10000000000");
         assert_eq!(run("%ld %hu", &[5, 6], &[]), "5 6");
         assert_eq!(run("%p", &[0x1A2B], &[]), "00001A2B");

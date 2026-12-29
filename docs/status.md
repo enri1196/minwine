@@ -107,8 +107,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `compatibilitytools.d/minwine` (D812), with the FFmpeg libraries it
   needs in `lib/` (D1082). `minwine steam-compat` maps
   Steam's verbs onto `minwine run --steam`, with the prefix in
-  `compatdata/<appid>/minwine` beside Proton's untouched `pfx/` and
-  Steam's install-script step skipped (D813). Under Steam's launch the
+  `compatdata/<appid>/minwine` beside Proton's untouched `pfx/` (D813).
+  Steam's install-script step runs (D1611, below). Under Steam's launch the
   shader caches go to Steam's per-game folder and the Fossilize layer
   stays on (D814). A stand-in for Steam's launch took a target program
   to gameplay with its real compatdata. The prefix user is now
@@ -2468,6 +2468,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `C:\Windows\WinSxS` through their manifest and the publisher policy. Cabinets
   compressed with LZX are read. A program can open an MSI package and run its actions
   itself, and a custom action can add temporary rows. The animation control plays clips.
+- Steam's install-script step (M11, D1610 to D1614): before a game's first start under Steam,
+  Valve's own evaluator runs the installers the game ships, in the game's prefix. BioShock
+  gets its Visual C++ 2005 runtime this way and Batman: Arkham City its 2008 one. An installer
+  without a quiet switch asks on the desktop, as on Windows: BioShock's shows a licence to
+  accept. The run's log has a line for each installer with its exit code. Microsoft's DirectX
+  setup and .NET Framework 3.5 still fail, without stopping the game, and are tried again at
+  each step; BioShock's DirectX setup shows a message to close each time.
+  `minwine run --cwd DIR` starts a program in a directory of the host.
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
   exe is not marked NX compatible runs code from its data pages, stack and heap, as
   Windows allows by default. BioShock's exe starts that way.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** D816, D866, D874, D1081
+- **Amended by:** D816, D866, D874, D1081, D1611
 - **Superseded by:** —
 
 **Decision.** `minwine steam-compat <verb> [args...]` is the command

@@ -1,0 +1,6 @@
+// m11_installer_strings' string table (D1613): strings 4 and 20.
+STRINGTABLE
+BEGIN
+4 "four"
+20 "twenty"
+END

@@ -3,7 +3,7 @@
 use nt_types::NtStatus;
 use nt_types::create_process as cp;
 
-use super::{attaches, check_flags, exec_status};
+use super::{attaches, check_flags, ended, exec_status, not_started};
 
 #[test]
 fn the_creation_flag_table() {
@@ -121,4 +121,15 @@ fn the_console_a_child_gets() {
             assert_eq!(new_console_without_window(flags), no_window, "{flags:#x}");
         }
     }
+}
+
+/// D1614: what the log says of a program, by its file name.
+#[test]
+fn the_program_report() {
+    assert_eq!(ended(r"C:\a b\x.exe", 0), "program x.exe ended with exit code 0 (0x00000000)");
+    assert_eq!(ended("C:/a/x.exe", 0xC000_0135), "program x.exe ended with exit code 3221225781 (0xc0000135)");
+    assert_eq!(
+        not_started(r"C:\y.exe", NtStatus::OBJECT_NAME_NOT_FOUND),
+        "program y.exe did not start: status 0xc0000034"
+    );
 }

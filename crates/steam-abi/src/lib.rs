@@ -131,8 +131,15 @@ pub mod op {
     /// The other way (D1180), into a networking message the client allocated: slot 0
     /// the client's address, slot 1 the game's, slot 2 the length. The result is 1.
     pub const CLIENT_WRITE: u64 = 16;
+    /// The DOS path of a host path (D1611), in the form the process's module
+    /// names have: slot 0 the absolute host path, a NUL-terminated string of at
+    /// most [`super::MAX_HOST_PATH`] bytes with its NUL, slot 1 a guest buffer of
+    /// UTF-16 units, slot 2 its length in units. The result is the length
+    /// written, with its NUL, or 0 for a path without a DOS name. It needs no
+    /// Steam client.
+    pub const DOS_PATH: u64 = 17;
     /// One past the last operation.
-    pub const COUNT: u64 = 17;
+    pub const COUNT: u64 = 18;
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
@@ -582,6 +589,14 @@ pub const FILE_PATH_ABSOLUTE: u32 = 1;
 /// The longest [`Arg::PathIn`] name, in UTF-16 units without the NUL: what a
 /// `UNICODE_STRING` holds.
 pub const MAX_PATH_UNITS: usize = 32766;
+
+/// The longest host path of [`op::DOS_PATH`], with its NUL: Linux's `PATH_MAX`.
+pub const MAX_HOST_PATH: usize = 4096;
+
+/// The bridge's own export behind [`op::DOS_PATH`] (D1611): `WCHAR *__cdecl
+/// minwine_dos_file_name(const char *unix_path)`, the result a block of the
+/// process heap that the caller frees, or NULL.
+pub const DOS_FILE_NAME_EXPORT: &str = "minwine_dos_file_name";
 
 /// The most names of an [`Arg::PathInArray`].
 pub const MAX_PATH_NAMES: usize = 1024;
@@ -1137,7 +1152,9 @@ mod tests {
             assert_eq!(method(i, slot).map(|m| m.conv), Some(Conv::Forward));
             assert!(social(i, slot));
         }
-        assert_eq!(EXPORTS.len(), 41, "Valve's steamclient64.dll exports 41 names");
+        let own = || EXPORTS.iter().map(|e| e.name).filter(|n| n.starts_with("minwine_"));
+        assert_eq!(EXPORTS.len() - own().count(), 41, "Valve's steamclient64.dll exports 41 names");
+        assert!(own().eq([DOS_FILE_NAME_EXPORT]));
         assert!(EXPORTS.windows(2).all(|w| w[0].name.to_ascii_lowercase() < w[1].name.to_ascii_lowercase()));
         assert!(CALLBACKS.windows(2).all(|w| w[0].id < w[1].id), "callbacks by id");
         for c in STRUCTS.iter().chain(CALLBACKS.iter().map(|c| &c.layout)) {

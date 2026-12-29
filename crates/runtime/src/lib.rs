@@ -625,11 +625,14 @@ pub fn run(cfg: RunConfig, extensions: extension::Provider<'_>) -> Result<u32, R
 }
 
 /// The embedder's host setup for `rt` (D837): its extensions, from
-/// `provider`, and the loader's export redirects.
+/// `provider`, and the loader's export redirects and added exports (D1610).
 fn set_up_host(rt: &Runtime<LinuxHost>, host: &extension::HostSetup, provider: extension::Provider<'_>) {
     let table = extension::Table::from_ids(&host.extensions, provider, &|m| rt.log(m));
     let _ = rt.extensions.set(table);
-    rt.with_modules(|m, _| m.set_export_redirects(host.redirects.clone()));
+    rt.with_modules(|m, _| {
+        m.set_export_redirects(host.redirects.clone());
+        m.set_added_exports(host.added_exports.clone());
+    });
 }
 
 /// The private child entry (D278): build this process from the bootstrap on
@@ -677,7 +680,7 @@ pub fn run_child(
     display_devices::set_up(&mut nt_layer);
     // The same HID collections (D942): a game Steam starts runs as the
     // `steam.exe` helper's child.
-    set_up_hid(&mut nt_layer, log);
+    set_up_hid(&mut nt_layer, log.clone());
     // And the host's TPM (D955).
     nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
@@ -691,6 +694,7 @@ pub fn run_child(
     let rt = Runtime::new_in_process(vm, gw, identity.main_thread);
     // The creator's host setup, inherited (D837).
     set_up_host(&rt, &boot.host, extensions);
+    let report = boot.host.report_programs.then(|| image_path.clone());
     if let Some(child_entry) = child_entry {
         let new_console_terminal = new_console_terminal.map(|t| t.command);
         let _ = rt.launch.set(launch::Launch {
@@ -722,7 +726,12 @@ pub fn run_child(
         runtime_data: boot.runtime_data.clone(),
         dll_main_image,
     };
-    run_prepared(rt, startup)
+    let ended = run_prepared(rt, startup);
+    // Before this process ends, so before its creator can (D1614).
+    if let (Some(image), Ok(code)) = (report, &ended) {
+        log(&launch::ended(&image, *code));
+    }
+    ended
 }
 
 /// A suspended child's initial thread (D278): wait for the resume record on

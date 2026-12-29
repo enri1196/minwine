@@ -12,6 +12,7 @@ pub static EXPORTS: &[Export] = &[
     Export { name: "Breakpad_SteamWriteMiniDumpSetComment", kind: ExportKind::Stub },
     Export { name: "Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId", kind: ExportKind::Stub },
     Export { name: "CreateInterface", kind: ExportKind::Bridge },
+    Export { name: "minwine_dos_file_name", kind: ExportKind::Bridge },
     Export { name: "Steam_BConnected", kind: ExportKind::Unbridged },
     Export { name: "Steam_BGetCallback", kind: ExportKind::Bridge },
     Export { name: "Steam_BLoggedOn", kind: ExportKind::Unbridged },
