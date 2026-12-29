@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M7
-- **Amended by:** —
+- **Amended by:** D1431
 - **Superseded by:** —
 
 Refines D77, D78, D80 and D81.

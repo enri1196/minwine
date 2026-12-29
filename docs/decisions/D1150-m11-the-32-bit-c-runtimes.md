@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1175, D1329
+- **Amended by:** D1175, D1329, D1431
 - **Superseded by:** —
 
 The 32-bit set gets `msvcrt.dll`, `ucrtbase.dll` and `vcruntime140.dll` from
