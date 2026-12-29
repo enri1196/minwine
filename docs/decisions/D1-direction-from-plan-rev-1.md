@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** D89
+- **Amended by:** D89, D1620
 - **Superseded by:** —
 
 - An in-process gateway behind a trait comes first; the split into a separate process comes later.

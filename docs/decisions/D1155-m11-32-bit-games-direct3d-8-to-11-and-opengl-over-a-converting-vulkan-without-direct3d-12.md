@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1620
 - **Superseded by:** —
 
 32-bit programs get Vulkan, and through it DXVK's x86 Direct3D 8 to 11 and

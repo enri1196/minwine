@@ -15,7 +15,7 @@ use crate::util::{self, Result};
 /// The tar archives `cargo xtask fetch-tools` fetches with [`fetch`]: all but
 /// FFmpeg's and NASM's, which their build commands fetch. Mesa's .7z is not one
 /// of them (`mesa::fetch`).
-pub fn fetched(deps: &Deps) -> [&Pin; 6] {
+pub fn fetched(deps: &Deps) -> [&Pin; 7] {
     [
         &deps.cmake.archive,
         &deps.sdl3.archive,
@@ -23,6 +23,7 @@ pub fn fetched(deps: &Deps) -> [&Pin; 6] {
         &deps.dxvk.archive,
         &deps.vkd3d_proton.archive,
         &deps.dxvk_nvapi.archive,
+        &deps.wine_mono.archive,
     ]
 }
 
@@ -194,8 +195,13 @@ pub fn sha256_of(path: &Path) -> Result<String> {
 /// with the right hash is reused without a download.
 pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
     let archive = download(root, pin)?;
-    // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`.
-    let mode = if pin.file.ends_with(".tar.zst") { "--zstd" } else { "-z" };
+    // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`, or
+    // xz for Wine Mono's (D1620).
+    let mode = match pin.file.as_str() {
+        f if f.ends_with(".tar.zst") => "--zstd",
+        f if f.ends_with(".tar.xz") => "-J",
+        _ => "-z",
+    };
     unpack(root, pin, &[&pin.check_path], |dest| {
         util::run(Command::new("tar").arg(mode).arg("-xf").arg(&archive).arg("-C").arg(dest))
     })

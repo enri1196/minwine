@@ -1,0 +1,180 @@
+Wine Mono 11.3.0, as minwine stages it (D1620)
+
+minwine stages the files of the Wine Mono 11.3.0 release unmodified, except
+that 17 files are left out (listed below) and that a symbolic link becomes a
+copy of the file it names. Wine Mono is made of many projects, each under its
+own licence; everything staged is under a permissive licence, the Microsoft
+Public License, or the GNU Lesser General Public License, version 2.1 or
+later. The release asset carries no licence file, so the texts here are copied
+byte for byte from the commits named below.
+
+Source of the binaries:
+  repository  https://github.com/wine-mono/wine-mono
+  tag         wine-mono-11.3.0
+  commit      17dd911a3ea04f21d7e4a8dcbff580ad520607eb
+  release     https://github.com/wine-mono/wine-mono/releases/tag/wine-mono-11.3.0
+  asset       wine-mono-11.3.0-x86.tar.xz, 39412620 bytes,
+              SHA-256 54a1b0111c3fe4b785eae688af94d27e64995707ad648b6fee8000381b80d298
+              (GitHub publishes the same digest; it holds the 32-bit and the
+              64-bit runtime)
+
+The corresponding source, with every submodule, is in the same release:
+  asset       wine-mono-11.3.0-src.tar.xz, 306872028 bytes,
+              SHA-256 9f4f03285fbeed484980efbb1eba1c19069244aea401d2ff1585e3990782edf7
+              (GitHub's digest; minwine did not download it)
+              https://github.com/wine-mono/wine-mono/releases/download/wine-mono-11.3.0/wine-mono-11.3.0-src.tar.xz
+Its submodules at the tag, all under https://github.com/wine-mono/:
+  mono                       73610cc7350b7b51dd3bde3323a8ae28eaf5f7fc
+  FNA                        c36487f36ab67f66691132b9b178ed4ed1365d0a
+  FNA.NetStub                68c0af20c386bf70c298a8df9154bd22c5f0ff88
+  monoDX                     7bf8e8f5ecdc6d920a89916b89db8a39d4de7279
+  winforms                   d53511fb4bfd0b9a4e5cbfcf3f77eddcd4a8ecff
+  winforms-datavisualization 4e1ff0ff0529382d365e1f1632681febe04efb63
+  wpf                        9178bf7cb4d5d33dfd36f0611153c9f95a337595
+
+minwine does not modify, rebuild or link any of it.
+
+The parts under the LGPL, version 2.1 or later (LGPL-2.1.txt):
+  - Wine's debug-output helper (wine/debug.c, wine/debug.h, wine/heap.h in the
+    monoDX, wpf and FNA repositories), compiled into the x86 and x86_64
+    monodx.dll, PresentationNative_cor3.dll, wpfgfx_cor3.dll and FNAMF.dll. The
+    wpf repository's wine/ folder has more of Wine's headers; which of them are
+    compiled in was not traced.
+  - support/dotnetfakedlls.inf.
+Wine Mono's own COPYING does not mention the helper.
+
+Where a component gives a choice of licences, minwine takes:
+  RabbitMQ.Client           Apache-2.0 (the other is MPL-1.1)
+  hidapi, in SDL3           its BSD licence (the others are GPL-3.0 and its
+                            original one)
+  LzxDecoder.cs, in FNA     the Microsoft Public License (the other is LGPL-2.1)
+  mcs, csharp               MIT X11 (the other is the GPL)
+  stb_image, stb_vorbis     MIT (the other is the public domain)
+
+Left out of the asset's files, with the reason:
+  lib/mono/{2.0,4.0,4.5,4.5.1,4.5.2,4.6,4.6.1,4.6.2,4.7}-api/ICSharpCode.SharpZipLib.dll
+      nine reference assemblies: GPL with an exception (mono's LICENSE)
+  lib/mono/4.5/sqlsharp.exe
+      GPL, by its source files (mcs/tools/sqlsharp)
+  lib/mono/4.5/{disco,genxs,soapsuds,wsdl,xsd}.exe
+      GPL, by their manual pages (man/*.1); the sources name no licence
+  lib/mono/4.5/ilasm.exe
+      no licence found: its sources (mcs/ilasm) say "All rights reserved", and
+      mono's LICENSE does not name them
+  etc/mono/browscap.ini
+      no licence found: "Provided courtesy of http://browsers.garykeith.com".
+      System.Web uses its default browser capabilities without the file
+      (CapabilitiesLoader.cs)
+The programs are developers' command-line tools; no other file of the asset
+names one of them.
+
+The files here:
+
+  wine-mono-COPYING              wine-mono: COPYING, which also has the MIT
+      terms of its code outside the submodules (System.Speech, the support
+      files)
+  LGPL-2.1.txt                   the licence text, the copy that vkd3d-proton
+      has as LICENSE (docs/third-party/vkd3d-proton)
+  wine-LICENSE                   monoDX: wine/LICENSE; the same file is in wpf
+      and FNA
+  NOTICES-IN-SOURCES.txt         notices that are only inside source files:
+      zlib and minizip (MonoPosixHelper.dll, libmono), the BSD files of the
+      runtime, Json.NET (System.Web.Extensions, System.Net.Http.Formatting,
+      Microsoft.NuGet.Build.Tasks), ikdasm and IKVM.Reflection (ikdasm.exe, mcs),
+      the older Mono.Cecil 0.9.5, Wine's helper, and the parts of FNA3D,
+      FAudio and SDL3 that are not their authors' own
+  mono-LICENSE                   mono: LICENSE
+  mono-LICENSE-2015              mono/mono: LICENSE at commit
+      6cb40b05fdec51f8235c8835dcf80289cb4e7ae4, the last one that names
+      mcs/tools: "licensed under the MIT X11 license, except where the GPL is
+      explicitly used". The one above no longer says so, and many of the
+      tools' sources carry no notice
+  mono-PATENTS.TXT               mono: PATENTS.TXT
+  mono-THIRD-PARTY-NOTICES.TXT   mono: THIRD-PARTY-NOTICES.TXT
+  mono-PEAPI-LICENSE             mono: mcs/class/PEAPI/LICENSE
+  mono-C5-LICENSE.txt            mono: mcs/class/Mono.C5/LICENSE.txt
+  mono-pdb2mdb-LICENSE           mono: mcs/tools/pdb2mdb/LICENSE (Ms-PL)
+  mono-dlr-License.html          mono: mcs/class/dlr/License.html
+  mono-MicrosoftAjaxLibrary-License.htm   mono:
+      mcs/class/MicrosoftAjaxLibrary/License.htm
+  mono-System.Data.Services.Client-License.txt   mono:
+      mcs/class/System.Data.Services.Client/License.txt (Apache-2.0)
+  RabbitMQ.Client-LICENSE        mono: mcs/class/RabbitMQ.Client/LICENSE
+  RabbitMQ.Client-LICENSE-APACHE2   mono: the same folder
+  referencesource-LICENSE.txt    mono: mcs/class/referencesource/LICENSE.txt
+  referencesource-PATENTS.TXT    mono: the same folder
+mono's own submodules (external/), at the commits mono records:
+  aspnetwebstack-License.txt     e77b12e6cc5ed260a98447f609e887337e44e299
+  reference-assemblies-LICENSE   eb33e216f039c0edc4f1406266af3ced6f44be1f
+  boringssl-LICENSE              3e6fe145e23d0fc5e9529702fc28f70851b09af4
+      (https://gitlab.winehq.org/mono/boringssl; libmono-btls-shared.dll)
+  boringssl-THIRD-PARTY-NOTICES.TXT   the same commit
+  cecil-LICENSE.txt              8021f3fbe75715a1762e725594d8c00cce3679d8
+  cecil-pdb-LICENSE              the same commit:
+      symbols/pdb/Microsoft.Cci.Pdb/LICENSE
+  corefx-LICENSE.TXT             290d27ab8adb9f437ceeb82dbd0a36f01efad6ad
+      (https://gitlab.winehq.org/mono/corefx)
+  corefx-PATENTS.TXT             the same commit
+  corefx-THIRD-PARTY-NOTICES.TXT   the same commit
+  corert-LICENSE.TXT             11136ad55767485063226be08cfbd32ed574ca43
+  corert-PATENTS.TXT             the same commit
+  corert-THIRD-PARTY-NOTICES.TXT   the same commit
+  linker-LICENSE                 ed4a9413489aa29a70e41f94c3dac5621099f734
+  linker-PATENTS.TXT             the same commit
+  NuGet.BuildTasks-LICENSE.txt   99558479578b1d6af0f443bb411bc3520fcbae5c
+  NuGet.BuildTasks-ThirdPartyNotices.txt   the same commit
+  rx-license.txt                 b29a4b0fda609e0af33ff54ed13652b6ccf0e05e:
+      Rx/NET/Source/license.txt (System.Reactive.*)
+      ikdasm is f0fd66ea063929ef5d51aafdb10832164835bb0f, ikvm-fork
+      08266ac8c0b620cc929ffaeb1f23ac37629ce825, the older cecil
+      33d50b874fd527118bc361d83de3d494e8bb55e1 and Newtonsoft.Json
+      471c3e0803a9f40a0acc8aeceb31de6ff93a52c4; they have no licence file for
+      the code used, so their notices are in NOTICES-IN-SOURCES.txt
+Microsoft's compilers, which mono takes as binaries from its roslyn-binaries
+(1c6482470cd219dcc7503259a20f26a1723f20ec, Microsoft.Net.Compilers 3.9.0); the
+commits are those the DLLs name:
+  roslyn-License.txt             https://github.com/dotnet/roslyn at
+      db94f4cc8c78a7cd8cf9cfdae091158d2ba9d974
+  roslyn-THIRD-PARTY-NOTICES.txt   the same commit
+  dotnet-corefx-LICENSE.TXT      https://github.com/dotnet/corefx at
+      7601f4f6225089ffb291dc7d58293c7bbf5c5d4f (System.Memory,
+      System.Threading.Tasks.Extensions)
+  dotnet-corefx-THIRD-PARTY-NOTICES.TXT   the same commit
+  dotnet-runtime-LICENSE.TXT     https://github.com/dotnet/runtime at
+      cf258a14b70ad9069470a108f13765e0e5988f51 (System.Collections.Immutable,
+      System.Reflection.Metadata, System.Runtime.CompilerServices.Unsafe)
+  dotnet-runtime-THIRD-PARTY-NOTICES.TXT   the same commit
+The other submodules of wine-mono, at the commits above:
+  winforms-LICENSE.TXT           winforms: LICENSE.TXT
+  winforms-THIRD-PARTY-NOTICES.TXT   winforms: the same folder
+  winforms-datavisualization-LICENSE.TXT   winforms-datavisualization
+  winforms-datavisualization-THIRD-PARTY-NOTICES.TXT   the same folder
+  wpf-LICENSE.TXT                wpf: LICENSE.TXT
+  wpf-THIRD-PARTY-NOTICES.TXT    wpf: the same folder
+  monoDX-LICENSE                 monoDX: LICENSE
+  monoDX-AUTHORS                 monoDX: AUTHORS
+  FNA-LICENSE                    FNA: licenses/LICENSE (Ms-PL)
+  FNA-lzxdecoder.LICENSE         FNA: licenses/lzxdecoder.LICENSE
+  FNA-monoxna.LICENSE            FNA: licenses/monoxna.LICENSE
+  FNA-StockEffects-LICENSE       FNA:
+      src/Graphics/Effect/StockEffects/LICENSE
+  FNA.NetStub-LICENSE            FNA.NetStub: LICENSE (Ms-PL)
+The libraries FNA records as its submodules, and SDL3, which wine-mono has in
+its own tree:
+  FNA3D-LICENSE                  https://github.com/FNA-XNA/FNA3D at
+      32401479a3ab5bd6b2e7f786e87bf4166aa03b0f
+  MojoShader-LICENSE.txt         https://github.com/icculus/mojoshader at
+      6333f74dbd5644789a63e903816441b16c1e8b60, FNA3D's submodule
+  FAudio-LICENSE                 https://github.com/FNA-XNA/FAudio at
+      c54eb8f1223fe3b89e46ce929dbc3fd1a0601029
+  SDL3-CS-LICENSE                https://github.com/flibitijibibo/SDL3-CS at
+      9bdcf5de2af86bf764a9ca3c42821c1a099ef150, compiled into FNA.dll
+  SDL2-CS-LICENSE                https://github.com/flibitijibibo/SDL2-CS at
+      1eb20e5c690aee9a5188ba9cf06207295c51d935, compiled into FNA.dll
+  SDL3-LICENSE.txt               wine-mono: SDL3/LICENSE.txt
+  SDL3-hidapi-LICENSE.txt        wine-mono: SDL3/src/hidapi/LICENSE.txt
+  SDL3-hidapi-LICENSE-bsd.txt    wine-mono: SDL3/src/hidapi/LICENSE-bsd.txt
+  SDL3-yuv2rgb-LICENSE           wine-mono: SDL3/src/video/yuv2rgb/LICENSE
+
+Other files under the MIT licence have their own copyright lines; they are in
+the source archive.

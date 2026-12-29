@@ -21,11 +21,11 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1380 entries: 1367 active, 13 superseded.
+1381 entries: 1368 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
-| D1 | Direction (from plan rev. 1) | active | — | D89 | — | [D1-direction-from-plan-rev-1.md](D1-direction-from-plan-rev-1.md) |
+| D1 | Direction (from plan rev. 1) | active | — | D89, D1620 | — | [D1-direction-from-plan-rev-1.md](D1-direction-from-plan-rev-1.md) |
 | D2 | Host platform (rev. 2) | active | — | D89, D216 | — | [D2-host-platform-rev-2.md](D2-host-platform-rev-2.md) |
 | D3 | What crosses the gateway (rev. 2) | active | — | — | — | [D3-what-crosses-the-gateway-rev-2.md](D3-what-crosses-the-gateway-rev-2.md) |
 | D4 | Local vs Broker calls (rev. 2) | active | — | — | — | [D4-local-vs-broker-calls-rev-2.md](D4-local-vs-broker-calls-rev-2.md) |
@@ -113,7 +113,7 @@ is in `claude.md`, section "Decisions".
 | D86 | The dispatcher and unwinder as built (M7) | active | M7 | — | — | [D86-the-dispatcher-and-unwinder-as-built-m7.md](D86-the-dispatcher-and-unwinder-as-built-m7.md) |
 | D87 | The M7 test programs as built (M7) | active | M7 | — | — | [D87-the-m7-test-programs-as-built-m7.md](D87-the-m7-test-programs-as-built-m7.md) |
 | D88 | M7 scope as built, and M7 done (M7) | active | M7 | — | — | [D88-m7-scope-as-built-and-m7-done-m7.md](D88-m7-scope-as-built-and-m7-done-m7.md) |
-| D89 | Pivot: a fast runtime, not a sandbox; the new trust model (plan rev. 4, after M7) | active | — | — | — | [D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md](D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md) |
+| D89 | Pivot: a fast runtime, not a sandbox; the new trust model (plan rev. 4, after M7) | active | — | D1620 | — | [D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md](D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md) |
 | D90 | NT-layer naming and the mechanical M8a checkpoint (M8a) | active | M8a | — | — | [D90-nt-layer-naming-and-the-mechanical-m8a-checkpoint-m8a.md](D90-nt-layer-naming-and-the-mechanical-m8a-checkpoint-m8a.md) |
 | D91 | M8a benchmark scaffold and common-workload protocol (M8a) | active | M8a | — | — | [D91-m8a-benchmark-scaffold-and-common-workload-protocol-m8a.md](D91-m8a-benchmark-scaffold-and-common-workload-protocol-m8a.md) |
 | D92 | Claimed-range guarded copies (M8a) | active | M8a | D312, D837, D871 | — | [D92-claimed-range-guarded-copies-m8a.md](D92-claimed-range-guarded-copies-m8a.md) |
@@ -1094,7 +1094,7 @@ is in `claude.md`, section "Decisions".
 | D1085 | A hook procedure sees text in the character set of the function that installed it (amends D442) | active | M10 | D1093 | — | [D1085-a-hook-procedure-sees-text-in-its-own-character-set.md](D1085-a-hook-procedure-sees-text-in-its-own-character-set.md) |
 | D1086 | vulkan-1.dll always offers debug_utils and IMMEDIATE, and lists the display card first (amends D754, D830) | active | M10 | D1089, D1090 | — | [D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md](D1086-vulkan-1-dll-always-offers-debug-utils-and-immediate-and-lists-the-display-card-first.md) |
 | D1087 | Mesa 26.3.2 is minwine's OpenGL, with Zink by default and llvmpipe without hardware Vulkan | active | M10 | D1092, D1149 | — | [D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md](D1087-mesa-26-3-2-is-minwines-opengl-with-zink-by-default-and-llvmpipe-without-hardware-vulkan.md) |
-| D1088 | Mesa is in the package, and package-check runs a Vulkan and an OpenGL program (amends D812, D823) | active | M10 | D1149 | — | [D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md](D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md) |
+| D1088 | Mesa is in the package, and package-check runs a Vulkan and an OpenGL program (amends D812, D823) | active | M10 | D1149, D1620 | — | [D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md](D1088-mesa-is-in-the-package-and-package-check-runs-vulkan-and-opengl.md) |
 | D1089 | SwapBuffers at a swap interval of 1 waits for the compositor's frame callback (amends D754, D1086) | active | M10 | D1090, D1091, D1099 | — | [D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md](D1089-swapbuffers-at-interval-1-waits-for-the-compositors-frame-callback.md) |
 | D1090 | A FIFO present to a window that is not drawn does not reach the driver (amends D754, D1086, D1089) | active | M10 | D1091, D1099, D1102 | — | [D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md](D1090-a-fifo-present-to-a-window-that-is-not-drawn-does-not-reach-the-driver.md) |
 | D1091 | A window that is not drawn goes at the pace of its display (amends D1089, D1090) | active | M10 | D1102 | — | [D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md](D1091-a-window-that-is-not-drawn-goes-at-the-pace-of-its-display.md) |
@@ -1158,7 +1158,7 @@ is in `claude.md`, section "Decisions".
 | D1152 | M11: a process says whether another one is 32-bit, and 32-bit GetWriteWatch (amends D1128, D1132) | active | M11 | — | — | [D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md](D1152-m11-a-process-says-whether-another-one-is-32-bit-and-32-bit-getwritewatch.md) |
 | D1153 | M11: a 32-bit process has its manifest, with x86 assemblies and 4-byte cookies (amends D314, D315, D316) | active | M11 | — | — | [D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md](D1153-m11-a-32-bit-process-has-its-manifest-with-x86-assemblies-and-4-byte-cookies.md) |
 | D1154 | M11 WoW64: kernel32's newer functions and thread stops in 32-bit programs (amends D1106, D1112, D1118, D1122, D1129, D1139) | active | M11 | D1157, D1190, D1192, D1199 | — | [D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md](D1154-m11-wow64-kernel32s-newer-functions-and-thread-stops-in-32-bit-programs.md) |
-| D1155 | M11 32-bit games: Direct3D 8 to 11 and OpenGL over a converting Vulkan, without Direct3D 12 (amends D1149) | active | M11 | — | — | [D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md](D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md) |
+| D1155 | M11 32-bit games: Direct3D 8 to 11 and OpenGL over a converting Vulkan, without Direct3D 12 (amends D1149) | active | M11 | D1620 | — | [D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md](D1155-m11-32-bit-games-direct3d-8-to-11-and-opengl-over-a-converting-vulkan-without-direct3d-12.md) |
 | D1156 | Memory calls answer as a native run shows: partial writes, offered pages without access, the lock limit (amends D1111) | active | M11 | D1260 | — | [D1156-memory-calls-answer-as-a-native-run-shows.md](D1156-memory-calls-answer-as-a-native-run-shows.md) |
 | D1157 | Process attributes, settings, policies and jobs answer as a native run shows (amends D1110, D1112, D1113, D1154) | active | M11 | D1199, D1260 | — | [D1157-process-attributes-settings-policies-and-jobs-answer-as-a-native-run-shows.md](D1157-process-attributes-settings-policies-and-jobs-answer-as-a-native-run-shows.md) |
 | D1158 | Files, data files, profile structures and a wait on a bad handle answer as a native run shows (amends D1119, D1120) | active | M11 | D1261 | — | [D1158-files-data-files-profile-structures-and-a-wait-on-a-bad-handle-answer-as-a-native-run-shows.md](D1158-files-data-files-profile-structures-and-a-wait-on-a-bad-handle-answer-as-a-native-run-shows.md) |
@@ -1405,5 +1405,6 @@ is in `claude.md`, section "Decisions".
 | D1602 | xWMA through FAudio's decoder and our `wmadmod.dll` | active | M11 | D1604 | — | [D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md](D1602-xwma-through-faudios-decoder-and-our-wmadmod-dll.md) |
 | D1603 | A program's own effects in XAudio2 | active | M11 | D1604 | — | [D1603-a-programs-own-effects-in-xaudio2.md](D1603-a-programs-own-effects-in-xaudio2.md) |
 | D1604 | What Windows answers for xWMA and a program's own effects | active | M11 | — | — | [D1604-what-windows-answers-for-xwma-and-a-programs-own-effects.md](D1604-what-windows-answers-for-xwma-and-a-programs-own-effects.md) |
+| D1620 | Wine Mono 11.3.0 is pinned, staged and shipped for .NET Framework programs | active | M11 | — | — | [D1620-wine-mono-11-3-0-is-pinned-staged-and-shipped-for-net-framework-programs.md](D1620-wine-mono-11-3-0-is-pinned-staged-and-shipped-for-net-framework-programs.md) |
 
 <!-- index:end -->

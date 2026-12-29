@@ -11,6 +11,8 @@
 //!   guest DLLs, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa with their
 //!   licences); install takes the four components' DLLs and licence texts only
 //!   at their pinned hashes (D1080, D1087, D1088);
+//! - `guest/mono`, Wine Mono's files (from `target/guest/mono`), taken only as
+//!   the pinned tree, with its licences (D1620);
 //! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
 //!   install takes only a release set whose files still match it;
 //! - `compatibilitytool.vdf` (display name "minwine", internal name
@@ -34,9 +36,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::deps::{self, Deps, PinnedFile};
+use crate::deps::{self, Deps, PinnedFile, WineMono};
 use crate::util::{self, Result};
-use crate::{ffmpeg, guest, m9};
+use crate::{ffmpeg, guest, m9, mono};
 
 /// The tool's folder name and its display name in Steam.
 pub const NAME: &str = "minwine";
@@ -82,7 +84,8 @@ pub(crate) fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
 pub(crate) struct Build {
     /// The folder of `minwine` and `minwine-child`.
     pub bin: PathBuf,
-    /// The folder of `system32` and `syswow64`, their markers and `licenses`.
+    /// The folder of `system32` and `syswow64`, their markers, `mono` and
+    /// `licenses`.
     pub guest: PathBuf,
     /// The FFmpeg libraries, each named by its SONAME, for `lib/`, where the
     /// binaries' RUNPATH `$ORIGIN/../lib` finds them (D1008).
@@ -108,6 +111,7 @@ fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
         (guest::marker_path(&syswow64), "guest/syswow64.profile"),
         (sys32, "guest/system32"),
         (syswow64, "guest/syswow64"),
+        (build.guest.join("mono"), "guest/mono"),
         (build.guest.join("licenses"), "guest/licenses"),
     ];
     let libs = build.libs.iter().filter_map(|p| Some((p.clone(), Path::new("lib").join(p.file_name()?))));
@@ -119,7 +123,8 @@ fn sources(build: &Build) -> Vec<(PathBuf, PathBuf)> {
 const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
 
 /// A staged component: the command that stages it, its DLLs in `system32`
-/// and its 32-bit ones in `syswow64` (D1149), and its licence texts in `licenses/<folder>`, each with its pinned SHA-256.
+/// and its 32-bit ones in `syswow64` (D1149), and its licence texts in `licenses/<folder>`, each with its pinned SHA-256,
+/// or, for Wine Mono, the whole of `mono` (D1620).
 #[derive(Clone, Copy)]
 pub(crate) struct Staged<'a> {
     pub command: &'a str,
@@ -127,29 +132,39 @@ pub(crate) struct Staged<'a> {
     dlls32: &'a [PinnedFile],
     folder: &'a str,
     licenses: &'a [PinnedFile],
+    mono: Option<&'a WineMono>,
 }
 
 /// The components `guest-dlls` does not build, which `install` and a package
-/// must hold (D1080, D1087, D1088), and the notices of the tables in
+/// must hold (D1080, D1087, D1088, D1620), and the notices of the tables in
 /// minwine's DLLs that keep their own licence (D1115, D1116).
-pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 6] {
+pub(crate) fn staged(deps: &Deps) -> [Staged<'_>; 7] {
     let (d, v, n, m) = (&deps.dxvk, &deps.vkd3d_proton, &deps.dxvk_nvapi, &deps.mesa);
+    let wine_mono = &deps.wine_mono;
     let [(messages, w), (unicode, u)] = crate::texts::all(deps);
     [
-        ("dxvk-stage", &d.dlls[..], &d.dlls32[..], "dxvk", &d.licenses),
-        ("vkd3d-stage", &v.dlls[..], &[], "vkd3d-proton", &v.licenses),
-        ("nvapi-stage", &n.dlls[..], &n.dlls32, "dxvk-nvapi", &n.licenses),
-        ("mesa-stage", &m.dlls[..], &m.dlls32, "mesa", &m.licenses),
+        ("dxvk-stage", &d.dlls[..], &d.dlls32[..], "dxvk", &d.licenses, None),
+        ("vkd3d-stage", &v.dlls[..], &[], "vkd3d-proton", &v.licenses, None),
+        ("nvapi-stage", &n.dlls[..], &n.dlls32, "dxvk-nvapi", &n.licenses, None),
+        ("mesa-stage", &m.dlls[..], &m.dlls32, "mesa", &m.licenses, None),
+        ("mono-stage", &[][..], &[], "wine-mono", &wine_mono.licenses, Some(wine_mono)),
         // Tables in minwine's own DLLs: only their notices are staged.
-        ("guest-dlls --release", &[][..], &[], messages, &w.licenses),
-        ("guest-dlls --release", &[][..], &[], unicode, &u.licenses),
+        ("guest-dlls --release", &[][..], &[], messages, &w.licenses, None),
+        ("guest-dlls --release", &[][..], &[], unicode, &u.licenses, None),
     ]
-    .map(|(command, dlls, dlls32, folder, licenses)| Staged { command, dlls, dlls32, folder, licenses })
+    .map(|(command, dlls, dlls32, folder, licenses, mono)| Staged {
+        command,
+        dlls,
+        dlls32,
+        folder,
+        licenses,
+        mono,
+    })
 }
 
-/// What `tree` (a folder of `system32`, `syswow64` and `licenses`) lacks of the component
+/// What `tree` (a folder of `system32`, `syswow64`, `mono` and `licenses`) lacks of the component
 /// `s`: a DLL or a licence text that is missing or is another file of that
-/// name (an older build's), or the source pointer.
+/// name (an older build's), the source pointer, or Wine Mono's pinned tree.
 pub(crate) fn unstaged(tree: &Path, s: &Staged) -> Result<Option<String>> {
     let licenses = tree.join("licenses").join(s.folder);
     let source = licenses.join("SOURCE.txt");
@@ -165,7 +180,10 @@ pub(crate) fn unstaged(tree: &Path, s: &Staged) -> Result<Option<String>> {
             }
         }
     }
-    Ok((!source.is_file()).then(|| format!("{} is missing", source.display())))
+    if !source.is_file() {
+        return Ok(Some(format!("{} is missing", source.display())));
+    }
+    s.mono.map_or(Ok(None), |m| mono::unlike(&tree.join("mono"), m))
 }
 
 /// `guest` holds every component of `staged`; what it lacks is refused with
@@ -263,7 +281,7 @@ fn install_with(root: &Path, deps: &Deps, tools: &Path, staged: &[Staged]) -> Re
     for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
-                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`, `cargo xtask nvapi-stage` and `cargo xtask mesa-stage` first",
+                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`, `cargo xtask nvapi-stage`, `cargo xtask mesa-stage` and `cargo xtask mono-stage` first",
                 src.display(),
                 guest::REBUILD
             ));
@@ -496,6 +514,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// A stand-in for the staged Wine Mono.
+    fn write_mono(root: &Path) {
+        std::fs::create_dir_all(root.join("target/guest/mono/bin")).unwrap();
+        std::fs::write(root.join("target/guest/mono/bin/libmono.dll"), "mono").unwrap();
+    }
+
     #[test]
     fn install_copies_the_build_and_uninstall_removes_only_its_folder() {
         let deps = deps::load(&util::root()).unwrap();
@@ -513,6 +537,7 @@ mod tests {
             std::fs::write(p, body).unwrap();
         }
         write_libs(&root, &deps);
+        write_mono(&root);
         let sys32 = root.join(guest::SYSTEM32);
         guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["d3d11.dll".into()]).unwrap();
         write_wow64(&sys32);
@@ -524,6 +549,7 @@ mod tests {
         assert!(dest.join("guest/system32.profile").is_file());
         assert!(dest.join("guest/syswow64.profile").is_file());
         assert_eq!(std::fs::read_to_string(dest.join("guest/syswow64/ntdll.dll")).unwrap(), "n32");
+        assert_eq!(std::fs::read_to_string(dest.join("guest/mono/bin/libmono.dll")).unwrap(), "mono");
         let s = status(&root, &deps, &tools);
         assert!(s.contains("a release guest DLL set from commit abc") && s.contains("current build"), "{s}");
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
@@ -584,6 +610,7 @@ mod tests {
             std::fs::write(p, "x").unwrap();
         }
         write_libs(&root, &deps);
+        write_mono(&root);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
@@ -597,8 +624,14 @@ mod tests {
         let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         let one = [PinnedFile { name: "nvapi64.dll".into(), sha256: sha.into() }];
         let text = [PinnedFile { name: "LICENSE".into(), sha256: sha.into() }];
-        let staged =
-            [Staged { command: "nvapi-stage", dlls: &one, dlls32: &[], folder: "dxvk-nvapi", licenses: &text }];
+        let staged = [Staged {
+            command: "nvapi-stage",
+            dlls: &one,
+            dlls32: &[],
+            folder: "dxvk-nvapi",
+            licenses: &text,
+            mono: None,
+        }];
         std::fs::write(sys32.join("nvapi64.dll"), "an older build").unwrap();
         let e = install_with(&root, &deps, &tools, &staged).unwrap_err();
         assert!(e.contains("nvapi64.dll is not the pinned one; run `cargo xtask nvapi-stage` first"), "{e}");
@@ -620,6 +653,21 @@ mod tests {
         let dest = install_with(&root, &deps, &tools, &staged).unwrap();
         assert!(dest.join("guest/licenses/dxvk-nvapi/LICENSE").is_file());
         assert!(dest.join("guest/licenses/dxvk-nvapi/SOURCE.txt").is_file());
+
+        // D1620: Wine Mono's tree as a whole; without one the build has no
+        // place to copy it from.
+        let mut pin = deps::load(&util::root()).unwrap().wine_mono;
+        pin.licenses.clear();
+        std::fs::create_dir_all(root.join("target/guest/licenses/wine-mono")).unwrap();
+        std::fs::write(root.join("target/guest/licenses/wine-mono/SOURCE.txt"), "s").unwrap();
+        let mono = super::staged(&deps).into_iter().find(|s| s.folder == "wine-mono").unwrap();
+        let mono = [Staged { licenses: &[], mono: Some(&pin), ..mono }];
+        let e = install_with(&root, &deps, &tools, &mono).unwrap_err();
+        assert!(e.contains("mono is not the pinned tree") && e.contains("run `cargo xtask mono-stage` first"), "{e}");
+        std::fs::remove_dir_all(root.join("target/guest/mono")).unwrap();
+        let e = install_with(&root, &deps, &tools, &mono).unwrap_err();
+        assert!(e.contains("mono is missing") && e.contains("`cargo xtask mono-stage` first"), "{e}");
+        write_mono(&root);
 
         // D1087, D1170: a tree without one of a component's DLLs, and one with
         // another of its name (Mesa's own build of another version, say), in
@@ -702,6 +750,7 @@ mod tests {
             std::fs::write(p, "x").unwrap();
         }
         write_libs(&root, &deps);
+        write_mono(&root);
         let sys32 = root.join(guest::SYSTEM32);
         std::fs::create_dir_all(&sys32).unwrap();
         std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();

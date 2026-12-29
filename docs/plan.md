@@ -25,14 +25,14 @@ Working name: `minwine` (rename freely).
 
 **Three tiers (D444).** The core (ntdll, kernelbase/kernel32, the loader, memory, threads, files, registry, processes, exceptions, user32/gdi32/imm32 and their window, input and painting state, dwmapi, COM, the CRT, the platform forwarders) is ours. Foreign PE code is loaded faithfully, and loading it is core work: program-shipped DLLs, pinned open-source PE projects, and the Microsoft redistributables Steam downloads for the user (never shipped or downloaded by minwine). Anything else is implemented by minwine only when foreign code cannot serve and the target set needs it. Each DLL is placed in a tier before it is implemented.
 
-**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), Mesa's Zink (OpenGL over Vulkan, MIT, a pinned PE build, D546), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
+**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), Mesa's Zink (OpenGL over Vulkan, MIT, a pinned PE build, D546), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded, but for the pinned Wine Mono (D1620).
 
 **Host requirements.** Linux x86-64, kernel 7.3 or newer (D216; the 5.11 minimum of D2 is history). A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
 
 **Non-goals (for now)**
 - Reusing Wine code, DLLs or Wine-derived data. Wine is a test oracle and a benchmark baseline only.
 - Non-x86 hosts, non-Linux hosts, emulation backends. (32-bit guests were moved to "Later", D444, and are scheduled in M11, D875.)
-- .NET (managed) executables, until the target set needs them.
+- .NET other than the .NET Framework. .NET Framework programs are in scope through the pinned Wine Mono, the one exception to the rule above, and minwine's own `mscoree.dll`, which is not written yet (D1620).
 - Kernel-mode anti-cheat and drivers. Games that need them are out of the target set.
 - Security isolation of any kind (D89). No feature is designed around a guest being hostile, and none is held back to keep a split possible.
 
@@ -365,7 +365,7 @@ The goal is to account for **every known API**, not just the ones we happen to h
 - The list is chosen with the user tier by tier, once minwine can run that tier (`console` from the M8b corpus, `win32` before M9's exit, the 3D tiers in M10), and recorded in D entries (D99); it grows only through D entries, so the pass rate is comparable across releases. The manifest and runner are created with the first tier that needs them.
 
 ### Later (not scheduled)
-.NET, printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
+Printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
 
 ## 6. Testing and measurement
 

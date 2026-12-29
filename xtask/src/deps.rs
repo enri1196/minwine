@@ -22,6 +22,7 @@ pub struct Deps {
     pub vkd3d_proton: Vkd3dProton,
     pub dxvk_nvapi: DxvkNvapi,
     pub mesa: Mesa,
+    pub wine_mono: WineMono,
     pub ffmpeg: Built,
     pub nasm: Built,
     pub win32_messages: Texts,
@@ -116,6 +117,19 @@ pub struct Mesa {
     pub licenses: Vec<PinnedFile>,
 }
 
+/// Wine Mono (D1620): the archive's files but `exclude`, all of them pinned by
+/// one hash (`mono::unlike`), with the commit of its tag.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WineMono {
+    pub archive: Pin,
+    pub commit: String,
+    /// Paths from the archive's top folder.
+    pub exclude: Vec<String>,
+    pub tree_sha256: String,
+    pub licenses: Vec<PinnedFile>,
+}
+
 /// Published texts that a table in the repository is generated from (D1115,
 /// D1116): each file is `base` and its `name`, a path. The vendored licence
 /// files are in `docs/third-party/<entry>/`.
@@ -158,7 +172,7 @@ fn parse(text: &str) -> Result<Deps> {
 
 impl Deps {
     /// Every archive, under its table's name.
-    fn archives(&self) -> [(&'static str, &Pin); 9] {
+    fn archives(&self) -> [(&'static str, &Pin); 10] {
         [
             ("cmake", &self.cmake.archive),
             ("sdl3", &self.sdl3.archive),
@@ -167,6 +181,7 @@ impl Deps {
             ("vkd3d-proton", &self.vkd3d_proton.archive),
             ("dxvk-nvapi", &self.dxvk_nvapi.archive),
             ("mesa", &self.mesa.archive),
+            ("wine-mono", &self.wine_mono.archive),
             ("ffmpeg", &self.ffmpeg.archive),
             ("nasm", &self.nasm.archive),
         ]
@@ -225,6 +240,14 @@ impl Deps {
             }
             t.licenses.iter().try_for_each(|f| pinned_file(&format!("[{entry}] licenses"), f))?;
         }
+        let w = &self.wine_mono;
+        if w.licenses.is_empty() {
+            return Err("[wine-mono] licenses: is empty".into());
+        }
+        w.licenses.iter().try_for_each(|f| pinned_file("[wine-mono] licenses", f))?;
+        w.exclude.iter().try_for_each(|p| relative("[wine-mono] exclude", p))?;
+        hash("[wine-mono] tree_sha256", &w.tree_sha256, 64)?;
+        hash("[wine-mono] commit", &w.commit, 40)?;
         hash("[vkd3d-proton] commit", &v.commit, 40)?;
         pinned_file("[dxvk-nvapi] tests", &n.tests)
     }
@@ -306,11 +329,16 @@ mod tests {
         assert!(e.contains("[nasm.archive] sha256") && e.contains("not 64 lowercase"), "{e}");
         let e = refused("sha256 = \"b22c6acd", "sha256 = \"B22C6ACD");
         assert!(e.contains("[dxvk-nvapi] dlls: nvapi64.dll"), "{e}");
+        let e = refused("tree_sha256 = \"", "tree_sha256 = \"0");
+        assert!(e.contains("[wine-mono] tree_sha256") && e.contains("not 64 lowercase"), "{e}");
+        let e = refused("[wine-mono]\ncommit = \"", "[wine-mono]\ncommit = \"v");
+        assert!(e.contains("[wine-mono] commit") && e.contains("not 40 lowercase"), "{e}");
         for (from, to, entry) in [
             ("prefix = \"target/deps/nasm", "prefix = \"../deps/nasm", "[nasm] prefix"),
             ("prefix = \"target/deps/nasm", "prefix = \"/opt/nasm", "[nasm] prefix"),
             ("check_path = \"nasm-3.02/", "check_path = \"nasm-3.02/../", "[nasm.archive] check_path"),
             ("dll_dir = \"x64\"", "dll_dir = \"\"", "[dxvk-nvapi] dll_dir"),
+            ("    \"lib/mono/", "    \"../lib/mono/", "[wine-mono] exclude"),
         ] {
             let e = refused(from, to);
             assert!(e.contains(entry) && e.contains("not a relative path"), "{e}");
@@ -318,6 +346,7 @@ mod tests {
         for (from, to, entry) in [
             ("file = \"nasm", "file = \"../nasm", "[nasm.archive] file"),
             ("name = \"d3d12.dll\"", "name = \"x/d3d12.dll\"", "[vkd3d-proton] dlls"),
+            ("name = \"wine-LICENSE\"", "name = \"wine/LICENSE\"", "[wine-mono] licenses"),
         ] {
             let e = refused(from, to);
             assert!(e.contains(entry) && e.contains("not a plain file name"), "{e}");
@@ -354,6 +383,7 @@ mod tests {
             ("vkd3d-proton", &deps.vkd3d_proton.archive),
             ("dxvk-nvapi", &deps.dxvk_nvapi.archive),
             ("mesa", &deps.mesa.archive),
+            ("wine-mono", &deps.wine_mono.archive),
         ] {
             let source = util::read(&root.join("docs/third-party").join(name).join("SOURCE.txt")).unwrap();
             assert!(source.contains(&a.sha256), "{name}/SOURCE.txt does not have the archive's SHA-256");
@@ -382,6 +412,7 @@ mod tests {
         ] {
             pins.extend(files.iter().map(|f| f.sha256.as_str()));
         }
+        pins.extend([&deps.wine_mono.tree_sha256, &deps.wine_mono.commit].map(String::as_str));
         for t in [&deps.win32_messages, &deps.unicode_text] {
             pins.push(&t.base);
             pins.extend(t.files.iter().map(|f| f.sha256.as_str()));

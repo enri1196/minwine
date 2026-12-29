@@ -5,7 +5,8 @@
 //! in its own target folders, with build-machine paths remapped and debug
 //! information (host) or symbols (guest) stripped, and lays them out as
 //! `compat-tool install`'s folder (D812, through [`compattool::stage`]),
-//! with the pinned DXVK, vkd3d-proton, DXVK-NVAPI and Mesa (D1088), plus:
+//! with the pinned DXVK, vkd3d-proton, DXVK-NVAPI and Mesa (D1088) and Wine
+//! Mono (D1620), plus:
 //! - `bin/minwine`, a launcher that refuses an older glibc in words, in
 //!   front of the binary, now `bin/minwine-bin`;
 //! - `README.txt` for testers, `NOTICE.txt` (minwine's licence, D1123), and
@@ -37,7 +38,7 @@ use crate::compattool;
 use crate::deps::{self, Deps, Pin};
 use crate::m9check::{self, Json};
 use crate::util::{self, Result};
-use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, mesa, nvapi, sway, vkd3d};
+use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, mesa, mono, nvapi, sway, vkd3d};
 
 /// The package build's own folders: target dirs, the guest set, the
 /// staged tree and the checks.
@@ -165,7 +166,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     // The guest DLLs: a release set, paths remapped, symbols stripped (the
     // import libraries' symbol names carry their build path), into the
     // package's own System32 folder; then DXVK, vkd3d-proton, DXVK-NVAPI
-    // and Mesa's OpenGL (D1088), verified.
+    // and Mesa's OpenGL (D1088), verified, and Wine Mono beside it (D1620).
     let guest_dir = work.join("guest");
     let _ = std::fs::remove_dir_all(&guest_dir);
     let sys32 = guest_dir.join("system32");
@@ -182,6 +183,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     vkd3d::stage_into(root, &deps.vkd3d_proton, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
     nvapi::stage_into(root, &deps.dxvk_nvapi, &sys32, &guest_dir.join("licenses/dxvk-nvapi"))?;
     mesa::stage_into(root, &deps, &sys32, &guest_dir.join("licenses/mesa"))?;
+    mono::stage_into(root, &deps.wine_mono, &guest_dir.join("mono"), &guest_dir.join("licenses/wine-mono"))?;
 
     // The FFmpeg libraries `lib/` ships (D1004): each by its SONAME, the
     // name the binaries' NEEDED and their `$ORIGIN/../lib` RUNPATH find.
@@ -546,7 +548,12 @@ licences, listed in licenses/THIRD-PARTY.txt; the licence above neither
 replaces nor limits them. In particular, vkd3d-proton
 (guest/system32/d3d12.dll and d3d12core.dll) is under the GNU Lesser General
 Public License, version 2.1 or later; its licence and where to get its exact
-source are in guest/licenses/vkd3d-proton/.
+source are in guest/licenses/vkd3d-proton/. Parts of Wine Mono (guest/mono/)
+are under the same licence: a debug-output helper from Wine in monodx.dll,
+FNAMF.dll, PresentationNative_cor3.dll and wpfgfx_cor3.dll, and
+support/dotnetfakedlls.inf. Other parts are under the Microsoft Public License.
+Their licences and where to get the exact source are in
+guest/licenses/wine-mono/.
 "
 );
 
@@ -611,6 +618,11 @@ Install and use it with Steam
 4. In a game's Properties, under Compatibility, tick \"Force the use of a
    specific Steam Play compatibility tool\" and choose \"minwine\".
 5. Press Play.
+
+Before a game starts, Steam may run the installers it ships, for the Visual C++
+runtimes or DirectX. One of them can open a window with a question, such as a
+licence to accept, or with a message. Answer it: the game starts after the last
+one. Microsoft's DirectX setup does not work yet and says so; close its message.
 
 To go back to Proton, choose a Proton version in the same list.
 
@@ -807,6 +819,7 @@ DXVK             {dxvk} (D762)
 vkd3d-proton     {vkd3d} (D765)
 DXVK-NVAPI       {nvapi} (D1080)
 Mesa             {mesa} (D1087)
+Wine Mono        {mono}, tree SHA-256 {mono_tree} (D1620)
 SDL              {sdl}, with {patches} (D497)
 FAudio           {faudio} (D1601)
 gamecontrollerdb {gamepad} (D455)
@@ -829,6 +842,8 @@ NEEDED           {needed}
         vkd3d = archive(&deps.vkd3d_proton.archive),
         nvapi = archive(&deps.dxvk_nvapi.archive),
         mesa = archive(&deps.mesa.archive),
+        mono = archive(&deps.wine_mono.archive),
+        mono_tree = deps.wine_mono.tree_sha256,
         sdl = archive(&deps.sdl3.archive),
         patches = patches.join(", "),
         faudio = archive(&deps.faudio.archive),
@@ -1032,6 +1047,23 @@ below keep their own licences; NOTICE.txt neither replaces nor limits them.
   Texts: guest/licenses/mesa/. SOURCE.txt there names the exact sources and
   says which text belongs to what.
 
+{mono}
+  Licence: many projects under their own. Most of it (Mono, Windows Forms, WPF,
+  monoDX) is MIT; FNA, FNA.NetStub and part of Mono's tools are under the
+  Microsoft Public License; others are Apache-2.0, BSD, zlib and OpenSSL. This
+  product includes software developed by the OpenSSL Project for use in the
+  OpenSSL Toolkit (http://www.openssl.org/).
+  GNU LGPL 2.1 or later: Wine's debug-output helper, compiled into monodx.dll,
+  FNAMF.dll, PresentationNative_cor3.dll and wpfgfx_cor3.dll (lib/x86 and
+  lib/x86_64), and support/dotnetfakedlls.inf.
+  Shipped: guest/mono/, unmodified, as separate files that can be replaced. The
+  release's {left_out} files under the GPL or without a licence are left out (D1620).
+  Not used by minwine yet.
+  Texts: guest/licenses/wine-mono/. SOURCE.txt there names the exact upstream
+  source (tag wine-mono-{mono_version}, commit
+  {mono_commit}), its source archive, the files left
+  out, and which text belongs to what.
+
 Windows system message texts, from Microsoft's documentation
   (https://github.com/MicrosoftDocs/win32, Microsoft and contributors)
   Licence: CC BY 4.0. Shipped: a table generated from them, changed as
@@ -1083,6 +1115,10 @@ The Rust standard library (rustc 1.100.1)
         vkd3d_commit = deps.vkd3d_proton.commit,
         nvapi = deps.dxvk_nvapi.archive.label(),
         mesa = deps.mesa.archive.label(),
+        mono = deps.wine_mono.archive.label(),
+        mono_version = deps.wine_mono.archive.version,
+        mono_commit = deps.wine_mono.commit,
+        left_out = deps.wine_mono.exclude.len(),
         sdl = deps.sdl3.archive.label(),
         faudio = deps.faudio.archive.label(),
         unicode = crate::unicode::version(),
@@ -1955,7 +1991,7 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
         }
     }
     println!(
-        "package-check: {} are in guest/system32 and guest/syswow64 at their pinned hashes, with their licences",
+        "package-check: {} are in guest/system32, guest/syswow64 and guest/mono at their pinned hashes, with their licences",
         staged_archives(&deps).map(Pin::label).join(", ")
     );
     // D980: Steam resolves the Windows Steam Cloud roots only for a tool
@@ -2015,8 +2051,14 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
 }
 
 /// The archives of the components [`compattool::staged`] has.
-fn staged_archives(deps: &Deps) -> [&Pin; 4] {
-    [&deps.dxvk.archive, &deps.vkd3d_proton.archive, &deps.dxvk_nvapi.archive, &deps.mesa.archive]
+fn staged_archives(deps: &Deps) -> [&Pin; 5] {
+    [
+        &deps.dxvk.archive,
+        &deps.vkd3d_proton.archive,
+        &deps.dxvk_nvapi.archive,
+        &deps.mesa.archive,
+        &deps.wine_mono.archive,
+    ]
 }
 
 /// The last line: "ok" alone only when nothing was skipped.
@@ -2446,8 +2488,8 @@ mod tests {
         let deps = deps::load(&util::root()).unwrap();
         let text = third_party(&deps, 7, &["a gap".into()]);
         let entries: Vec<&str> = text.split("\n\n").collect();
-        let folders = ["dxvk", "vkd3d-proton", "dxvk-nvapi", "mesa"];
-        let dlls = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls];
+        let folders = ["dxvk", "vkd3d-proton", "dxvk-nvapi", "mesa", "wine-mono"];
+        let dlls = [&deps.dxvk.dlls, &deps.vkd3d_proton.dlls, &deps.dxvk_nvapi.dlls, &deps.mesa.dlls, &Vec::new()];
         for ((archive, folder), dlls) in staged_archives(&deps).iter().zip(folders).zip(dlls) {
             let entry = entries.iter().find(|e| e.starts_with(&archive.label())).unwrap_or_else(|| panic!("{folder}"));
             assert!(entry.contains(&format!("guest/licenses/{folder}/")), "{entry}");
@@ -2458,6 +2500,11 @@ mod tests {
         }
         for part in ["LLVM", "zlib", "DirectX-Headers"] {
             assert!(entries.iter().any(|e| e.starts_with(&deps.mesa.archive.label()) && e.contains(part)), "{part}");
+        }
+        // D1620: what is under the LGPL, and where the exact source is.
+        let mono = entries.iter().find(|e| e.starts_with(&deps.wine_mono.archive.label())).unwrap();
+        for part in ["LGPL 2.1", "monodx.dll", "Microsoft Public License", "SOURCE.txt", &deps.wine_mono.commit] {
+            assert!(mono.contains(part), "{part}: {mono}");
         }
         for (folder, t) in crate::texts::all(&deps) {
             let entry = entries.iter().find(|e| e.contains(&format!("guest/licenses/{folder}/"))).unwrap();
@@ -2562,6 +2609,7 @@ mod tests {
         }
         assert!(r.lines().all(|l| l.len() <= 80));
         assert!(NOTICE.starts_with("MIT License\n") && NOTICE.contains("WITHOUT WARRANTY"));
+        assert!(NOTICE.contains("guest/licenses/vkd3d-proton/") && NOTICE.contains("guest/licenses/wine-mono/"));
         assert!(NOTICE.contains("Lesser General") && !NOTICE.contains("testing only"));
     }
 }

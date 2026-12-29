@@ -25,6 +25,7 @@ mod m9;
 mod m9check;
 mod mesa;
 mod messages;
+mod mono;
 mod nvapi;
 mod oracle;
 mod package;
@@ -131,7 +132,7 @@ Checks
                                               the cng group (D976)
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
-  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK, vkd3d-proton, DXVK-NVAPI and Mesa archives (xtask/deps.toml)
+  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK, vkd3d-proton, DXVK-NVAPI, Mesa and Wine Mono archives (xtask/deps.toml)
   dxvk-stage                                  the pinned DXVK's x64 DLLs, hash-checked, into target/guest/system32 (D762),
                                               the 32-bit ones into target/guest/syswow64 (D1170), its licence into
                                               target/guest/licenses/dxvk (D823)
@@ -143,6 +144,8 @@ Checks
   mesa-stage                                  the pinned Mesa's x64 opengl32.dll and libgallium_wgl.dll, hash-checked, into
                                               target/guest/system32, the 32-bit ones into target/guest/syswow64 (D1149), the
                                               licences into target/guest/licenses/mesa (D1087)
+  mono-stage                                  the pinned Wine Mono's files, but for the excluded ones, checked, into
+                                              target/guest/mono, the licences into target/guest/licenses/wine-mono (D1620)
   nvapi-check                                 DXVK-NVAPI's own unit tests, from the pinned archive, under minwine (D1080; needs
                                               guest-dlls, dxvk-stage and vkd3d-stage, no card, Vulkan driver or display)
   sdl-build                                   build and install the pinned SDL3 into target/deps
@@ -468,6 +471,7 @@ fn main() -> ExitCode {
         "vkd3d-stage" => no_more(&args).and_then(|()| vkd3d::stage(&root)),
         "nvapi-stage" => no_more(&args).and_then(|()| nvapi::stage(&root)),
         "mesa-stage" => no_more(&args).and_then(|()| mesa::stage(&root)),
+        "mono-stage" => no_more(&args).and_then(|()| mono::stage(&root)),
         "nvapi-check" => no_more(&args).and_then(|()| nvapi::check(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
         "message-table" => {

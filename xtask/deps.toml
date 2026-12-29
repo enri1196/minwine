@@ -4,13 +4,15 @@
 #
 # `xtask/src/deps.rs` reads and checks it for these commands:
 #   fetch-tools                              CMake, SDL3, FAudio, DXVK,
-#                                            vkd3d-proton, DXVK-NVAPI, Mesa
+#                                            vkd3d-proton, DXVK-NVAPI, Mesa,
+#                                            Wine Mono
 #   sdl-build, faudio-tests                  CMake, SDL3, FAudio
 #   faudio-check                             FAudio
 #   nasm-build, ffmpeg-build                 NASM, FFmpeg
 #   dxvk-stage, vkd3d-stage, nvapi-stage,
 #   nvapi-check                              the Direct3D and NVAPI DLLs
 #   mesa-stage                               Mesa's OpenGL DLLs, CMake
+#   mono-stage                               Wine Mono's files
 #   message-table                            the pages of the system messages
 #   unicode-tables                           RFC 3454
 #   guest-dlls                               FAudio, the notices of the two above
@@ -28,6 +30,11 @@
 #   dll_dir, dlls   the 64-bit DLLs' folder under unpack_dir, and the DLLs staged
 #   dll32_dir, dlls32   the same for the 32-bit DLLs
 #   licenses        the vendored files in docs/third-party/<name>/
+#   commit          the commit of the release's tag
+#   exclude         the archive's files that are not staged, under its top folder
+#   tree_sha256     the SHA-256 of the staged tree's list: a line
+#                   "<SHA-256>  <path>" for each file, in the byte order of the
+#                   paths, a symbolic link counted as the file it names
 #
 # The two texts that tables are generated from have, instead of an archive:
 #   base            the https URL the files are under
@@ -39,8 +46,8 @@
 #   - .cargo/config.toml, which names the prefixes of SDL3, FAudio and FFmpeg:
 #     cargo cannot read them from here;
 #   - docs/dependencies.md, the record with licences and provenance;
-#   - docs/third-party/<name>/ for DXVK, vkd3d-proton, DXVK-NVAPI and Mesa: the
-#     licence files and SOURCE.txt;
+#   - docs/third-party/<name>/ for DXVK, vkd3d-proton, DXVK-NVAPI, Mesa and Wine
+#     Mono: the licence files and SOURCE.txt;
 #   - what xtask's sources say about the pinned version: SDL's patches and
 #     FAudio's core source list (faudio.rs), DXVK-NVAPI's test count (nvapi.rs).
 # `cargo test -p xtask` fails while the first three disagree with this file.
@@ -219,6 +226,113 @@ sha256 = "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08"
 file = "mesa3d-26.3.2-release-msvc.7z"
 unpack_dir = "target/deps/mesa-dist-win-26.3.2"
 check_path = "x64/libgallium_wgl.dll"
+
+# D1620. Everything in the archive but `exclude` is staged, unmodified, for the
+# 32-bit and the 64-bit runtime alike. The archive has no licence files:
+# docs/third-party/wine-mono has them, from the tag and the commits its
+# SOURCE.txt names. Left out are the GPL and unlicensed files:
+#   - ICSharpCode.SharpZipLib, GPL with an exception, reference assemblies only;
+#   - sqlsharp.exe, GPL by its sources; disco, genxs, soapsuds, wsdl and xsd.exe,
+#     GPL by their manual pages; ilasm.exe, without a licence;
+#   - browscap.ini, without a licence (System.Web does without it).
+[wine-mono]
+commit = "17dd911a3ea04f21d7e4a8dcbff580ad520607eb"
+exclude = [
+    "lib/mono/2.0-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.0-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.5-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.5.1-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.5.2-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.6-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.6.1-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.6.2-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.7-api/ICSharpCode.SharpZipLib.dll",
+    "lib/mono/4.5/disco.exe",
+    "lib/mono/4.5/genxs.exe",
+    "lib/mono/4.5/ilasm.exe",
+    "lib/mono/4.5/soapsuds.exe",
+    "lib/mono/4.5/sqlsharp.exe",
+    "lib/mono/4.5/wsdl.exe",
+    "lib/mono/4.5/xsd.exe",
+    "etc/mono/browscap.ini",
+]
+tree_sha256 = "894012dc57a00046b23ca64cc00773fdfb913b970f707484811dd625140c3fd7"
+licenses = [
+    { name = "aspnetwebstack-License.txt", sha256 = "22bfaa87fb9ff9d94652066c9826bcf08f61654c48217bd15c5ae5b9e97554ff" },
+    { name = "boringssl-LICENSE", sha256 = "2404801e55fe82c3b5b258c5328facbc25c823f07e7ef3fbd69160c888b02288" },
+    { name = "boringssl-THIRD-PARTY-NOTICES.TXT", sha256 = "69edb92202628143b820436dfdc376358f24e8a3e5a83b0dc3f9e52cfe5de571" },
+    { name = "cecil-LICENSE.txt", sha256 = "13d58ecbed676511c0c4c4009bff107025e50007ff5e7901dc562700ec62509e" },
+    { name = "cecil-pdb-LICENSE", sha256 = "d0e26984080b12c7830983ef4de2ec522e1aa94047f2753347953b278e9c66e0" },
+    { name = "corefx-LICENSE.TXT", sha256 = "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" },
+    { name = "corefx-PATENTS.TXT", sha256 = "a3c4def44780016aa837d8263fca5828aea365a5d56302fdf4341ca81ce1f848" },
+    { name = "corefx-THIRD-PARTY-NOTICES.TXT", sha256 = "06cf69d8c3f1170895d57ce881d3e0ab22676fc2cfa41459d035c4f699f2fa83" },
+    { name = "corert-LICENSE.TXT", sha256 = "18647d26bc4c4d892a5fd29de1264d10906b3124cafa98313300ff300441c7f0" },
+    { name = "corert-PATENTS.TXT", sha256 = "7f06a2eeb952ba6ac6e23b2bbdef66b755a7d745a848f915c310a811028db1e3" },
+    { name = "corert-THIRD-PARTY-NOTICES.TXT", sha256 = "6579563f238d29397ed1b4393724b7981d2a05c95304c6d0072c87e3fb67ee5a" },
+    { name = "dotnet-corefx-LICENSE.TXT", sha256 = "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" },
+    { name = "dotnet-corefx-THIRD-PARTY-NOTICES.TXT", sha256 = "06cf69d8c3f1170895d57ce881d3e0ab22676fc2cfa41459d035c4f699f2fa83" },
+    { name = "dotnet-runtime-LICENSE.TXT", sha256 = "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" },
+    { name = "dotnet-runtime-THIRD-PARTY-NOTICES.TXT", sha256 = "723c221df67cb638f983d38e01c30a8975a8c184d2351bb874b5b1e05e01d4fc" },
+    { name = "FAudio-LICENSE", sha256 = "18325126e220d6898c4a8d1e3896a7b8c0e10e15b9d08bc6630f403bf4981215" },
+    { name = "FNA3D-LICENSE", sha256 = "d195f90751650bd0d789df9b0dcf7a389fe8b8fd90c751bd3852c6a2265ee84a" },
+    { name = "FNA-LICENSE", sha256 = "9f59f590c7697491a8846391b73eea7cd6f47a7e3b7e512b17813e85f94964f6" },
+    { name = "FNA-lzxdecoder.LICENSE", sha256 = "7a53e82fccc27ee1934bcb009b0b2df01c43e42dc948a358023fdc754b907d9b" },
+    { name = "FNA-monoxna.LICENSE", sha256 = "96fd21a0b6a9c3cd8ec3f6b3c263c7c99cd1a744b2c033c3b3dd3103337c4247" },
+    { name = "FNA.NetStub-LICENSE", sha256 = "37a7df8c152242a89e78aa1be1c2197817d314dba849f88c9e25bc904403465f" },
+    { name = "FNA-StockEffects-LICENSE", sha256 = "83fb1f15bd203a2f97d102dc2029ce9cb52ed4e5a9dc92b38eb5e25964ef252e" },
+    { name = "LGPL-2.1.txt", sha256 = "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551" },
+    { name = "linker-LICENSE", sha256 = "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b" },
+    { name = "linker-PATENTS.TXT", sha256 = "4d764e3d098f8aad23f70f29e34165c7836b7e1cc49ced2a73b175edb89e4891" },
+    { name = "MojoShader-LICENSE.txt", sha256 = "a783cf2a552bacda09ff62961a1aa6c947cd26d4c6657446873c8e9d04303b85" },
+    { name = "mono-C5-LICENSE.txt", sha256 = "759a0b801b44fbab7a9a1444b2aa38d5781da1025bf837e61b76dd5e8df9c92f" },
+    { name = "mono-dlr-License.html", sha256 = "cadbad9be274c4f19d203afc28287df92cdc4edffbfe76542cbd5a99f8fe31b1" },
+    { name = "monoDX-AUTHORS", sha256 = "db30e81d2d0d093bb3fb5214e1b7a42294e72b4428019feba588ed322e80c5aa" },
+    { name = "monoDX-LICENSE", sha256 = "23425ccde1db68adb23cd151e76edc0158f950d08f22b77fab659ceaf62786de" },
+    { name = "mono-LICENSE", sha256 = "844242559dbdb96cb9cbe103b06c2bc8a349f19ad0b89d5c3cf830a8914333f6" },
+    { name = "mono-LICENSE-2015", sha256 = "238dbd85b8e734976276995f6a81c30f5f5d3e252bd0ab82722be440deec9343" },
+    { name = "mono-MicrosoftAjaxLibrary-License.htm", sha256 = "cadbad9be274c4f19d203afc28287df92cdc4edffbfe76542cbd5a99f8fe31b1" },
+    { name = "mono-PATENTS.TXT", sha256 = "4d764e3d098f8aad23f70f29e34165c7836b7e1cc49ced2a73b175edb89e4891" },
+    { name = "mono-pdb2mdb-LICENSE", sha256 = "45a856bba37956fc1ed10dbde4be0c2c9fc1000cbd431599270e361e8c3dbb7b" },
+    { name = "mono-PEAPI-LICENSE", sha256 = "a5d0b9451bd39ccb589a0eab9d44627817486fcc1fc8ae143c6970943446e34a" },
+    { name = "mono-System.Data.Services.Client-License.txt", sha256 = "a8eaaad8c5aee31ed41a234c69f3083e25be7bc3d744e531f13852b706c929f5" },
+    { name = "mono-THIRD-PARTY-NOTICES.TXT", sha256 = "1bb5831a6dbff1527eb467a6724a72e42e46a93f32b85ba502638da49e77a32d" },
+    { name = "NOTICES-IN-SOURCES.txt", sha256 = "e1e984cf69e722f09c6fd3234a3860ff9973101b173bad523d0e54aec4a98971" },
+    { name = "NuGet.BuildTasks-LICENSE.txt", sha256 = "4e05a726e4eafeb422d92b58dc72c4d89759674736f3ffe304a67abf3c149b7d" },
+    { name = "NuGet.BuildTasks-ThirdPartyNotices.txt", sha256 = "728015cd199fe97bab39c68f233a3d35f23f3943e9949507b4cdee97a379b8b5" },
+    { name = "RabbitMQ.Client-LICENSE", sha256 = "4d3f66a4e04501c22f9e6d5c37aa9ed25eaeb9ffb1370b9cfe29811cc0d4701f" },
+    { name = "RabbitMQ.Client-LICENSE-APACHE2", sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" },
+    { name = "reference-assemblies-LICENSE", sha256 = "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310" },
+    { name = "referencesource-LICENSE.txt", sha256 = "c1f47cf87974fdc14137ddd32e6273c0d9b30365bba4b96daf0b26243e309a4c" },
+    { name = "referencesource-PATENTS.TXT", sha256 = "03bd63efcd411197f5baffc1116563239b3d60be926870fab5c90370da73c9cf" },
+    { name = "roslyn-License.txt", sha256 = "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b" },
+    { name = "roslyn-THIRD-PARTY-NOTICES.txt", sha256 = "e7a615b3761dbbbf21da3171313e7c4eb2aeee6b4d423d465f194b0e2a03550e" },
+    { name = "rx-license.txt", sha256 = "d6e3b2775b63d800d10b369d9fa1d9f7147ae61e32a0003cfe318a948baa87ee" },
+    { name = "SDL2-CS-LICENSE", sha256 = "a7470dbda3125bf88411cf31f3506afd57b12c87a2c588544a33dd89fe815217" },
+    { name = "SDL3-CS-LICENSE", sha256 = "d74e84b52f55918052edd1eb807afad0e296b7cf8b9d968b2e0a92b02a74b97f" },
+    { name = "SDL3-hidapi-LICENSE-bsd.txt", sha256 = "30eb1bef29b46f8ba7ab8b416035dbd93cb034a45481dd97815b944284582cd2" },
+    { name = "SDL3-hidapi-LICENSE.txt", sha256 = "7d3b087c34f35d4d538e3bcddd1ff8f66e92f9ef336881999482800ddf840913" },
+    { name = "SDL3-LICENSE.txt", sha256 = "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd" },
+    { name = "SDL3-yuv2rgb-LICENSE", sha256 = "f7d74004cc75778cae46c5f0139f244d67c07ef64cf51937e8272352197dcb18" },
+    { name = "wine-LICENSE", sha256 = "f3ca909e68d38c972e8ded5248b4745958dbb26f2e581ad73cfbedb6b0408e58" },
+    { name = "wine-mono-COPYING", sha256 = "0265443ffc97c9450dbcf402c2430bf9fe87d7a6c92d5d7684fcecfe749bf75d" },
+    { name = "winforms-datavisualization-LICENSE.TXT", sha256 = "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b" },
+    { name = "winforms-datavisualization-THIRD-PARTY-NOTICES.TXT", sha256 = "5a412b38efae0b162dc0893b319023f4cd14a8985a0f9f9ae01ac052b37a36eb" },
+    { name = "winforms-LICENSE.TXT", sha256 = "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b" },
+    { name = "winforms-THIRD-PARTY-NOTICES.TXT", sha256 = "5a412b38efae0b162dc0893b319023f4cd14a8985a0f9f9ae01ac052b37a36eb" },
+    { name = "wpf-LICENSE.TXT", sha256 = "ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b" },
+    { name = "wpf-THIRD-PARTY-NOTICES.TXT", sha256 = "d23dba2fee20c6b59d8f7088ee9ed372459c952a319b7ca90f3eec370cc76eb9" },
+]
+
+# The release asset; the hash equals GitHub's published digest and the copy on
+# dl.winehq.org.
+[wine-mono.archive]
+name = "Wine Mono"
+version = "11.3.0"
+url = "https://github.com/wine-mono/wine-mono/releases/download/wine-mono-11.3.0/wine-mono-11.3.0-x86.tar.xz"
+sha256 = "54a1b0111c3fe4b785eae688af94d27e64995707ad648b6fee8000381b80d298"
+file = "wine-mono-11.3.0-x86.tar.xz"
+unpack_dir = "target/deps"
+check_path = "wine-mono-11.3.0/bin/libmono-2.0-x86_64.dll"
 
 # Media Foundation's decoding (D1004). Release archive; its detached signature
 # checked once against FFmpeg's release signing key
