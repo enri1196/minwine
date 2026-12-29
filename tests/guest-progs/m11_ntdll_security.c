@@ -182,12 +182,12 @@ static void sid_leaks(void) {
     DWORD subs[4] = {1, 2, 3, 4};
     GUID g = {0};
     make_sid(&s, 2, 1);
-    P none = no_page();
+    void *none = no_page(), *fixed = read_only(NULL, 0);
     LEAVES("sid.no-authority", F(RtlAllocateAndInitializeSid, P, BYTE, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, P *)(none, 1, 1, 0, 0, 0, 0, 0, 0, 0, &out));
     LEAVES("sid.no-place", F(RtlAllocateAndInitializeSid, P, BYTE, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, P *)(authority, 1, 1, 0, 0, 0, 0, 0, 0, 0, none));
     LEAVES("sid.no-place-ex", F(RtlAllocateAndInitializeSidEx, P, BYTE, ULONG *, P *)(authority, 4, subs, none));
-    LEAVES("sid.no-string", F(RtlConvertSidToUnicodeString, P, P, BOOLEAN)(read_only(NULL, 0), &s, TRUE));
-    LEAVES("guid.no-string", F(RtlStringFromGUIDEx, P, P, BOOLEAN)(&g, read_only(NULL, 0), TRUE));
+    LEAVES("sid.no-string", F(RtlConvertSidToUnicodeString, P, P, BOOLEAN)(fixed, &s, TRUE));
+    LEAVES("guid.no-string", F(RtlStringFromGUIDEx, P, P, BOOLEAN)(&g, fixed, TRUE));
 }
 
 /// What says whether something is valid answers for a bad place.
@@ -362,16 +362,16 @@ static BIGSID *sid_before;
 static void more_subs(void) { sid_before->count = 15; }
 
 static void sd_copy(void) {
-    SECURITY_DESCRIPTOR sd, *copy = NULL;
-    descriptor(&sd, NULL);
+    SECURITY_DESCRIPTOR *copy = NULL;
     two_pages();
     make_sid(split, 1, 18);
-    // The owner is written first, the group on the other page after it.
+    // The owner is before the group, which is on the other page.
     sid_before = (BIGSID *)(split - sizeof(BIGSID));
     make_sid(sid_before, 15, 1), sid_before->count = 1;
-    sd.Owner = sid_before, sd.Group = split;
+    SECURITY_DESCRIPTOR_RELATIVE *sd = (SECURITY_DESCRIPTOR_RELATIVE *)sid_before - 1;
+    sd->Revision = 1, sd->Control = SE_SELF_RELATIVE, sd->Owner = sizeof *sd, sd->Group = sizeof *sd + sizeof(BIGSID);
     arm(split, PAGE_NOACCESS, more_subs);
-    LONG r = F(RtlCopySecurityDescriptor, P, P)(&sd, &copy);
+    LONG r = F(RtlCopySecurityDescriptor, P, P)(sd, &copy);
     check_made(r, copy, "sd.owner-that-grows");
 }
 
@@ -420,9 +420,10 @@ static void sd_new(void) {
 }
 
 static void sd_set(void) {
-    SECURITY_DESCRIPTOR sd, *object = NULL;
+    SECURITY_DESCRIPTOR sd, *object = HeapAlloc(heap(), 0, 256);
+    ULONG n = 256;
     descriptor(&sd, NULL);
-    LONG r = F(RtlCopySecurityDescriptor, P, P)(&sd, &object);
+    LONG r = F(RtlMakeSelfRelativeSD, P, P, ULONG *)(&sd, object, &n);
     SetSecurityDescriptorDacl(&sd, TRUE, growing(), FALSE);
     arm(split, PAGE_NOACCESS, more_entries);
     if (!r) r = F(RtlSetSecurityObjectEx, ULONG, P, P, ULONG, P, HANDLE)(4, &sd, &object, AVOID, &mapping, NULL);
@@ -495,10 +496,11 @@ static void token_leaks(void) {
     LEAVES("token.acquire", F(RtlAcquirePrivilege, P, ULONG, ULONG, P)(&privilege, 1, 0, none));
     LEAVES("token.acquire-no-list", F(RtlAcquirePrivilege, P, ULONG, ULONG, P)(none, 1, 0, &was));
     LEAVES("token.remove", F(RtlRemovePrivileges, HANDLE, P, ULONG)(token, none, 1));
-    LEAVES("token.member", F(RtlCheckTokenMembershipEx, HANDLE, P, ULONG, P)(NULL, half_a_sid(), 0, &was));
+    // Windows answers it (run A40).
+    P half = half_a_sid();
+    LEAVES("token.member", if (F(RtlCheckTokenMembershipEx, HANDLE, P, ULONG, P)(NULL, half, 0, &was)) RaiseException(STATUS_ACCESS_VIOLATION, 0, 0, NULL));
 }
 
-/// The privilege of a call whose last pointer is bad is as it was.
 static BOOL enabled(HANDLE token, DWORD privilege) {
     PRIVILEGE_SET s = {1, 0, {{{privilege, 0}, 0}}};
     BOOL yes = FALSE;
@@ -506,15 +508,16 @@ static BOOL enabled(HANDLE token, DWORD privilege) {
     return yes;
 }
 
-static void token_unchanged(void) {
+/// The privilege of a call whose last pointer is bad is changed all the same (run A40).
+static void token_changed(void) {
     HANDLE token;
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
     P none = no_page();
     ULONG privilege = 23;
     CAUGHT(F(RtlAdjustPrivilege, ULONG, BOOLEAN, BOOLEAN, P)(privilege, FALSE, FALSE, none));
-    BOOL ok = raised && enabled(token, privilege);
+    BOOL ok = raised && !enabled(token, privilege);
     SAY(ok, "raises %#lx, enabled %d", raised, enabled(token, privilege));
-    check(ok, "token.adjusted-by-nobody");
+    check(ok, "token.adjusted-all-the-same");
 }
 
 // ------------------------------------------------------- boundary descriptors
@@ -631,7 +634,7 @@ static const Part parts[] = {
     {"sd-entries", sd_entries, TRUE},
     {"sd-leaks", sd_leaks, TRUE},
     {"token-leaks", token_leaks, TRUE},
-    {"token-unchanged", token_unchanged, TRUE},
+    {"token-changed", token_changed, FALSE},
     {"boundary-leaks", boundary_leaks, TRUE},
     {"names-append", names_append, TRUE},
     {"names-leaks", names_leaks, TRUE},

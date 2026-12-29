@@ -10,7 +10,7 @@ use nt_types::sync::SESSION_OBJECTS;
 use nt_types::{NtStatus, narrow};
 
 use crate::ptr::{self, GuestPtr, addr_of};
-use crate::secabi::SidHead;
+use crate::secabi::Sid;
 use crate::strings::RtlCreateUnicodeString;
 use crate::{stubs, text};
 
@@ -195,7 +195,7 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtSt
 
 /// Is there a package's SID at `sid`? They are `S-1-15-2-` and seven more
 /// numbers.
-fn package_sid(sid: GuestPtr<SidHead>) -> bool {
+fn package_sid(sid: GuestPtr<Sid>) -> bool {
     const PACKAGE: [u8; 12] = [1, 8, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0];
     // One with fewer numbers may end before the first.
     sid.cast::<[u8; 2]>().read() == PACKAGE[..2] && sid.cast::<[u8; 12]>().read() == PACKAGE
@@ -213,7 +213,7 @@ const APP_CONTAINER_OBJECTS: &str = r"\Sessions\1\AppContainerNamedObjects\";
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetTokenNamedObjectPath(
     token: Handle,
-    sid: GuestPtr<SidHead>,
+    sid: GuestPtr<Sid>,
     out: GuestPtr<UnicodeString>,
 ) -> NtStatus {
     // The token is only checked: every process is in the one session there is.
@@ -245,9 +245,9 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(
         let at = path[n..].as_mut_ptr() as u64;
         let mut text =
             UnicodeString { length: 0, maximum_length: 2 * (path.len() - n) as u16, buffer: BuffPtr::new(at) };
-        let s = crate::sid::RtlConvertSidToUnicodeString(narrow(addr_of(&mut text)), sid.arg(), 0);
-        if s != 0 {
-            return NtStatus(s);
+        let s = crate::sid::RtlConvertSidToUnicodeString(GuestPtr::of(&mut text), sid, 0);
+        if s != NtStatus::SUCCESS {
+            return s;
         }
     }
     if RtlCreateUnicodeString(out.arg(), ptr::start_of(&path).arg()) == 0 {

@@ -12,6 +12,7 @@ pub use x64::*;
 #[cfg(target_arch = "x86")]
 pub use x86::*;
 
+pub(crate) use attempts::attempt;
 pub(crate) use boxes::*;
 pub(crate) use loads::*;
 
@@ -20,13 +21,13 @@ mod security {
     use super::Pod;
     use crate::secabi::*;
 
-    // Each type is `#[repr(C)]` with only integer and integer-array fields
-    // (or a structure of this list), every padding byte of its C layout
+    // Each type is `#[repr(C)]` with only integers, arrays of them and
+    // `GuestPtr`s (or a structure of this list), every padding byte of its C layout
     // spelled as a `_pad` field; `abi_struct!` asserts the sizes and offsets.
 
     // SAFETY: as above, no padding, and every bit pattern of each field is
     // a value.
-    unsafe impl Pod for SidHead {}
+    unsafe impl Pod for Sid {}
     // SAFETY: as above.
     unsafe impl Pod for SidEntry {}
     // SAFETY: as above.
@@ -45,6 +46,8 @@ mod security {
     unsafe impl Pod for AceEntry {}
     // SAFETY: as above.
     unsafe impl Pod for BoundaryHead {}
+    // SAFETY: as above.
+    unsafe impl Pod for Luid {}
     // SAFETY: as above.
     unsafe impl Pod for Privilege {}
     // SAFETY: as above.
@@ -301,6 +304,108 @@ core::arch::global_asm!(
     "    xor eax, eax",
     "    ret",
 );
+
+/// What Windows does in a `__try` with `__except (EXCEPTION_EXECUTE_HANDLER)` (D1429).
+mod attempts {
+    use super::*;
+    #[cfg(any(windows, target_arch = "x86"))]
+    use nt_types::Ptr;
+    #[cfg(any(windows, target_arch = "x86"))]
+    use nt_types::abi::{ExceptionRecord, disposition};
+
+    /// What `f` gives; `None` if an exception ends it. The program's vectored handlers and
+    /// its debugger hear of the exception first, and may repair the memory: `f` goes on
+    /// then. (A load that nobody is to hear of is [`try_load`]'s.)
+    ///
+    /// Nothing in the frames of an `f` that ends so is dropped: it owns nothing, and
+    /// reads memory of the program's.
+    pub(crate) fn attempt<R, F: FnOnce() -> R>(f: F) -> Option<R> {
+        struct Work<F, R> {
+            f: Option<F>,
+            result: Option<R>,
+        }
+        extern "system" fn run<F: FnOnce() -> R, R>(work: GuestPtr<Work<F, R>>) {
+            // SAFETY: the `Work` of the `attempt` that waits for this call, which
+            // nothing else uses until the call is over.
+            let work = unsafe { &mut *(work.addr() as *mut Work<F, R>) };
+            work.result = work.f.take().map(|f| f());
+        }
+        let mut work = Work { f: Some(f), result: None };
+        let at = GuestPtr::of(&mut work);
+        #[cfg(all(windows, not(target_arch = "x86")))]
+        // SAFETY: the stub calls `run` with `at`, which outlives the call, and returns
+        // normally or by its landing point, with the registers kept that a call keeps.
+        unsafe {
+            minwine_attempt(run::<F, R> as *const () as u64, at.cast());
+        }
+        #[cfg(all(windows, target_arch = "x86"))]
+        {
+            let _ = guarded_call32(ended, run::<F, R> as *const () as u64, [nt_types::narrow(at.addr())]);
+        }
+        #[cfg(not(windows))]
+        run::<F, R>(at);
+        work.result
+    }
+
+    /// The handler of the frame that [`attempt`] calls in: the call ends there.
+    #[cfg(any(windows, target_arch = "x86"))]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    extern "system" fn ended(record: Ptr, frame: Ptr, context: Ptr, _dispatcher: Ptr) -> u32 {
+        let r = GuestPtr::<ExceptionRecord>::new(nt_types::wide(record));
+        if guest_common::field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
+            return disposition::CONTINUE_SEARCH;
+        }
+        #[cfg(target_arch = "x86")]
+        {
+            let _ = context;
+            rtl_unwind32(frame);
+            guarded_caught32(nt_types::wide(frame), 0)
+        }
+        #[cfg(not(target_arch = "x86"))]
+        {
+            #[cfg(windows)]
+            let landing = minwine_attempt_ended as *const () as u64;
+            #[cfg(not(windows))]
+            let landing = 0;
+            crate::except::RtlUnwindEx(frame, landing, record, 0, context, 0);
+            disposition::CONTINUE_SEARCH
+        }
+    }
+
+    // void minwine_attempt(f, work): f(work), under a frame whose handler is `ended`.
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    core::arch::global_asm!(
+        r#"
+    .text
+    .globl minwine_attempt, minwine_attempt_ended
+    .def minwine_attempt; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_attempt:
+    .seh_proc minwine_attempt
+    .seh_handler {ended}, @except
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, rcx
+    mov rcx, rdx
+    call rax
+    // Not an epilogue at the return address: the frame's handler is found only for a
+    // PC in the body.
+    nop
+minwine_attempt_ended:
+    add rsp, 0x28
+    ret
+    .seh_endproc
+"#,
+        ended = sym ended,
+    );
+
+    #[cfg(all(windows, not(target_arch = "x86")))]
+    unsafe extern "system" {
+        fn minwine_attempt(f: u64, work: GuestPtr<u8>);
+        fn minwine_attempt_ended();
+    }
+}
 
 /// The x64-only half: the exception assembly (D1127; x86 has its own, D1131).
 #[cfg(not(target_arch = "x86"))]

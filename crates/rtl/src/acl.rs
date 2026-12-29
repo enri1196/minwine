@@ -355,6 +355,63 @@ pub fn entries(acl: &[u8]) -> impl Iterator<Item = Result<(usize, &[u8]), Error>
     })
 }
 
+/// [`entries`] of a list that is read while it is walked (D1429): `ace(offset)`
+/// answers the header of the entry there, and is asked once for each. The entries
+/// are their (offset, header) in the list whose own header is `head`.
+pub fn places(
+    head: Acl,
+    mut ace: impl FnMut(usize) -> AceHeader,
+) -> impl Iterator<Item = Result<(usize, AceHeader), Error>> {
+    let end = usize::from(head.acl_size);
+    let mut at = Acl::SIZE;
+    let mut left = if end < Acl::SIZE { 0 } else { head.ace_count };
+    core::iter::from_fn(move || {
+        left = left.checked_sub(1)?;
+        let found = (at + AceHeader::SIZE <= end).then(|| ace(at));
+        let Some(header) =
+            found.filter(|h| usize::from(h.ace_size) >= AceHeader::SIZE && at + usize::from(h.ace_size) <= end)
+        else {
+            left = 0;
+            return Some(Err(Error::InvalidAcl));
+        };
+        let from = at;
+        at += usize::from(header.ace_size);
+        Some(Ok((from, header)))
+    })
+}
+
+/// Where `RtlGetAce` finds entry `index` of the list whose header is `head`, and
+/// whether it is one: it goes by the `size(offset)` of the entries before it, whatever
+/// they are, and refuses only what starts at the list's end or behind it (run A41,
+/// D1429). `None` when the header does not count so many.
+pub fn nth(head: Acl, index: u32, mut size: impl FnMut(usize) -> u16) -> Option<(usize, bool)> {
+    if index >= head.ace_count.into() {
+        return None;
+    }
+    let mut at = Acl::SIZE;
+    for _ in 0..index {
+        if at >= head.acl_size.into() {
+            break;
+        }
+        at += usize::from(size(at));
+    }
+    Some((at, at < head.acl_size.into()))
+}
+
+/// Where the entries end that `RtlFirstFreeAce` walks as [`nth`] does: `None` for a
+/// list that counts one at its end or behind it, whatever the last one's end is (run
+/// A42).
+pub fn free(head: Acl, mut size: impl FnMut(usize) -> u16) -> Option<usize> {
+    let mut at = Acl::SIZE;
+    for _ in 0..head.ace_count {
+        if at >= head.acl_size.into() {
+            return None;
+        }
+        at += usize::from(size(at));
+    }
+    Some(at)
+}
+
 /// The bytes the ACL's header and entries take; `None` when an entry is
 /// malformed.
 pub fn used(acl: &[u8]) -> Option<usize> {
@@ -557,6 +614,57 @@ mod tests {
 
     /// S-1-1-0 (Everyone).
     const WORLD: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+
+    /// The walk of a list that is read meanwhile finds what [`entries`] finds in its
+    /// bytes, good or bad.
+    #[test]
+    fn places_are_those_of_the_entries() {
+        let mut seed = 1u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 16) as usize
+        };
+        for _ in 0..20_000 {
+            let mut b = [0u8; 96];
+            let size = [96, 96, 96, 7, 60, 8][next() % 6];
+            (b[0], b[2], b[4]) = (2, size as u8, (next() % 6) as u8);
+            let mut at = 8;
+            while at + 4 <= b.len() {
+                let n = [4, 8, 20, 16, 3, 12, 28, 200][next() % 8];
+                (b[at], b[at + 2]) = ((next() % 24) as u8, n as u8);
+                at += n.max(1);
+            }
+            let whole: Vec<_> = entries(&b).map(|e| e.map(|(at, ace)| (at, ace[0], ace.len()))).collect();
+            let walked = places(Acl::read_from(&b).unwrap(), |at| AceHeader::read_from(&b[at..]).unwrap());
+            let walked: Vec<_> = walked.map(|e| e.map(|(at, h)| (at, h.ace_type, h.ace_size.into()))).collect();
+            assert_eq!(whole, walked);
+        }
+    }
+
+    /// Run A41's lists: 48 bytes, two entries, the second with `AceSize` 20 at 28.
+    #[test]
+    fn entries_are_found_by_their_sizes_alone() {
+        for (first, places, end) in [
+            (0u16, [(8, true), (8, true)], Some(8)),
+            (2, [(8, true), (10, true)], Some(10)),
+            (6, [(8, true), (14, true)], Some(14)),
+            (20, [(8, true), (28, true)], Some(48)),
+            (200, [(8, true), (208, false)], None),
+        ] {
+            let head = Acl { acl_revision: 2, acl_size: 48, ace_count: 2, ..Acl::default() };
+            let size = |at| match at {
+                8 => first,
+                28 => 20,
+                _ => 0,
+            };
+            for (i, place) in places.into_iter().enumerate() {
+                assert_eq!(nth(head, i as u32, size), Some(place), "{first}");
+            }
+            assert_eq!((nth(head, 2, size), free(head, size)), (None, end), "{first}");
+            let one = Acl { ace_count: 1, ..head };
+            assert_eq!(free(one, size), Some(8 + usize::from(first)), "{first}");
+        }
+    }
 
     fn header_of(sid: &[u8]) -> [u8; 8] {
         sid[..8].try_into().unwrap()

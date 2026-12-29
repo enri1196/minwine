@@ -55,6 +55,7 @@ pub mod bitmap;
 pub mod boundary;
 pub mod compress;
 pub mod convert;
+mod copies;
 pub mod critsec;
 pub mod crtctype;
 pub mod crtfmt;

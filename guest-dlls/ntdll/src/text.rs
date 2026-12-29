@@ -10,10 +10,11 @@
 use alloc::vec::Vec;
 
 use nt_types::NtStatus;
-use nt_types::abi::UnicodeString;
+use nt_types::abi::{BuffPtr, UnicodeString};
 
-use crate::heap::ProcessHeap;
+use crate::heap::{HeapBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::strings::set;
 
 /// UTF-16 units in the process heap, freed on drop.
 pub(crate) type Text = Vec<u16, ProcessHeap>;
@@ -124,4 +125,37 @@ pub(crate) fn fit_own(units: &[u16], room: &mut [u16]) -> usize {
         to.copy_from_slice(units);
     }
     units.len()
+}
+
+/// Answer `units` with a terminator in the string at `dst`: in a new buffer, which
+/// the program frees with `RtlFreeUnicodeString`, or in the string's own. `small` is
+/// the status of one without room for them.
+pub(crate) fn answer(
+    dst: GuestPtr<UnicodeString>,
+    units: &[u16],
+    allocate: bool,
+    small: NtStatus,
+) -> Result<(), NtStatus> {
+    let store = |buffer: GuestPtr<u16>| {
+        GuestSlice::new(buffer, units.len()).copy_from(units);
+        buffer.add(units.len()).write(0);
+    };
+    let (own, length) = (dst.read(), size_of_val(units) as u16);
+    let maximum_length = length + size_of::<u16>() as u16;
+    if !allocate {
+        if own.maximum_length < maximum_length {
+            return Err(small);
+        }
+        store(own.buffer.into());
+        set(dst, UnicodeString { length, ..own });
+        return Ok(());
+    }
+    let block = HeapBlock::new(maximum_length.into()).ok_or(NtStatus::NO_MEMORY)?;
+    store(block.start());
+    let (block, ()) = ptr::keeping(block, |block| {
+        let buffer = BuffPtr::new(block.addr()); // raw-address: `BuffPtr` is made of a number
+        set(dst, UnicodeString { length, maximum_length, buffer });
+    });
+    let _ = block.into_raw();
+    Ok(())
 }

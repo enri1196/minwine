@@ -1,384 +1,639 @@
 //! Security descriptors (M11, D1273). The rules are `rtl::descriptor`'s and
 //! `rtl::acl`'s; this module reads and writes the program's memory, where an
-//! absolute descriptor holds addresses and a self-relative one offsets.
+//! absolute descriptor holds addresses and a self-relative one offsets. What a call
+//! reads of a descriptor's parts it reads from a copy (D1429).
 
 use guest_common::field;
-use nt_types::abi::{Plain, SecurityDescriptor, SecurityDescriptorRelative};
+use nt_types::abi::{AceHeader, Acl, Plain, SecurityDescriptor, SecurityDescriptorRelative};
 use nt_types::{NtStatus, Ptr, wide};
 use rtl::acl::{self as rules, Error, Part};
 use rtl::descriptor::{self, Parts, SE_RM_CONTROL_VALID, SE_SELF_RELATIVE};
 
-use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, read_u8, read_u32, write_u8, write_u16, write_u32};
-use crate::sid::status;
+use crate::copies::{self, Bytes, Headed, built, copied, put};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::secabi::Sid;
+use crate::sid::{SidCopy, failure, status};
+use crate::{acl, sid};
+
+/// `PSECURITY_DESCRIPTOR`: of either form.
+type Sd = GuestPtr<SecurityDescriptor>;
 
 /// The sizes of the two headers: 40 (20 on x86) and 20 bytes.
 const ABSOLUTE: usize = size_of::<SecurityDescriptor>();
 const RELATIVE: usize = SecurityDescriptorRelative::SIZE;
 
-/// A component of a descriptor, by its place among the four.
-#[derive(Clone, Copy)]
-enum Slot {
-    Owner,
-    Group,
-    Sacl,
-    Dacl,
-}
-
 /// The descriptor at `p` as a self-relative one. The revision, the
 /// resource manager's byte and the control word are the same in both forms
 /// and widths, and an absolute descriptor is no shorter.
-fn head(p: u64) -> GuestPtr<SecurityDescriptorRelative> {
-    GuestPtr::new(p)
+fn head(p: Sd) -> GuestPtr<SecurityDescriptorRelative> {
+    p.cast()
 }
 
-/// The address of a component of the descriptor at `p`; 0 without it.
-fn component(p: u64, slot: Slot) -> u64 {
-    let h = head(p).read();
-    if h.control & SE_SELF_RELATIVE != 0 {
-        match [h.owner, h.group, h.sacl, h.dacl][slot as usize] {
-            0 => 0,
-            offset => p + u64::from(offset),
+/// The first four bytes, which both forms have, read at once: what they say is of
+/// one moment.
+#[derive(Clone, Copy)]
+struct Start {
+    revision: u8,
+    rm: u8,
+    control: u16,
+}
+
+impl Start {
+    /// Of the descriptor at `p`, whatever its revision is.
+    fn of(p: Sd) -> Start {
+        let [revision, rm, low, high] = p.cast::<u32>().read_once().to_le_bytes();
+        Start { revision, rm, control: u16::from_le_bytes([low, high]) }
+    }
+
+    /// The same, `STATUS_UNKNOWN_REVISION` for another than 1.
+    fn known(p: Sd) -> Result<Start, NtStatus> {
+        Some(Start::of(p)).filter(|s| s.revision == 1).ok_or(failure(Error::UnknownRevision))
+    }
+
+    fn is_relative(self) -> bool {
+        self.control & SE_SELF_RELATIVE != 0
+    }
+}
+
+/// Where the parts of a descriptor are, NULL for one it lacks.
+struct Places {
+    start: Start,
+    owner: GuestPtr<Sid>,
+    group: GuestPtr<Sid>,
+    sacl: GuestPtr<Acl>,
+    dacl: GuestPtr<Acl>,
+}
+
+impl Places {
+    /// Those of the descriptor at `p`, of the form that `start` says.
+    fn of(p: Sd, start: Start) -> Places {
+        fn at<T>(p: Sd, offset: u32) -> GuestPtr<T> {
+            if offset == 0 { GuestPtr::null() } else { p.cast::<u8>().add(offset as usize).cast() }
         }
-    } else {
-        let a = GuestPtr::<SecurityDescriptor>::new(p).read();
-        wide([a.owner, a.group, a.sacl, a.dacl][slot as usize])
+        if start.is_relative() {
+            let h = head(p).read_once();
+            let (sacl, dacl) = (at(p, h.sacl), at(p, h.dacl));
+            return Places { start, owner: at(p, h.owner), group: at(p, h.group), sacl, dacl };
+        }
+        let a = p.read_once();
+        let (sacl, dacl) = (field_at(a.sacl), field_at(a.dacl));
+        Places { start, owner: field_at(a.owner), group: field_at(a.group), sacl, dacl }
+    }
+
+    /// The same, `STATUS_INVALID_SECURITY_DESCR` for NULL and
+    /// `STATUS_UNKNOWN_REVISION` for one that is not of revision 1.
+    fn known(p: Sd) -> Result<Places, NtStatus> {
+        if p.is_null() {
+            return Err(NtStatus::INVALID_SECURITY_DESCR);
+        }
+        Ok(Places::of(p, Start::known(p)?))
+    }
+
+    /// The owner and the group that are there.
+    fn sids(&self) -> impl Iterator<Item = GuestPtr<Sid>> {
+        [self.owner, self.group].into_iter().filter(|p| !p.is_null())
+    }
+
+    /// The list at `at`, if the control word says that it is there.
+    fn list(&self, at: GuestPtr<Acl>, present: u16) -> Option<GuestPtr<Acl>> {
+        (!at.is_null() && self.start.control & present != 0).then_some(at)
+    }
+
+    fn sacl(&self) -> Option<GuestPtr<Acl>> {
+        self.list(self.sacl, rules::SE_SACL_PRESENT)
+    }
+
+    fn dacl(&self) -> Option<GuestPtr<Acl>> {
+        self.list(self.dacl, rules::SE_DACL_PRESENT)
+    }
+
+    fn lists(&self) -> impl Iterator<Item = GuestPtr<Acl>> {
+        self.sacl().into_iter().chain(self.dacl())
+    }
+
+    /// The bytes that the parts take, each rounded up to 4.
+    fn length(&self) -> usize {
+        let sids = self.sids().map(|p| p.read_once().length());
+        sids.chain(self.lists().map(|p| p.read_once().length())).map(|n| n.next_multiple_of(4)).sum()
     }
 }
 
-/// The parts of the descriptor at `p`, in either form; the SIDs' and ACLs'
-/// lengths are what their headers say. The caller must not write them while
-/// the parts are in use.
-pub(crate) fn parts<'a>(p: u64) -> Result<Parts<'a>, NtStatus> {
-    if p == 0 {
-        return Err(NtStatus::INVALID_SECURITY_DESCR);
-    }
-    let h = head(p).read();
-    if h.revision != 1 {
-        return Err(NtStatus(Error::UnknownRevision.status()));
-    }
-    let control = h.control;
-    let sid = |slot| match component(p, slot) {
-        0 => None,
-        s => Some(crate::sid::whole(s)),
-    };
-    let list = |slot, present| match component(p, slot) {
-        a if a != 0 && control & present != 0 => Some(crate::acl::at(a)),
-        _ => None,
-    };
-    Ok(Parts {
-        control,
-        rm: h.sbz1,
-        owner: sid(Slot::Owner),
-        group: sid(Slot::Group),
-        sacl: list(Slot::Sacl, rules::SE_SACL_PRESENT),
-        dacl: list(Slot::Dacl, rules::SE_DACL_PRESENT),
-    })
+/// Where a field of `SECURITY_DESCRIPTOR`, which the host has too, points.
+fn field_at<T>(p: Ptr) -> GuestPtr<T> {
+    GuestPtr::new(wide(p)) // raw-address: nt-types' structure has numbers
 }
 
-/// [`parts`], NULL being no descriptor.
-pub(crate) fn optional<'a>(p: Ptr) -> Result<Option<Parts<'a>>, NtStatus> {
-    if p == 0 { Ok(None) } else { parts(wide(p)).map(Some) }
+/// A copy of a descriptor's parts. The SIDs' and ACLs' lengths are what their
+/// headers say, which are not checked.
+#[derive(Default)]
+pub(crate) struct SdCopy {
+    revision: u8,
+    control: u16,
+    rm: u8,
+    owner: Option<Bytes>,
+    group: Option<Bytes>,
+    sacl: Option<Bytes>,
+    dacl: Option<Bytes>,
+}
+
+impl SdCopy {
+    /// Of the descriptor at `p`, of revision 1, in either form.
+    pub(crate) fn read(p: Sd) -> Result<SdCopy, NtStatus> {
+        SdCopy::of(&Places::known(p)?)
+    }
+
+    /// The same, whatever the revision is. NULL raises (runs A41 and A42).
+    pub(crate) fn of_any_revision(p: Sd) -> Result<SdCopy, NtStatus> {
+        SdCopy::of(&Places::of(p, Start::of(p)))
+    }
+
+    fn of(from: &Places) -> Result<SdCopy, NtStatus> {
+        let sid = |p: GuestPtr<Sid>| if p.is_null() { Ok(None) } else { copies::whole(p).map(Some) };
+        let list = |p: Option<GuestPtr<Acl>>| p.map(copies::whole).transpose();
+        let new = {
+            let Start { revision, rm, control } = from.start;
+            SdCopy { revision, control, rm, ..Default::default() }
+        };
+        let (copy, done) = ptr::keeping(new, |copy| {
+            copy.owner = sid(from.owner)?;
+            copy.group = sid(from.group)?;
+            copy.sacl = list(from.sacl())?;
+            copy.dacl = list(from.dacl())?;
+            Ok(())
+        });
+        done.map(|()| copy)
+    }
+
+    /// The same, NULL being no descriptor.
+    pub(crate) fn optional(p: Sd) -> Result<Option<SdCopy>, NtStatus> {
+        if p.is_null() { Ok(None) } else { SdCopy::of_any_revision(p).map(Some) }
+    }
+
+    /// The same of a self-relative descriptor, `STATUS_BAD_DESCRIPTOR_FORMAT` for
+    /// another.
+    pub(crate) fn relative(p: Sd) -> Result<SdCopy, NtStatus> {
+        let from = Places::of(p, Start::of(p));
+        if from.start.is_relative() { SdCopy::of(&from) } else { Err(NtStatus::BAD_DESCRIPTOR_FORMAT) }
+    }
+
+    pub(crate) fn parts(&self) -> Parts<'_> {
+        Parts {
+            control: self.control,
+            rm: self.rm,
+            owner: self.owner.as_deref(),
+            group: self.group.as_deref(),
+            sacl: self.sacl.as_deref(),
+            dacl: self.dacl.as_deref(),
+        }
+    }
+
+    fn is_relative(&self) -> bool {
+        self.control & SE_SELF_RELATIVE != 0
+    }
+
+    /// The self-relative form, of the same revision.
+    fn to_relative(&self) -> Result<Bytes, NtStatus> {
+        built(|put| {
+            let size = self.parts().write(put);
+            put(0, &[self.revision]);
+            Ok(size)
+        })
+    }
 }
 
 /// An NTSTATUS result as an export returns it.
-pub(crate) fn code(r: Result<(), NtStatus>) -> u32 {
-    r.map_or_else(|e| e.0, |()| NtStatus::SUCCESS.0)
-}
-
-/// A builder of `rtl`'s: writes through `put(offset, bytes)` and returns
-/// the size.
-type Build<'a> = dyn Fn(&mut dyn FnMut(usize, &[u8])) -> Result<usize, NtStatus> + 'a;
-
-/// What `write` writes, measured first, in a process heap block.
-pub(crate) fn block(write: &Build) -> Result<(HeapBlock, usize), NtStatus> {
-    let n = write(&mut |_, _| {})?;
-    let b = HeapBlock::new(n as u64).ok_or(NtStatus::NO_MEMORY)?;
-    write(&mut |o, x| ptr::write_bytes(GuestPtr::new(b.addr() + o as u64), x))?;
-    Ok((b, n))
+pub(crate) fn code(r: Result<(), NtStatus>) -> NtStatus {
+    r.err().unwrap_or(NtStatus::SUCCESS)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateSecurityDescriptor(p: Ptr, revision: u32) -> u32 {
-    status(rules::init_security_descriptor(revision).map(|sd| GuestPtr::<SecurityDescriptor>::new(wide(p)).write(sd)))
+pub extern "system" fn RtlCreateSecurityDescriptor(p: Sd, revision: u32) -> NtStatus {
+    status(rules::init_security_descriptor(revision).map(|sd| p.write(sd)))
 }
 
 /// Set one part of the absolute descriptor at `p`.
-fn set(p: Ptr, part: Part, value: Ptr, defaulted: u8) -> u32 {
-    let sd = GuestPtr::<SecurityDescriptor>::new(wide(p));
-    status(rules::set_part(sd.read(), part, wide(value), defaulted != 0).map(|new| sd.write(new)))
+fn set<T>(p: Sd, part: Part, value: GuestPtr<T>, defaulted: u8) -> NtStatus {
+    let new = rules::set_part(p.read(), part, value.addr(), defaulted != 0); // raw-address: `rtl` has numbers
+    status(new.map(|sd| p.write(sd)))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetOwnerSecurityDescriptor(p: Ptr, owner: Ptr, defaulted: u8) -> u32 {
+pub extern "system" fn RtlSetOwnerSecurityDescriptor(p: Sd, owner: GuestPtr<Sid>, defaulted: u8) -> NtStatus {
     set(p, Part::Owner, owner, defaulted)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetGroupSecurityDescriptor(p: Ptr, group: Ptr, defaulted: u8) -> u32 {
+pub extern "system" fn RtlSetGroupSecurityDescriptor(p: Sd, group: GuestPtr<Sid>, defaulted: u8) -> NtStatus {
     set(p, Part::Group, group, defaulted)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetDaclSecurityDescriptor(p: Ptr, present: u8, dacl: Ptr, defaulted: u8) -> u32 {
+pub extern "system" fn RtlSetDaclSecurityDescriptor(
+    p: Sd,
+    present: u8,
+    dacl: GuestPtr<Acl>,
+    defaulted: u8,
+) -> NtStatus {
     set(p, if present != 0 { Part::Dacl } else { Part::NoDacl }, dacl, defaulted)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetSaclSecurityDescriptor(p: Ptr, present: u8, sacl: Ptr, defaulted: u8) -> u32 {
+pub extern "system" fn RtlSetSaclSecurityDescriptor(
+    p: Sd,
+    present: u8,
+    sacl: GuestPtr<Acl>,
+    defaulted: u8,
+) -> NtStatus {
     set(p, if present != 0 { Part::Sacl } else { Part::NoSacl }, sacl, defaulted)
 }
 
-/// The control word of the descriptor at `p`, when its revision is 1.
-fn control(p: u64) -> Result<u16, NtStatus> {
-    let h = head(p).read();
-    if h.revision != 1 {
-        return Err(NtStatus(Error::UnknownRevision.status()));
-    }
-    Ok(h.control)
+/// Where a call answers a part of a descriptor and whether it is a default.
+struct Answer<T> {
+    part: GuestPtr<GuestPtr<T>>,
+    defaulted: GuestPtr<u8>,
 }
 
-/// An owner or group and its defaulted bit.
-fn get_sid(p: Ptr, slot: Slot, bit: u16, out: Ptr, defaulted: Ptr) -> u32 {
-    let p = wide(p);
-    code(control(p).map(|c| {
-        ptr::write_ptr(wide(out), component(p, slot));
-        write_u8(wide(defaulted), (c & bit != 0).into());
+impl<T> Answer<T> {
+    fn write(self, part: GuestPtr<T>, defaulted: bool) {
+        self.part.write(part);
+        self.defaulted.write(defaulted.into());
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetOwnerSecurityDescriptor(
+    p: Sd,
+    owner: GuestPtr<GuestPtr<Sid>>,
+    defaulted: GuestPtr<u8>,
+) -> NtStatus {
+    code(Start::known(p).map(|start| {
+        let bit = start.control & rules::SE_OWNER_DEFAULTED;
+        Answer { part: owner, defaulted }.write(Places::of(p, start).owner, bit != 0);
     }))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetOwnerSecurityDescriptor(p: Ptr, owner: Ptr, defaulted: Ptr) -> u32 {
-    get_sid(p, Slot::Owner, rules::SE_OWNER_DEFAULTED, owner, defaulted)
+pub extern "system" fn RtlGetGroupSecurityDescriptor(
+    p: Sd,
+    group: GuestPtr<GuestPtr<Sid>>,
+    defaulted: GuestPtr<u8>,
+) -> NtStatus {
+    code(Start::known(p).map(|start| {
+        let bit = start.control & rules::SE_GROUP_DEFAULTED;
+        Answer { part: group, defaulted }.write(Places::of(p, start).group, bit != 0);
+    }))
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlGetGroupSecurityDescriptor(p: Ptr, group: Ptr, defaulted: Ptr) -> u32 {
-    get_sid(p, Slot::Group, rules::SE_GROUP_DEFAULTED, group, defaulted)
+/// One of the two ACLs of a descriptor.
+struct Which {
+    at: fn(&Places) -> GuestPtr<Acl>,
+    present: u16,
+    defaulted: u16,
 }
 
-/// An ACL; without one only `present` is written (Learn).
-fn get_acl(p: Ptr, slot: Slot, (bit, default): (u16, u16), present: Ptr, out: Ptr, defaulted: Ptr) -> u32 {
-    let p = wide(p);
-    code(control(p).map(|c| {
-        write_u8(wide(present), (c & bit != 0).into());
-        if c & bit != 0 {
-            ptr::write_ptr(wide(out), component(p, slot));
-            write_u8(wide(defaulted), (c & default != 0).into());
+/// Without the ACL only `present` is written (Learn).
+fn get_acl(p: Sd, which: Which, present: GuestPtr<u8>, out: Answer<Acl>) -> NtStatus {
+    code(Start::known(p).map(|start| {
+        let there = start.control & which.present != 0;
+        present.write(there.into());
+        if there {
+            out.write((which.at)(&Places::of(p, start)), start.control & which.defaulted != 0);
         }
     }))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetDaclSecurityDescriptor(p: Ptr, present: Ptr, dacl: Ptr, defaulted: Ptr) -> u32 {
-    get_acl(p, Slot::Dacl, (rules::SE_DACL_PRESENT, rules::SE_DACL_DEFAULTED), present, dacl, defaulted)
+pub extern "system" fn RtlGetDaclSecurityDescriptor(
+    p: Sd,
+    present: GuestPtr<u8>,
+    dacl: GuestPtr<GuestPtr<Acl>>,
+    defaulted: GuestPtr<u8>,
+) -> NtStatus {
+    let which = Which { at: |from| from.dacl, present: rules::SE_DACL_PRESENT, defaulted: rules::SE_DACL_DEFAULTED };
+    get_acl(p, which, present, Answer { part: dacl, defaulted })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSaclSecurityDescriptor(p: Ptr, present: Ptr, sacl: Ptr, defaulted: Ptr) -> u32 {
-    get_acl(p, Slot::Sacl, (rules::SE_SACL_PRESENT, rules::SE_SACL_DEFAULTED), present, sacl, defaulted)
+pub extern "system" fn RtlGetSaclSecurityDescriptor(
+    p: Sd,
+    present: GuestPtr<u8>,
+    sacl: GuestPtr<GuestPtr<Acl>>,
+    defaulted: GuestPtr<u8>,
+) -> NtStatus {
+    let which = Which { at: |from| from.sacl, present: rules::SE_SACL_PRESENT, defaulted: rules::SE_SACL_DEFAULTED };
+    get_acl(p, which, present, Answer { part: sacl, defaulted })
 }
 
 /// The revision is stored even when it is not one this knows (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetControlSecurityDescriptor(p: Ptr, out: Ptr, revision: Ptr) -> u32 {
-    write_u32(wide(revision), read_u8(wide(p)).into());
-    code(control(wide(p)).map(|c| write_u16(wide(out), c)))
+pub extern "system" fn RtlGetControlSecurityDescriptor(
+    p: Sd,
+    control: GuestPtr<u16>,
+    revision: GuestPtr<u32>,
+) -> NtStatus {
+    let start = Start::of(p);
+    revision.write(start.revision.into());
+    if start.revision != 1 {
+        return failure(Error::UnknownRevision);
+    }
+    control.write(start.control);
+    NtStatus::SUCCESS
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetControlSecurityDescriptor(p: Ptr, of_interest: u16, bits: u16) -> u32 {
-    let p = wide(p);
-    let new = control(p).and_then(|c| descriptor::set_control(c, of_interest, bits).map_err(|e| NtStatus(e.status())));
-    code(new.map(|c| field!(head(p), SecurityDescriptorRelative.control).write(c)))
+pub extern "system" fn RtlSetControlSecurityDescriptor(p: Sd, of_interest: u16, bits: u16) -> NtStatus {
+    // Of any revision (run A42).
+    let new = descriptor::set_control(Start::of(p).control, of_interest, bits);
+    status(new.map(|control| field!(head(p), SecurityDescriptorRelative.control).write(control)))
 }
 
 /// The settable bits of `bits` are turned on, the others ignored (phnt's
 /// note).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetAttributesSecurityDescriptor(p: Ptr, bits: u16, revision: Ptr) -> u32 {
-    let p = wide(p);
-    write_u32(wide(revision), read_u8(p).into());
-    code(control(p).map(|c| field!(head(p), SecurityDescriptorRelative.control).write(c | bits & descriptor::SETTABLE)))
+pub extern "system" fn RtlSetAttributesSecurityDescriptor(p: Sd, bits: u16, revision: GuestPtr<u32>) -> NtStatus {
+    let start = Start::of(p);
+    revision.write(start.revision.into());
+    if start.revision != 1 {
+        return failure(Error::UnknownRevision);
+    }
+    field!(head(p), SecurityDescriptorRelative.control).write(start.control | bits & descriptor::SETTABLE);
+    NtStatus::SUCCESS
 }
 
 /// The byte, or 0 and FALSE when the descriptor has none.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetSecurityDescriptorRMControl(p: Ptr, out: Ptr) -> u8 {
-    let h = head(wide(p)).read();
-    let valid = h.control & SE_RM_CONTROL_VALID != 0;
-    write_u8(wide(out), if valid { h.sbz1 } else { 0 });
+pub extern "system" fn RtlGetSecurityDescriptorRMControl(p: Sd, out: GuestPtr<u8>) -> u8 {
+    let start = Start::of(p);
+    let valid = start.control & SE_RM_CONTROL_VALID != 0;
+    out.write(if valid { start.rm } else { 0 });
     valid.into()
 }
 
 /// NULL takes the byte away.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetSecurityDescriptorRMControl(p: Ptr, byte: Ptr) {
-    let sd = head(wide(p));
-    let control = field!(sd, SecurityDescriptorRelative.control);
-    let c = control.read();
-    field!(sd, SecurityDescriptorRelative.sbz1).write(if byte == 0 { 0 } else { read_u8(wide(byte)) });
-    control.write(if byte == 0 { c & !SE_RM_CONTROL_VALID } else { c | SE_RM_CONTROL_VALID });
+pub extern "system" fn RtlSetSecurityDescriptorRMControl(p: Sd, byte: GuestPtr<u8>) {
+    let (rm, control) =
+        (field!(head(p), SecurityDescriptorRelative.sbz1), field!(head(p), SecurityDescriptorRelative.control));
+    let (old, new) = (control.read(), if byte.is_null() { None } else { Some(byte.read()) });
+    rm.write(new.unwrap_or(0));
+    control.write(if new.is_none() { old & !SE_RM_CONTROL_VALID } else { old | SE_RM_CONTROL_VALID });
+}
+
+/// FALSE for a descriptor that cannot be read, which raises no exception (D1429).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlValidSecurityDescriptor(p: Sd) -> u8 {
+    let places = || {
+        let start = Start::of(p);
+        (start.revision == 1).then(|| Places::of(p, start))
+    };
+    let Some(Some(from)) = ptr::attempt(places) else { return 0 };
+    (from.sids().all(|p| sid::RtlValidSid(p) != 0) && from.lists().all(|p| acl::RtlValidAcl(p) != 0)).into()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidSecurityDescriptor(p: Ptr) -> u8 {
-    parts(wide(p)).is_ok_and(|p| p.valid()).into()
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlValidRelativeSecurityDescriptor(p: Ptr, len: u32, required: u32) -> u8 {
-    if p == 0 {
+pub extern "system" fn RtlValidRelativeSecurityDescriptor(p: Sd, len: u32, required: u32) -> u8 {
+    if p.is_null() {
         return 0;
     }
-    descriptor::valid_relative(ptr::bytes(wide(p), len as usize), required).into()
+    copied(GuestSlice::new(p.cast::<u8>(), len as usize))
+        .is_ok_and(|copy| descriptor::valid_relative(&copy, required))
+        .into()
 }
 
 /// The header of the descriptor's own form and its components, each rounded
-/// up to 4 bytes; the header alone for one that is not valid (inferred).
+/// up to 4 bytes, whatever the revision is (run A41).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLengthSecurityDescriptor(p: Ptr) -> u32 {
-    let relative = head(wide(p)).read().control & SE_SELF_RELATIVE != 0;
-    let header = if relative { RELATIVE } else { ABSOLUTE };
-    (header + parts(wide(p)).map_or(0, |p| p.length())) as u32
+pub extern "system" fn RtlLengthSecurityDescriptor(p: Sd) -> u32 {
+    let start = Start::of(p);
+    let header = if start.is_relative() { RELATIVE } else { ABSOLUTE };
+    (header + Places::of(p, start).length()) as u32
 }
 
-/// The self-relative form of `from` into the caller's buffer.
-fn make_relative(from: &Parts, out: Ptr, len: Ptr) -> u32 {
-    let need = (RELATIVE + from.length()) as u32;
-    let room = read_u32(wide(len));
-    write_u32(wide(len), need);
-    if room < need || out == 0 {
-        return NtStatus::BUFFER_TOO_SMALL.0;
+/// The self-relative form of `from` into the caller's buffer. The length is stored
+/// only when the buffer is short (run A41).
+fn make_relative(from: &SdCopy, out: Sd, len: GuestPtr<u32>) -> Result<(), NtStatus> {
+    let need = (RELATIVE + from.parts().length()) as u32;
+    if len.read_once() < need || out.is_null() {
+        len.write(need);
+        return Err(NtStatus::BUFFER_TOO_SMALL);
     }
-    from.write(&mut |o, b| ptr::write_bytes(GuestPtr::new(wide(out) + o as u64), b));
-    NtStatus::SUCCESS.0
+    put(out.cast(), from.to_relative()?);
+    Ok(())
 }
 
-/// Either form is converted (phnt's note). For one that is self-relative
-/// already the length is stored only when the buffer is short (run
-/// 51923981536, D1401; that it is left alone otherwise is inferred).
+/// Either form is converted (phnt's note), of any revision (run A41).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMakeSelfRelativeSD(p: Ptr, out: Ptr, len: Ptr) -> u32 {
-    let room = read_u32(wide(len));
-    parts(wide(p)).map_or_else(
-        |e| e.0,
-        |p| {
-            let s = make_relative(&p, out, len);
-            if s == 0 && p.control & SE_SELF_RELATIVE != 0 {
-                write_u32(wide(len), room);
-            }
-            s
-        },
-    )
+pub extern "system" fn RtlMakeSelfRelativeSD(p: Sd, out: Sd, len: GuestPtr<u32>) -> NtStatus {
+    code(SdCopy::of_any_revision(p).and_then(|copy| ptr::keeping(copy, |copy| make_relative(copy, out, len)).1))
 }
 
 /// A self-relative descriptor is `STATUS_BAD_DESCRIPTOR_FORMAT`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAbsoluteToSelfRelativeSD(p: Ptr, out: Ptr, len: Ptr) -> u32 {
-    match parts(wide(p)) {
-        Err(e) => e.0,
-        Ok(p) if p.control & SE_SELF_RELATIVE != 0 => NtStatus::BAD_DESCRIPTOR_FORMAT.0,
-        Ok(p) => make_relative(&p, out, len),
+pub extern "system" fn RtlAbsoluteToSelfRelativeSD(p: Sd, out: Sd, len: GuestPtr<u32>) -> NtStatus {
+    match SdCopy::of_any_revision(p) {
+        Err(s) => s,
+        Ok(copy) if copy.is_relative() => NtStatus::BAD_DESCRIPTOR_FORMAT,
+        Ok(copy) => code(ptr::keeping(copy, |copy| make_relative(copy, out, len)).1),
     }
 }
 
-/// Write an absolute header at `out` over the components at these addresses.
-fn write_absolute(out: u64, from: &Parts, [owner, group, sacl, dacl]: [u64; 4]) {
-    let [owner, group, sacl, dacl] = [owner, group, sacl, dacl].map(nt_types::narrow);
-    let control = from.control & !SE_SELF_RELATIVE;
-    let sd = SecurityDescriptor { revision: 1, sbz1: from.rm, control, owner, group, sacl, dacl, ..Default::default() };
-    GuestPtr::<SecurityDescriptor>::new(out).write(sd);
+/// The places of a new absolute descriptor's parts.
+#[derive(Clone, Copy, Default)]
+struct New {
+    owner: GuestPtr<Sid>,
+    group: GuestPtr<Sid>,
+    sacl: GuestPtr<Acl>,
+    dacl: GuestPtr<Acl>,
 }
 
-/// The parts of the self-relative descriptor at `p`.
-fn relative_parts<'a>(p: u64) -> Result<Parts<'a>, NtStatus> {
-    parts(p).and_then(|p| if p.control & SE_SELF_RELATIVE != 0 { Ok(p) } else { Err(NtStatus::BAD_DESCRIPTOR_FORMAT) })
+impl New {
+    /// Write the header at `out` of an absolute descriptor like `from`.
+    fn write(self, out: Sd, from: &SdCopy) {
+        out.write(SecurityDescriptor {
+            revision: from.revision,
+            sbz1: from.rm,
+            control: from.control & !SE_SELF_RELATIVE,
+            owner: self.owner.arg(),
+            group: self.group.arg(),
+            sacl: self.sacl.arg(),
+            dacl: self.dacl.arg(),
+            ..Default::default()
+        });
+    }
 }
 
-/// The header and each component into a buffer of its own. Every size is
-/// stored, and nothing else when one is short (Learn's `MakeAbsoluteSD`).
+/// A buffer of the program's for a part of a descriptor, and where its size is.
+struct Room<T> {
+    at: GuestPtr<T>,
+    size: GuestPtr<u32>,
+}
+
+impl<T> Room<T> {
+    /// Is there room for `part`?
+    fn fits(&self, part: Option<&[u8]>) -> bool {
+        self.size.read_once() as usize >= part.map_or(0, <[u8]>::len)
+    }
+
+    /// Store what `part` needs.
+    fn need(&self, part: Option<&[u8]>) {
+        self.size.write(part.map_or(0, <[u8]>::len) as u32);
+    }
+
+    /// Copy `part` here; where it is then.
+    fn take(&self, part: Option<&[u8]>) -> GuestPtr<T> {
+        part.map_or(GuestPtr::null(), |bytes| {
+            ptr::write_bytes(self.at.cast(), bytes);
+            self.at
+        })
+    }
+}
+
+/// The header and each component into a buffer of its own. When one is short, every
+/// size is stored and nothing else (Learn's `MakeAbsoluteSD`); else none is (run A42).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSelfRelativeToAbsoluteSD(
-    p: Ptr,
-    out: Ptr,
-    out_size: Ptr,
-    dacl: Ptr,
-    dacl_size: Ptr,
-    sacl: Ptr,
-    sacl_size: Ptr,
-    owner: Ptr,
-    owner_size: Ptr,
-    group: Ptr,
-    group_size: Ptr,
-) -> u32 {
-    let from = match relative_parts(wide(p)) {
-        Err(e) => return e.0,
+    p: Sd,
+    out: Sd,
+    out_size: GuestPtr<u32>,
+    dacl: GuestPtr<Acl>,
+    dacl_size: GuestPtr<u32>,
+    sacl: GuestPtr<Acl>,
+    sacl_size: GuestPtr<u32>,
+    owner: GuestPtr<Sid>,
+    owner_size: GuestPtr<u32>,
+    group: GuestPtr<Sid>,
+    group_size: GuestPtr<u32>,
+) -> NtStatus {
+    let from = match SdCopy::relative(p) {
+        Err(s) => return s,
         Ok(from) => from,
     };
-    let length = |part: Option<&[u8]>| part.map_or(0, <[u8]>::len);
-    let needs = [
-        (out_size, ABSOLUTE),
-        (owner_size, length(from.owner)),
-        (group_size, length(from.group)),
-        (sacl_size, length(from.sacl)),
-        (dacl_size, length(from.dacl)),
-    ];
-    let mut fits = true;
-    for (size, need) in needs {
-        fits &= read_u32(wide(size)) as usize >= need;
-        write_u32(wide(size), need as u32);
-    }
-    if !fits {
-        return NtStatus::BUFFER_TOO_SMALL.0;
-    }
-    let copy = |part: Option<&[u8]>, to: Ptr| {
-        part.map_or(0, |b| {
-            ptr::write_bytes(GuestPtr::new(wide(to)), b);
-            wide(to)
-        })
-    };
-    let at = [copy(from.owner, owner), copy(from.group, group), copy(from.sacl, sacl), copy(from.dacl, dacl)];
-    write_absolute(wide(out), &from, at);
-    NtStatus::SUCCESS.0
+    let (owner, group) = (Room { at: owner, size: owner_size }, Room { at: group, size: group_size });
+    let (sacl, dacl) = (Room { at: sacl, size: sacl_size }, Room { at: dacl, size: dacl_size });
+    let (_, done) = ptr::keeping(from, |from| {
+        let parts = from.parts();
+        let fits = out_size.read_once() as usize >= ABSOLUTE
+            && owner.fits(parts.owner)
+            && group.fits(parts.group)
+            && sacl.fits(parts.sacl)
+            && dacl.fits(parts.dacl);
+        if !fits {
+            out_size.write(ABSOLUTE as u32);
+            owner.need(parts.owner);
+            group.need(parts.group);
+            sacl.need(parts.sacl);
+            dacl.need(parts.dacl);
+            return Err(NtStatus::BUFFER_TOO_SMALL);
+        }
+        let new = New {
+            owner: owner.take(parts.owner),
+            group: group.take(parts.group),
+            sacl: sacl.take(parts.sacl),
+            dacl: dacl.take(parts.dacl),
+        };
+        new.write(out, from);
+        Ok(())
+    });
+    code(done)
 }
 
 /// In place: the absolute header, then the components, which on x64 the
 /// larger header moves (phnt's note). `BufferSize` is the whole buffer's,
 /// and what is needed when that is too small, a multiple of an address's
-/// size (run 52106714478, D1417).
+/// size (run 52106714478, D1417). NULL is a wrong parameter, any revision is taken
+/// (run A41).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Ptr, size: Ptr) -> u32 {
-    let p = wide(p);
-    code((|| {
-        let from = relative_parts(p)?;
-        let need = (ABSOLUTE + from.length()).next_multiple_of(size_of::<Ptr>()) as u32;
-        let room = read_u32(wide(size));
-        write_u32(wide(size), need);
+pub extern "system" fn RtlSelfRelativeToAbsoluteSD2(p: Sd, size: GuestPtr<u32>) -> NtStatus {
+    /// The descriptor's parts, and its self-relative form.
+    type Both = (SdCopy, Bytes);
+    fn convert((from, relative): &mut Both, p: Sd, size: GuestPtr<u32>) -> Result<(), NtStatus> {
+        let need = (ABSOLUTE + from.parts().length()).next_multiple_of(size_of::<usize>()) as u32;
+        let room = size.read_once();
+        size.write(need);
         if room < need {
             return Err(NtStatus::BUFFER_TOO_SMALL);
         }
-        // A copy, whose components keep the places they have after the
-        // relative header.
-        let (copy, n) = block(&|put| Ok(from.write(put)))?;
-        let moved = |slot| match component(copy.addr(), slot) {
-            0 => 0,
-            a => p + ABSOLUTE as u64 + (a - copy.addr() - RELATIVE as u64),
-        };
-        let at = [Slot::Owner, Slot::Group, Slot::Sacl, Slot::Dacl].map(moved);
-        let from = parts(copy.addr())?;
-        ptr::copy(p + ABSOLUTE as u64, copy.addr() + RELATIVE as u64, (n - RELATIVE) as u64);
-        write_absolute(p, &from, at);
+        *relative = from.to_relative()?;
+        // The components keep the places that they have after the relative header.
+        let to = p.add(1).cast::<u8>();
+        fn moved<T>(to: GuestPtr<u8>, offset: u32) -> GuestPtr<T> {
+            (offset as usize).checked_sub(RELATIVE).map_or(GuestPtr::null(), |n| to.add(n).cast())
+        }
+        let h = SecurityDescriptorRelative::read_from(relative).unwrap_or_default();
+        ptr::write_bytes(to, &relative[RELATIVE..]);
+        let (sacl, dacl) = (moved(to, h.sacl), moved(to, h.dacl));
+        New { owner: moved(to, h.owner), group: moved(to, h.group), sacl, dacl }.write(p, from);
         Ok(())
-    })())
+    }
+    if p.is_null() {
+        return NtStatus::INVALID_PARAMETER_1;
+    }
+    if size.is_null() {
+        return NtStatus::INVALID_PARAMETER_2;
+    }
+    let from = match SdCopy::of_any_revision(p) {
+        Err(s) => return s,
+        Ok(from) if !from.is_relative() => return NtStatus::BAD_DESCRIPTOR_FORMAT,
+        Ok(from) => from,
+    };
+    code(ptr::keeping((from, copies::none()), |both| convert(both, p, size)).1)
 }
 
-/// A self-relative copy on the process heap, of either form.
+/// A copy on the process heap, of the form that the descriptor has: an absolute one's
+/// has the same owner, group and lists, which are not looked at but for their lengths.
+/// Its block has the size that a self-relative copy would have (run A42).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
-    code(parts(wide(p)).and_then(|p| block(&|put| Ok(p.write(put)))).map(|(b, _)| {
-        ptr::write_ptr(wide(out), b.into_raw());
+pub extern "system" fn RtlCopySecurityDescriptor(p: Sd, out: GuestPtr<Sd>) -> NtStatus {
+    let start = Start::of(p);
+    if start.is_relative() {
+        let copy = SdCopy::of_any_revision(p).and_then(|copy| copy.to_relative());
+        return code(copy.and_then(|copy| copies::give(out, copy)));
+    }
+    let head = p.read();
+    let size = RELATIVE + Places::of(p, start).length();
+    code(copies::zeroed(size.max(ABSOLUTE)).and_then(|mut copy| {
+        ptr::start_of_mut(&mut copy).cast().write(head);
+        copies::give(out, copy)
     }))
+}
+
+/// What `RtlReplaceSidInSd` does to each SID.
+struct Replace {
+    old: SidCopy,
+    /// The new sub-authorities, as many as `old` has.
+    new: SidCopy,
+    changes: u32,
+}
+
+impl Replace {
+    /// The SID at `p`, of which there are no more than `room` bytes.
+    fn one(&mut self, p: GuestPtr<Sid>, room: usize) {
+        const HEAD: usize = size_of::<Sid>();
+        let (old, new) = (self.old.bytes(), self.new.bytes());
+        let found = SidCopy::read(p).filter(|s| s.bytes().len() <= room);
+        if found.is_some_and(|s| descriptor::has_prefix(s.bytes(), old)) {
+            ptr::write_bytes(p.add(1).cast(), &new[HEAD..]);
+            self.changes += 1;
+        }
+    }
+
+    /// Those of the list at `p`.
+    fn list(&mut self, p: GuestPtr<Acl>) {
+        for (at, ace) in acl::places(p) {
+            /// Up to the flags of an object entry.
+            const FIRST: usize = 12;
+            let size = usize::from(ace.ace_size);
+            let mut first = [0; FIRST];
+            let first = &mut first[..size.min(FIRST)];
+            ptr::read_bytes_into(at.cast(), first);
+            ptr::start_of_mut(first).cast::<AceHeader>().write(ace);
+            if let Some(offset) = rules::sid_offset(first)
+                && offset <= size
+            {
+                self.one(at.cast::<u8>().add(offset).cast(), size - offset);
+            }
+        }
+    }
 }
 
 /// Every SID that starts with `old`'s authority and sub-authorities gets as
@@ -387,37 +642,28 @@ pub extern "system" fn RtlCopySecurityDescriptor(p: Ptr, out: Ptr) -> u32 {
 /// (phnt), so `new`'s is not used. A `new` with fewer sub-authorities than
 /// `old` is taken too: as many are read from it (run 52106714478, D1417).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReplaceSidInSd(p: Ptr, old: Ptr, new: Ptr, changes: Ptr) -> u32 {
-    let p = wide(p);
-    write_u32(wide(changes), 0);
-    let (Some(old), Some(_)) = (crate::sid::at(wide(old)), crate::sid::at(wide(new))) else {
-        return NtStatus::INVALID_SID.0;
+pub extern "system" fn RtlReplaceSidInSd(
+    p: Sd,
+    old: GuestPtr<Sid>,
+    new: GuestPtr<Sid>,
+    changes: GuestPtr<u32>,
+) -> NtStatus {
+    changes.write(0);
+    let (Some(old), Some(_)) = (SidCopy::present(old), SidCopy::present(new)) else {
+        return NtStatus::INVALID_SID;
     };
-    let from = match parts(p) {
-        Err(e) => return e.0,
-        Ok(from) if !from.valid() => return NtStatus::INVALID_SECURITY_DESCR.0,
-        Ok(from) => (from.sacl.is_some(), from.dacl.is_some()),
+    let from = match Places::known(p) {
+        Err(s) => return s,
+        Ok(from) => from,
     };
-    let new = ptr::bytes(wide(new) + 8, old.len() - 8);
-    let replace = |at: u64| {
-        if at != 0 && crate::sid::at(at).is_some_and(|s| descriptor::has_prefix(s, old)) {
-            ptr::write_bytes(GuestPtr::new(at + 8), new);
-            write_u32(wide(changes), read_u32(wide(changes)) + 1);
-        }
-    };
-    replace(component(p, Slot::Owner));
-    replace(component(p, Slot::Group));
-    for (there, slot) in [(from.0, Slot::Sacl), (from.1, Slot::Dacl)] {
-        let list = component(p, slot);
-        for i in 0.. {
-            // The list is read again for each entry: the one before it may
-            // have been written.
-            let entry = |i| rules::entries(crate::acl::at(list)).nth(i).and_then(Result::ok);
-            let Some(at) = (if there { entry(i) } else { None }) else { break };
-            if let Some(sid) = rules::sid_offset(at.1) {
-                replace(list + (at.0 + sid) as u64);
-            }
-        }
+    match SdCopy::of(&from) {
+        Err(s) => return s,
+        Ok(copy) if !copy.parts().valid() => return NtStatus::INVALID_SECURITY_DESCR,
+        Ok(_) => {}
     }
-    NtStatus::SUCCESS.0
+    let mut replace = Replace { new: old.of_this_length(new), old, changes: 0 };
+    from.sids().for_each(|p| replace.one(p, usize::MAX));
+    from.lists().for_each(|p| replace.list(p));
+    changes.write(replace.changes);
+    NtStatus::SUCCESS
 }
