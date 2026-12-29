@@ -8,12 +8,15 @@ For D1430: `m11_ntdll_texts_probe` and its 32-bit form. What ntdll's texts, atom
 compression do when a pointer of the program's is bad, and when links that lie in the program's memory are broken. Each
 part is a process of its own, watched by a debugger for 4 seconds. The two widths answer the same.
 
-- **Texts.** `RtlCopyUnicodeString` keeps an odd length, and writes no terminator behind 0xFFFE bytes. `RtlFreeUnicodeString`
-  clears a read-only descriptor's fields first and frees nothing; the ANSI and UTF-8 forms free first. A descriptor without
-  a buffer stays as it is. When the text that an allocating conversion reads is bad, the ANSI and OEM ones leave
-  MaximumLength 0 and Buffer NULL, the upper and lower case ones Length 0 as well, the others the descriptor as it was.
-- **Atom tables.** A bad name, or a bad place for the atom, answers 0xC0000005 and raises nothing; with a bad place the atom
-  is not in the table afterwards. `RtlQueryAtomInAtomTable` reads the length first, then writes usage, flags, name and
+- **Texts.** `RtlCopyUnicodeString` keeps an odd length, and writes no terminator behind 0xFFFE bytes.
+  `RtlFreeUnicodeString` raises for a read-only descriptor, and here its block was still in use; in run A47 it was free,
+  as for the ANSI and UTF-8 forms in both runs. A descriptor without a buffer stays as it is. When the text that an
+  allocating conversion reads is bad, the ANSI and OEM ones leave MaximumLength 0 and Buffer NULL, the upper and lower
+  case ones Length 0 as well, the others the descriptor as it was.
+- **Atom tables.** A bad name, or a bad place for the atom, answers 0xC0000005 and raises nothing. After a bad place the
+  atom has no reference (`references 0`), and yet it is in the table: the look for its name with a bad place answers
+  0xC0000005, where one for a name that is not there answers 0xC0000034 (run A47).
+  `RtlQueryAtomInAtomTable` reads the length first, then writes usage, flags, name and
   length. `RtlGetIntegerAtom` raises.
 - **Lookasides.** A bad block raises, and the lookaside can be used afterwards. A foreign block raises too.
 - **The mapping of pointers.** The first call, with a `CompareValue` that cannot be read, or the query behind it, does not
