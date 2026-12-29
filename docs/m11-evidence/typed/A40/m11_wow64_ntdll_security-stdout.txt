@@ -1,0 +1,149 @@
+check sid.text-that-grows yes
+  3765 of 476370 copies of 12 bytes have another count
+check sid.copy-that-grows no
+part sid-copy: exit code 0x1
+  14144 of 539000 copies have another count than room taken
+check sid.array-that-grows no
+part sid-array: exit code 0x1
+  177 of 552000 comparisons raise
+check sid.equal-that-grows no
+part sid-equal: exit code 0x1
+check sid.level-that-grows yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sid.no-authority no
+check handles.sid.no-authority yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sid.no-place no
+check handles.sid.no-place yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sid.no-place-ex no
+check handles.sid.no-place-ex yes
+  64 of 64 raise, they leave 64 blocks and 64 regions
+check leaves.sid.no-string no
+check handles.sid.no-string yes
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.guid.no-string no
+check handles.guid.no-string yes
+part sid-leaks: exit code 0x1
+check bad-place.RtlValidSid yes
+check bad-place.RtlValidAcl yes
+check bad-place.RtlValidSecurityDescriptor yes
+check bad-place.acl-entries yes
+check bad-place.owner yes
+check bad-place.length-of-no-descriptor yes
+check acl.entry-that-changes yes
+check acl.count-that-changes yes
+  exception 0xc0000005 in ntdll.dll
+part acl-claim: exit code 0x1
+check leaves.acl.no-place-for-length yes
+check handles.acl.no-place-for-length yes
+check leaves.acl.no-list yes
+check handles.acl.no-list yes
+check acl.nothing-added yes
+  0, faults 1, a descriptor of 100 bytes in a block of 44
+check sd.owner-that-grows no
+part sd-copy: exit code 0x1
+check sd.relative-that-grows yes
+check sd.query-that-grows yes
+check sd.new-that-grows yes
+  0xc00000e7, faults 0, a descriptor of 0 bytes in a block of 0
+check sd.set-that-grows no
+part sd-set: exit code 0x1
+check sd.convert-that-grows yes
+  0xc0000023, faults 1, a descriptor of 0 bytes in a block of 0
+check sd.entries-that-grow no
+part sd-entries: exit code 0x1
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sd.copy no
+check handles.sd.copy yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sd.new no
+check handles.sd.new yes
+  64 of 64 raise, they leave 384 blocks and 0 regions
+check leaves.sd.no-mapping no
+check handles.sd.no-mapping yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.sd.convert no
+check handles.sd.convert yes
+  64 of 64 raise, they leave 128 blocks and 0 regions
+check leaves.sd.entries no
+check handles.sd.entries yes
+  64 of 64 raise, they leave 128 blocks and 0 regions
+check leaves.sd.user-object no
+check handles.sd.user-object yes
+  64 of 64 raise, they leave 448 blocks and 0 regions
+check leaves.sd.user-no-mapping no
+check handles.sd.user-no-mapping yes
+part sd-leaks: exit code 0x1
+check leaves.token.adjust yes
+check handles.token.adjust yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.token.acquire no
+  72 calls leave 72 handles
+check handles.token.acquire no
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.token.acquire-no-list no
+  72 calls leave 72 handles
+check handles.token.acquire-no-list no
+check leaves.token.remove yes
+check handles.token.remove yes
+  0 of 64 raise, they leave 0 blocks and 128 regions
+check leaves.token.member no
+check handles.token.member yes
+part token-leaks: exit code 0x1
+  raises 0xc0000005, enabled 0
+check token.adjusted-by-nobody no
+part token-unchanged: exit code 0x1
+part boundary-leaks: exit code 0xc0000374
+  0, faults 1, length 8 in 12 bytes, 394 bytes written behind the buffer
+check names.piece-that-grows no
+part names-append: exit code 0x1
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.names.computer no
+check handles.names.computer yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.names.locale no
+check handles.names.locale yes
+check leaves.names.append yes
+check handles.names.append yes
+  0 of 64 raise, they leave 0 blocks and 0 regions
+check leaves.names.element no
+check handles.names.element yes
+part names-leaks: exit code 0x1
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.registry.no-table no
+  72 calls leave 72 handles
+check handles.registry.no-table no
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.registry.routine no
+  72 calls leave 72 handles
+check handles.registry.routine no
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.registry.routine-expanded no
+  72 calls leave 72 handles
+check handles.registry.routine-expanded no
+  64 of 64 raise, they leave 0 blocks and 64 regions
+check leaves.registry.no-buffer no
+  72 calls leave 72 handles
+check handles.registry.no-buffer no
+check leaves.registry.write-no-name yes
+  72 calls leave 72 handles
+check handles.registry.write-no-name no
+check leaves.registry.delete-no-name yes
+  72 calls leave 72 handles
+check handles.registry.delete-no-name no
+  0 of 64 raise, they leave 0 blocks and 0 regions
+check leaves.registry.current-user no
+check handles.registry.current-user yes
+check leaves.registry.user-path yes
+check handles.registry.user-path yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.registry.fallback-type no
+check handles.registry.fallback-type yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.registry.fallback-data no
+check handles.registry.fallback-data yes
+check leaves.registry.option yes
+check handles.registry.option yes
+part registry-leaks: exit code 0x1
+done failures=15

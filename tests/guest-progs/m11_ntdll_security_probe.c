@@ -174,10 +174,181 @@ static void bad_out(void) {
     printf(", length %lu\n", used);
 }
 
+/// The first entry's size, and which entry is asked for.
+static void malformed(void) {
+    static const WORD sizes[] = {0, 2, 4, 6, 20, 24, 200};
+    void *at;
+    char what[80];
+    for (int i = 0; i < 7; i++) {
+        BYTE room[64];
+        ACL *a = (ACL *)room;
+        memset(room, 0, sizeof room);
+        a->AclRevision = 2, a->AclSize = 48, a->AceCount = 2;
+        ((ACE_HEADER *)(a + 1))->AceSize = sizes[i], ((ACE_HEADER *)(room + 28))->AceSize = 20;
+        for (ULONG n = 0; n < 3; n++) {
+            at = NULL;
+            sprintf(what, "RtlGetAce(%lu, a first entry of %u bytes)", n, sizes[i]);
+            SEE(what, CALL(LONG, RtlGetAce, ACL *, ULONG, void **)(a, n, &at));
+            printf(", at %d\n", at ? (int)((BYTE *)at - room) : 0);
+        }
+        at = NULL;
+        sprintf(what, "RtlFirstFreeAce(a first entry of %u bytes)", sizes[i]);
+        SEE(what, CALL(BYTE, RtlFirstFreeAce, ACL *, void **)(a, &at) & 0xFF);
+        printf(", at %d\n", at ? (int)((BYTE *)at - room) : 0);
+        sprintf(what, "RtlValidAcl(a first entry of %u bytes)", sizes[i]);
+        ALONE(what, VALID(RtlValidAcl, a));
+    }
+    // A list whose end cannot be read, though its entries can.
+    DWORD info[3] = {0};
+    ALONE("RtlQueryInformationAcl(the entry, not the rest)", CALL(LONG, RtlQueryInformationAcl, ACL *, void *, ULONG, ULONG)(acl_of(28, 100, 1), info, 12, 2));
+    ALONE("RtlDeleteAce(the entry, not the rest)", CALL(LONG, RtlDeleteAce, ACL *, ULONG)(acl_of(28, 100, 1), 0));
+    ALONE("RtlOwnerAcesPresent(the entry, not the rest)", CALL(BYTE, RtlOwnerAcesPresent, ACL *)(acl_of(28, 100, 1)) & 0xFF);
+    ALONE("RtlQueryInformationAcl(the header)", CALL(LONG, RtlQueryInformationAcl, ACL *, void *, ULONG, ULONG)(acl_of(8, 28, 1), info, 12, 2));
+    ALONE("RtlDeleteAce(the header)", CALL(LONG, RtlDeleteAce, ACL *, ULONG)(acl_of(8, 28, 1), 0));
+}
+
+/// Calls with a SID of which only the header can be read.
+static void half_a_sid(void) {
+    void *half = sid_of(2, 8);
+    BYTE room[256], yes = 77;
+    BIGSID whole = {1, 2, {0, 0, 0, 0, 0, 5}, {1, 2}}, label = {1, 1, {0, 0, 0, 0, 0, 16}, {0x2000}};
+    ACL *a = (ACL *)room;
+    WCHAR text[64];
+    STRING16 s = {0, sizeof text, text};
+    ULONG n = 0;
+    void *made = NULL;
+    InitializeAcl(a, sizeof room, 4);
+    SEE("RtlConvertSidToUnicodeString(8 bytes)", CALL(LONG, RtlConvertSidToUnicodeString, STRING16 *, void *, BYTE)(&s, half, 0));
+    printf(", %u bytes\n", s.Length);
+    ALONE("RtlEqualPrefixSid(8 bytes)", CALL(BYTE, RtlEqualPrefixSid, void *, void *)(half, &whole) & 0xFF);
+    ALONE("RtlEqualPrefixSid(8 bytes, one sub-authority)", CALL(BYTE, RtlEqualPrefixSid, void *, void *)(sid_of(1, 8), sid_of(1, 8)) & 0xFF);
+    ALONE("RtlAddAccessAllowedAce(8 bytes)", CALL(LONG, RtlAddAccessAllowedAce, ACL *, ULONG, ULONG, void *)(a, 2, 1, half));
+    ALONE("RtlAddAccessDeniedObjectAce(8 bytes)", CALL(LONG, RtlAddAccessDeniedObjectAce, ACL *, ULONG, ULONG, ULONG, void *, void *, void *)(a, 4, 0, 1, &whole, NULL, half));
+    ALONE("RtlAddCompoundAce(8 bytes)", CALL(LONG, RtlAddCompoundAce, ACL *, ULONG, BYTE, ULONG, void *, void *)(a, 4, 1, 1, &whole, half));
+    ALONE("RtlAddMandatoryAce(8 bytes)", CALL(LONG, RtlAddMandatoryAce, ACL *, ULONG, ULONG, void *, BYTE, ULONG)(a, 2, 0, half, 0x11, 1));
+    SEE("RtlSidDominates(8 bytes)", CALL(LONG, RtlSidDominates, void *, void *, BYTE *)(half, &label, &yes));
+    printf(", %u\n", yes);
+    ALONE("RtlSidHashInitialize(8 bytes)", ({ SID_AND_ATTRIBUTES e = {half, 0}; SID_AND_ATTRIBUTES_HASH h; CALL(LONG, RtlSidHashInitialize, void *, ULONG, void *)(&e, 1, &h); }));
+    void *boundary = CALL(void *, RtlCreateBoundaryDescriptor, STRING16 *, ULONG)(&(STRING16){2, 2, L"b"}, 0);
+    ALONE("RtlAddSIDToBoundaryDescriptor(8 bytes)", CALL(LONG, RtlAddSIDToBoundaryDescriptor, void **, void *)(&boundary, half));
+    SECURITY_DESCRIPTOR sd;
+    InitializeSecurityDescriptor(&sd, 1), sd.Owner = &whole;
+    ALONE("RtlReplaceSidInSd(8 bytes)", CALL(LONG, RtlReplaceSidInSd, void *, void *, void *, ULONG *)(&sd, half, &whole, &n));
+    sd.Owner = half;
+    ALONE("RtlCopySecurityDescriptor(an owner of 8 bytes)", CALL(LONG, RtlCopySecurityDescriptor, void *, void **)(&sd, &made));
+    ALONE("RtlLengthSecurityDescriptor(an owner of 8 bytes)", CALL(ULONG, RtlLengthSecurityDescriptor, void *)(&sd));
+    ALONE("RtlReplaceSidInSd(an owner of 8 bytes)", CALL(LONG, RtlReplaceSidInSd, void *, void *, void *, ULONG *)(&sd, &whole, &whole, &n));
+    SEE("RtlCheckTokenMembershipEx(no page)", CALL(LONG, RtlCheckTokenMembershipEx, HANDLE, void *, ULONG, BYTE *)(NULL, no_page(), 0, &yes));
+    printf(", %u\n", yes);
+    SEE("RtlCheckTokenMembershipEx(NULL)", CALL(LONG, RtlCheckTokenMembershipEx, HANDLE, void *, ULONG, BYTE *)(NULL, NULL, 0, &yes));
+    printf(", %u\n", yes);
+    whole.revision = 2;
+    SEE("RtlCheckTokenMembershipEx(revision 2)", CALL(LONG, RtlCheckTokenMembershipEx, HANDLE, void *, ULONG, BYTE *)(NULL, &whole, 0, &yes));
+    printf(", %u\n", yes);
+}
+
+/// Descriptors of another revision, of the other form, and none.
+static void revisions(void) {
+    BIGSID owner = {1, 1, {0, 0, 0, 0, 0, 5}, {18}};
+    SECURITY_DESCRIPTOR sd;
+    union { BYTE bytes[256]; SECURITY_DESCRIPTOR sd; SECURITY_DESCRIPTOR_RELATIVE relative; } room, other;
+    void *made = NULL;
+    ULONG n;
+    InitializeSecurityDescriptor(&sd, 1), sd.Owner = &owner;
+#define SIZED(what, name, p) do {                                                              \
+        n = sizeof room, memset(&room, 0, sizeof room);                                        \
+        SEE(what, CALL(LONG, name, void *, void *, ULONG *)(p, &room, &n));                    \
+        printf(", length %lu, revision %u, control %#x\n", n, room.sd.Revision, room.sd.Control); \
+    } while (0)
+    SIZED("RtlMakeSelfRelativeSD(absolute)", RtlMakeSelfRelativeSD, &sd);
+    memcpy(&other, &room, sizeof room);
+    SIZED("RtlMakeSelfRelativeSD(self-relative)", RtlMakeSelfRelativeSD, &other);
+    SIZED("RtlAbsoluteToSelfRelativeSD(NULL)", RtlAbsoluteToSelfRelativeSD, NULL);
+    ALONE("RtlCopySecurityDescriptor(no descriptor)", CALL(LONG, RtlCopySecurityDescriptor, void *, void **)(NULL, &made));
+    sd.Revision = 2, other.sd.Revision = 2;
+    SIZED("RtlMakeSelfRelativeSD(absolute, revision 2)", RtlMakeSelfRelativeSD, &sd);
+    SIZED("RtlMakeSelfRelativeSD(self-relative, revision 2)", RtlMakeSelfRelativeSD, &other);
+    SIZED("RtlAbsoluteToSelfRelativeSD(revision 2)", RtlAbsoluteToSelfRelativeSD, &sd);
+    ALONE("RtlCopySecurityDescriptor(revision 2)", CALL(LONG, RtlCopySecurityDescriptor, void *, void **)(&sd, &made));
+    ALONE("RtlLengthSecurityDescriptor(absolute, revision 2)", CALL(ULONG, RtlLengthSecurityDescriptor, void *)(&sd));
+    ALONE("RtlLengthSecurityDescriptor(self-relative, revision 2)", CALL(ULONG, RtlLengthSecurityDescriptor, void *)(&other));
+    n = sizeof other;
+    ALONE("RtlSelfRelativeToAbsoluteSD2(self-relative, revision 2)", CALL(LONG, RtlSelfRelativeToAbsoluteSD2, void *, ULONG *)(&other, &n));
+    sd.Revision = 1;
+    memcpy(&other, &room, sizeof room);
+    n = sizeof other;
+    ALONE("RtlSelfRelativeToAbsoluteSD2(absolute)", CALL(LONG, RtlSelfRelativeToAbsoluteSD2, void *, ULONG *)(&sd, &n));
+    ALONE("RtlSelfRelativeToAbsoluteSD2(no descriptor)", CALL(LONG, RtlSelfRelativeToAbsoluteSD2, void *, ULONG *)(NULL, &n));
+    ALONE("RtlSelfRelativeToAbsoluteSD2(NULL, NULL)", CALL(LONG, RtlSelfRelativeToAbsoluteSD2, void *, ULONG *)(NULL, NULL));
+
+    // What an object's descriptor is changed by.
+    static GENERIC_MAPPING mapping = {1, 2, 4, 7};
+    HANDLE token = NULL;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+#define SET(what, change, object, t) ALONE(what, CALL(LONG, RtlSetSecurityObject, ULONG, void *, void **, void *, HANDLE)(DACL_SECURITY_INFORMATION, change, object, &mapping, t))
+    BYTE lists[64];
+    InitializeAcl((ACL *)lists, sizeof lists, 2);
+    AddAccessAllowedAce((ACL *)lists, 2, 1, &owner);
+    sd.Group = &owner, sd.Control = SE_DACL_PRESENT, sd.Dacl = (ACL *)lists;
+    void *object = NULL, *change = NULL;
+    CALL(LONG, RtlCopySecurityDescriptor, void *, void **)(&sd, &object);
+    CALL(LONG, RtlCopySecurityDescriptor, void *, void **)(&sd, &change);
+    printf("observe a copy of an absolute descriptor: control %#x\n", ((SECURITY_DESCRIPTOR *)object)->Control);
+    SET("RtlSetSecurityObject(absolute change)", &sd, &object, token);
+    SET("RtlSetSecurityObject(self-relative change)", change, &object, token);
+    SET("RtlSetSecurityObject(absolute change, no token)", &sd, &object, NULL);
+    SET("RtlSetSecurityObject(self-relative change, no token)", change, &object, NULL);
+    void *absolute = &sd;
+    SET("RtlSetSecurityObject(absolute object)", change, &absolute, token);
+}
+
+/// Calls that Windows does not raise for, though the place for the answer is bad.
+static void statuses(void) {
+    void *none = no_page();
+    ULONG used = 77;
+    ALONE("RtlOpenCurrentUser(no page)", CALL(LONG, RtlOpenCurrentUser, ULONG, HANDLE *)(KEY_READ, none));
+    ALONE("RtlCheckPortableOperatingSystem(no page)", CALL(LONG, RtlCheckPortableOperatingSystem, void *)(none));
+    ALONE("LdrOpenImageFileOptionsKey(no page)", CALL(LONG, LdrOpenImageFileOptionsKey, STRING16 *, BYTE, void *)(&(STRING16){14, 14, L"abc.exe"}, 0, none));
+    ALONE("RtlFormatCurrentUserKeyPath(no page)", CALL(LONG, RtlFormatCurrentUserKeyPath, void *)(none));
+    // An element that can be read at its start and at its end only.
+    BYTE place[64] = {0}, *three = VirtualAlloc(NULL, 3 * 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    struct { STRING16 string; void *buffer, *own; SIZE_T size, own_size; void *more; } growing =
+        {{0, sizeof place, (WCHAR *)place}, place, place, sizeof place, sizeof place, NULL};
+    DWORD old;
+    memset(three, 'a', 3 * 4096);
+    STRING16 element = {4096 + 8, 4096 + 8, (WCHAR *)(three + 4092)};
+    SEE("RtlAppendPathElement(a long one)", CALL(LONG, RtlAppendPathElement, ULONG, void *, STRING16 *)(0, &growing, &element));
+    printf(", %u bytes\n", growing.string.Length);
+    growing.string.Length = 0;
+    VirtualProtect(three + 4096, 4096, PAGE_NOACCESS, &old);
+    SEE("RtlAppendPathElement(a page that is missing)", CALL(LONG, RtlAppendPathElement, ULONG, void *, STRING16 *)(0, &growing, &element));
+    printf(", %u bytes\n", growing.string.Length);
+    ALONE("RtlImpersonateSelfEx(no page)", CALL(LONG, RtlImpersonateSelfEx, ULONG, ULONG, void *)(2, TOKEN_QUERY, none));
+    RevertToSelf();
+    struct { const WCHAR *name; WORD type, reserved; DWORD flags, count; void *values; } c;
+    struct { WORD version, reserved; DWORD count; void *claim; } all = {1, 0, 1, &c};
+    ULONGLONG value = 7;
+    memset(&c, 0, sizeof c), c.name = L"claim", c.type = 2, c.count = 1, c.values = &value;
+    BYTE room[512] = {0};
+    BIGSID everyone = {1, 1, {0, 0, 0, 0, 0, 1}, {0}}, bad = {2, 1};
+    ACL *a = (ACL *)room;
+    InitializeAcl(a, sizeof room, 2);
+    ALONE("RtlAddResourceAttributeAce(no SID, NULL for the length)", ATTRIBUTE(a, &bad, NULL));
+    SEE("RtlAddResourceAttributeAce(no SID)", ATTRIBUTE(a, &bad, &used));
+    printf(", length %lu\n", used);
+    used = 77, all.version = 2;
+    SEE("RtlAddResourceAttributeAce(claims of version 2)", ATTRIBUTE(a, &everyone, &used));
+    printf(", length %lu\n", used);
+}
+
 int main(void) {
     valid();
     read_part();
     bad_out();
+    malformed();
+    half_a_sid();
+    revisions();
+    statuses();
     printf("done\n");
     return 0;
 }

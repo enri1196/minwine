@@ -1,0 +1,53 @@
+observe RtlValidSid(NULL): 0
+observe RtlValidSid(no page): 0
+observe RtlValidSid(whole): 0x1
+observe RtlValidSid(1 byte): 0
+observe RtlValidSid(2 bytes): 0
+observe RtlValidSid(8 bytes): 0
+observe RtlValidSid(8 bytes, no sub-authority): 0x1
+observe RtlValidSid(all but the last sub-authority): 0
+observe RtlValidAcl(NULL): 0
+observe RtlValidAcl(no page): 0
+observe RtlValidAcl(whole): 0x1
+observe RtlValidAcl(4 bytes): 0
+observe RtlValidAcl(the header): 0
+observe RtlValidAcl(the header, no entry): 0x1
+observe RtlValidAcl(the entry, not the rest): 0x1
+observe RtlValidAcl(half of the entry's SID): 0x1
+observe RtlValidSecurityDescriptor(NULL): 0
+observe RtlValidSecurityDescriptor(no page): 0
+observe RtlValidSecurityDescriptor(empty): 0x1
+observe RtlValidSecurityDescriptor(owner without a page): 0
+observe RtlValidSecurityDescriptor(DACL without a page): 0
+observe RtlValidSecurityDescriptor(DACL without a page, not present): 0x1
+observe RtlValidRelativeSecurityDescriptor(no page): raises 0xc0000005
+observe RtlLengthSecurityDescriptor(NULL): raises 0xc0000005
+observe RtlLengthSid(NULL): raises 0xc0000005
+observe RtlLengthSid(2 bytes): 0x10
+observe RtlLengthSidAsUnicodeString(8 bytes): 0xc0000078, 77
+observe RtlEqualSid(different counts, 8 bytes): 0
+observe RtlEqualSid(the same, 8 bytes): raises 0xc0000005
+observe RtlEqualPrefixSid(all but the last): 0x1
+observe RtlGetAce(the header): 0
+observe RtlGetAce(index 1 of 1, the header): 0xc000000d
+observe RtlFirstFreeAce(no entry, the header): 0x1
+observe RtlCopySid(no page): raises 0xc0000005
+observe RtlCopySid(8 bytes, too short a place): 0xc0000023
+observe RtlCheckTokenMembershipEx(8 bytes): 0xc0000005, 0
+observe RtlAdjustPrivilege(off, no page): raises 0xc0000005, enabled then 0
+observe RtlAdjustPrivilege(a thread without a token, no page): 0xc000007c
+observe RtlAdjustPrivilege(one that is not held, no page): 0xc0000061
+observe RtlAcquirePrivilege(no page): raises 0xc0000005
+observe RtlAcquirePrivilege(one that is not held, no page): 0xc0000061
+observe 50 of RtlAdjustPrivilege(no page): 0 more handles
+observe 50 of RtlOpenCurrentUser(no page): 0 more handles
+observe RtlAddResourceAttributeAce(no page for the length): raises 0xc0000005, 0 entries
+observe RtlAddResourceAttributeAce(NULL for the length): 0xc000000d, 0 entries
+observe RtlAddResourceAttributeAce(no SID, no page for the length): raises 0xc0000005
+observe RtlAddResourceAttributeAce(ACL of revision 9): 0xc0000059, length 0
+observe RtlCopySecurityDescriptor(NULL): raises 0xc0000005
+observe RtlConvertSidToUnicodeString(NULL): raises 0xc0000005
+observe RtlSelfRelativeToAbsoluteSD2(absolute, NULL): 0xc00000f0
+observe RtlMakeSelfRelativeSD(NULL, NULL): raises 0xc0000005
+observe RtlMakeSelfRelativeSD(revision 2): 0xc0000023, length 20
+done

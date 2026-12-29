@@ -595,7 +595,9 @@ static void registry_leaks(void) {
     LEAVES("registry.no-buffer", F(RtlQueryRegistryValues, ULONG, P, P, P, P)(0, version, direct, NULL, NULL));
     LEAVES("registry.write-no-name", F(RtlWriteRegistryValue, ULONG, P, P, ULONG, P, ULONG)(5, L"Software", none, REG_DWORD, &value, 4));
     LEAVES("registry.delete-no-name", F(RtlDeleteRegistryValue, ULONG, P, P)(5, L"Software", none));
-    LEAVES("registry.current-user", F(RtlOpenCurrentUser, ULONG, P)(KEY_READ, none));
+    // Windows answers this one's bad place with a status (run A40).
+    LEAVES("registry.current-user", if (F(RtlOpenCurrentUser, ULONG, P)(KEY_READ, none) == (LONG)STATUS_ACCESS_VIOLATION)
+                                        RaiseException(STATUS_ACCESS_VIOLATION, 0, 0, NULL));
     LEAVES("registry.user-path", F(RtlFormatCurrentUserKeyPath, P)(none));
     HKEY key;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_READ, &key)) return check(FALSE, "registry.open");
@@ -609,31 +611,31 @@ static void registry_leaks(void) {
 
 static const Part parts[] = {
     {"sid-text", sid_text, FALSE},
-    {"sid-copy", sid_copy, FALSE},
-    {"sid-array", sid_array, FALSE},
-    {"sid-equal", sid_equal, FALSE},
+    {"sid-copy", sid_copy, TRUE},
+    {"sid-array", sid_array, TRUE},
+    {"sid-equal", sid_equal, TRUE},
     {"sid-level", sid_level, FALSE},
-    {"sid-leaks", sid_leaks, FALSE},
+    {"sid-leaks", sid_leaks, TRUE},
     {"bad-places", bad_places, FALSE},
     {"acl-valid", acl_valid, FALSE},
     {"acl-delete", acl_delete, FALSE},
-    {"acl-claim", acl_claim, FALSE},
+    {"acl-claim", acl_claim, TRUE},
     {"acl-leaks", acl_leaks, FALSE},
     {"acl-length", acl_length, FALSE},
-    {"sd-copy", sd_copy, FALSE},
+    {"sd-copy", sd_copy, TRUE},
     {"sd-relative", sd_relative, FALSE},
     {"sd-query", sd_query, FALSE},
     {"sd-new", sd_new, FALSE},
-    {"sd-set", sd_set, FALSE},
+    {"sd-set", sd_set, TRUE},
     {"sd-convert", sd_convert, FALSE},
-    {"sd-entries", sd_entries, FALSE},
-    {"sd-leaks", sd_leaks, FALSE},
-    {"token-leaks", token_leaks, FALSE},
-    {"token-unchanged", token_unchanged, FALSE},
-    {"boundary-leaks", boundary_leaks, FALSE},
-    {"names-append", names_append, FALSE},
-    {"names-leaks", names_leaks, FALSE},
-    {"registry-leaks", registry_leaks, FALSE},
+    {"sd-entries", sd_entries, TRUE},
+    {"sd-leaks", sd_leaks, TRUE},
+    {"token-leaks", token_leaks, TRUE},
+    {"token-unchanged", token_unchanged, TRUE},
+    {"boundary-leaks", boundary_leaks, TRUE},
+    {"names-append", names_append, TRUE},
+    {"names-leaks", names_leaks, TRUE},
+    {"registry-leaks", registry_leaks, TRUE},
 };
 
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }

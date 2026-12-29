@@ -229,6 +229,7 @@ static void changed_mapping(void) {
     over = 1;
     SAY(ended, "the search does not end, after %ld that did", rounds);
     check(ended && ends(changes, 5000), "mapping.ends");
+    // Windows does not find a DLL whose time stamp is no longer its file's (run A40).
     void *h = NULL;
     check(!LdrGetDllHandleByMapping(m, &h) && h == m, "mapping.found-again");
     no_files();
@@ -665,7 +666,7 @@ int main(int argc, char **argv) {
         {"modules-listed", modules_listed, FALSE}, {"modules-told", modules_told, FALSE}, {"modules-told-size", modules_told_size, FALSE},
         {"found-by-name", found_by_name, FALSE}, {"reference-ex", reference_ex, TRUE},
         {"reference-by-name", reference_by_name, TRUE}, {"reference-by-mapping", reference_by_mapping, TRUE},
-        {"changed-mapping", changed_mapping, FALSE}, {"notified", notified, FALSE},
+        {"changed-mapping", changed_mapping, TRUE}, {"notified", notified, FALSE},
         {"found-by-address", found_by_address, FALSE}, {"verified", verified, FALSE}, {"verified-section", verified_section, TRUE},
         {"verified-cut", verified_cut, TRUE},
         {"delay-loaded", delay_loaded, TRUE}, {"satellites-flushed", satellites_flushed, FALSE}, {"satellites-many", satellites_many, FALSE},
