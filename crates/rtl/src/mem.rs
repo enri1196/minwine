@@ -87,6 +87,15 @@ impl<T> At<T> {
         self.addr
     }
 
+    pub const fn is_null(self) -> bool {
+        self.addr == 0
+    }
+
+    /// The same address, of a `U`.
+    pub const fn cast<U>(self) -> At<U> {
+        At::new(self.addr)
+    }
+
     /// The `n`th `T` from here.
     pub const fn add(self, n: u64) -> At<T> {
         At::new(self.addr + n * size_of::<T>() as u64)

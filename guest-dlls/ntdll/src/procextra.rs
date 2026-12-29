@@ -165,28 +165,28 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtSt
         Ok(image) => image,
         Err(s) => return s,
     };
-    let at = narrow(image.as_mut_ptr() as u64);
+    let at = ptr::start_of_mut(&mut image);
     let s = stubs::NtQueryInformationProcess(
         narrow(process.wide()),
         nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32,
-        at,
+        at.arg(),
         2 * image.len() as u32,
         0,
     );
     if s != 0 {
         return NtStatus(s);
     }
-    let mut option = b"GlobalFlag\0".map(u16::from);
+    let option = b"GlobalFlag\0".map(u16::from);
     let mut flags = 0u32;
     let found = crate::regkeys::LdrQueryImageFileExecutionOptions(
-        at,
-        narrow(addr_of(&mut option)),
+        at.cast(),
+        ptr::start_of(&option),
         REG_DWORD,
-        narrow(addr_of(&mut flags)),
+        GuestPtr::of(&mut flags).cast(),
         4,
-        0,
+        GuestPtr::null(),
     );
-    if found != 0 || flags & MONITOR_SILENT_PROCESS_EXIT == 0 {
+    if found != NtStatus::SUCCESS || flags & MONITOR_SILENT_PROCESS_EXIT == 0 {
         return NtStatus::SUCCESS;
     }
     log(&[b"ntdll: RtlReportSilentProcessExit: there is no monitor to report the exit to"]);

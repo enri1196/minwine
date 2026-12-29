@@ -52,12 +52,6 @@ pub(crate) fn set<S: Counted>(p: GuestPtr<S>, s: S) {
     S::store(p, s)
 }
 
-/// The counted string of the NUL-terminated text at `at`; empty for null.
-pub(crate) fn counted(at: u64) -> UnicodeString {
-    let n = if at == 0 { 0 } else { ptr::wcslen(at) };
-    UnicodeString::counted(BuffPtr::new(at), n)
-}
-
 /// `n` UTF-16 units at `addr`, read one at a time (the buffer may be
 /// unaligned).
 pub(crate) fn units(addr: u64, n: usize) -> impl Iterator<Item = u16> + Clone {

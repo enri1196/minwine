@@ -6,7 +6,7 @@ use std::vec;
 use std::vec::Vec;
 
 use super::*;
-use crate::mem::testing::Fake;
+use crate::mem::{Word, testing::Fake};
 
 type Values = Vec<(&'static str, u32, Vec<u8>)>;
 
@@ -81,13 +81,13 @@ impl<P: Word> World<P> {
         at
     }
 
-    fn text(&self, at: u64, len: u32) -> String {
-        let units: Vec<u16> = (0..len / 2).map(|i| self.get(At::<u16>::new(at).add(u64::from(i)))).collect();
+    fn text(&self, at: At<u16>, len: u32) -> String {
+        let units: Vec<u16> = (0..len / 2).map(|i| self.get(at.add(u64::from(i)))).collect();
         String::from_utf16(&units).unwrap()
     }
 
-    fn string(&self, at: u64) -> String {
-        self.text(at, text_len(self, at) - 2)
+    fn string(&self, at: At<u16>) -> String {
+        self.text(at, text_len(self, at, u32::MAX) - 2)
     }
 
     /// Run a table of `(routine, flags, name, context, default)`.
@@ -108,7 +108,7 @@ impl<P: Word> World<P> {
         }
         self.calls.clear();
         let held = self.m.blocks.len();
-        let r = run(self, 1, table, 7, 0);
+        let r = run(self, 1, At::new(table), At::new(7), At::new(0));
         assert_eq!(self.open, [], "a key left open");
         // Only a string without a buffer keeps a block.
         assert!(self.m.blocks.len() <= held + 1);
@@ -117,7 +117,9 @@ impl<P: Word> World<P> {
 }
 
 impl<P: Word> Registry for World<P> {
-    fn open(&mut self, key: u64, path: u64) -> Result<u64, NtStatus> {
+    type Key = u64;
+
+    fn open(&mut self, key: u64, path: At<u16>) -> Result<u64, NtStatus> {
         assert_eq!(key, 1);
         if self.string(path) != "sub" {
             return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
@@ -130,7 +132,8 @@ impl<P: Word> Registry for World<P> {
         assert_eq!(self.open.pop(), Some(key));
     }
 
-    fn query(&mut self, key: u64, which: Which, info: u64, room: u32) -> (NtStatus, u32) {
+    fn query(&mut self, key: u64, which: Which, info: At<FullInformation>, room: u32) -> (NtStatus, u32) {
+        let info = info.addr();
         let values = &self.keys[key as usize - 1];
         let found = match which {
             Which::Named(name) => {
@@ -156,28 +159,33 @@ impl<P: Word> Registry for World<P> {
         (NtStatus::SUCCESS, need as u32)
     }
 
-    fn delete(&mut self, key: u64, name: u64) -> NtStatus {
+    fn delete(&mut self, key: u64, name: At<u16>) -> NtStatus {
         let name = self.string(name);
         self.keys[key as usize - 1].retain(|v| v.0 != name);
         NtStatus::SUCCESS
     }
 
-    fn expand(&mut self, _: u64, text: u64, len: u32) -> Result<(u64, u32), NtStatus> {
+    fn expand(&mut self, _: At<u16>, text: At<u16>, len: u32) -> Result<(At<u16>, u32), NtStatus> {
         let text = bytes(&self.text(text, len).replace("%D%", "drive"));
         let at = self.allocate(text.len() as u64);
         self.m.at_mut(at, text.len() as u64).copy_from_slice(&text);
-        Ok((at, text.len() as u32))
+        Ok((At::new(at), text.len() as u32))
     }
 
-    fn call(&mut self, _: u64, name: u64, kind: u32, data: u64, len: u32, contexts: [u64; 2]) -> NtStatus {
-        assert_eq!(contexts[0], 7);
-        let name = if name == 0 { "-".into() } else { self.string(name) };
+    fn call(&mut self, _: At<Routine>, value: Value, contexts: [At<Context>; 2]) -> NtStatus {
+        assert_eq!(contexts[0].addr(), 7);
+        let Value { name, kind, at, len } = value;
+        let name = if name.is_null() { "-".into() } else { self.string(name) };
         let value = match kind {
-            SZ | EXPAND_SZ => self.text(data, len).trim_end_matches('\0').into(),
+            SZ | EXPAND_SZ => self.text(at.cast(), len).trim_end_matches('\0').into(),
             _ => format!("{len}"),
         };
-        self.calls.push(format!("{name} {kind} {value} {}", contexts[1]));
+        self.calls.push(format!("{name} {kind} {value} {}", contexts[1].addr()));
         self.answer
+    }
+
+    fn give(&mut self, at: u64) {
+        assert!(self.m.blocks.contains(&at), "no block");
     }
 }
 
@@ -262,7 +270,7 @@ fn target<P: Word>(w: &mut World<P>, room: u64) -> u64 {
 
 fn direct<P: Word>(mut w: World<P>) {
     let at = target(&mut w, 12);
-    let text = |w: &World<P>, at: u64| w.string(w.m.ptr(At::new(at + P::BYTES)));
+    let text = |w: &World<P>, at: u64| w.string(At::new(w.m.ptr(At::new(at + P::BYTES))));
     let one = |w: &mut World<P>, name: &str, to: u64, flags: u32, kind: u32| {
         w.query(&[(false, DIRECT | flags, name, to, kind, NO)])
     };
@@ -302,6 +310,26 @@ fn direct<P: Word>(mut w: World<P>) {
     assert_eq!(w.read_u32(buffer), -9i32 as u32);
 }
 
+/// A given default is read to its length and no further.
+fn unended<P: Word>(mut w: World<P>) {
+    let list = bytes("a\0bc");
+    let at = w.put(&list);
+    let list = Data { name: At::new(0), kind: MULTI_SZ, at: At::new(at), len: list.len() as u32, stored: false };
+    assert_eq!(text_len(&w, list.at.cast(), 2), 2);
+    assert_eq!(text_len(&w, list.at.add(4).cast(), 4), 4);
+    let e = Step {
+        routine: At::new(1),
+        flags: 0,
+        name: At::new(0),
+        context: At::new(0),
+        default_type: 0,
+        default_data: At::new(0),
+        default_length: 0,
+    };
+    Query { context: At::new(7), environment: At::new(0) }.deliver(&mut w, &e, list).unwrap();
+    assert_eq!(w.calls, ["- 1 a 0", "- 1 bc 0"]);
+}
+
 fn no_memory<P: Word>(mut w: World<P>) {
     w.m.fail_after = Some(0);
     assert_eq!(w.query(&[(true, 0, "text", 0, 0, NO)]), Err(NtStatus::NO_MEMORY));
@@ -319,7 +347,7 @@ fn options<P: Word>(mut w: World<P>) {
     let (buffer, returned) = (w.m.alloc(16), w.m.alloc(4));
     let mut ask = |name: &str, want, room| {
         let name = w.put(&bytes(&format!("{name}\0")));
-        let r = option(&mut w, 1, name, want, buffer, room, returned);
+        let r = option(&mut w, 1, At::new(name), want, At::new(buffer), room, At::new(returned));
         assert!(w.m.blocks.is_empty());
         (r, w.read_u32(returned), w.read_u32(buffer))
     };
@@ -333,17 +361,22 @@ fn options<P: Word>(mut w: World<P>) {
 }
 
 fn fallbacks<P: Word>(mut w: World<P>) {
-    let to = Target { buffer: w.m.alloc(16), room: 12, kind: w.m.alloc(4), returned: w.m.alloc(4) };
+    let to = Target {
+        buffer: At::new(w.m.alloc(16)),
+        room: 12,
+        kind: At::new(w.m.alloc(4)),
+        returned: At::new(w.m.alloc(4)),
+    };
     let mut ask = |name: &str, keys, room| {
         let name = w.put(&bytes(&format!("{name}\0")));
-        let r = with_fallback(&mut w, keys, name, Target { room, ..to });
-        (r, w.read_u32(to.kind), w.read_u32(to.returned))
+        let r = with_fallback(&mut w, keys, At::new(name), Target { room, ..to });
+        (r, w.get(to.kind), w.get(to.returned))
     };
-    assert_eq!(ask("one", [1, 2], 12), (Ok(()), SZ, 4));
-    assert_eq!(ask("blob", [1, 2], 12), (Ok(()), 3, 10));
-    assert_eq!(ask("blob", [0, 1], 9), (Err(NtStatus::BUFFER_OVERFLOW), 3, 10));
+    assert_eq!(ask("one", [Some(1), Some(2)], 12), (Ok(()), SZ, 4));
+    assert_eq!(ask("blob", [Some(1), Some(2)], 12), (Ok(()), 3, 10));
+    assert_eq!(ask("blob", [None, Some(1)], 9), (Err(NtStatus::BUFFER_OVERFLOW), 3, 10));
     let missing = Err(NtStatus::OBJECT_NAME_NOT_FOUND);
-    assert_eq!((ask("blob", [2, 0], 12).0, ask("blob", [0, 0], 12).0), (missing, missing));
+    assert_eq!((ask("blob", [Some(2), None], 12).0, ask("blob", [None, None], 12).0), (missing, missing));
 }
 
 #[test]
@@ -354,6 +387,7 @@ fn every_rule_in_both_widths() {
     both(answers, answers);
     both(deletes, deletes);
     both(direct, direct);
+    both(unended, unended);
     both(no_memory, no_memory);
     both(long_values, long_values);
     both(options, options);
