@@ -2938,10 +2938,12 @@ pub fn thread_id() -> u32 {
 
 // ------------------------------------------------ what a call owns when it faults
 
-pub use keep::{give, give_by, keeping};
+pub use keep::{Building, building, give, give_by, keeping};
 
-/// [`keeping`], as bcrypt has it since D1435, and [`give`] over it.
+/// [`keeping`], as bcrypt has it since D1435, and [`building`] and [`give`] over it.
 mod keep {
+    use core::ops::Deref;
+
     #[cfg(any(windows, target_arch = "x86"))]
     use nt_types::abi::{ExceptionRecord, disposition};
     #[cfg(target_arch = "x86")]
@@ -2997,7 +2999,8 @@ mod keep {
     /// Rust does not drop then; `owned` is dropped, as by C's `__finally`.
     ///
     /// `body` may change what `owned` has, not which memory it has: the compiler
-    /// does not know that a fault ends `body`, and may store that later.
+    /// does not know that a fault ends `body`, and may store that later. A `body` that
+    /// makes or ends some of it is [`building`]'s.
     pub fn keeping<S, R, F: FnOnce(&mut S) -> R>(owned: S, body: F) -> (S, R) {
         let frame = Frame { run: Kept::<S, R, F>::run, give_up: Kept::<S, R, F>::give_up };
         let mut kept = Kept { frame, owned: Some(owned), body: Some(body), result: None };
@@ -3019,6 +3022,50 @@ mod keep {
         match (kept.owned, kept.result) {
             (Some(owned), Some(result)) => (owned, result),
             _ => crate::rt::fail_fast(nt_types::NtStatus::INTERNAL_ERROR),
+        }
+    }
+
+    /// [`keeping`] for a `body` that takes more memory, handles or locks into `owned`, or
+    /// lets some go, between its accesses to the program's memory and its calls of
+    /// the program's functions: each such [`change`](Building::change) is done when the
+    /// next access faults (D1429).
+    pub fn building<S, R>(owned: S, body: impl FnOnce(&mut Building<S>) -> R) -> (S, R) {
+        keeping(owned, |owned| body(&mut Building(owned)))
+    }
+
+    /// What a call of [`building`]'s owns: to be read as it is, and changed by
+    /// [`change`](Self::change) alone.
+    #[derive(Debug)]
+    pub struct Building<'a, S>(&'a mut S);
+
+    impl<S> Building<'_, S> {
+        /// `change` what the call owns. It does not touch the program's memory: what comes
+        /// from there is read before, and what goes is ended or given away after.
+        pub fn change<R>(&mut self, change: impl FnOnce(&mut S) -> R) -> R {
+            stored(self.0);
+            let result = change(self.0);
+            stored(self.0);
+            result
+        }
+    }
+
+    impl<S> Deref for Building<'_, S> {
+        type Target = S;
+
+        fn deref(&self) -> &S {
+            self.0
+        }
+    }
+
+    /// Have the compiler store here what it has not stored yet of `owned` and of what
+    /// that points to, and store nothing of it here that comes later: this is assembly
+    /// that may read and write all of it, for all that the compiler knows. The processor
+    /// needs nothing: its exceptions are precise.
+    #[inline(always)]
+    fn stored<S>(owned: &mut S) {
+        // SAFETY: no instruction, only a comment.
+        unsafe {
+            core::arch::asm!("/* {} */", in(reg) core::ptr::from_mut(owned), options(nostack, preserves_flags));
         }
     }
 
