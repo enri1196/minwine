@@ -1,5 +1,5 @@
 //! The stream model (M9 Task 31, D468 as amended by D473): a process's
-//! table of at most [`MAX_STREAMS`] guest audio streams over `sys`'s (D1420),
+//! table of at most [`MAX_STREAMS`] guest audio streams over `sys`'s (D1600),
 //! with Windows' buffer model (an endpoint buffer the engine reads, padding,
 //! a position, packet flags) in units of frames.
 //!

@@ -1,6 +1,6 @@
 //! The platform's audio part (M9 Task 31, D467): the `Audio` command, the
 //! endpoint table with stable GUIDs and generations, and the process's
-//! endpoint notifications. PipeWire runs in `sys` (D1420); this module is safe Rust.
+//! endpoint notifications. PipeWire runs in `sys` (D1600); this module is safe Rust.
 //!
 //! **Endpoints.** One record per PipeWire sink or source. A
 //! record's identity is its [`Guid`] ([`endpoint_guid`]): a name-based UUID

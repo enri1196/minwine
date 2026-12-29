@@ -1,4 +1,4 @@
-//! Audio on PipeWire (D1420, for D467 to D469): the audio part, its devices
+//! Audio on PipeWire (D1600, for D467 to D469): the audio part, its devices
 //! and defaults as owned records, and a `Send + Sync` stream handle that
 //! runtime threads use directly. No PipeWire object leaves `sys`.
 //!

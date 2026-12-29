@@ -22,9 +22,9 @@ yanked) release at that time, selected by version number, not by upload order.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patches (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland on, X11 and PipeWire off (D1420), static (§5) |
+| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patches (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland on, X11 and PipeWire off (D1600), static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
-| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03`; `LICENSE` (1,054 bytes) SHA-256 `18325126e220d6898c4a8d1e3896a7b8c0e10e15b9d08bc6630f403bf4981215` | Zlib | `sys::faudio`, the XAudio2 facade's native side (Task 34, D221, D550) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3); `libFAudio-core.a` (14 core objects, D550) linked static by `crates/sys`; checked by `cargo xtask faudio-check`; licence vendored byte-identical as `crates/sys/data/FAudio-LICENSE.txt` (§5) |
+| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03`; `LICENSE` (1,054 bytes) SHA-256 `18325126e220d6898c4a8d1e3896a7b8c0e10e15b9d08bc6630f403bf4981215` | Zlib | inside `xaudio2_9.dll`, which it mixes for (Task 34, D221, D1601) | fetched, verified and compiled for both widths by `cargo xtask guest-dlls` (14 core sources, linked static into the DLL); checked by `cargo xtask faudio-check`; licence vendored byte-identical as `guest-dlls/xaudio2_9/FAudio-LICENSE.txt` (§5) |
 | DXVK | 3.2.1 (`v3.2.1`, commit `83247ae`) | GitHub release asset `dxvk-3.2.1.tar.gz`, 18,671,440 bytes, SHA-256 `18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c` (equal to GitHub's digest); the five `x64/` DLLs' hashes in `xtask/deps.toml` and `docs/m10-evidence/dxvk/README.md`; the five `x32/` DLLs' in `xtask/deps.toml` (D1170) | Zlib (`docs/third-party/dxvk/`: the tag's `LICENSE`, vendored because the release asset has none, and `SOURCE.txt`, D823) | minwine's Direct3D 8 to 11 and DXGI, loaded unmodified from System32 (D762) | fetched by `cargo xtask fetch-tools`, staged into `target/guest/system32` by `cargo xtask dxvk-stage` (each DLL and the licence hash-checked), the licence into `target/guest/licenses/dxvk` |
 | vkd3d-proton | 3.2 (`v3.2`, commit `16ff748bd71a8662ac993fdf66f79370357608c4`) | GitHub release asset `vkd3d-proton-3.2.tar.zst`, 5,739,576 bytes, SHA-256 `48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b` (equal to GitHub's digest); the two `x64/` DLLs' hashes in `xtask/deps.toml` and `docs/m10-evidence/vkd3d-proton/README.md` | LGPL-2.1-or-later (`docs/third-party/vkd3d-proton/`: the tag's `LICENSE` and `COPYING`, and `SOURCE.txt`, the source pointer) | minwine's Direct3D 12, loaded unmodified from System32 as separate DLLs (D765) | fetched by `cargo xtask fetch-tools` (unpacked with `tar --zstd`), staged into `target/guest/system32` by `cargo xtask vkd3d-stage` (each DLL and licence file hash-checked), the licence into `target/guest/licenses/vkd3d-proton` |
 | DXVK-NVAPI | 0.9.3 (`v0.9.3`, commit `9c0f214cb66b543ed6604ef04c29fde98832dc77`) | GitHub release asset `dxvk-nvapi-v0.9.3.tar.gz`, 6,547,960 bytes, SHA-256 `284033c38e463ba31d40466d650d0c411df6f64bbf8ed3d19c9ca0cadf31dfd3` (equal to GitHub's digest); `x64/nvapi64.dll`, 2,080,782 bytes, SHA-256 `b22c6acdbae08a4ff97fe846e55afb40d9730a6eec7026bfbe54bcf96607c42d`; `x64/nvofapi64.dll`, 1,409,038 bytes, SHA-256 `85f563bb7367ada7b54b6fb492c09b833fc377a397d167f396f3d9050c81f6a7`; `x32/nvapi.dll`, SHA-256 `f0ef0a3dfe69bed7d1564820eaa805d838199c1bb8af4f36e7fde99a85e74ba8` (D1170) | MIT (`docs/third-party/dxvk-nvapi/`: the asset's `LICENSE`, and `SOURCE.txt`) | NVIDIA's `nvapi64.dll` and `nvofapi64.dll` over DXVK and vkd3d-proton, loaded unmodified from System32 on a host with an NVIDIA card (D848, D1080) | fetched by `cargo xtask fetch-tools` into its own `target/deps/dxvk-nvapi-v0.9.3` (the archive has no top folder), staged into `target/guest/system32` by `cargo xtask nvapi-stage` (each DLL and the licence hash-checked), the licence into `target/guest/licenses/dxvk-nvapi`; the archive's `x64/nvapi64-tests.exe` (SHA-256 `0215e665f04ef60786f269e1ec3560db6c8966209e556d4a204dbcb1c9966dfa`) only runs from there, by `cargo xtask nvapi-check` |
@@ -55,7 +55,7 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 | every system call of `sys` that `rustix` wraps (files, descriptors, memory, futexes, pidfd, eventfd, inotify, memfd, sockets, PTYs, terminal window size and flush, `getrandom`, ...) | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend; features `std`, `event`, `fs`, `mm`, `net`, `param`, `pipe`, `process`, `pty`, `rand`, `stdio`, `termios`, `thread`, `time` (D724) |
 | signal dispositions and `_exit`; `clone3`, `tgkill`, `close_range`, `rt_sigprocmask`, `execve`, `arch_prctl`, `getxattrat`, `sync_file_range`, `getrusage`; OFD range locks; robust pthread mutexes; `raise` in `sys::tty`'s tests | `libc` | 0.2.191 | MIT OR Apache-2.0 | no stable `rustix` wrapper (D724) |
 | `tcgetattr` and `tcsetattr` (`sys::tty`), with glibc's `struct termios` | `libc` | 0.2.191 | MIT OR Apache-2.0 | `rustix` wraps them, but its `Termios` cannot carry glibc's whole structure, which the console record stores; open (D724) |
-| FAudio | none on crates.io | — | — | hand-declared in `sys::faudio::ffi` from the pinned headers, layouts checked against the host C compiler (`crates/sys/tests/faudio_layout.rs`; Task 34, D550 item 5) |
+| FAudio | none on crates.io | — | — | hand-declared in `guest-dlls/xaudio2_9/src/faudio/imports.rs` from the pinned headers, over `nt_types::abi`'s structures, whose layouts the build checks against the headers at both widths (`guest-dlls/xaudio2_9/faudio-layout.c`; Task 34, D1601) |
 
 ## 1b. Manifest parsing (D313)
 
@@ -314,7 +314,7 @@ already there.
 |---|---|---|---|---|---|
 | `unicode-normalization` | 0.1.26 (`=0.1.26`, `default-features = false`, feature `std`) | crates.io; crate SHA-256 `75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d` | MIT OR Apache-2.0; its data Unicode-3.0 | `xtask` (`unicode-tables` reads the decompositions and combining classes through it); `crates/rtl`'s tests, which compare with it | Never in the runtime or a guest DLL: `crates/rtl` has its own code over the generated tables. Unicode 18.0.0. Its dependency `tinyvec` was already in `Cargo.lock`, so it adds one package. The data's licence ships (`docs/third-party/unicode-text/LICENSE-UNICODE`). |
 
-## 1o. PipeWire (D1420)
+## 1o. PipeWire (D1600)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
@@ -586,7 +586,7 @@ development host and in CI.
 **minwine's patches (D497, D1100, D1105).** SDL is built from the verified archive with
 committed patches, each checked against its own SHA-256 before use (D1026's
 second patch was removed by D1033, with the GLES renderer it fixed, and D497's
-by D1420, with SDL's PipeWire driver):
+by D1600, with SDL's PipeWire driver):
 
 | Patch | SHA-256 | What it changes |
 |---|---|---|
@@ -613,7 +613,7 @@ has `SDL_STATIC=ON`, `SDL_SHARED=OFF`, `SDL_WAYLAND=ON`, `SDL_PIPEWIRE=ON`,
 match and the Wayland and PipeWire drivers as available, and `cargo xtask ci
 --without-math-reference` exits 0.
 
-Since 2026-12-28 (D1420) the build has `SDL_PIPEWIRE=OFF`: of SDL's audio
+Since 2026-12-28 (D1600) the build has `SDL_PIPEWIRE=OFF`: of SDL's audio
 drivers only the dummy and disk ones are left, and `libSDL3.a` names no
 PipeWire symbol. minwine uses none of them; FAudio's own tests use the dummy
 one.
@@ -636,82 +636,53 @@ time with `-lSDL3`.
 
 ### FAudio
 
-`cargo xtask faudio-build` builds FAudio 26.11 after `sdl-build`. It configures
-with the pinned CMake and Ninja, with `CMAKE_PREFIX_PATH` set to the pinned SDL3
-prefix, so FAudio's `find_package(SDL3)` takes the pinned static SDL3. Options:
-`BUILD_SHARED_LIBS=OFF`, `BUILD_SDL3=ON`, `BUILD_TESTS=OFF`, `BUILD_UTILS=OFF`,
-`FAUDIO_INSTALL=ON`, `CMAKE_BUILD_TYPE=Release`. The install goes to
-`target/deps/faudio-26.11`. FAudio's own `FAudio.pc` reports `0.26.11`, its
-package numbering for the 26.11 tag.
+minwine links FAudio's core into its own `xaudio2_9.dll` (D1601), so FAudio is
+compiled as Windows code. `cargo xtask guest-dlls` does it, before the DLLs, for
+x86-64 and i686, with llvm-mingw's clang, `-O3 -DNDEBUG`,
+`FAUDIO_WIN32_PLATFORM` (the C runtime instead of SDL) and
+`FAUDIO_DISABLE_DEBUGCONFIGURATION`; i686 also gets SSE2 mathematics and a
+realigned stack. The result is
+`target/deps/faudio-26.11/<target>/libminwine_faudio.a`, with `build.txt` beside
+it (the archive's hash, the compiler, its options and the library's hash), and
+is made again only when one of these changes. `guest-dlls/xaudio2_9/build.rs`
+links it from `MINWINE_FAUDIO_DIR`, which `.cargo/config.toml` sets.
 
-Evidence (2026-11-08): the configure log says `using TARGET SDL3::SDL3`;
-`libFAudio.a` is installed; a C program using `FAudioCreate` and `FAudio_Release`
-links against `libFAudio.a` and the pinned `libSDL3.a` and returns `hr=0` headless
-(`target/m9/faudio_smoke.c`). Log: `target/m9/task-02-faudio-build.log`.
+The sources are the pinned archive's, unmodified, 14 of them: `F3DAudio.c`,
+`FAPOBase.c`, `FAPOFX.c`, `FAPOFX_echo.c`, `FAPOFX_eq.c`,
+`FAPOFX_masteringlimiter.c`, `FAPOFX_reverb.c`, `FAudio.c`,
+`FAudioFX_collector.c`, `FAudioFX_reverb.c`, `FAudioFX_volumemeter.c`,
+`FAudio_internal.c`, `FAudio_internal_simd.c` and `FAudio_operationset.c`. Left
+out: the platform files (`FAudio_platform_*.c`), XACT (`FACT*.c`) and
+`XNA_Song.c`. The core has no third-party decoder: stb_vorbis and qoa are
+included only by `FACT_internal.c` and `XNA_Song.c`.
 
-Task 34 (D550, D553; built in slice 2, 2026-11-29): minwine does not link
-FAudio's own platform layer. FAudio's CMake keeps compiling the unmodified
-26.11 sources with the options above (every object gets upstream's
-`-DFAUDIO_DISABLE_DEBUGCONFIGURATION -DFAUDIO_SDL3_PLATFORM`); after the
-install, `faudio-build` makes `target/deps/faudio-26.11/lib/libFAudio-core.a`
-from the CMake objects of exactly 14 sources: `F3DAudio.c`, `FAPOBase.c`,
-`FAPOFX.c`, `FAPOFX_echo.c`, `FAPOFX_eq.c`, `FAPOFX_masteringlimiter.c`,
-`FAPOFX_reverb.c`, `FAudio.c`, `FAudioFX_collector.c`, `FAudioFX_reverb.c`,
-`FAudioFX_volumemeter.c`, `FAudio_internal.c`, `FAudio_internal_simd.c` and
-`FAudio_operationset.c`, in that order, with the archiver of FAudio's own
-build (`CMAKE_AR` of its cache, GNU ar 2.47 here) as `ar rcsD`
-(deterministic: zero timestamps, owners and modes; the same objects give the
-same bytes, SHA-256 `af68b2a950e888ea849a545ab7e0de2497ccffbcd798551306a2e2faae4ecf44`
-on the development host). Left out: `FAudio_platform_sdl2.c`,
-`FAudio_platform_sdl3.c`, `FAudio_platform_win32.c`,
-`FAudio_platform_win32_wmadec.c`, XACT (`FACT*.c`) and `XNA_Song.c`. The core
-contains no third-party decoder: stb_vorbis and qoa (`src/stb_vorbis.h`,
-`src/qoa_decoder.h`) are included only by `FACT_internal.c` and `XNA_Song.c`.
+What the core does not define comes from the DLL: FAudio's platform functions
+and its log, and `malloc` and its kin over the process heap
+(`src/faudio/platform.rs`), the mathematics from our ucrtbase.dll, and
+`memcpy` and its kin from guest-common. FAudio opens no audio device and makes no
+thread: XAudio2's output goes through minwine's WASAPI.
 
-`crates/sys/build.rs` links it (`static=FAudio-core`) from
-`MINWINE_FAUDIO_LIBDIR`, which `.cargo/config.toml` forces to the pinned prefix
-as it forces SDL's `PKG_CONFIG_LIBDIR`, so no other FAudio is linked; the build
-script reruns when the archive changes. `sdl3-sys` links the pinned static SDL3
-after it, the order the core needs. The archive's undefined symbols are ten
-platform functions (minwine's own, `crates/sys/src/faudio/platform.rs`, D550
-item 4 and D553), fifteen `SDL_*` functions of the pinned `libSDL3.a`
-(allocator, log and math), and libc's `memcpy`, `memmove`, `memset` and
-`__stack_chk_fail`. FAudio opens no audio device and makes no thread: XAudio2's
-output goes through minwine's WASAPI.
-
-`cargo xtask faudio-check` (D552 item 5; part of `cargo xtask ci`) checks that
-the archive's members are exactly those 14 objects, each byte-identical to
-FAudio's CMake object and to the member of FAudio's own `libFAudio.a`; that each
-was compiled from the pinned tree with upstream's definitions, and that every
-FAudio file the compiler read (`ninja -t deps`: 22 files) equals its copy in
-the pinned archive (whose SHA-256 it checks); that no member or defined symbol
-is an XAudio2 or wrapper name; that every undefined symbol is SDL3's, libc's or
-the platform layer's, and that the platform layer defines exactly the ones the
-archive references; that `crates/sys/data/FAudio-LICENSE.txt` equals the
-archive's `LICENSE`; and that `target/guest/system32` ships no XAudio2-family
-DLL (`xaudio2_*`, `x3daudio*`, `xapofx*`, `xactengine*`, `faudio*`) except
-`xaudio2_9.dll` built from `guest-dlls/xaudio2_9` (absent until the facade
-exists). It needs `ar`, `nm`, `ninja` and `tar`.
+`cargo xtask faudio-check` (D552 item 5, D1601; part of `cargo xtask ci`) checks
+that each library was made from the pinned archive (whose SHA-256 it checks) and
+has exactly those members; that every FAudio file the compiler read equals its
+copy in the archive; that no member or defined symbol is an XAudio2 or wrapper
+name; that every undefined symbol is one of the above, and that the DLL defines
+exactly the platform functions the library asks for; that
+`guest-dlls/xaudio2_9/FAudio-LICENSE.txt` equals the archive's `LICENSE`; and
+that `target/guest/system32` ships no XAudio2-family DLL (`xaudio2_*`,
+`x3daudio*`, `xapofx*`, `xactengine*`, `faudio*`) except `xaudio2_9.dll` built
+from `guest-dlls/xaudio2_9`.
 
 `cargo xtask faudio-tests` (D552 item 3 (a), D553) builds FAudio's own
-`tests/xaudio2.c`, unmodified, from the same pinned sources in
-`target/deps/faudio-tests-build` (`faudio-build`'s options with
-`BUILD_TESTS=ON`, `FAUDIO_INSTALL=OFF` and `-Wl,--allow-multiple-definition`,
-D553), so with FAudio's own SDL3 platform, and runs it with
-`SDL_AUDIO_DRIVER=dummy` under `timeout 300s`; output in
-`target/m9/task-34/logs/faudio-tests.log`. Development host, 2026-11-29:
+`tests/xaudio2.c`, unmodified, from the same pinned sources for the host in
+`target/deps/faudio-tests-build`, with FAudio's own SDL3 platform on the pinned
+SDL3 and `-Wl,--allow-multiple-definition` (D553), and runs it with
+`SDL_AUDIO_DRIVER=dummy` under `timeout 300s`. Development host, 2026-11-29:
 "Finished with 1159 successful tests and 0 failed tests.", exit 0. It is
-evidence about the native library, not about minwine, and is not part of `ci`.
+evidence about FAudio, not about minwine, and is not part of `ci`.
 
-CI builds FAudio with `cargo xtask faudio-build` after `sdl-build` in every job
-that builds the host workspace (`ci.yml`'s `host` and `guest` jobs,
-`m9-validation.yml`), since `sys` links it.
-
-Evidence (slice 2): `target/m9/task-34/logs/s2-faudio-build.log`,
-`s2-faudio-check.log`, `s2-faudio-tests.log` and `faudio-tests.log`.
-
-Still open for Task 02: a clean rebuild of SDL and FAudio from the pinned
-archives, which has not been run.
+Still open for Task 02: a clean rebuild of SDL from the pinned archive, which
+has not been run.
 
 ## 6. Host system libraries (informational)
 

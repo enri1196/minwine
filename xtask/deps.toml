@@ -72,7 +72,7 @@ file = "sdl-3.4.20.tar.gz"
 unpack_dir = "target/deps"
 check_path = "SDL-release-3.4.20/CMakeLists.txt"
 
-# The engine inside our xaudio2_9.dll, which `guest-dlls` builds (D221, D1421).
+# The engine inside our xaudio2_9.dll, which `guest-dlls` builds (D221, D1601).
 # Source archive of the upstream tag, hashed locally.
 [faudio]
 prefix = "target/deps/faudio-26.11"

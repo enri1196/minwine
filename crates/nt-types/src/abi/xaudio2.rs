@@ -1,8 +1,7 @@
 //! XAudio2 2.9's structures (D688 rules 5 and 6; the step 7 audit's part 2
 //! §J units 10 and 11): `xaudio2.h`'s voice structures and the effects'
 //! (`xapo.h`, `xaudio2fx.h`, `xapofx.h`), which the program passes to our
-//! xaudio2_9.dll and which the runtime's operation 115
-//! (`crates/runtime/src/xaudio2.rs` and `xaudio2/fx.rs`) reads and writes
+//! xaudio2_9.dll and which the DLL reads and writes
 //! through `crates/xaudio2`'s checks. The headers declare them under
 //! `#pragma pack(push, 1)`, so they are packed: a plain `#[repr(C)]` would
 //! put `XAUDIO2_BUFFER`'s `pContext` at 40 instead of 36 and every pointer

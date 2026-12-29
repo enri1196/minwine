@@ -28,7 +28,7 @@ jobs:
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
-      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1420).
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1600).
       - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
         run: |
           sudo apt-get install -y --no-install-recommends libclang-dev
@@ -67,7 +67,7 @@ jobs:
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
-      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1420).
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1600).
       - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
         run: |
           sudo apt-get install -y --no-install-recommends libclang-dev
@@ -170,7 +170,7 @@ jobs:
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
-      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1420).
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1600).
       - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
         run: |
           sudo apt-get install -y --no-install-recommends libclang-dev

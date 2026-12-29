@@ -261,8 +261,8 @@ fn slot_tables_are_microsofts_order() {
     assert_eq!(slots::source("GetState"), 25);
     assert_eq!(slots::source("SetSourceSampleRate"), 28);
     assert_eq!(slots::IXAUDIO2_VOICE.len() + slots::IXAUDIO2_MASTERING_VOICE.len(), 20);
-    assert_eq!(slots::callback::BUFFER_END, 4);
-    assert_eq!(slots::callback::PASS_END, 1);
+    assert_eq!(slots::index(&slots::IXAUDIO2_VOICE_CALLBACK, "OnBufferEnd"), 4);
+    assert_eq!(slots::index(&slots::IXAUDIO2_ENGINE_CALLBACK, "OnProcessingPassEnd"), 1);
 }
 
 #[test]

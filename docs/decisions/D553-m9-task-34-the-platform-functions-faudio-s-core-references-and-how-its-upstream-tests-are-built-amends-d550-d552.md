@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D1421
+- **Amended by:** D1601
 - **Superseded by:** —
 
 **Decision.** Two points of D550 and D552 change with what slice 2 found

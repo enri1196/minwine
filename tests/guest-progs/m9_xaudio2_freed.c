@@ -7,7 +7,7 @@
 // reads it in place (D551), so its processing thread then reads freed
 // memory, and on Windows an access violation nobody handles ends the
 // process with STATUS_ACCESS_VIOLATION (0xC0000005). Under minwine the
-// read is FAudio's, inside xaudio2_9.dll (D1421), and the process ends the
+// read is FAudio's, inside xaudio2_9.dll (D1601), and the process ends the
 // same way; the case expects that exit and the unhandled exception's line on
 // stderr.
 //

@@ -2328,7 +2328,6 @@ dependencies = [
  "text",
  "uniscribe",
  "vulkan",
- "xaudio2",
 ]
 
 [[package]]

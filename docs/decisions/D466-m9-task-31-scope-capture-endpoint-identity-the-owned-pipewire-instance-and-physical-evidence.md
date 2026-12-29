@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** D1420
+- **Amended by:** D1600
 - **Superseded by:** —
 
 **Decision.** Task 31 builds the host audio service that Tasks 32 to 34

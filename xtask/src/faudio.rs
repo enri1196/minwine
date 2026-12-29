@@ -1,4 +1,4 @@
-//! FAudio in our `xaudio2_9.dll` (D1421): its build for the program's side,
+//! FAudio in our `xaudio2_9.dll` (D1601): its build for the program's side,
 //! its provenance check and its upstream test program (D552 items 3 and 5,
 //! D553).
 //!
@@ -36,7 +36,7 @@ use crate::util::{self, Result};
 pub const LICENSE_COPY: &str = "guest-dlls/xaudio2_9/FAudio-LICENSE.txt";
 
 /// Our side of FAudio's platform layer: the `FAudio_*` names of its
-/// `own_entry!` are the ones the library may leave undefined (D1421).
+/// `own_entry!` are the ones the library may leave undefined (D1601).
 const PLATFORM_SOURCE: &str = "guest-dlls/xaudio2_9/src/faudio/imports.rs";
 
 /// The 14 core sources of FAudio 26.11 (D550 item 3), in the library's member
@@ -102,8 +102,24 @@ const FLAGS: [&str; 7] = [
 /// ones are the DLL's own, the mathematics is our ucrtbase's, and `__udivdi3`
 /// (i686) rustc's.
 const C_SYMBOLS: [&str; 18] = [
-    "__udivdi3", "acosf", "atan2f", "calloc", "ceil", "cosf", "free", "log10", "malloc", "memcpy", "memmove", "memset",
-    "pow", "realloc", "sinf", "sqrtf", "tan", "_fltused",
+    "__udivdi3",
+    "acosf",
+    "atan2f",
+    "calloc",
+    "ceil",
+    "cosf",
+    "free",
+    "log10",
+    "malloc",
+    "memcpy",
+    "memmove",
+    "memset",
+    "pow",
+    "realloc",
+    "sinf",
+    "sqrtf",
+    "tan",
+    "_fltused",
 ];
 
 /// The CMake options of the upstream tests' build: static, against the pinned
@@ -153,7 +169,7 @@ fn recipe(pin: &Pin, target: &Target) -> Result<String> {
     ))
 }
 
-/// FAudio's core for our `xaudio2_9.dll`, in both widths (D1421).
+/// FAudio's core for our `xaudio2_9.dll`, in both widths (D1601).
 pub fn build(root: &Path) -> Result<()> {
     let deps = deps::load(root)?;
     let pin = &deps.faudio.archive;
@@ -312,7 +328,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         let missing: Vec<_> = referenced.difference(&provided).collect();
         let extra: Vec<_> = provided.difference(&referenced).collect();
         errs.push(format!(
-            "{PLATFORM_SOURCE} must define exactly the platform functions FAudio asks for (D1421): missing \
+            "{PLATFORM_SOURCE} must define exactly the platform functions FAudio asks for (D1601): missing \
              {missing:?}, not asked for {extra:?}"
         ));
     }

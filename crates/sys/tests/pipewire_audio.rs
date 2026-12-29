@@ -1,5 +1,5 @@
 //! A real-PipeWire check of the audio part and the stream handle (D467,
-//! D468, D469, D470, D1420), without a libtest harness. It runs only when asked (`cargo test -p sys --test pipewire_audio
+//! D468, D469, D470, D1600), without a libtest harness. It runs only when asked (`cargo test -p sys --test pipewire_audio
 //! -- --ignored`) and only inside an owned PipeWire instance: it skips
 //! unless `MINWINE_AUDIO_LOOPBACK` names a directory and `XDG_RUNTIME_DIR`
 //! is that directory (D470), so it never reaches the user's session. The
@@ -242,7 +242,7 @@ fn advances(s: &AudioStream) -> bool {
 }
 
 /// Another program changes the graph's cycle: the callbacks still move one
-/// 10 ms period at a time, at the stream's rate (D939, D1420).
+/// 10 ms period at a time, at the stream's rate (D939, D1600).
 fn clock_change(sink: &AudioDevice) {
     let spec = StreamSpec { format: SampleFormat::F32, channels: 2, freq: 44100 };
     let s = AudioStream::open(Direction::Playback, Target::Device(sink.instance), spec, &STEREO).expect("open");

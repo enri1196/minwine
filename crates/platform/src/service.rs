@@ -413,7 +413,7 @@ pub trait Backend {
 #[derive(Debug)]
 pub struct SdlBackend {
     owner: sys::sdl::Owner,
-    /// The started audio part (D1420).
+    /// The started audio part (D1600).
     audio: Option<sys::audio::Audio>,
     /// The gamepad test script (D454), when one was given.
     script: Option<crate::gamepad::Script>,

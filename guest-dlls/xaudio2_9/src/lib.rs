@@ -1,5 +1,5 @@
 //! Our xaudio2_9.dll (M9 Task 34, D549 to D560): XAudio2 2.9 over FAudio,
-//! which is linked into the DLL (D1421).
+//! which is linked into the DLL (D1601).
 //!
 //! - [`engine`]: IXAudio2 with its IUnknown and IXAudio2Extension
 //!   pointers, the engine's processing thread (a WASAPI client of our

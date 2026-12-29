@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** M9
-- **Amended by:** D1420
+- **Amended by:** D1600
 - **Superseded by:** —
 
 Recorded 2026-11-07 (M9 Task 02, D216–D218).

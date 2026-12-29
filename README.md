@@ -60,7 +60,7 @@ those DLLs.
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
   (pinned version in `docs/decisions/README.md`) with its `bin/` on `PATH`.
 - For windows: a Wayland compositor (SDL3, no X11, D217). For audio: PipeWire.
-- PipeWire's client library, `libpipewire-0.3.so.0`, even without audio (D1420).
+- PipeWire's client library, `libpipewire-0.3.so.0`, even without audio (D1600).
 - To record golden outputs: Wine (oracle only; CI never needs it).
 - For benchmarks: the installed Wine and the pinned GE-Proton11-7
   (`cargo xtask bench-engines`).

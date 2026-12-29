@@ -682,7 +682,6 @@ mod gdi_text;
 mod uniscribe;
 mod windows;
 mod write_watch;
-mod xaudio2;
 
 /// D837: `MinwineExtension` through the dispatcher: a registered id gets
 /// its block and its result is written; an id nothing is registered under,

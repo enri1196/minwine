@@ -1,4 +1,4 @@
-//! FAudio 26.11, linked into this DLL (D1421): its functions ([`imports`]),
+//! FAudio 26.11, linked into this DLL (D1601): its functions ([`imports`]),
 //! what it asks of its platform ([`platform`]), the callbacks it makes
 //! ([`callbacks`]) and its effects.
 //!

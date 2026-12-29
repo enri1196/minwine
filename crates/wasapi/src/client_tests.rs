@@ -272,7 +272,7 @@ fn the_engine_period_is_the_device_s_buffer() {
     assert_eq!(e.capacity(2_000_000, 48_000), 9600);
     assert_eq!(e.capacity(-5, 48_000), 2048);
     assert_eq!(e.buffer_limits(48_000), (426_667, 20_000_000));
-    // The buffer the service's devices have (D939, D1420): Windows' 10 ms period.
+    // The buffer the service's devices have (D939, D1600): Windows' 10 ms period.
     let windows = Engine::of(Some(DeviceFormat { channels: 2, rate: 48_000, buffer_frames: 480 }));
     assert_eq!(windows.period_hns(), 100_000);
     assert_eq!(windows.period_frames(44_100), 441);

@@ -23,7 +23,7 @@ jobs:
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       # SDL3 is always linked (D228); `conformance` builds `cli`, which links it.
-      # `sys` links PipeWire, whose bindings need libclang (D1420).
+      # `sys` links PipeWire, whose bindings need libclang (D1600).
       - name: Install the SDL3 build packages (D228)
         run: |
           sudo apt-get update

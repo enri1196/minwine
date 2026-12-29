@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install
-      # SDL3 is always linked (D228); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1420).
+      # SDL3 is always linked (D228); ffmpeg-sys-next's bindgen needs libclang (D1007), as does PipeWire's (D1600).
       - name: Install the build packages (D228, D1007)
         run: |
           sudo apt-get update

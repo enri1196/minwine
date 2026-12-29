@@ -1,6 +1,6 @@
 //! One stream's sample queue: a byte ring between the guest's side, under
 //! the stream's lock, and PipeWire's realtime data thread, which takes no
-//! lock (D1420).
+//! lock (D1600).
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M9
-- **Amended by:** D1421
+- **Amended by:** D1601
 - **Superseded by:** —
 
 minwine's FAudio platform layer calls `FAudio_INTERNAL_InitSIMDFunctions`

@@ -1097,4 +1097,3 @@ mod uniscribe;
 mod vulkan;
 mod windows;
 mod wsi;
-mod xaudio2;

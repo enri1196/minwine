@@ -7,7 +7,7 @@ xtask = "run --quiet --package xtask --"
 [env]
 PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative = true, force = true }
 
-# PipeWire for `pipewire-sys` and `libspa-sys` (D1420): the system's, by its
+# PipeWire for `pipewire-sys` and `libspa-sys` (D1600): the system's, by its
 # usual header folders, since PKG_CONFIG_LIBDIR above hides its pkg-config
 # files. Not forced: a system that keeps it elsewhere sets its own. libspa is
 # headers only.
@@ -18,7 +18,7 @@ SYSTEM_DEPS_LIBSPA_NO_PKG_CONFIG = "1"
 SYSTEM_DEPS_LIBSPA_LIB = "pipewire-0.3"
 SYSTEM_DEPS_LIBSPA_INCLUDE = "/usr/include/spa-0.2"
 
-# FAudio's core for our `xaudio2_9.dll` (D1421): `cargo xtask guest-dlls` makes
+# FAudio's core for our `xaudio2_9.dll` (D1601): `cargo xtask guest-dlls` makes
 # it there, in a folder for each width, and `guest-dlls/xaudio2_9/build.rs`
 # links it. Forced, so no FAudio but the pinned one is linked.
 MINWINE_FAUDIO_DIR = { value = "target/deps/faudio-26.11", relative = true, force = true }

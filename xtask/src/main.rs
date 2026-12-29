@@ -141,7 +141,7 @@ Checks
   sdl-build                                   build and install the pinned SDL3 into target/deps
   nasm-build                                  build and install the pinned NASM into target/deps
   ffmpeg-build                                build and install the pinned FFmpeg (_minwine shared libraries) into target/deps (after nasm-build)
-  faudio-check                                provenance of the FAudio in our xaudio2_9.dll and of the guest XAudio2 DLLs (D552, D1421)
+  faudio-check                                provenance of the FAudio in our xaudio2_9.dll and of the guest XAudio2 DLLs (D552, D1601)
   faudio-tests                                FAudio's own tests/xaudio2.c, unmodified, on SDL's dummy driver (D552, D553)
   m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json

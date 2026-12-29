@@ -78,7 +78,7 @@ pub fn endpoint(b: &[u8]) -> Option<Endpoint> {
 }
 
 /// The device format in an endpoint record (offset 32), the service's
-/// choice (D467, D1420): what the client half derives its periods and the mix
+/// choice (D467, D1600): what the client half derives its periods and the mix
 /// format's channel count from (D483 item 5, D484 item 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceFormat {

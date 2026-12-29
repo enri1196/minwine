@@ -28,7 +28,7 @@ pub fn fetched(deps: &Deps) -> [&Pin; 6] {
 
 /// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
 /// library, X11 off, Wayland on, no audio driver but SDL's dummy and disk ones
-/// (D1420: minwine's sound is its own PipeWire client; FAudio's own tests use
+/// (D1600: minwine's sound is its own PipeWire client; FAudio's own tests use
 /// the dummy driver), no other video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
 /// minwine's wl_shm presenter, D1031).
 pub const SDL_CMAKE_OPTIONS: [&str; 24] = [
@@ -58,7 +58,7 @@ pub const SDL_CMAKE_OPTIONS: [&str; 24] = [
     "-DSDL_RPATH=OFF",
 ];
 
-/// minwine's patches to the pinned SDL source (D1100, D1105; D497's was dropped by D1420), applied in this order
+/// minwine's patches to the pinned SDL source (D1100, D1105; D497's was dropped by D1600), applied in this order
 /// by `sdl-build`: the path under the repository and the file's SHA-256.
 pub const SDL_PATCHES: [(&str, &str); 2] = [
     (

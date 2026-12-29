@@ -1,4 +1,4 @@
-# D1420. Audio is minwine's own PipeWire client, through the `pipewire` crate, and SDL's audio is not used
+# D1600. Audio is minwine's own PipeWire client, through the `pipewire` crate, and SDL's audio is not used
 
 - **Status:** active
 - **Recorded:** 2026-12-28

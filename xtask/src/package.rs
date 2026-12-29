@@ -48,7 +48,7 @@ const ARCH: &str = "x86_64";
 
 /// The libraries the host binaries may name in `NEEDED`: glibc's and
 /// libgcc's (D812: libc, libm and libgcc_s), and PipeWire's client library,
-/// which the `pipewire` crate links (D1420). Vulkan, Wayland and the rest
+/// which the `pipewire` crate links (D1600). Vulkan, Wayland and the rest
 /// are opened at run time. The FFmpeg libraries (D1004) ship in
 /// `lib/` and are allowed by [`shipped_lib`].
 const ALLOWED_NEEDED: [&str; 8] = [
@@ -808,7 +808,7 @@ vkd3d-proton     {vkd3d} (D765)
 DXVK-NVAPI       {nvapi} (D1080)
 Mesa             {mesa} (D1087)
 SDL              {sdl}, with {patches} (D497)
-FAudio           {faudio} (D1421)
+FAudio           {faudio} (D1601)
 gamecontrollerdb {gamepad} (D455)
 glibc floor      {major}.{minor} (the highest GLIBC_ version bin/minwine-bin and bin/minwine-child need)
 NEEDED           {needed}
@@ -1056,7 +1056,7 @@ Unicode Character Database {unicode} and the tables of RFC 3454
 
 {faudio}
   Licence: zlib. Shipped: its 14 core sources, unmodified, compiled into our
-  xaudio2_9.dll (D1421). Text: licenses/faudio/LICENSE.
+  xaudio2_9.dll (D1601). Text: licenses/faudio/LICENSE.
 
 SDL_GameControllerDB
   Licence: zlib. Shipped: its Linux mappings, compiled into the host

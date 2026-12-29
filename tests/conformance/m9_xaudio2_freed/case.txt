@@ -2,7 +2,7 @@
 # MEM_RELEASE) a buffer still queued on a playing source voice
 # (tests/guest-progs/m9_xaudio2_freed.c). XAudio2 reads buffers in place
 # (D551), so the engine pass reads freed memory: FAudio, inside
-# xaudio2_9.dll (D1421), faults on the engine's thread, and the unhandled
+# xaudio2_9.dll (D1601), faults on the engine's thread, and the unhandled
 # access violation ends the process with STATUS_ACCESS_VIOLATION, as on
 # Windows' processing thread; never a hang or another status. Silence only,
 # inside the profile's own PipeWire instance. Native runs r5, r6 and r11 ended with 0xC0000005 after

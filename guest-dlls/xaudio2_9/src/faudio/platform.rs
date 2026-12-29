@@ -1,4 +1,4 @@
-//! What FAudio asks of its platform (D550 item 4, D1421): its functions for
+//! What FAudio asks of its platform (D550 item 4, D1601): its functions for
 //! mutexes, the output device, the log, and C's for memory.
 //!
 //! No device is opened and no thread is made: the engine's own thread runs the
@@ -13,7 +13,7 @@ use xaudio2::mix;
 use super::{Audio, imports};
 use crate::base;
 use crate::imports::{self as k, HeapBlock, SpinLock};
-use crate::ptr::{GuestPtr, fill, read_u8};
+use crate::ptr::{GuestPtr, fill};
 
 /// Has [`add_ref`] chosen FAudio's functions?
 static CHOSEN: SpinLock<bool> = SpinLock::new(false);
@@ -102,7 +102,7 @@ pub extern "C" fn log(message: GuestPtr<u8>) {
     let mut text = [0u8; MAX_MESSAGE];
     let mut n = 0;
     while n < text.len() {
-        let c = read_u8(message.addr() + n as u64);
+        let c = message.add(n).read();
         if c == 0 {
             break;
         }

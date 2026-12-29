@@ -27,7 +27,7 @@
 //! are channels, the extra (highest) bits are ignored (Microsoft's
 //! WAVEFORMATEXTENSIBLE documentation). A channel with no bit has no
 //! speaker, so a mask with fewer bits than channels is refused. One layout
-//! per channel count is accepted (D468; the set SDL had, kept by D1420):
+//! per channel count is accepted (D468; the set SDL had, kept by D1600):
 //!
 //! | channels | speakers |
 //! |---|---|

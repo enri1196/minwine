@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 /// FAudio's core, which `cargo xtask guest-dlls` compiles from the pinned
-/// archive before it builds the DLLs (D1421).
+/// archive before it builds the DLLs (D1601).
 const FAUDIO: &str = "minwine_faudio";
 
 fn main() {

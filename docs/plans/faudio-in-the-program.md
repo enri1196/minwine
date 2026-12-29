@@ -1,11 +1,11 @@
 # Plan: FAudio inside the program, then xWMA and custom effects
 
-- **Written:** 2026-12-28, on top of `baac6a21` (highest decision D1420).
+- **Written:** 2026-12-28, on top of `baac6a21` (highest decision D1600).
 - **Asked by the user (2026-12-28):** move FAudio into the program, keep minwine's own sound output,
   then add xWMA and custom effects. FAudio's C code is not edited. XACT is dropped for now. The XNA
   player is not wanted.
-- **Status:** in progress. The decision is recorded as D1421
-  (`docs/decisions/D1421-faudio-runs-inside-the-program-in-xaudio2-9-dll.md`).
+- **Status:** in progress. The decision is recorded as D1601
+  (`docs/decisions/D1601-faudio-runs-inside-the-program-in-xaudio2-9-dll.md`).
 
 ## 1. Goal
 
@@ -128,4 +128,4 @@ should, in both widths, the order of its calls is the one native run r1 shows (`
 
 ## 6. Decision
 
-D1421, with the decisions it amends. Step 2 also amends D1004, for the FFmpeg decoder.
+D1601, with the decisions it amends. Step 2 also amends D1004, for the FFmpeg decoder.

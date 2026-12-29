@@ -1,4 +1,4 @@
-//! A real-PipeWire check of the platform's audio part (D467, D470, D1420):
+//! A real-PipeWire check of the platform's audio part (D467, D470, D1600):
 //! the service's owner on the process's main thread (so no libtest
 //! harness) starts audio through the `Audio(Start)` command, without
 //! video, and the endpoint table and its notifications follow a hotplugged

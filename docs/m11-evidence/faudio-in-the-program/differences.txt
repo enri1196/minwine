@@ -1,0 +1,10 @@
+g0 x86_64: 288000 values, peak 0.1304, 0 differ, largest difference 0 (-999 dB), nan 0
+g0 i686: 288000 values, peak 0.1304, 0 differ, largest difference 0 (-999 dB), nan 0
+g1 x86_64: 288000 values, peak 0.5532, 0 differ, largest difference 0 (-999 dB), nan 0
+g1 i686: 288000 values, peak 0.5532, 0 differ, largest difference 0 (-999 dB), nan 0
+g2 x86_64: 288000 values, peak 1.3129, 0 differ, largest difference 0 (-999 dB), nan 0
+g2 i686: 288000 values, peak 1.3129, 0 differ, largest difference 0 (-999 dB), nan 0
+g3 x86_64: 864000 values, peak 1.3129, 0 differ, largest difference 0 (-999 dB), nan 0
+g3 i686: 864000 values, peak 1.3129, 0 differ, largest difference 0 (-999 dB), nan 0
+x3d x86_64: 40000 values, peak 32.9114, 599 differ, largest difference 2.38e-07 (-132 dB), nan 0
+x3d i686: 40000 values, peak 32.9114, 599 differ, largest difference 2.38e-07 (-132 dB), nan 0

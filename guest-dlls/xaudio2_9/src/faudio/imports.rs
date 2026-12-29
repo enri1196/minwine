@@ -1,4 +1,4 @@
-//! FAudio 26.11's functions, which are linked into this DLL (D1421), and the
+//! FAudio 26.11's functions, which are linked into this DLL (D1601), and the
 //! functions that FAudio asks for: the platform layer and the memory, which
 //! are [`super::platform`]'s, and the mathematics, which are our
 //! ucrtbase.dll's.

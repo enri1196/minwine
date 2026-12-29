@@ -6,7 +6,7 @@
 //! `VoiceDetails`, `VoiceState`, `FilterParameters`, `PerformanceData` and
 //! their kin): `guest-dlls/xaudio2_9`
 //! checks the program's structures here before FAudio, which is linked into
-//! it (D1421), sees them. The pieces:
+//! it (D1601), sees them. The pieces:
 //!
 //! - [`hr`]: the HRESULTs XAudio2 answers;
 //! - [`guid`]: the interface identifiers the facade answers (D554 item 3);

@@ -184,7 +184,7 @@ pub struct HostFacts {
     pub tpm: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
-    /// A PipeWire server answered (D1420); used only when asked.
+    /// A PipeWire server answered (D1600); used only when asked.
     pub audio_pipewire: Outcome,
     pub requested: ProbeRequest,
 }
@@ -314,7 +314,7 @@ pub const PROFILES: &[Profile] = &[
     Profile { name: "linux-core", purpose: "kernel facilities every M9 host needs (D216, D218)", checks: LINUX_CORE },
     Profile { name: "console", purpose: "console-only runs: no display, no audio (D220)", checks: LINUX_CORE },
     Profile { name: "gui-wayland", purpose: "native Wayland windows through SDL3 (D217)", checks: GUI_CHECKS },
-    Profile { name: "audio-pipewire", purpose: "audio through PipeWire (D217, D1420)", checks: AUDIO_CHECKS },
+    Profile { name: "audio-pipewire", purpose: "audio through PipeWire (D217, D1600)", checks: AUDIO_CHECKS },
 ];
 
 /// The classified result of a profile.

@@ -21,8 +21,6 @@ use nt_types::window::{self as op, WindowCall, WindowResult};
 
 use super::{Fixup, Thunk, handle64};
 
-mod xaudio2;
-
 /// The most entries an array argument is converted for: more than any of
 /// the lists holds.
 const MAX_LIST: u64 = 1024;
@@ -361,7 +359,6 @@ impl Build<'_, '_> {
                 op::dinput::GET_PROP | op::dinput::SET_PROP if self.a[2] == DIPROP_APPDATA => self.app_data(),
                 _ => Ok(()),
             },
-            op::XAUDIO2 => self.xaudio2(),
             _ => Ok(()),
         }
     }

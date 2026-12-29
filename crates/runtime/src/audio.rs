@@ -1,6 +1,6 @@
 //! Window-bridge operation 114, AUDIO (M9 Task 31, D469 as amended by
 //! D475): the guest audio DLLs' private `audio-service-bridge` to the
-//! audio service (D467, D468) over PipeWire (D1420). Like GAMEPAD (112) and
+//! audio service (D467, D468) over PipeWire (D1600). Like GAMEPAD (112) and
 //! DINPUT (113) it gives the calling thread no message queue.
 //!
 //! **The process's state** ([`AudioState`]) is made at the first call: the
@@ -10,7 +10,7 @@
 //! starts at the first START, ENDPOINTS, NOTIFICATIONS, NOTIFY, FORMAT or
 //! OPEN (D475 item 3); a failed start is logged once as
 //! `restriction audio-unavailable: <error>` (D472 item 3). A connection that
-//! breaks later is logged the same way, by the next call (D1420).
+//! breaks later is logged the same way, by the next call (D1600).
 //!
 //! **Threads** (D467's table):
 //! - a guest thread in the operation: every selector, its guest copies (one

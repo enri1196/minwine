@@ -170,7 +170,7 @@ fn sdl_facts(requested: ProbeRequest) -> SdlFacts {
     SdlFacts { version: sys::sdl::version(), video_wayland }
 }
 
-/// A PipeWire server answers (D1420); asked only on request.
+/// A PipeWire server answers (D1600); asked only on request.
 fn audio_pipewire(requested: ProbeRequest) -> Outcome {
     if !requested.audio {
         return Outcome::NotRun("audio probe not requested".into());

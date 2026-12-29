@@ -1,4 +1,4 @@
-//! The audio thread: every PipeWire object of the audio part (D1420).
+//! The audio thread: every PipeWire object of the audio part (D1600).
 //!
 //! PipeWire calls back only while the thread runs its loop. The callbacks
 //! put what happened in an inbox, and the thread acts on it between two
