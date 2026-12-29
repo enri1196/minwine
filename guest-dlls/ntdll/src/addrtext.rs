@@ -50,15 +50,22 @@ fn put<U: Unit>(to: GuestPtr<U>, ascii: &[u8]) -> GuestPtr<U> {
 }
 
 /// `put` for a buffer of `*len` units, which receives the units the text
-/// takes with its NUL, fitting or not, after the text (native run A46).
-fn put_sized<U: Unit>(to: GuestPtr<U>, len: GuestPtr<u32>, ascii: &[u8]) -> Result<(), NtStatus> {
+/// takes with its NUL, fitting or not. For IPv4 the text is first, for IPv6 the
+/// size (native runs A46 and A47).
+fn put_sized<U: Unit>(to: GuestPtr<U>, len: GuestPtr<u32>, ascii: &[u8], text_first: bool) -> Result<(), NtStatus> {
     let need = ascii.len() as u32 + 1;
-    let fits = len.read_once() >= need;
-    if fits {
+    if len.read_once() < need {
+        len.write(need);
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if text_first {
         put(to, ascii);
     }
     len.write(need);
-    if fits { Ok(()) } else { Err(NtStatus::INVALID_PARAMETER) }
+    if !text_first {
+        put(to, ascii);
+    }
+    Ok(())
 }
 
 /// The text at `at`, read as far as a parse asks.
@@ -67,7 +74,7 @@ fn source<U: Unit>(at: GuestPtr<U>) -> impl Fn(usize) -> u16 {
 }
 
 /// Store where a parse stopped, and then its address, if there is one: that order is
-/// `RtlIpv4StringToAddressW`'s in run A46, and inferred for the others.
+/// that of the wide forms in runs A46 and A47, and inferred for the ANSI ones.
 fn finish<U: Unit, T: Pod>(
     parsed: prefix::Parsed<T>,
     s: GuestPtr<U>,
@@ -80,9 +87,9 @@ fn finish<U: Unit, T: Pod>(
 }
 
 /// The text of a whole socket address, its scope and port included.
-fn put_socket<U: Unit>(a: Addr, s: GuestPtr<U>, len: GuestPtr<u32>) -> NtStatus {
+fn put_socket<U: Unit>(a: Addr, s: GuestPtr<U>, len: GuestPtr<u32>, text_first: bool) -> NtStatus {
     let text = text::sockaddr_text(&a).ok_or(NtStatus::INVALID_PARAMETER);
-    code(text.and_then(|(out, n)| put_sized(s, len, &out[..n])))
+    code(text.and_then(|(out, n)| put_sized(s, len, &out[..n], text_first)))
 }
 
 fn v4_text<U: Unit>(address: V4, s: GuestPtr<U>) -> GuestPtr<U> {
@@ -101,14 +108,14 @@ fn v4_text_ex<U: Unit>(address: V4, port: u16, s: GuestPtr<U>, len: GuestPtr<u32
     if address.is_null() || s.is_null() || len.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
-    put_socket(Addr::v4(address.read(), u16::from_be(port)), s, len)
+    put_socket(Addr::v4(address.read(), u16::from_be(port)), s, len, true)
 }
 
 fn v6_text_ex<U: Unit>(address: V6, scope: u32, port: u16, s: GuestPtr<U>, len: GuestPtr<u32>) -> NtStatus {
     if address.is_null() || s.is_null() || len.is_null() {
         return NtStatus::INVALID_PARAMETER;
     }
-    put_socket(Addr::v6(address.read(), u16::from_be(port), 0, scope), s, len)
+    put_socket(Addr::v6(address.read(), u16::from_be(port), 0, scope), s, len, false)
 }
 
 fn v4_parse<U: Unit>(s: GuestPtr<U>, strict: u8, terminator: GuestPtr<GuestPtr<U>>, address: V4) -> NtStatus {
@@ -153,8 +160,9 @@ fn v6_parse_ex<U: Unit>(s: GuestPtr<U>, address: V6, scope: GuestPtr<u32>, port:
     let (six, rest) = prefix::v6_scope_port(&source(s));
     put_six(&six, address);
     let Some((id, p)) = rest else { return NtStatus::INVALID_PARAMETER };
-    scope.write(id);
+    // In this order (native run A47).
     port.write(p.to_be());
+    scope.write(id);
     NtStatus::SUCCESS
 }
 

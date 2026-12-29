@@ -119,7 +119,6 @@ pub(crate) fn performance_counter() -> u64 {
 pub extern "system" fn RtlQueryPerformanceCounter(counter: GuestPtr<u64>) -> u8 {
     // A null or misaligned pointer gets NtQueryPerformanceCounter's answer,
     // as before D109.
-    // raw-address: a number for its alignment
     if counter.is_null() || !counter.addr().is_multiple_of(4) {
         return (stubs::NtQueryPerformanceCounter(counter.arg(), 0) == 0) as u8;
     }

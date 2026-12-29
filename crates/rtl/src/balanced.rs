@@ -387,25 +387,29 @@ pub fn rb_remove_node<M: Memory>(m: &mut M, tree: u64, n: u64) {
     set_rb_min(t.m, tree, next, encoded);
 }
 
-/// Do the parent and the children of the node `n` know it? Windows ends the process when
-/// it removes a node of which that is not so (native run A46, D1430).
-fn is_known<T: Tree>(t: &T, n: u64) -> bool {
+/// Do the parent and the children of the node `n` know it? One without a parent is the
+/// `root`. Windows ends the process when it removes a node of which that is not so (native
+/// runs A46 and A47, D1430).
+fn is_known<T: Tree>(t: &T, root: u64, n: u64) -> bool {
     let p = t.parent(n);
     let children = [false, true].map(|right| t.child(n, right));
-    (p == 0 || t.child(p, false) == n || t.child(p, true) == n)
+    (if p == 0 { root == n } else { t.child(p, false) == n || t.child(p, true) == n })
         && children.into_iter().all(|c| c == 0 || (c != n && t.parent(c) == n))
 }
 
 /// [`is_known`] for a node of the tree whose root pointer is at `root`
 /// (`RtlAvlRemoveNode`).
 pub fn avl_is_known<M: Memory>(m: &mut M, root: u64, n: u64) -> bool {
-    is_known(&Nodes { m, root: At::new(root), encoded: false }, n)
+    let top = m.ptr(At::new(root));
+    is_known(&Nodes { m, root: At::new(root), encoded: false }, top, n)
 }
 
 /// [`is_known`] for a node of the tree at `tree` (`RtlRbRemoveNode`).
 pub fn rb_is_known<M: Memory>(m: &mut M, tree: u64, n: u64) -> bool {
     let (_, encoded) = rb_min(m, tree);
-    is_known(&Nodes { m, root: field!(tree, RbTree<M::Ptr>, root), encoded }, n)
+    let root = field!(tree, RbTree<M::Ptr>, root);
+    let top = coded(encoded, tree, m.ptr(root));
+    is_known(&Nodes { m, root, encoded }, top, n)
 }
 
 /// A pointer-keyed map over [`RbTree`], its nodes from the caller
@@ -563,6 +567,7 @@ mod tests {
         rb_insert_node(&mut m, tree, top, false, low);
         rb_insert_node(&mut m, tree, top, true, high);
         assert!([top, low, high].iter().all(|&n| rb_is_known(&mut m, tree, n)));
+        assert!(!rb_is_known(&mut m, tree, stranger), "no parent, and not the root");
         m.set_ptr(At::<P>::new(stranger + 16), high);
         assert!(!rb_is_known(&mut m, tree, stranger));
         let right = |n| At::<P>::new(n + 8);

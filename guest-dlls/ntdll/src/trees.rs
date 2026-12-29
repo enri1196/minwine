@@ -91,7 +91,6 @@ type RbTreePtr = GuestPtr<RbTree<Ptr>>;
 /// of this function and the three below.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAvlInsertNodeEx(root: GuestPtr<NodePtr>, parent: NodePtr, right: u8, node: NodePtr) {
-    // raw-address: `rtl`'s trees have numbers
     balanced::avl_insert_node(&mut balanced_links(), root.addr(), parent.addr(), right != 0, node.addr());
 }
 
@@ -107,7 +106,6 @@ pub extern "system" fn RtlAvlRemoveNode(root: GuestPtr<NodePtr>, node: NodePtr) 
 /// `VOID RtlRbInsertNodeEx(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRbInsertNodeEx(tree: RbTreePtr, parent: NodePtr, right: u8, node: NodePtr) {
-    // raw-address: `rtl`'s trees have numbers
     balanced::rb_insert_node(&mut balanced_links(), tree.addr(), parent.addr(), right != 0, node.addr());
 }
 
@@ -168,7 +166,7 @@ fn mapped(tree: &Tree, key: Mapped) -> Option<GuestPtr<Mapped>> {
 }
 
 fn place(tree: &Tree, key: Mapped) -> Place {
-    let tree = core::ptr::from_ref(tree) as u64; // raw-address: `rtl`'s trees have numbers
+    let tree = core::ptr::from_ref(tree) as u64;
     balanced::map_find(&Guest, tree, key.addr()) // raw-address: `rtl`'s trees have numbers
 }
 
@@ -240,14 +238,10 @@ pub extern "system" fn RtlQueryPointerMapping(key: Mapped, value: GuestPtr<Mappe
     code(was.map(|was| value.write(was)).ok_or(NtStatus::NOT_FOUND))
 }
 
-/// `NTSTATUS RtlRemovePointerMapping(PVOID Key, PVOID *Value)`: a bad place removes
-/// nothing.
+/// `NTSTATUS RtlRemovePointerMapping(PVOID Key, PVOID *Value)`: with a bad place the key is
+/// gone too (native run A47).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRemovePointerMapping(key: Mapped, value: GuestPtr<Mapped>) -> NtStatus {
-    if mapped(&MAPPING.read(), key).is_none() {
-        return NtStatus::NOT_FOUND;
-    }
-    value.probe_write();
     code(remove(key).map(|was| value.write(was)).ok_or(NtStatus::NOT_FOUND))
 }
 

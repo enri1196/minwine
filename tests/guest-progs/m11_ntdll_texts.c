@@ -3,8 +3,8 @@
 //
 // M11, D1430: ntdll's texts, atom tables, zones, trees, hash tables and compression with
 // bad pointers, with broken links and with a program whose other threads change what
-// is read. What Windows does is in run A46 (52577861071); the argument `own` runs the
-// parts whose rule is minwine's own.
+// is read. What Windows does is in runs A46 (52577861071) and A47 (52583589321); the
+// argument `own` runs the parts whose rule is minwine's own.
 //
 // The parts named `break_...` are run by the others, which say how they end.
 #include "m11_ntdll_parts.h"
@@ -106,21 +106,18 @@ static void frees(void) {
     }
     check(cleared, "free.block-and-descriptor");
     check(none, "free.without-a-buffer-changes-nothing");
-    STRING16 s = {2, 4, HeapAlloc(heap(), 0, 16)}, *fixed = read_only(&s, sizeof s);
-    CAUGHT(F(RtlFreeUnicodeString, P)(fixed));
-    check(raised == BAD && in_use(s.Buffer), "free.fixed-descriptor-keeps-its-block");
 }
 
-/// Of the other two, where Windows frees the block that the descriptor goes on to name.
+/// Windows frees the block that the descriptor goes on to name.
 static void frees_own(void) {
-    static const char *const names[] = {"RtlFreeAnsiString", "RtlFreeUTF8String"};
+    static const char *const names[] = {"RtlFreeUnicodeString", "RtlFreeAnsiString", "RtlFreeUTF8String"};
     BOOL kept = TRUE;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         STRING16 s = {2, 4, HeapAlloc(heap(), 0, 16)}, *fixed = read_only(&s, sizeof s);
         CAUGHT(((void(NTAPI *)(P))nt(names[i]))(fixed));
         kept &= raised == BAD && in_use(s.Buffer);
     }
-    check(kept, "free.fixed-ansi-descriptor-keeps-its-block");
+    check(kept, "free.fixed-descriptor-keeps-its-block");
 }
 
 /// Functions that make a text, from one that cannot be read, and for a place that cannot be
@@ -280,7 +277,7 @@ static void atom_places(void) {
     open[0] = open[1] = L'a';
     atoms = make_atoms();
     check(ADD(none, &a) == BAD && ADD(open, &a) == BAD && LOOK(none, &a) == BAD && a == 0x77, "atoms.bad-name");
-    check(ADD(L"one", none) == BAD && LOOK(L"one", &a), "atoms.bad-place-adds-nothing");
+    check(ADD(L"one", none) == BAD && LOOK(L"none", none) == (LONG)0xC0000034, "atoms.bad-place");
     check(!ADD(L"two", &a) && LOOK(L"two", none) == BAD && !LOOK(L"two", &b) && a == b, "atoms.bad-place-of-a-lookup");
     CAUGHT(F(RtlGetIntegerAtom, P, P)(none, &b));
     BOOL ok = raised == BAD;
@@ -305,6 +302,10 @@ static void atom_places(void) {
 static void atom_table(void) {
     P zero = NULL, fixed = read_only(&zero, sizeof zero);
     LEAVES_NOTHING("atoms.create.fixed-place", F(RtlCreateAtomTable, ULONG, P)(0, fixed));
+    // Windows' table keeps an atom without a reference.
+    USHORT a;
+    atoms = make_atoms();
+    check(ADD(L"one", no_page()) == BAD && LOOK(L"one", &a), "atoms.bad-place-adds-nothing");
 }
 
 /// A name that changes while an atom of it is made must not end in a chain where it cannot
@@ -402,10 +403,21 @@ static void zones_own(void) {
     check(!F(RtlFreeMemoryBlockLookaside, P, P)(look, b) && F(RtlFreeMemoryBlockLookaside, P, P)(look, b) == STATUS_INVALID_PARAMETER, "lookaside.block-freed-twice-is-refused");
 }
 
-static void mapping(void) {
-    P none = no_page(), was_ = (P)0x77, key = (P)0x1000, zero = NULL;
 #define CX(k, v, c, p) F(RtlCompareExchangePointerMapping, P, P, P, P)(k, v, c, p)
 #define ASK(k) F(RtlQueryPointerMapping, P, P)(k, &was_)
+static void mapping_remove(void) {
+    P none = no_page(), was_ = (P)0x77, key = (P)0x1000;
+    BOOL ok = !CX(key, (P)0x20, NULL, &was_) && !was_ && CX(key, (P)0x30, NULL, &was_) == 0x40000000 && was_ == (P)0x20;
+    CAUGHT(F(RtlQueryPointerMapping, P, P)(key, none));
+    check(ok && raised == BAD && !ASK(key) && was_ == (P)0x30, "mapping.exchange");
+    CAUGHT(F(RtlRemovePointerMapping, P, P)(key, none));
+    check(raised == BAD && ASK(key) == NOT_FOUND, "mapping.bad-place-removes-the-key");
+    CX(key, (P)0x30, NULL, NULL);
+    check(!F(RtlRemovePointerMapping, P, P)(key, &was_) && was_ == (P)0x30 && ASK(key), "mapping.remove");
+}
+/// A bad place in the exchange, after which Windows' mapping answers no more.
+static void mapping(void) {
+    P none = no_page(), was_, key = (P)0x1000, zero = NULL;
     CAUGHT(CX(key, (P)0x10, none, &was_));
     check(raised == BAD && ASK(key) == NOT_FOUND, "mapping.bad-compare-adds-nothing");
     CAUGHT(CX(key, (P)0x20, &zero, none));
@@ -413,9 +425,6 @@ static void mapping(void) {
     CX(key, (P)0x30, NULL, NULL);
     CAUGHT(CX(key, (P)0x40, NULL, none));
     check(raised == BAD && !ASK(key) && was_ == (P)0x30, "mapping.bad-previous-changes-nothing");
-    CAUGHT(F(RtlRemovePointerMapping, P, P)(key, none));
-    check(raised == BAD && !ASK(key) && was_ == (P)0x30, "mapping.bad-place-removes-nothing");
-    check(!F(RtlRemovePointerMapping, P, P)(key, &was_) && was_ == (P)0x30 && ASK(key), "mapping.remove");
 }
 
 // ------------------------------------------------------- trees
@@ -476,10 +485,14 @@ TREES(other, set_parent(x, x == &n[1] ? &n[2] : &n[1]))
 TREES(astray, set_parent(x->left, &n[13]))
 TREES(own, set_parent(x, x))
 TREES(ring, x->right = x->left = x)
+/// No parent, and not the root: in no tree, or taken out before.
+TREES(orphan, x = &n[12])
+TREES(twice, remove_node(x))
+TREES(only_twice, x = &n[1]; memset(n, 0, sizeof n); memset(&tree, 0, sizeof tree); insert_node(NULL, 0, x); remove_node(x))
 
 static void broken_nodes(void) {
-    static const char *const names[] = {"rb_stranger", "avl_stranger", "rb_other", "avl_other", "rb_astray", "avl_astray", "rb_own", "avl_own"};
-    for (int i = 0; i < 8; i++) fails_fast(names[i]);
+    static const char *const names[] = {"rb_stranger", "avl_stranger", "rb_other", "avl_other", "rb_astray", "avl_astray", "rb_own", "avl_own", "rb_orphan", "avl_orphan", "rb_twice", "avl_twice", "rb_only_twice", "avl_only_twice"};
+    for (int i = 0; i < 14; i++) fails_fast(names[i]);
 }
 
 // ------------------------------------------------------- generic tables
@@ -628,6 +641,15 @@ static void addresses(void) {
     check(ok && raised == BAD && end, "address.end-before-address");
     CAUGHT(F(RtlIpv4AddressToStringExW, P, USHORT, P, P)(&ip, 0, none, &size));
     check(raised == BAD && size == 32, "address.text-before-its-size");
+    BYTE six[16];
+    DWORD scope = 0x77777777;
+    USHORT port = 0x7777;
+    CAUGHT(F(RtlIpv6StringToAddressExW, T, P, P, P)(L"[1::2%3]:80", six, none, &port));
+    ok = raised == BAD && port == 0x5000;
+    CAUGHT(F(RtlIpv6StringToAddressExW, T, P, P, P)(L"[1::2%3]:80", six, &scope, none));
+    check(ok && raised == BAD && six[1] == 1 && scope == 0x77777777, "address.port-before-scope");
+    CAUGHT(F(RtlIpv6AddressToStringExW, P, ULONG, USHORT, P, P)(six, 0, 0, none, &size));
+    check(raised == BAD && size == 5, "address.ipv6-size-before-its-text");
 }
 
 #define PART(f) {#f, f, FALSE}
@@ -636,11 +658,11 @@ static void addresses(void) {
 #define BREAK(f) {"break_" #f, break_##f, 2}
 #define BOTH(f) BREAK(rb_##f), BREAK(avl_##f)
 static const Part parts[] = {
-    PART(copies), PART(frees), PART(makes), PART(ansi_char), PART(atom_places), PART(zones), PART(balanced_nodes),
+    PART(copies), PART(frees), PART(makes), PART(ansi_char), PART(atom_places), PART(zones), PART(mapping_remove), PART(balanced_nodes),
     PART(broken_nodes), PART(hashes), PART(broken_lists), PART(compression), PART(addresses),
     OWN(frees_own), OWN(makes_own), OWN(utf8_grows), OWN(text_races), OWN(normal_form), OWN(atom_table), OWN(atom_race),
     OWN(heap_under_lock), OWN(zones_own), OWN(mapping), OWN(tables_own), OWN(hashes_own), OWN(rings),
-    BREAK(splay_children), BREAK(splay_delete), BOTH(stranger), BOTH(other), BOTH(astray), BOTH(own), BOTH(ring),
+    BREAK(splay_children), BREAK(splay_delete), BOTH(stranger), BOTH(other), BOTH(astray), BOTH(own), BOTH(ring), BOTH(orphan), BOTH(twice), BOTH(only_twice),
     BREAK(table_insert), BREAK(table_delete), BREAK(hash_twice), BREAK(hash_insert), BREAK(hash_end), BREAK(hash_ring),
     BREAK(prefix_ring), BREAK(prefix_links),
 };

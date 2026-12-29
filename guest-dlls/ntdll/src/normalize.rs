@@ -45,20 +45,28 @@ fn reader(text: &[u16]) -> impl Fn(usize) -> u16 + Clone {
     move |i| text.get(i).copied().unwrap_or_default()
 }
 
+/// What `*dst_len` has: the room at `dst`, in units.
+fn room(dst: GuestPtr<u16>, dst_len: GuestPtr<i32>) -> Result<usize, NtStatus> {
+    if dst_len.is_null() {
+        return Err(INVALID_PARAMETER);
+    }
+    match usize::try_from(dst_len.read_once()) {
+        Ok(0) => Ok(0),
+        Ok(room) if !dst.is_null() => Ok(room),
+        _ => Err(INVALID_PARAMETER),
+    }
+}
+
 /// Give the caller the units `make` sends, once to count them and once to
-/// write them. `room` is what `*dst_len` was, the room at `dst`; it becomes the units
+/// write them. `room` is what `*dst_len` was; it becomes the units
 /// written, or needed: with no room, that is the answer; with too little, the status
 /// is `STATUS_BUFFER_TOO_SMALL`.
 fn deliver(
     dst: GuestPtr<u16>,
     dst_len: GuestPtr<i32>,
-    room: i32,
+    room: usize,
     make: impl Fn(&mut dyn FnMut(u16)) -> Result<(), NtStatus>,
 ) -> Result<usize, NtStatus> {
-    let Ok(room) = usize::try_from(room) else { return Err(INVALID_PARAMETER) };
-    if room > 0 && dst.is_null() {
-        return Err(INVALID_PARAMETER);
-    }
     let mut need = 0;
     make(&mut |_| need += 1)?;
     dst_len.write(need as i32);
@@ -88,20 +96,14 @@ pub extern "system" fn RtlNormalizeString(
 ) -> NtStatus {
     let Some(form) = Form::from_number(form) else { return INVALID_PARAMETER };
     code(units(src, len).and_then(|text| {
-        if dst_len.is_null() {
-            return Err(INVALID_PARAMETER);
-        }
+        let room = room(dst, dst_len)?;
         with_copy(text, |text| {
             let (unit, n) = (reader(text), text.len());
-            let room = dst_len.read_once();
             if room == 0 {
                 dst_len.write(estimate(form, &unit, n) as i32);
                 return Ok(());
             }
-            if room > 0
-                && !dst.is_null()
-                && let Some(at) = first_invalid(&unit, n)
-            {
+            if let Some(at) = first_invalid(&unit, n) {
                 dst_len.write(at as i32);
                 return Err(NO_UNICODE);
             }
@@ -109,8 +111,8 @@ pub extern "system" fn RtlNormalizeString(
                 normalize::normalize(form, Wide::new(&unit, n), |c| encode(c, &mut emit));
                 Ok(())
             })?;
-            if need > room as usize {
-                dst_len.write(retry(form, &unit, n, room as usize, need) as i32);
+            if need > room {
+                dst_len.write(retry(form, &unit, n, room, need) as i32);
                 return Err(BUFFER_TOO_SMALL);
             }
             Ok(())
@@ -152,11 +154,8 @@ fn convert(
     dst_len: GuestPtr<i32>,
 ) -> NtStatus {
     code(units(src, len).and_then(|text| {
-        if dst_len.is_null() {
-            return Err(INVALID_PARAMETER);
-        }
+        let room = room(dst, dst_len)?;
         with_copy(text, |text| {
-            let room = dst_len.read_once();
             let need = deliver(dst, dst_len, room, |emit| {
                 idn::convert(target, flags, reader(text), text.len(), emit).map_err(|e| match e {
                     idn::Error::Flags => INVALID_PARAMETER,
@@ -164,7 +163,7 @@ fn convert(
                     idn::Error::Unicode => NO_UNICODE,
                 })
             })?;
-            if room != 0 && need > room as usize { Err(BUFFER_TOO_SMALL) } else { Ok(()) }
+            if room != 0 && need > room { Err(BUFFER_TOO_SMALL) } else { Ok(()) }
         })
     }))
 }

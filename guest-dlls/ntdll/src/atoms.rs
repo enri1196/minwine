@@ -49,7 +49,7 @@ impl Name {
     fn addr(&self) -> u64 {
         match self {
             Name::Number(number) => (*number).into(),
-            Name::Text(text) => text.as_ptr() as u64, // raw-address: `rtl`'s atom tables have numbers
+            Name::Text(text) => text.as_ptr() as u64,
         }
     }
 }
