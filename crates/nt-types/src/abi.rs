@@ -520,8 +520,8 @@ pub use x3daudio::{
 };
 pub use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
-    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
-    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
+    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels, XapoLockBuffer,
+    XapoProcessBuffer, XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
 pub use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,

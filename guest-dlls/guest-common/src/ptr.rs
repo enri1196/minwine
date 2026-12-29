@@ -1460,6 +1460,8 @@ pod!(
     nt_types::abi::X3dAudioDistanceCurve,
     nt_types::abi::X3dAudioDspSettings,
     nt_types::abi::X3dAudioEmitter,
+    nt_types::abi::XapoProcessBuffer,
+    nt_types::abi::XapoRegistrationProperties,
     nt_types::abi::Xaudio2Buffer,
     nt_types::abi::Xaudio2BufferWma,
 );

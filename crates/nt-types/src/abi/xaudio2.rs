@@ -253,6 +253,34 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 12, x86 = 8, no_padding, plain)]
+    /// `XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS` (`xapo.h`).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct XapoLockBuffer {
+        /// `pFormat`: the `WAVEFORMATEX` of the buffers to come.
+        pub format: crate::Ptr = 0 | 0,
+        /// `MaxFrameCount`.
+        pub max_frame_count: u32 = 8 | 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 12, no_padding, plain)]
+    /// `XAPO_PROCESS_BUFFER_PARAMETERS` (`xapo.h`).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct XapoProcessBuffer {
+        /// `pBuffer`.
+        pub buffer: crate::Ptr = 0 | 0,
+        /// `BufferFlags`: `XAPO_BUFFER_SILENT` (0) or `XAPO_BUFFER_VALID` (1).
+        pub buffer_flags: u32 = 8 | 4,
+        /// `ValidFrameCount`.
+        pub valid_frame_count: u32 = 12 | 8,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 20, x86 = 12, no_padding, plain)]
     /// `XAUDIO2FX_VOLUMEMETER_LEVELS` (`xaudio2fx.h`). Before:
     /// `crates/xaudio2` `effect::meter` (`PEAK_LEVELS` 0, `RMS_LEVELS` 8,

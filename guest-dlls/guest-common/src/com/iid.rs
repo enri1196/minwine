@@ -189,3 +189,19 @@ pub const IID_ID3D11SHADERREFLECTION: Guid = Fields {
     data4: [0xa8, 0x37, 0x78, 0x69, 0x63, 0x75, 0x55, 0x84],
 }
 .to_bytes();
+/// `{a410b984-9839-4819-a0be-2856ae6b3adb}`, XAudio2 2.8 and later (D1603)
+pub const IID_IXAPO: Guid = Fields {
+    data1: 0xa410_b984,
+    data2: 0x9839,
+    data3: 0x4819,
+    data4: [0xA0, 0xBE, 0x28, 0x56, 0xAE, 0x6B, 0x3A, 0xDB],
+}
+.to_bytes();
+/// `{26d95c66-80f2-499a-ad54-5ae7f01c6d98}` (D1603)
+pub const IID_IXAPO_PARAMETERS: Guid = Fields {
+    data1: 0x26d9_5c66,
+    data2: 0x80f2,
+    data3: 0x499a,
+    data4: [0xAD, 0x54, 0x5A, 0xE7, 0xF0, 0x1C, 0x6D, 0x98],
+}
+.to_bytes();

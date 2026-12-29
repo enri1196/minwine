@@ -1,9 +1,11 @@
-//! XAudio2 2.9's interfaces (D1337): the two callback interfaces that
-//! xaudio2_9.dll calls on the program's objects, and its own objects' second
-//! interfaces. The order of the methods and their arguments are Microsoft's:
+//! XAudio2 2.9's interfaces (D1337): the two callback interfaces and an effect's
+//! two (D1603), which xaudio2_9.dll calls on the program's objects, and its own
+//! objects' second interfaces. The order of the methods and their arguments are Microsoft's:
 //! its `windows` crate 0.62.2, generated from the SDK's headers (D1334).
 
-use super::{IUnknown, interface};
+use nt_types::abi::{WaveFormatEx, XapoLockBuffer, XapoProcessBuffer, XapoRegistrationProperties};
+
+use super::{IUnknown, iid, interface};
 use crate::ptr::GuestPtr;
 
 interface! {
@@ -33,9 +35,34 @@ interface! {
         4 => get_processor;
     }
 
+    /// `IXAPO` (`xapo.h`), an effect.
+    IXAPO(IXAPOVtbl): IUnknown = iid::IID_IXAPO {
+        3 => get_registration_properties(out: GuestPtr<GuestPtr<XapoRegistrationProperties>>);
+        4 => is_input_format_supported(
+            output: GuestPtr<WaveFormatEx>, requested: GuestPtr<WaveFormatEx>,
+            supported: GuestPtr<GuestPtr<WaveFormatEx>>,
+        );
+        5 => is_output_format_supported(
+            input: GuestPtr<WaveFormatEx>, requested: GuestPtr<WaveFormatEx>,
+            supported: GuestPtr<GuestPtr<WaveFormatEx>>,
+        );
+        6 => initialize(data: GuestPtr<u8>, bytes: u32);
+        7 => reset() -> ();
+        8 => lock_for_process(
+            inputs: u32, input: GuestPtr<XapoLockBuffer>, outputs: u32, output: GuestPtr<XapoLockBuffer>,
+        );
+        9 => unlock_for_process() -> ();
+        10 => process(
+            inputs: u32, input: GuestPtr<XapoProcessBuffer>, outputs: u32, output: GuestPtr<XapoProcessBuffer>,
+            enabled: u32,
+        ) -> ();
+        11 => calc_input_frames(output: u32) -> u32;
+        12 => calc_output_frames(input: u32) -> u32;
+    }
+
     /// `IXAPOParameters` (`xapo.h`).
-    IXAPOParameters(IXAPOParametersVtbl): IUnknown {
-        3 => set_parameters;
-        4 => get_parameters;
+    IXAPOParameters(IXAPOParametersVtbl): IUnknown = iid::IID_IXAPO_PARAMETERS {
+        3 => set_parameters(parameters: GuestPtr<u8>, bytes: u32) -> ();
+        4 => get_parameters(parameters: GuestPtr<u8>, bytes: u32) -> ();
     }
 }
