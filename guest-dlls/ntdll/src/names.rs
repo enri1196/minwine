@@ -3,47 +3,33 @@
 //! text.
 
 use com::guid;
-use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
-use nt_types::{NtStatus, Ptr, narrow, wide};
+use nt_types::abi::{AnsiString, UnicodeString};
+use nt_types::{NtStatus, Ptr};
 use rtl::localename::{self, MAX_NAME, NAME_FLAGS, NEUTRAL};
+use rtl::mem::At;
+use rtl::strbuf::{self, StringBuffer};
 use rtl::uilang::Lang;
-use rtl::{shortname, strbuf, textuni};
+use rtl::{shortname, textuni};
 
+use guest_common::field;
+
+use crate::copies::{Things, copied};
 use crate::mem::Guest;
-use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
-use crate::strings::{caller_buffer, compare_unicode, set, units, us_units};
-use crate::text;
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::secabi::Guid;
+use crate::secdesc::code;
+use crate::strings::{compare_unicode, set};
+use crate::text::{self, answer, counted};
 
 const PARAMETER_1: NtStatus = NtStatus::INVALID_PARAMETER_1;
 const PARAMETER_2: NtStatus = NtStatus::INVALID_PARAMETER_2;
 const PARAMETER_3: NtStatus = NtStatus::INVALID_PARAMETER_3;
 
-fn raw(r: Result<(), NtStatus>) -> u32 {
-    r.err().unwrap_or(NtStatus::SUCCESS).to_raw()
-}
+type Str = GuestPtr<UnicodeString>;
 
-fn string(at: Ptr) -> UnicodeString {
-    GuestPtr::<UnicodeString>::new(wide(at)).read()
-}
-
-/// Answer `text` with its terminator: in a new buffer, which the caller
-/// frees with `RtlFreeUnicodeString`, or in `dst`'s own.
-fn answer(dst: Ptr, text: impl ExactSizeIterator<Item = u16>, allocate: bool, small: NtStatus) -> Result<(), NtStatus> {
-    let at = GuestPtr::<UnicodeString>::new(wide(dst));
-    let length = 2 * text.len() as u16;
-    let mut d = at.read();
-    if allocate {
-        let buffer = caller_buffer(u64::from(length) + 2).ok_or(NtStatus::NO_MEMORY)?;
-        d = UnicodeString { length, maximum_length: length + 2, buffer: BuffPtr::new(buffer) };
-    } else if d.maximum_length < length + 2 {
-        return Err(small);
-    }
-    let out = GuestPtr::from(d.buffer);
-    for (i, u) in text.chain([0]).enumerate() {
-        out.add(i).write(u);
-    }
-    set(at, UnicodeString { length, ..d });
-    Ok(())
+/// The units of the `UNICODE_STRING` at `s`, which the program has.
+fn text_at(s: Str) -> GuestSlice<u16> {
+    counted(s.read())
 }
 
 // ------------------------------------------------------------------- GUIDs
@@ -51,22 +37,23 @@ fn answer(dst: Ptr, text: impl ExactSizeIterator<Item = u16>, allocate: bool, sm
 /// `NTSTATUS RtlGUIDFromString(PCUNICODE_STRING GuidString, GUID *Guid)`:
 /// `{8-4-4-4-12}`; what follows the brace is not looked at, as Wine has it.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGUIDFromString(s: Ptr, guid: Ptr) -> u32 {
-    let s = string(s);
-    let len = (usize::from(s.length) / 2).min(guid::TEXT_UNITS - 1);
-    let text = GuestSlice::new(GuestPtr::from(s.buffer), len);
+pub extern "system" fn RtlGUIDFromString(s: Str, guid: GuestPtr<Guid>) -> NtStatus {
+    let from = text_at(s);
+    let mut text = [0; guid::TEXT_UNITS - 1];
+    let n = from.len().min(text.len());
+    GuestSlice::new(from.ptr(), n).read_into(&mut text[..n]);
     let mut g = [0; 16];
-    if !guid::parse_braced(|i| if i < len { text.get(i) } else { 0 }, &mut g) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    if !guid::parse_braced(|i| text.get(i).copied().unwrap_or(0), &mut g) {
+        return NtStatus::INVALID_PARAMETER;
     }
-    GuestPtr::<[u8; 16]>::new(wide(guid)).write(g);
-    NtStatus::SUCCESS.to_raw()
+    guid.write(g);
+    NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlStringFromGUID(REFGUID Guid, PUNICODE_STRING GuidString)`:
 /// in a new buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlStringFromGUID(guid: Ptr, s: Ptr) -> u32 {
+pub extern "system" fn RtlStringFromGUID(guid: GuestPtr<Guid>, s: Str) -> NtStatus {
     RtlStringFromGUIDEx(guid, s, 1)
 }
 
@@ -74,33 +61,31 @@ pub extern "system" fn RtlStringFromGUID(guid: Ptr, s: Ptr) -> u32 {
 /// BOOLEAN AllocateGuidString)`: 38 units and a terminator (phnt), with small
 /// letters (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlStringFromGUIDEx(guid: Ptr, s: Ptr, allocate: u8) -> u32 {
-    let text = guid::format(&GuestPtr::new(wide(guid)).read());
-    let text =
-        text[..guid::TEXT_UNITS - 1].iter().map(|&u| if u < 0x80 { (u as u8).to_ascii_lowercase().into() } else { u });
-    raw(answer(s, text, allocate != 0, NtStatus::BUFFER_TOO_SMALL))
+pub extern "system" fn RtlStringFromGUIDEx(guid: GuestPtr<Guid>, s: Str, allocate: u8) -> NtStatus {
+    let text = guid::format(&guid.read()).map(|u| if u < 0x80 { (u as u8).to_ascii_lowercase().into() } else { u });
+    code(answer(s, &text[..guid::TEXT_UNITS - 1], allocate != 0, NtStatus::BUFFER_TOO_SMALL))
 }
 
 // ---------------------------------------------------------- computers, files
 
 /// Do two strings hold the same name, whatever its case? An empty string is
 /// no name, and equal to none (native run 51923981536, D1400).
-fn same_name(a: Ptr, b: Ptr) -> u8 {
-    let (a, b) = (string(a), string(b));
-    (a.length != 0 && compare_unicode(us_units(a), us_units(b), 1) == 0).into()
+fn same_name(a: Str, b: Str) -> u8 {
+    let (a, b) = (text_at(a), text_at(b));
+    (!a.is_empty() && compare_unicode(a.iter(), b.iter(), 1) == 0).into()
 }
 
 /// `BOOLEAN RtlEqualComputerName(PCUNICODE_STRING ComputerName1,
 /// PCUNICODE_STRING ComputerName2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualComputerName(a: Ptr, b: Ptr) -> u8 {
+pub extern "system" fn RtlEqualComputerName(a: Str, b: Str) -> u8 {
     same_name(a, b)
 }
 
 /// `BOOLEAN RtlEqualDomainName(PCUNICODE_STRING DomainName1,
 /// PCUNICODE_STRING DomainName2)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualDomainName(a: Ptr, b: Ptr) -> u8 {
+pub extern "system" fn RtlEqualDomainName(a: Str, b: Str) -> u8 {
     same_name(a, b)
 }
 
@@ -111,20 +96,19 @@ pub extern "system" fn RtlEqualDomainName(a: Ptr, b: Ptr) -> u8 {
 /// a computer name, `STATUS_BUFFER_OVERFLOW` for a short buffer (Learn's
 /// `ERROR_MORE_DATA`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDnsHostNameToComputerName(computer: Ptr, host: Ptr, allocate: u8) -> u32 {
-    let Some((name, n)) = shortname::computer_name(us_units(string(host))) else {
-        return NtStatus::INVALID_COMPUTER_NAME.to_raw();
+pub extern "system" fn RtlDnsHostNameToComputerName(computer: Str, host: Str, allocate: u8) -> NtStatus {
+    let Some((name, n)) = shortname::computer_name(text_at(host).iter()) else {
+        return NtStatus::INVALID_COMPUTER_NAME;
     };
-    raw(answer(computer, name[..n].iter().copied(), allocate != 0, NtStatus::BUFFER_OVERFLOW))
+    code(answer(computer, &name[..n], allocate != 0, NtStatus::BUFFER_OVERFLOW))
 }
 
 /// `BOOLEAN RtlIsNameLegalDOS8Dot3(PCUNICODE_STRING Name, POEM_STRING
 /// OemName, PBOOLEAN NameContainsSpaces)`: a buffer of fewer than 12 bytes
 /// for the OEM name takes what fits *(inferred)*.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsNameLegalDOS8Dot3(name: Ptr, oem: Ptr, spaces: Ptr) -> u8 {
-    let Some(legal) = shortname::legal(us_units(string(name))) else { return 0 };
-    let oem = GuestPtr::<AnsiString>::new(wide(oem));
+pub extern "system" fn RtlIsNameLegalDOS8Dot3(name: Str, oem: GuestPtr<AnsiString>, spaces: GuestPtr<u8>) -> u8 {
+    let Some(legal) = shortname::legal(text_at(name).iter()) else { return 0 };
     if !oem.is_null() {
         let d = oem.read();
         let text = legal.oem();
@@ -132,8 +116,8 @@ pub extern "system" fn RtlIsNameLegalDOS8Dot3(name: Ptr, oem: Ptr, spaces: Ptr) 
         ptr::write_bytes(GuestPtr::from(d.buffer), text);
         set(oem, AnsiString { length: text.len() as u16, ..d });
     }
-    if spaces != 0 {
-        ptr::write_u8(wide(spaces), legal.spaces.into());
+    if !spaces.is_null() {
+        spaces.write(legal.spaces.into());
     }
     1
 }
@@ -142,29 +126,35 @@ pub extern "system" fn RtlIsNameLegalDOS8Dot3(name: Ptr, oem: Ptr, spaces: Ptr) 
 /// AllowExtendedCharacters, PGENERATE_NAME_CONTEXT Context, PUNICODE_STRING
 /// Name8dot3)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGenerate8dot3Name(name: Ptr, extended: u8, context: Ptr, short: Ptr) -> u32 {
-    let long = match text::copied(text::counted(string(name))) {
+pub extern "system" fn RtlGenerate8dot3Name(
+    name: Str,
+    extended: u8,
+    context: GuestPtr<shortname::Context>,
+    short: Str,
+) -> NtStatus {
+    let long = match text::copied(text_at(name)) {
         Ok(long) => long,
-        Err(s) => return s.to_raw(),
+        Err(s) => return s,
     };
-    let (_, r) = ptr::keeping(long, |long| {
-        let mut state = shortname::Context::load(&Guest, wide(context));
+    let at = context.addr(); // raw-address: `rtl` loads the structure
+    let (long, r) = ptr::keeping(long, |long| {
+        let mut state = shortname::Context::load(&Guest, at);
         let r = shortname::generate(long, extended != 0, &mut state);
-        state.store(&mut Guest, wide(context));
+        state.store(&mut Guest, at);
         r
     });
+    drop(long);
     let (text, n) = match r {
-        Ok(v) => v,
-        Err(s) => return s.to_raw(),
+        Ok(made) => made,
+        Err(s) => return s,
     };
-    let at = GuestPtr::<UnicodeString>::new(wide(short));
-    let d = at.read();
+    let d = short.read();
     if usize::from(d.maximum_length) < 2 * n {
-        return NtStatus::BUFFER_TOO_SMALL.to_raw();
+        return NtStatus::BUFFER_TOO_SMALL;
     }
-    GuestSlice::new(GuestPtr::from(d.buffer), n).copy_from(&text[..n]);
-    set(at, UnicodeString { length: 2 * n as u16, ..d });
-    NtStatus::SUCCESS.to_raw()
+    GuestSlice::new(d.buffer.into(), n).copy_from(&text[..n]);
+    set(short, UnicodeString { length: 2 * n as u16, ..d });
+    NtStatus::SUCCESS
 }
 
 /// `BOOLEAN RtlIsNameInUnUpcasedExpression(PCUNICODE_STRING Expression,
@@ -172,11 +162,14 @@ pub extern "system" fn RtlGenerate8dot3Name(name: Ptr, extended: u8, context: Pt
 /// `RtlIsNameInExpression` for an expression in any case; without a table,
 /// the system's upper case.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsNameInUnUpcasedExpression(expr: Ptr, name: Ptr, ignore_case: u8, table: Ptr) -> u8 {
-    let (expr, name) = (string(expr), string(name));
-    let Ok(texts) = text::copied_all([expr, name].map(text::counted)) else { return 0 };
-    let own = ignore_case != 0 && table != 0;
-    let table = GuestPtr::<u16>::new(wide(table));
+pub extern "system" fn RtlIsNameInUnUpcasedExpression(
+    expr: Str,
+    name: Str,
+    ignore_case: u8,
+    table: GuestPtr<u16>,
+) -> u8 {
+    let Ok(texts) = text::copied_all([expr, name].map(text_at)) else { return 0 };
+    let own = ignore_case != 0 && !table.is_null();
     let ([expr, name], ()) = ptr::keeping(texts, |texts| {
         if own {
             texts.iter_mut().flatten().for_each(|u| *u = table.add((*u).into()).read());
@@ -188,13 +181,12 @@ pub extern "system" fn RtlIsNameInUnUpcasedExpression(expr: Ptr, name: Ptr, igno
 // ----------------------------------------------------------------- locales
 
 /// The NUL-terminated name at `at`, up to one unit more than a name has.
-fn locale_units(at: Ptr) -> impl Iterator<Item = u16> {
-    let at = GuestPtr::<u16>::new(wide(at));
-    (0..=MAX_NAME).map(move |i| at.add(i).read()).take_while(|&u| u != 0)
+fn locale_units(at: GuestPtr<u16>) -> impl Iterator<Item = u16> {
+    (0..=MAX_NAME).map(move |i| at.add(i).read_once()).take_while(|&u| u != 0)
 }
 
-fn locale_named(name: Ptr, flags: u32, allowed: u32) -> Result<Lang, NtStatus> {
-    if name == 0 {
+fn locale_named(name: GuestPtr<u16>, flags: u32, allowed: u32) -> Result<Lang, NtStatus> {
+    if name.is_null() {
         return Err(PARAMETER_1);
     }
     if flags & !allowed != 0 {
@@ -203,34 +195,47 @@ fn locale_named(name: Ptr, flags: u32, allowed: u32) -> Result<Lang, NtStatus> {
     localename::by_name(locale_units(name), flags).ok_or(PARAMETER_1)
 }
 
+/// Answer the name of a locale, which is ASCII, as [`answer`] does.
+fn answer_name(dst: Str, name: &str, allocate: bool) -> Result<(), NtStatus> {
+    let mut units = [0; MAX_NAME];
+    let n = name.len().min(MAX_NAME);
+    units.iter_mut().zip(name.bytes()).for_each(|(to, b)| *to = b.into());
+    answer(dst, &units[..n], allocate, NtStatus::BUFFER_TOO_SMALL)
+}
+
+/// Has the string at `s`, which may be NULL, no buffer?
+fn lacks_buffer(s: Str) -> bool {
+    s.is_null() || GuestPtr::from(field!(s, UnicodeString.buffer).read_once()).is_null()
+}
+
 /// `NTSTATUS RtlLocaleNameToLcid(PCWSTR LocaleName, PLCID lcid, ULONG
 /// Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLocaleNameToLcid(name: Ptr, lcid: Ptr, flags: u32) -> u32 {
-    if lcid == 0 {
-        return PARAMETER_2.to_raw();
+pub extern "system" fn RtlLocaleNameToLcid(name: GuestPtr<u16>, lcid: GuestPtr<u32>, flags: u32) -> NtStatus {
+    if lcid.is_null() {
+        return PARAMETER_2;
     }
-    raw(locale_named(name, flags, NAME_FLAGS).map(|l| write_u32(wide(lcid), l.id.into())))
+    code(locale_named(name, flags, NAME_FLAGS).map(|l| lcid.write(l.id.into())))
 }
 
 /// `BOOLEAN RtlIsValidLocaleName(PCWSTR LocaleName, ULONG Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsValidLocaleName(name: Ptr, flags: u32) -> u8 {
+pub extern "system" fn RtlIsValidLocaleName(name: GuestPtr<u16>, flags: u32) -> u8 {
     locale_named(name, flags, NEUTRAL).is_ok().into()
 }
 
 /// `NTSTATUS RtlLcidToLocaleName(LCID lcid, PUNICODE_STRING LocaleName,
 /// ULONG Flags, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLcidToLocaleName(lcid: u32, name: Ptr, flags: u32, allocate: u8) -> u32 {
-    if name == 0 {
-        return PARAMETER_2.to_raw();
+pub extern "system" fn RtlLcidToLocaleName(lcid: u32, name: Str, flags: u32, allocate: u8) -> NtStatus {
+    if name.is_null() {
+        return PARAMETER_2;
     }
     if flags & !NEUTRAL != 0 {
-        return PARAMETER_3.to_raw();
+        return PARAMETER_3;
     }
-    let Some(l) = localename::by_lcid(lcid, flags) else { return PARAMETER_1.to_raw() };
-    raw(answer(name, l.name.bytes().map(u16::from), allocate != 0, NtStatus::BUFFER_TOO_SMALL))
+    let Some(l) = localename::by_lcid(lcid, flags) else { return PARAMETER_1 };
+    code(answer_name(name, l.name, allocate != 0))
 }
 
 /// `NTSTATUS RtlGetParentLocaleName(PCWSTR LocaleName, PUNICODE_STRING
@@ -239,36 +244,34 @@ pub extern "system" fn RtlLcidToLocaleName(lcid: u32, name: Ptr, flags: u32, all
 /// A neutral locale is only a name with `RTL_LOCALE_ALLOW_NEUTRAL_NAMES`
 /// (native run 51923981536, D1400).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetParentLocaleName(name: Ptr, parent: Ptr, flags: u32, allocate: u8) -> u32 {
-    if parent == 0 || string(parent).buffer.addr() == 0 {
-        return PARAMETER_2.to_raw();
+pub extern "system" fn RtlGetParentLocaleName(name: GuestPtr<u16>, parent: Str, flags: u32, allocate: u8) -> NtStatus {
+    if lacks_buffer(parent) {
+        return PARAMETER_2;
     }
-    raw(locale_named(name, flags, NEUTRAL).and_then(|l| {
-        let text = localename::parent(l).bytes().map(u16::from);
-        answer(parent, text, allocate != 0, NtStatus::BUFFER_TOO_SMALL)
-    }))
+    let named = locale_named(name, flags, NEUTRAL);
+    code(named.and_then(|l| answer_name(parent, localename::parent(l), allocate != 0)))
 }
 
 /// `BOOLEAN RtlCultureNameToLCID(PCUNICODE_STRING String, PLCID Lcid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCultureNameToLCID(name: Ptr, lcid: Ptr) -> u8 {
-    if name == 0 || lcid == 0 {
+pub extern "system" fn RtlCultureNameToLCID(name: Str, lcid: GuestPtr<u32>) -> u8 {
+    if name.is_null() || lcid.is_null() {
         return 0;
     }
-    let Some(l) = localename::by_name(us_units(string(name)), NEUTRAL) else { return 0 };
-    write_u32(wide(lcid), l.id.into());
+    let Some(l) = localename::by_name(text_at(name).iter(), NEUTRAL) else { return 0 };
+    lcid.write(l.id.into());
     1
 }
 
 /// `BOOLEAN RtlLCIDToCultureName(LCID Lcid, PUNICODE_STRING String)`: into
 /// the string's own buffer (phnt).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLCIDToCultureName(lcid: u32, name: Ptr) -> u8 {
-    if name == 0 || string(name).buffer.addr() == 0 {
+pub extern "system" fn RtlLCIDToCultureName(lcid: u32, name: Str) -> u8 {
+    if lacks_buffer(name) {
         return 0;
     }
     let Some(l) = localename::by_lcid(lcid, NEUTRAL) else { return 0 };
-    answer(name, l.name.bytes().map(u16::from), false, NtStatus::BUFFER_TOO_SMALL).is_ok().into()
+    answer_name(name, l.name, false).is_ok().into()
 }
 
 /// `NTSTATUS RtlConvertLCIDToString(LCID LcidValue, ULONG Base, ULONG
@@ -277,30 +280,36 @@ pub extern "system" fn RtlLCIDToCultureName(lcid: u32, name: Ptr) -> u8 {
 /// them and the terminator is `STATUS_BUFFER_OVERFLOW`, as in
 /// `RtlIntegerToChar` *(inferred)*.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlConvertLCIDToString(lcid: u32, base: u32, padding: u32, out: Ptr, size: u32) -> u32 {
+pub extern "system" fn RtlConvertLCIDToString(
+    lcid: u32,
+    base: u32,
+    padding: u32,
+    out: GuestPtr<u16>,
+    size: u32,
+) -> NtStatus {
     let mut digits = [0; 64];
     let digits = match rtl::number::format(lcid.into(), base, &mut digits) {
         Ok(d) => d,
-        Err(s) => return s.to_raw(),
+        Err(s) => return s,
     };
     let pad = (padding as usize).saturating_sub(digits.len());
     if pad + digits.len() >= size as usize {
-        return NtStatus::BUFFER_OVERFLOW.to_raw();
+        return NtStatus::BUFFER_OVERFLOW;
     }
-    let to = GuestPtr::<u16>::new(wide(out));
     for (i, b) in core::iter::repeat_n(b'0', pad).chain(digits.iter().copied()).chain([0]).enumerate() {
-        to.add(i).write(b.into());
+        out.add(i).write(b.into());
     }
-    NtStatus::SUCCESS.to_raw()
+    NtStatus::SUCCESS
 }
 
 // ------------------------------------------------------------ tests, search
 
 /// `BOOLEAN RtlIsTextUnicode(PVOID Buffer, ULONG Size, PULONG Result)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsTextUnicode(buffer: Ptr, size: u32, result: Ptr) -> u8 {
-    let text = if buffer == 0 { &[][..] } else { ptr::bytes(wide(buffer), size as usize) };
-    let result = GuestPtr::<u32>::new(wide(result));
+pub extern "system" fn RtlIsTextUnicode(buffer: GuestPtr<u8>, size: u32, result: GuestPtr<u32>) -> u8 {
+    let len = if buffer.is_null() { 0 } else { size as usize };
+    // The text is looked at in place: nothing is written by what it says.
+    let text = ptr::bytes(buffer.addr(), len); // raw-address: `ptr::bytes` has numbers
     let (yes, passed) = textuni::is_unicode(text, (!result.is_null()).then(|| result.read()));
     if !result.is_null() {
         result.write(passed);
@@ -312,25 +321,47 @@ pub extern "system" fn RtlIsTextUnicode(buffer: Ptr, size: u32, result: Ptr) -> 
 /// PCUNICODE_STRING SearchString, BOOLEAN CaseInSensitive)`: where it first
 /// stands, or NULL. The empty string stands at the start *(inferred)*.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFindUnicodeSubstring(full: Ptr, search: Ptr, ignore_case: u8) -> Ptr {
-    let (full, search) = (string(full), string(search));
-    let (len, n) = (usize::from(full.length) / 2, usize::from(search.length) / 2);
-    let found = (0..(len + 1).saturating_sub(n))
-        .map(|i| full.buffer.add(i).addr())
-        .find(|&at| compare_unicode(units(at, n), us_units(search), ignore_case) == 0);
-    narrow(found.unwrap_or(0))
+pub extern "system" fn RtlFindUnicodeSubstring(full: Str, search: Str, ignore_case: u8) -> GuestPtr<u16> {
+    let (full, search) = (text_at(full), text_at(search));
+    let n = search.len();
+    let mut places = (0..(full.len() + 1).saturating_sub(n)).map(|i| full.ptr().add(i));
+    let is_there =
+        |at: &GuestPtr<u16>| compare_unicode(GuestSlice::new(*at, n).iter(), search.iter(), ignore_case) == 0;
+    places.find(is_there).unwrap_or_default()
+}
+
+/// The program's `RTL_UNICODE_STRING_BUFFER`.
+type Growing = GuestPtr<StringBuffer<Ptr>>;
+
+/// Where `rtl` finds it.
+fn growing(buffer: Growing) -> At<StringBuffer<Ptr>> {
+    At::new(buffer.addr()) // raw-address: `rtl` has its own kind of address
+}
+
+/// The text of `s`, for `rtl`.
+fn piece(s: UnicodeString) -> strbuf::Text {
+    let units = counted(s);
+    strbuf::Text { at: At::new(units.ptr().addr()), units: units.len() as u32 } // raw-address: as above
 }
 
 /// `NTSTATUS RtlMultiAppendUnicodeStringBuffer(PRTL_UNICODE_STRING_BUFFER
 /// Buffer, ULONG BufferCount, PCUNICODE_STRING Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlMultiAppendUnicodeStringBuffer(buffer: Ptr, count: u32, source: Ptr) -> u32 {
-    raw(strbuf::append_strings(&mut Guest, wide(buffer), wide(source), count))
+pub extern "system" fn RtlMultiAppendUnicodeStringBuffer(buffer: Growing, count: u32, source: Str) -> NtStatus {
+    let texts = match copied(GuestSlice::new(source, count as usize)) {
+        Ok(texts) => texts,
+        Err(s) => return s,
+    };
+    let append = |texts: &mut Things<UnicodeString>| {
+        strbuf::append_strings(&mut Guest, growing(buffer), texts.iter().copied().map(piece))
+    };
+    code(ptr::keeping(texts, append).1)
 }
 
 /// `NTSTATUS RtlAppendPathElement(ULONG Flags, PRTL_UNICODE_STRING_BUFFER
-/// Buffer, PCUNICODE_STRING Source)`
+/// Buffer, PCUNICODE_STRING Source)`: a fault leaves the string as it was, where Windows
+/// has its new length by then (run A41).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAppendPathElement(flags: u32, buffer: Ptr, source: Ptr) -> u32 {
-    raw(strbuf::append_path(&mut Guest, flags, wide(buffer), wide(source)))
+pub extern "system" fn RtlAppendPathElement(flags: u32, buffer: Growing, source: Str) -> NtStatus {
+    code(strbuf::append_path(&mut Guest, flags, growing(buffer), piece(source.read())))
 }

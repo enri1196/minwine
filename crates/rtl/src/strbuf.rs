@@ -8,9 +8,10 @@
 //! static buffer is the heap's.
 
 use nt_types::NtStatus;
+use nt_types::layout::PAGE_SIZE;
 
 use crate::field;
-use crate::mem::{At, Heap, Memory, Word};
+use crate::mem::{At, Heap, Memory};
 
 /// `RTL_UNICODE_STRING_BUFFER`: a `UNICODE_STRING` and an `RTL_BUFFER`.
 #[derive(Clone, Copy, Debug)]
@@ -33,102 +34,158 @@ const _: () = assert!(size_of::<StringBuffer<u64>>() == 56 && size_of::<StringBu
 /// The longest string: its terminator is still in `MaximumLength`.
 const LONGEST: u64 = 0xFFFC;
 
-/// Make the buffer hold `len` bytes and keep what it holds.
-fn ensure<M: Heap>(m: &mut M, at: u64, len: u64) -> Result<(), NtStatus> {
-    let size_at = field!(at, Buffer<M>, size);
-    if m.ptr(size_at) >= len {
-        return Ok(());
-    }
-    let buffer_at = field!(at, Buffer<M>, buffer);
-    let (old, fixed) = (m.ptr(buffer_at), m.ptr(field!(at, Buffer<M>, static_buffer)));
-    if old == fixed && m.ptr(field!(at, Buffer<M>, static_size)) >= len {
-        m.set_ptr(size_at, len);
-        return Ok(());
-    }
-    let new = m.allocate(len);
-    if new == 0 {
-        return Err(NtStatus::NO_MEMORY);
-    }
-    let held = u64::from(m.get(field!(at, Buffer<M>, length)));
-    m.copy(new, old, held);
-    if old != fixed {
-        m.free(old);
-    }
-    m.set_ptr(buffer_at, new);
-    m.set_ptr(size_at, len);
-    Ok(())
+/// A text of the process's.
+#[derive(Clone, Copy, Debug)]
+pub struct Text {
+    pub at: At<u16>,
+    pub units: u32,
 }
 
-/// Append the pieces, each an address and its bytes.
-fn append<M: Heap>(m: &mut M, at: u64, pieces: impl Fn(&M, u64) -> (u64, u64), count: u64) -> Result<(), NtStatus> {
-    let length_at = field!(at, Buffer<M>, length);
-    let mut len = u64::from(m.get(length_at));
-    let total = (0..count).try_fold(len, |sum, i| Some(sum + pieces(m, i).1).filter(|&n| n <= LONGEST));
-    let total = total.ok_or(NtStatus::NAME_TOO_LONG)?;
-    // A piece may be the string itself: read them all before it moves.
-    let own = m.ptr(field!(at, Buffer<M>, buffer));
-    ensure(m, at, total + 2)?;
-    let text = m.ptr(field!(at, Buffer<M>, buffer));
-    for i in 0..count {
-        let (from, n) = pieces(m, i);
-        let from = if (own..own + len.max(1)).contains(&from) { from - own + text } else { from };
-        m.copy(text + len, from, n);
-        len += n;
+/// What goes behind the string.
+#[derive(Clone, Copy, Debug)]
+enum Piece {
+    Text(Text),
+    Unit(u16),
+}
+
+impl Piece {
+    fn bytes(self) -> u64 {
+        match self {
+            Piece::Text(text) => 2 * u64::from(text.units),
+            Piece::Unit(_) => 2,
+        }
     }
-    m.set(At::<u16>::new(text).add(len / 2), 0);
-    let size = m.ptr(field!(at, Buffer<M>, size)).min(0xFFFE);
-    m.set(length_at, len as u16);
-    m.set(field!(at, Buffer<M>, maximum_length), size as u16);
-    m.set_ptr(field!(at, Buffer<M>, text), text);
-    Ok(())
 }
 
-/// The buffer and length of the `UNICODE_STRING` at `at`.
-fn string<M: Memory>(m: &M, at: u64) -> (u64, u64) {
-    let text = m.ptr(crate::mem::At::new(at + M::Ptr::BYTES));
-    (text, u64::from(m.read_u16(at) & !1))
+/// Look at a byte of every page of `bytes` bytes at `at`, for a fault now.
+fn touch<M: Memory>(m: &M, at: At<u16>, bytes: u64) {
+    let Some(last) = bytes.checked_sub(1) else { return };
+    for i in (0..last).step_by(PAGE_SIZE as usize).chain([last]) {
+        core::hint::black_box(m.read_u8(at.addr() + i));
+    }
 }
 
-/// `RtlMultiAppendUnicodeStringBuffer`: the `count` `UNICODE_STRING`s at
-/// `sources` behind the string at `at`; nothing changes on a failure.
-pub fn append_strings<M: Heap>(m: &mut M, at: u64, sources: u64, count: u32) -> Result<(), NtStatus> {
-    append(m, at, |m, i| string(m, sources + i * 2 * M::Ptr::BYTES), count.into())
+/// A [`StringBuffer`]'s fields, each read once (D1429).
+#[derive(Clone, Copy)]
+struct State {
+    /// The bytes that it holds.
+    length: u64,
+    buffer: At<u16>,
+    fixed: At<u16>,
+    size: u64,
+    fixed_size: u64,
 }
 
-/// `RtlAppendPathElement`: the `UNICODE_STRING` at `element` behind the path
+impl State {
+    fn read<M: Memory>(m: &M, at: At<Buffer<M>>) -> State {
+        let at = at.addr();
+        State {
+            length: m.get(field!(at, Buffer<M>, length)).into(),
+            buffer: At::new(m.ptr(field!(at, Buffer<M>, buffer))),
+            fixed: At::new(m.ptr(field!(at, Buffer<M>, static_buffer))),
+            size: m.ptr(field!(at, Buffer<M>, size)),
+            fixed_size: m.ptr(field!(at, Buffer<M>, static_size)),
+        }
+    }
+
+    /// Has it a block of the heap's?
+    fn has_block(&self) -> bool {
+        self.buffer.addr() != self.fixed.addr()
+    }
+
+    /// Append the pieces. What the call reads and writes of the program's is looked at
+    /// before a block is made, and the structure names the new block before the old one
+    /// is freed.
+    fn append<M: Heap>(
+        self,
+        m: &mut M,
+        at: At<Buffer<M>>,
+        pieces: impl Iterator<Item = Piece> + Clone,
+    ) -> Result<(), NtStatus> {
+        let total = |sum: u64, piece: Piece| Some(sum + piece.bytes()).filter(|&n| n <= LONGEST);
+        let need = 2 + pieces.clone().try_fold(self.length, total).ok_or(NtStatus::NAME_TOO_LONG)?;
+        for piece in pieces.clone() {
+            if let Piece::Text(text) = piece {
+                touch(m, text.at, piece.bytes());
+            }
+        }
+        let length_at = field!(at.addr(), Buffer<M>, length);
+        let (text, size) = if self.size >= need {
+            (self.buffer, self.size)
+        } else if !self.has_block() && self.fixed_size >= need {
+            (self.buffer, need)
+        } else {
+            touch(m, self.buffer, self.length);
+            m.set(length_at, self.length as u16);
+            let new = m.allocate(need);
+            if new == 0 {
+                return Err(NtStatus::NO_MEMORY);
+            }
+            m.copy(new, self.buffer.addr(), self.length);
+            (At::new(new), need)
+        };
+        // A piece may be the string itself, whose old block is still there.
+        let mut len = self.length;
+        for piece in pieces {
+            let to = text.addr() + len;
+            match piece {
+                Piece::Text(from) => m.copy(to, from.at.addr(), piece.bytes()),
+                Piece::Unit(unit) => m.write_u16(to, unit),
+            }
+            len += piece.bytes();
+        }
+        m.write_u16(text.addr() + len, 0);
+        let at = at.addr();
+        m.set_ptr(field!(at, Buffer<M>, buffer), text.addr());
+        m.set_ptr(field!(at, Buffer<M>, size), size);
+        m.set_ptr(field!(at, Buffer<M>, text), text.addr());
+        m.set(field!(at, Buffer<M>, maximum_length), size.min(0xFFFE) as u16);
+        m.set(length_at, len as u16);
+        if text.addr() != self.buffer.addr() && self.has_block() {
+            m.free(self.buffer.addr());
+        }
+        Ok(())
+    }
+}
+
+/// `RtlMultiAppendUnicodeStringBuffer`: the texts of `sources` behind the string at
+/// `at`; nothing changes on a failure.
+pub fn append_strings<M: Heap>(
+    m: &mut M,
+    at: At<StringBuffer<M::Ptr>>,
+    sources: impl Iterator<Item = Text> + Clone,
+) -> Result<(), NtStatus> {
+    State::read(m, at).append(m, at, sources.map(Piece::Text))
+}
+
+/// `RtlAppendPathElement`: `element` behind the path
 /// at `at`, with one separator between them: the path's own `\` or `/`, else the
 /// element's, else a `\`. The result ends with one if the path or the element
 /// did; an empty element changes nothing (native run 52106714478, D1416). The
 /// separator put at the end is a `\` for a path that had one and a `/` for one
 /// that had that (only the two were seen). No flag is known.
-pub fn append_path<M: Heap>(m: &mut M, flags: u32, at: u64, element: u64) -> Result<(), NtStatus> {
+pub fn append_path<M: Heap>(
+    m: &mut M,
+    flags: u32,
+    at: At<StringBuffer<M::Ptr>>,
+    element: Text,
+) -> Result<(), NtStatus> {
     const BACKSLASH: u16 = b'\\' as u16;
     let separator = |c: u16| (c == BACKSLASH || c == u16::from(b'/')).then_some(c);
     if flags != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let held = u64::from(m.get(field!(at, Buffer<M>, length)));
-    let (from, n) = string(m, element);
-    if n == 0 {
-        return append(m, at, |_, _| (from, n), 1);
-    }
-    let text = At::<u16>::new(m.ptr(field!(at, Buffer<M>, buffer)));
-    let ends = if held == 0 { None } else { separator(m.get(text.add(held / 2 - 1))) };
-    let units = At::<u16>::new(from);
-    let (starts, closed) = (separator(m.get(units)), separator(m.get(units.add(n / 2 - 1))));
-    let block = m.allocate(4);
-    if block == 0 {
-        return Err(NtStatus::NO_MEMORY);
-    }
-    let two = At::<u16>::new(block);
-    m.set(two, BACKSLASH);
-    m.set(two.add(1), ends.unwrap_or(BACKSLASH));
-    let between = if ends.is_none() && starts.is_none() { 2 } else { 0 };
-    let skip = if ends.is_some() && starts.is_some() { 2 } else { 0 };
-    let after = if ends.is_some() && closed.is_none() { 2 } else { 0 };
-    let r = append(m, at, |_, i| [(block, between), (from + skip, n - skip), (block + 2, after)][i as usize], 3);
-    m.free(block);
-    r
+    let state = State::read(m, at);
+    let Some(last) = element.units.checked_sub(1) else {
+        return state.append(m, at, [Piece::Text(element)].into_iter());
+    };
+    let ends = if state.length < 2 { None } else { separator(m.get(state.buffer.add(state.length / 2 - 1))) };
+    let (starts, closed) = (separator(m.get(element.at)), separator(m.get(element.at.add(last.into()))));
+    let between = if ends.is_none() && starts.is_none() { Some(Piece::Unit(BACKSLASH)) } else { None };
+    let skip = u32::from(ends.is_some() && starts.is_some());
+    let rest = Text { at: element.at.add(skip.into()), units: element.units - skip };
+    let after = ends.filter(|_| closed.is_none()).map(Piece::Unit);
+    state.append(m, at, [between, Some(Piece::Text(rest)), after].into_iter().flatten())
 }
 
 #[cfg(test)]
@@ -138,6 +195,7 @@ mod tests {
     use std::vec::Vec;
 
     use super::*;
+    use crate::mem::Word;
     use crate::mem::testing::Fake;
 
     fn put(m: &mut Fake<impl Word>, s: &str) -> u64 {
@@ -149,18 +207,23 @@ mod tests {
         at
     }
 
-    fn strings<P: Word>(m: &mut Fake<P>, texts: &[&str]) -> u64 {
-        let at = m.alloc(2 * P::BYTES * texts.len() as u64);
-        for (i, s) in texts.iter().enumerate() {
-            let (one, text) = (at + 2 * P::BYTES * i as u64, put(m, s));
-            m.write_u16(one, 2 * s.encode_utf16().count() as u16);
-            m.set_ptr(crate::mem::At::new(one + P::BYTES), text);
-        }
-        at
+    fn strings(m: &mut Fake<impl Word>, texts: &[&str]) -> Vec<Text> {
+        let one = |s: &&str| Text { at: At::new(put(m, s)), units: s.encode_utf16().count() as u32 };
+        texts.iter().map(one).collect()
+    }
+
+    /// The string of the buffer at `at`.
+    fn string<P: Word>(m: &Fake<P>, at: At<StringBuffer<P>>) -> Text {
+        let text = m.ptr(field!(at.addr(), StringBuffer<P>, text));
+        Text { at: At::new(text), units: u32::from(m.get(field!(at.addr(), StringBuffer<P>, length))) / 2 }
+    }
+
+    fn append<P: Word>(m: &mut Fake<P>, at: At<StringBuffer<P>>, texts: &[Text]) -> Result<(), NtStatus> {
+        append_strings(m, at, texts.iter().copied())
     }
 
     /// An empty string over a static buffer of `room` bytes.
-    fn buffer<P: Word>(m: &mut Fake<P>, room: u64) -> u64 {
+    fn buffer<P: Word>(m: &mut Fake<P>, room: u64) -> At<StringBuffer<P>> {
         let (at, fixed) = (m.alloc(size_of::<StringBuffer<P>>() as u64), m.alloc(room));
         m.fill(at, size_of::<StringBuffer<P>>() as u64, 0);
         for p in [
@@ -172,14 +235,15 @@ mod tests {
         }
         m.set_ptr(field!(at, StringBuffer<P>, size), room);
         m.set_ptr(field!(at, StringBuffer<P>, static_size), room);
-        at
+        At::new(at)
     }
 
-    fn text<P: Word>(m: &Fake<P>, at: u64) -> String {
-        let (s, n) = string(m, at);
-        assert_eq!(m.get(At::<u16>::new(s).add(n / 2)), 0, "no terminator");
-        assert!(u64::from(m.get(At::<u16>::new(at).add(1))) >= n + 2);
-        let units: Vec<u16> = (0..n / 2).map(|i| m.get(At::<u16>::new(s).add(i))).collect();
+    fn text<P: Word>(m: &Fake<P>, at: At<StringBuffer<P>>) -> String {
+        let s = string(m, at);
+        let n = u64::from(s.units);
+        assert_eq!(m.get(s.at.add(n)), 0, "no terminator");
+        assert!(u64::from(m.get(field!(at.addr(), StringBuffer<P>, maximum_length))) >= 2 * n + 2);
+        let units: Vec<u16> = (0..n).map(|i| m.get(s.at.add(i))).collect();
         String::from_utf16(&units).unwrap()
     }
 
@@ -187,19 +251,21 @@ mod tests {
         let mut m = Fake::<P>::default();
         let at = buffer(&mut m, 16);
         let three = strings(&mut m, &["ab", "", "cde"]);
-        append_strings(&mut m, at, three, 3).unwrap();
+        append(&mut m, at, &three).unwrap();
         assert_eq!((text(&m, at).as_str(), m.blocks.len()), ("abcde", 0));
-        append_strings(&mut m, at, three, 3).unwrap();
+        append(&mut m, at, &three).unwrap();
         assert_eq!((text(&m, at).as_str(), m.blocks.len()), ("abcdeabcde", 1));
         // Itself, while it moves to a bigger block.
-        append_strings(&mut m, at, at, 1).unwrap();
+        let own = string(&m, at);
+        append(&mut m, at, &[own]).unwrap();
         assert_eq!((text(&m, at).as_str(), m.blocks.len()), ("abcdeabcdeabcdeabcde", 1));
         m.fail_after = Some(0);
-        assert_eq!(append_strings(&mut m, at, at, 1), Err(NtStatus::NO_MEMORY));
+        let own = string(&m, at);
+        assert_eq!(append(&mut m, at, &[own]), Err(NtStatus::NO_MEMORY));
         assert_eq!(text(&m, at).len(), 20);
         m.fail_after = None;
         let long = strings(&mut m, &[&"x".repeat(0x7FFE)]);
-        assert_eq!(append_strings(&mut m, at, long, 1), Err(NtStatus::NAME_TOO_LONG));
+        assert_eq!(append(&mut m, at, &long), Err(NtStatus::NAME_TOO_LONG));
 
         let at = buffer(&mut m, 8);
         for (element, path) in [
@@ -212,7 +278,7 @@ mod tests {
             ("\\d", "\\a\\b\\c\\dir\\d\\"),
         ] {
             let e = strings(&mut m, &[element]);
-            append_path(&mut m, 0, at, e).unwrap();
+            append_path(&mut m, 0, at, e[0]).unwrap();
             assert_eq!(text(&m, at), path);
         }
         // Run 52106714478's.
@@ -230,11 +296,11 @@ mod tests {
             ("a", "/b", "a/b"),
         ] {
             let (at, both) = (buffer(&mut m, 32), strings(&mut m, &[start, element]));
-            append_strings(&mut m, at, both, 1).unwrap();
-            append_path(&mut m, 0, at, both + 2 * P::BYTES).unwrap();
+            append(&mut m, at, &both[..1]).unwrap();
+            append_path(&mut m, 0, at, both[1]).unwrap();
             assert_eq!(text(&m, at), path, "{start} {element}");
         }
-        assert_eq!(append_path(&mut m, 1, at, long), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(append_path(&mut m, 1, at, long[0]), Err(NtStatus::INVALID_PARAMETER));
         assert_eq!(m.blocks.len(), 2, "one block for each string");
     }
 
