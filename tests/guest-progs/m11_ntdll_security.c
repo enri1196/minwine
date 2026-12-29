@@ -52,6 +52,14 @@ static void make_sid(void *at, int count, DWORD sub) {
     for (int i = 0; i < count; i++) s->subs[i] = sub;
 }
 
+/// A SID whose header can be read and whose sub-authority cannot.
+static void *half_a_sid(void) {
+    BYTE *p = at_end(8), whole[12];
+    make_sid(whole, 1, 1), whole[7] = 1;
+    memcpy(p, whole, 8);
+    return p;
+}
+
 /// 64 calls that raise leave no block, no region and no handle.
 static DWORD handles(void) {
     DWORD n = 0;
@@ -300,6 +308,45 @@ static void acl_leaks(void) {
     LEAVES("acl.no-list", F(RtlAddResourceAttributeAce, P, ULONG, ULONG, ULONG, P, P, ULONG *)(none, 2, 0, 0, &everyone, &all, &used));
 }
 
+/// `good` succeeds, and `bad`, whose last part is bad, raises and leaves nothing of the
+/// parts before.
+#define MIDWAY(what, good, bad)                                                 \
+    do {                                                                        \
+        volatile LONG good_ = -1;                                               \
+        CAUGHT(good_ = good);                                                   \
+        SAY(!good_ && !raised, "%#lx, raises %#lx", good_, raised);             \
+        check(!good_ && !raised, "good." what);                                 \
+        LEAVES(what, bad);                                                      \
+        check(HeapValidate(heap(), 0, NULL), "heap." what);                     \
+    } while (0)
+
+/// The last of three values of a claim cannot be read, after its name and the others.
+static void acl_midway(void) {
+    BYTE room[1024];
+    BIGSID everyone;
+    ACL *a = (ACL *)room;
+    P none = no_page();
+    ULONG used;
+    make_sid(&everyone, 1, 0), everyone.authority[5] = 1;
+    const WCHAR *texts[3] = {L"one", L"two", L"three"};
+    struct { P bytes; DWORD length; } counted[3] = {{&everyone, 12}, {&everyone, 12}, {&everyone, 12}};
+    CLAIM c = {L"claim", 3, 0, 0, 3, texts};
+    CLAIMS all = {1, 0, 1, &c};
+#define ADD (InitializeAcl(a, sizeof room, 2),                                          \
+             F(RtlAddResourceAttributeAce, P, ULONG, ULONG, ULONG, P, P, ULONG *)(a, 2, 0, 0, &everyone, &all, &used))
+    MIDWAY("acl.last-text", ADD, (texts[2] = none, ADD));
+    c.type = 5, c.values = counted;
+    MIDWAY("acl.last-sid", ADD, (counted[2].bytes = none, ADD));
+    c.type = 0x10, counted[2].bytes = &everyone;
+    MIDWAY("acl.last-octets", ADD, (counted[2].bytes = none, ADD));
+    // The array of the values ends before the last one.
+    BYTE *short_one = at_end(2 * sizeof *texts);
+    memcpy(short_one, texts, 2 * sizeof *texts), texts[2] = L"three";
+    c.type = 3, c.values = texts;
+    MIDWAY("acl.last-place", ADD, (c.values = short_one, ADD));
+#undef ADD
+}
+
 /// A list stays as it was when the place for the length is bad.
 static void acl_length(void) {
     BYTE room[1024] = {0};
@@ -486,7 +533,21 @@ static void sd_convert(void) {
 
 typedef struct { BYTE type, inherit, flags; DWORD mask; P *sid; } ENTRY;
 
-/// The entries' SID is written before the group.
+/// Are a descriptor's lists, of either form, valid and inside its block?
+static BOOL lists_inside(SECURITY_DESCRIPTOR *sd, SIZE_T room, int audits, int entries) {
+    ACL *sacl = NULL, *dacl = NULL;
+    BOOL there, defaulted;
+    if (!sd || !GetSecurityDescriptorSacl(sd, &there, &sacl, &defaulted) || !GetSecurityDescriptorDacl(sd, &there, &dacl, &defaulted)) return FALSE;
+    ACL *lists[2] = {sacl, dacl};
+    for (int i = 0; i < 2; i++) {
+        BYTE *at = (BYTE *)lists[i];
+        if (at < (BYTE *)sd || at + sizeof(ACL) > (BYTE *)sd + room || at + lists[i]->AclSize > (BYTE *)sd + room) return FALSE;
+        if (!IsValidAcl(lists[i]) || lists[i]->AceCount != (i ? entries : audits)) return FALSE;
+    }
+    return TRUE;
+}
+
+/// An entry's SID gets longer while the next one is read.
 static void sd_entries(void) {
     SECURITY_DESCRIPTOR *made = NULL;
     two_pages();
@@ -499,7 +560,133 @@ static void sd_entries(void) {
     ENTRY e[3] = {{SYSTEM_AUDIT_ACE_TYPE, 0, 0x40, 1, &sid}, {SYSTEM_AUDIT_ACE_TYPE, 0, 0x40, 2, &sid}, {0, 0, 0, 4, &last}};
     arm(split, PAGE_NOACCESS, more_subs);
     LONG r = F(RtlCreateAndSetSD, P, ULONG, P, P, P)(e, 3, NULL, NULL, &made);
-    check_made(r, made, "sd.entries-that-grow");
+    SIZE_T room = !r && made ? HeapSize(heap(), 0, made) : 0;
+    BOOL ok = !r && faults == 1 && lists_inside(made, room, 2, 1) && HeapValidate(heap(), 0, NULL);
+    SAY(ok, "%#lx, faults %d, the lists are not in the block of %d bytes", r, faults, (int)room);
+    check(ok, "sd.entries-that-grow");
+}
+
+/// Which SIDs of `RtlCreateAndSetSD` are looked at: an entry's, and not the owner
+/// and the group (run A45).
+static void sd_places(void) {
+    BIGSID good;
+    make_sid(&good, 1, 18);
+    P bad[3] = {no_page(), half_a_sid(), NULL};
+    static const char *const names[] = {"no-page", "header", "null"};
+    char what[80];
+    for (int i = 0; i < 3; i++) {
+        for (int at = 0; at < 4; at++) {
+            static const char *const places[] = {"first", "last", "owner", "group"};
+            P sids[3] = {at == 0 ? bad[i] : &good, &good, at == 1 ? bad[i] : &good};
+            ENTRY e[3] = {{0, 0, 0, 1, &sids[0]}, {0, 0, 0, 2, &sids[1]}, {0, 0, 0, 3, &sids[2]}};
+            P volatile made = e;
+            volatile LONG r = -1;
+            CAUGHT(r = F(RtlCreateAndSetSD, P, ULONG, P, P, P volatile *)(e, 3, at == 2 ? bad[i] : &good, at == 3 ? bad[i] : &good, &made));
+            BOOL ok = at < 2 ? raised == STATUS_ACCESS_VIOLATION && made == e : !raised && !r && made && made != e;
+            SAY(ok, "%#lx, raises %#lx, the place is %s", r, raised, made == e ? "untouched" : "written");
+            sprintf(what, "sd.%s-%s", places[at], names[i]);
+            check(ok, what);
+        }
+    }
+}
+
+/// The user of this process, who may be the owner of its objects.
+static P user(void) {
+    static BYTE room[256];
+    HANDLE token;
+    DWORD n;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+    check(GetTokenInformation(token, TokenUser, room, sizeof room, &n), "token.user");
+    CloseHandle(token);
+    return ((TOKEN_USER *)room)->User.Sid;
+}
+
+/// The descriptor of `RtlCreateAndSetSD` is one block with its lists, and has the
+/// program's own owner and group: inferred from what it does not look at.
+static void sd_form(void) {
+    BIGSID good;
+    make_sid(&good, 1, 18);
+    P sid = &good;
+    P none = no_page();
+    ENTRY e[2] = {{SYSTEM_AUDIT_ACE_TYPE, 0, 0x40, 1, &sid}, {0, 0, 0, 2, &sid}};
+    SECURITY_DESCRIPTOR *made = NULL;
+    LONG r = F(RtlCreateAndSetSD, P, ULONG, P, P, P)(e, 2, none, &good, &made);
+    BOOL ok = !r && made && !(made->Control & SE_SELF_RELATIVE) && made->Owner == none && made->Group == &good
+              && lists_inside(made, HeapSize(heap(), 0, made), 1, 1);
+    SAY(ok, "%#lx, control %#x", r, made ? made->Control : 0);
+    check(ok, "sd.form-of-entries");
+    // An object has an owner of its own.
+    SECURITY_DESCRIPTOR *object = NULL;
+    P me = user();
+    DWORD length = 0;
+    r = F(RtlCreateUserSecurityObject, P, ULONG, P, P, BOOLEAN, P, P)(e + 1, 1, me, &good, FALSE, &mapping, &object);
+    ok = !r && inside(object, HeapSize(heap(), 0, object), &length) && EqualSid((BYTE *)object + ((DWORD *)object)[1], me);
+    SAY(ok, "%#lx, a descriptor of %lu bytes", r, length);
+    check(ok, "sd.user-object");
+}
+
+/// Descriptors of several parts of which the last is bad.
+static void sd_midway(void) {
+    SECURITY_DESCRIPTOR sd, bad_one;
+    BYTE list[64], relative[256];
+    ULONG n = sizeof relative;
+    BIGSID good;
+    P none = no_page();
+    P half = half_a_sid();
+    P object;
+    P sid = &good;
+    P last = &good;
+    P me = user();
+    make_sid(&good, 2, 18);
+    ENTRY e[3] = {{0, 0, 0, 1, &sid}, {SYSTEM_AUDIT_ACE_TYPE, 0, 0x40, 2, &sid}, {0, 0, 0, 4, &last}};
+#define SET(owner) F(RtlCreateAndSetSD, P, ULONG, P, P, P)(e, 3, owner, NULL, &object)
+#define USER(owner) F(RtlCreateUserSecurityObject, P, ULONG, P, P, BOOLEAN, P, P)(e, 3, owner, NULL, FALSE, &mapping, &object)
+    MIDWAY("sd.last-entry", SET(NULL), (last = none, SET(NULL)));
+    last = &good;
+    MIDWAY("sd.last-entry-half", SET(NULL), (last = half, SET(NULL)));
+    last = &good;
+    MIDWAY("sd.last-entry-null", SET(NULL), (last = NULL, SET(NULL)));
+    last = &good;
+    // An object with an audit list needs a privilege.
+    e[1] = (ENTRY){0, 0, 0, 2, &sid};
+    MIDWAY("sd.user-last-entry", USER(me), (last = none, USER(me)));
+    last = &good;
+    // Its owner is read when the lists are made.
+    MIDWAY("sd.user-owner", USER(me), USER(none));
+#undef SET
+#undef USER
+    // An object entry that containers inherit: a parent that needs the types.
+    static const GUID one = {1}, two = {2};
+    ACL *a = (ACL *)list;
+    InitializeAcl(a, sizeof list, 4);
+    LONG r = F(RtlAddAccessAllowedObjectAce, P, ULONG, ULONG, ULONG, const GUID *, const GUID *, P)(a, 4, 3, 1, NULL, &one, &good);
+    descriptor(&sd, a), descriptor(&bad_one, a);
+    // The creator's owner can be read, and its list cannot.
+    bad_one.Dacl = none;
+    const GUID *types[3] = {&two, &one, &one};
+#define NEW(creator, count)                                                                                              \
+    F(RtlNewSecurityObjectWithMultipleInheritance, P, P, P, const GUID **, ULONG, BOOLEAN, ULONG, HANDLE, P)            \
+    (&sd, creator, &object, types, count, TRUE, AVOID | 1, NULL, &mapping)
+    MIDWAY("sd.creator", r ? r : NEW(&sd, 0), NEW(none, 0));
+    MIDWAY("sd.creator-list", NEW(&sd, 0), NEW(&bad_one, 0));
+    MIDWAY("sd.last-type", NEW(&sd, 3), (types[2] = none, NEW(&sd, 3)));
+#undef NEW
+    // A descriptor that can be read and not written.
+    r = F(RtlMakeSelfRelativeSD, P, P, ULONG *)(&sd, relative, &n);
+    P fixed = read_only(relative, n);
+    ULONG room;
+    BYTE copy[512];
+#define SD2(at) (room = sizeof copy, F(RtlSelfRelativeToAbsoluteSD2, P, ULONG *)(at, &room))
+    MIDWAY("sd.read-only", r ? r : (memcpy(copy, relative, n), SD2(copy)), SD2(fixed));
+    // One whose parts can be written and whose header, which is written last, cannot.
+    two_pages();
+    SECURITY_DESCRIPTOR_RELATIVE *head = (SECURITY_DESCRIPTOR_RELATIVE *)(split - sizeof(SECURITY_DESCRIPTOR));
+    *head = (SECURITY_DESCRIPTOR_RELATIVE){.Revision = 1, .Control = SE_SELF_RELATIVE, .Owner = 20, .Group = 20};
+    make_sid(head + 1, 1, 18), memcpy(copy, head, 32);
+    DWORD old;
+    VirtualProtect(split - 4096, 4096, PAGE_READONLY, &old);
+    MIDWAY("sd.read-only-header", SD2(copy), SD2(head));
+#undef SD2
 }
 
 static void sd_leaks(void) {
@@ -523,14 +710,6 @@ static void sd_leaks(void) {
 }
 
 // ------------------------------------------------------- tokens
-
-/// A SID whose header can be read and whose sub-authority cannot.
-static void *half_a_sid(void) {
-    BYTE *p = at_end(8), whole[12];
-    make_sid(whole, 1, 1), whole[7] = 1;
-    memcpy(p, whole, 8);
-    return p;
-}
 
 static void token_leaks(void) {
     P none = no_page();
@@ -631,6 +810,35 @@ static LONG NTAPI raises(const WCHAR *n, ULONG type, P data, ULONG length, P con
     return *(volatile LONG *)NULL;
 }
 
+static int passed;
+
+static LONG NTAPI passes(const WCHAR *n, ULONG type, P data, ULONG length, P context, P entry) {
+    (void)n, (void)type, (void)data, (void)length, (void)context, (void)entry;
+    return passed++, 0;
+}
+
+/// A routine that raises once the query has more keys and blocks than at its start.
+static void registry_midway(void) {
+    static WCHAR nt_key[] = L"\\Registry\\Machine\\Software\\Microsoft\\Windows NT", version[] = L"CurrentVersion";
+    QUERY third[4] = {{passes, 1, version, NULL, 0, NULL, 0},
+                      {passes, 0, L"m11none", NULL, REG_EXPAND_SZ, L"%SystemRoot%", 0},
+                      {passes, 0, version, NULL, 0, NULL, 0}};
+    QUERY below[4] = {{NULL, 1, version, NULL, 0, NULL, 0},
+                      {passes, 0, version, NULL, 0, NULL, 0},
+                      {passes, 0, L"m11none", NULL, REG_EXPAND_SZ, L"%SystemRoot%", 0}};
+    QUERY all[2] = {{passes, 1, version, NULL, 0, NULL, 0}};
+#define ASK(table) F(RtlQueryRegistryValues, ULONG, P, P, P, P)(0, nt_key, table, NULL, NULL)
+    // All values of a subkey, one that is not there, and one that is.
+    MIDWAY("registry.third-entry", ASK(third), (third[2].routine = raises, ASK(third)));
+    passed = 0;
+    MIDWAY("registry.in-subkey", ASK(below), (below[2].routine = raises, ASK(below)));
+    // Two in the good query and one in each of the 80 others.
+    SAY(passed == 82, "%d calls of the routine", passed);
+    check(passed == 82, "registry.raised-in-the-last");
+    MIDWAY("registry.subkey", ASK(all), (all[0].routine = raises, ASK(all)));
+#undef ASK
+}
+
 static void registry_leaks(void) {
     P none = no_page();
     DWORD value = 1;
@@ -670,6 +878,7 @@ static const Part parts[] = {
     {"acl-delete", acl_delete, FALSE},
     {"acl-claim", acl_claim, TRUE},
     {"acl-leaks", acl_leaks, FALSE},
+    {"acl-midway", acl_midway, TRUE},
     {"acl-length", acl_length, FALSE},
     {"sd-copy", sd_copy, TRUE},
     {"sd-relative", sd_relative, FALSE},
@@ -679,13 +888,17 @@ static const Part parts[] = {
     {"sd-set", sd_set, TRUE},
     {"sd-convert", sd_convert, FALSE},
     {"sd-entries", sd_entries, TRUE},
+    {"sd-places", sd_places, FALSE},
+    {"sd-form", sd_form, TRUE},
     {"sd-leaks", sd_leaks, TRUE},
+    {"sd-midway", sd_midway, TRUE},
     {"token-leaks", token_leaks, TRUE},
     {"token-changed", token_changed, FALSE},
     {"boundary-leaks", boundary_leaks, TRUE},
     {"names-append", names_append, TRUE},
     {"names-leaks", names_leaks, TRUE},
     {"registry-leaks", registry_leaks, TRUE},
+    {"registry-midway", registry_midway, TRUE},
 };
 
 int main(int argc, char **argv) { return run_parts(parts, sizeof parts / sizeof *parts, argc, argv); }
