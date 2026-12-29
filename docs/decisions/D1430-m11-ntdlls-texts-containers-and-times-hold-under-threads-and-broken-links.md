@@ -53,7 +53,7 @@
 
 **Not asked:** which of two bad arguments in one call Windows finds first. `RtlNormalizeString` and `RtlIsNormalizedString` answer 0xC000000D now for some such calls that raised before.
 
-**Left open.** `rtl::compress` reads the code lengths of an XPRESS Huffman block twice. When another thread changes them in between, the index is out of range and the process ends: a scratch program shows it within ten seconds in 64 bits. The repair is in shared code and waits for the user's yes.
+**Shared code.** `rtl::compress` read the code lengths of an XPRESS Huffman block twice. When another thread changed them in between, an index was out of range and the process ended (a scratch program showed it within ten seconds in 64 bits). They are read once now. The user agreed to this change of shared code on 2026-12-29. It makes unpacking neither faster nor slower beyond what the measurement varies by (256 bytes, 4 KiB and 64 KiB: +2 %, -4 %, +3 %).
 
 **Proof.** Old and new ntdll were given the same 100,000 random calls in each width over 128 functions and kinds of container, 17,513 of them with a bad pointer. 235 differ in each width: 51 calls of `RtlCopyUnicodeString` with an odd length, and 184 with a bad pointer, whose answers are those above. The same calls (20,000 in each width) and the tests answer the same on a build that fills freed memory. Nine wrong uses of the new types do not compile.
 
@@ -96,4 +96,4 @@
 | `RtlTimeToTimeFields` | 17.8 | 17.9 | 29.7 | 29.9 |
 | `RtlCompressBuffer.lznt1.64k` | 270,567 | 278,900 | 311,600 | 311,167 |
 
-**Tests.** `m11_ntdll_texts`, `m11_ntdll_texts own` and their `m11_wow64_` forms. Windows ran the first in both widths (run A47): it passes 66 of the 68 checks that the test had then, the other two are in the part `own` now, and the checks that came later are of what `m11_ntdll_texts_probe` shows in the same run. In `crates/rtl`: `balanced`'s unit tests, with nodes that their tree does not know.
+**Tests.** `m11_ntdll_texts`, `m11_ntdll_texts own` and their `m11_wow64_` forms. Windows ran the first in both widths (run A47): it passes 66 of the 68 checks that the test had then, the other two are in the part `own` now, and the checks that came later are of what `m11_ntdll_texts_probe` shows in the same run. In `crates/rtl`: `balanced`'s unit tests, with nodes that their tree does not know, and `compress`'s, with code lengths that change when they are read again.
