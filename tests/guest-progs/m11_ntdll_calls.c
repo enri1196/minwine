@@ -180,6 +180,20 @@ static void places(void) {
         sprintf(what, "place.%s.at-1", of[i].name);
         check(ok, what);
     }
+    LARGE_INTEGER when;
+    ULONG range, sequence;
+    BYTE seed[6];
+    for (int i = 0; i < 5; i++) {
+        P out[] = {&when, &range, &sequence, seed};
+        char what[40];
+        when.QuadPart = range = sequence = 0x7777, memset(seed, 0x77, 6);
+        if (i < 4) out[i] = no_page();
+        CAUGHT(r = F(NtAllocateUuids, P, P, P, P)(out[0], out[1], out[2], out[3]));
+        BOOL none = when.QuadPart == 0x7777 && range == 0x7777 && sequence == 0x7777 && !memcmp(seed, "wwwwww", 6);
+        sprintf(what, "place.uuids.%d", i);
+        SAY(!raised && r == (i < 4 ? AV : 0) && none == (i < 4), "%#lx %#lx, %d", raised, r, none);
+        check(!raised && r == (i < 4 ? AV : 0) && none == (i < 4), what);
+    }
     LONG(NTAPI *session)(ULONG, P) = (P)nt("RtlGetSessionProperties");
     if (session) ANSWERS("place.session.null", INVALID, session(1, NULL));
 

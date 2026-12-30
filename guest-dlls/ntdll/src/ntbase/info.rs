@@ -8,7 +8,7 @@ use nt_types::abi::{ClientId, IoStatusBlock, ObjectAttributes, ProcessorNumber, 
 use nt_types::file::{access, fs_class, info_class as ic, options as opt, share};
 use nt_types::{NtStatus, Ptr, Sysno};
 
-use super::{JobSetArray, checked, code, put, put_bytes};
+use super::{JobSetArray, checked, code, probe, put, put_bytes};
 use crate::ownhandle::OwnedHandle;
 use crate::ptr::{GuestPtr, this_teb};
 use crate::secabi::Guid;
@@ -138,6 +138,11 @@ fn allocate_uuids(
     sequence: GuestPtr<u32>,
     seed: GuestPtr<UuidNode>,
 ) -> Result<(), NtStatus> {
+    // With one bad place nothing is written (native run A52).
+    probe(time)?;
+    probe(range)?;
+    probe(sequence)?;
+    probe(seed)?;
     let (from, count) = uuids()?;
     // The clock sequence and the node keep one process's UUIDs apart from
     // another's. The node is random with its multicast bit set, which no

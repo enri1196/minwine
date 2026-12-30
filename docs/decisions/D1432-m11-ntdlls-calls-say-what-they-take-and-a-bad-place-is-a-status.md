@@ -44,6 +44,28 @@
 
 **Proof.** Old and new ntdll were given the same 20,000 random calls in each width: integer texts, memory comparisons, events, semaphores, memory, system questions and the loader's calls. In 64 bits 1,541 answers differ and in 32 bits 1,557, all from the functions named above. No process ended. Eighteen wrong uses of the types do not compile.
 
-@SPEED@
+**Speed.** The least of 10 interleaved runs in each width, in ns:
 
-**Tests.** `m11_ntdll_calls`, `m11_ntdll_calls own` and their 32-bit forms. Windows ran the first in both widths (run A55) and passes all 155 checks. The DLL before fails 72 of them.
+| what | 64 before | 64 now | 32 before | 32 now |
+|---|---|---|---|---|
+| a call that a bad handle refuses (`NtClose`) | 117.0 | 115.9 | 265.3 | 266.6 |
+| `NtSetEvent` | 175.3 | 174.7 | 326.1 | 327.3 |
+| `NtWaitForSingleObject`, no time | 288.6 | 292.3 | 443.3 | 447.8 |
+| `NtReadFile`, 4096 bytes | 629.7 | 631.5 | 836.6 | 827.1 |
+| `NtAllocateVirtualMemory` and free | 2543.6 | 2549.1 | 3399.9 | 3418.8 |
+| `NtQueryVirtualMemory` | 282.3 | 283.2 | 1332.3 | 1353.2 |
+| `LdrGetProcedureAddress` | 835.9 | 841.3 | 1163.2 | 1169.7 |
+| `RtlCompareMemory`, 16 bytes | 6.6 | 4.4 | 7.5 | 3.7 |
+| the same, 8192 | 2619.4 | 343.4 | 3273.1 | 347.0 |
+| `RtlCompareMemoryUlong`, 4096 | 626.0 | 180.1 | 329.9 | 285.9 |
+| `RtlIsZeroMemory`, 4096 | 2342.1 | 167.1 | 2338.3 | 198.4 |
+| `RtlCharToInteger` | 11.2 | 9.3 | 12.4 | 11.0 |
+| `RtlUnicodeStringToInteger` | 9.3 | 10.5 | 10.7 | 10.7 |
+| `RtlIntegerToUnicodeString` | 11.5 | 11.7 | 27.8 | 27.3 |
+| `RtlIntegerToChar` | 12.8 | 13.9 | 31.9 | 34.0 |
+| `NtAllocateLocallyUniqueId` | 6.0 | 8.1 | 8.4 | 8.5 |
+| a raw `syscall` (`NtClose`, a bad handle) | 1329.1 | 1308.2 | | |
+
+Of the other 30 measures of system calls and loader calls in each width none moved by more than 6 %. In 64 bits 998 of the 1,046 exports have the same machine code as before. Slower are `RtlUnicodeStringToInteger`, `RtlIntegerToChar` and `NtAllocateLocallyUniqueId`, by 1 to 2 ns: their place is written guarded, which gives the status that Windows gives. `rtl`'s `digit`, which the two functions that read numbers use, no longer goes through `char`; its answers are the same for all 65,536 units.
+
+**Tests.** `m11_ntdll_calls`, `m11_ntdll_calls own` and their 32-bit forms. Windows ran the first in both widths (run A55) and passes all 155 checks. The DLL before fails 72 of them. `ntdll_rtl` has a `golden-line` (D1431): Wine writes the length that a number would need.

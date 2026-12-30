@@ -69,6 +69,11 @@ fn take<T: Pod>(at: GuestPtr<T>) -> Result<T, NtStatus> {
     ptr::try_read(at).ok_or(NtStatus::ACCESS_VIOLATION)
 }
 
+/// Can the caller's `at` be written? It keeps its value.
+fn probe<T: Pod>(at: GuestPtr<T>) -> Result<(), NtStatus> {
+    put(at, take(at)?)
+}
+
 fn found(there: bool) -> Result<(), NtStatus> {
     if there { Ok(()) } else { Err(NtStatus::ACCESS_VIOLATION) }
 }

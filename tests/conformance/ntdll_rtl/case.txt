@@ -1,4 +1,6 @@
 # M3: ntdll's Rtl basics, critical sections and the Zw* aliases
-# (tests/guest-progs/ntdll_rtl.c). Leaves zw.txt in C:\work.
+# (tests/guest-progs/ntdll_rtl.c). Leaves zw.txt in C:\work. A number that does not fit leaves
+# the string's Length on Windows (D1432, native run A51); Wine writes what it would need.
 exe = ntdll_rtl.exe
 since = M3
+golden-line = short len 6 => short len 0
