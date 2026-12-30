@@ -2487,6 +2487,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   assemblies in the global cache, and the DirectX version keys (D1634); signed
   cabinets are verified (D1631), and certificates that Microsoft distrusts are refused (D1635). Cases `m11_cabinet`, `m11_urlmon`, `m11_setup_inf`,
   `m11_sfc`, `m11_fusion`, `m11_dotnet_detect` and their 32-bit twins.
+- The Visual C++ 2005 runtime for 32-bit programs (M11, D1637): the assembly
+  `Microsoft.VC80.CRT` is there without its redistributable, with a small `msvcr80.dll`
+  and `msvcp80.dll` that mostly forward to `msvcrt.dll`; an installed one of Microsoft's
+  wins. Batman: Arkham City, which names it and does not ship it, loads all its DLLs
+  and runs up to its check for Steam; it has not been started from Steam since. Case
+  `m11_wow64_vc80_crt`.
 - `ShellExecute` starts a program in the current directory when the working directory it is
   given does not exist (M11, D1636, inferred).
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
@@ -2658,9 +2664,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs (WoW64, M11) lack:
   - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
-  - the Visual C++ 2005 runtime (`Microsoft.VC80.CRT`) without its redistributable: Batman:
-    Arkham City names it and does not ship it. Its launcher opens and its button Play starts
-    the game, which ends with "side-by-side configuration is incorrect";
+  - most of the Visual C++ 2005 C++ library, and that runtime's MFC and ATL, without their
+    redistributable (D1637);
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
 - .NET Framework programs (D1621) lack:

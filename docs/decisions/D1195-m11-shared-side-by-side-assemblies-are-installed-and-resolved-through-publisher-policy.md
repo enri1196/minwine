@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** D1198, D1625
+- **Amended by:** D1198, D1625, D1637
 - **Superseded by:** —
 
 **Decision.** The side-by-side store holds shared Win32 assemblies that

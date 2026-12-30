@@ -259,7 +259,10 @@ impl Source for GuestSource {
                 return Ok(Some(i));
             }
         }
-        Ok(None)
+        // One that minwine has built in (D1637).
+        let Some((file, text)) = store::fallback(id, ARCH) else { return Ok(None) };
+        let path = joined(&[store::DIR, "\\", file])?;
+        self.add(Item::new(text.as_bytes(), store::FILES_DIR, as_str(&path), ASM_STORE)?).map(Some)
     }
 }
 

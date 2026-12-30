@@ -131,14 +131,14 @@ fn copy_dlls(ws: &Path, out_dir: &Path, sys32: &Path, dlls: &[String], named: &[
 /// The package selections of the guest build, in order (D976): the
 /// [`alloc_group`] first (none if it is empty), then the rest of the
 /// workspace, so cargo unifies the group's `alloc` features only among the
-/// group's own DLLs.
+/// group's own DLLs. [`WOW64_ONLY`] is not in the 64-bit set.
 fn selections(group: &[String]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     if !group.is_empty() {
         out.push(group.iter().flat_map(|p| ["-p".to_string(), p.clone()]).collect());
     }
     let mut rest = vec!["--workspace".to_string()];
-    rest.extend(group.iter().flat_map(|p| ["--exclude".to_string(), p.clone()]));
+    rest.extend(group.iter().map(String::as_str).chain(WOW64_ONLY).flat_map(|p| ["--exclude".into(), p.to_string()]));
     out.push(rest);
     out
 }
@@ -238,7 +238,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 86] = [
+pub const WOW64_DLLS: [&str; 88] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -322,10 +322,16 @@ pub const WOW64_DLLS: [&str; 86] = [
     "advpack",
     "sfc",
     "fusion",
+    "msvcr80",
+    "msvcp80",
     "uiautomationcore",
     "steamclient64",
     "msacm32",
 ];
+
+/// Those of them that only a 32-bit process has: the Visual C++ 2005 runtime
+/// (D1637).
+pub const WOW64_ONLY: [&str; 2] = ["msvcr80", "msvcp80"];
 
 /// The cargo package of one of [`WOW64_DLLS`]: the DLL's name, except
 /// where a host crate has it (`crates/winmm`, the logic of our winmm.dll).
@@ -430,7 +436,9 @@ pub fn build_dlls_into(
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
     let marker = marker_path(&sys32);
     unmark(&sys32)?;
-    let mut written = copy_dlls(&ws, &out_dir, &sys32, &member_dlls(&meta), &[])?;
+    let mut dlls = member_dlls(&meta);
+    dlls.retain(|file| !WOW64_ONLY.iter().any(|only| file.strip_suffix(".dll") == Some(only)));
+    let mut written = copy_dlls(&ws, &out_dir, &sys32, &dlls, &[])?;
     println!("copied {} DLLs to {}", written.len(), sys32.display());
     // The notices of the texts the DLLs' tables are generated from (D1115,
     // D1116), where the staged components keep theirs.
@@ -1166,6 +1174,9 @@ fn build_msvc(
         Level::Freestanding => {}
         Level::Crt => return Err("`level: crt` has no MSVC-ABI startup code (D167)".into()),
     }
+    if let Some(rc) = header_value(text, "rc") {
+        link.arg(resources(cc, out, src, rc, x86)?);
+    }
     util::run(&mut link)
 }
 
@@ -1276,16 +1287,15 @@ mod tests {
     #[test]
     fn the_build_selects_the_group_then_the_rest() {
         let group = ["advapi32".to_string(), "bcrypt".to_string()];
-        assert_eq!(
-            selections(&group),
-            [
-                vec!["-p", "advapi32", "-p", "bcrypt"],
-                vec!["--workspace", "--exclude", "advapi32", "--exclude", "bcrypt"]
-            ]
-        );
+        // The 32-bit DLLs without a 64-bit build are never among them (D1637).
+        let mut rest = vec!["--workspace", "--exclude", "advapi32", "--exclude", "bcrypt"];
+        rest.extend(WOW64_ONLY.iter().flat_map(|dll| ["--exclude", dll]));
+        assert_eq!(selections(&group), [vec!["-p", "advapi32", "-p", "bcrypt"], rest]);
         // No group: one build of the whole workspace, never a bare `cargo
         // build` of the default members.
-        assert_eq!(selections(&[]), [vec!["--workspace"]]);
+        let all: Vec<&str> =
+            ["--workspace"].into_iter().chain(WOW64_ONLY.iter().flat_map(|dll| ["--exclude", dll])).collect();
+        assert_eq!(selections(&[]), [all]);
     }
 
     #[test]

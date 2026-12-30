@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1404 entries: 1391 active, 13 superseded.
+1405 entries: 1392 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1198,7 +1198,7 @@ is in `claude.md`, section "Decisions".
 | D1192 | M11 WoW64: extended contexts, the instrumentation callback, and the result of a call a changed thread is in (amends D83, D990, D1106, D1154, D1190) | active | M11 | D1251, D1253, D1431 | — | [D1192-m11-wow64-extended-contexts-the-instrumentation-callback-and-the-result-of-a-call-a-changed-thread-is-in.md](D1192-m11-wow64-extended-contexts-the-instrumentation-callback-and-the-result-of-a-call-a-changed-thread-is-in.md) |
 | D1193 | M11 WoW64: minidumps and stack walks of 32-bit programs (amends D774, D782, D1137) | active | M11 | D1254, D1358 | — | [D1193-m11-wow64-minidumps-and-stack-walks-of-32-bit-programs.md](D1193-m11-wow64-minidumps-and-stack-walks-of-32-bit-programs.md) |
 | D1194 | M11: a thread sent out of a call answers signals again at once; 32-bit threads in direct Vulkan calls (amends D1106, D1169, D1190) | active | M11 | — | — | [D1194-m11-a-thread-sent-out-of-a-call-answers-signals-again-at-once-and-32-bit-threads-in-vulkan-calls.md](D1194-m11-a-thread-sent-out-of-a-call-answers-signals-again-at-once-and-32-bit-threads-in-vulkan-calls.md) |
-| D1195 | M11: shared side-by-side assemblies are installed and resolved through their publisher policy (amends D316, D925) | active | M11 | D1198, D1625 | — | [D1195-m11-shared-side-by-side-assemblies-are-installed-and-resolved-through-publisher-policy.md](D1195-m11-shared-side-by-side-assemblies-are-installed-and-resolved-through-publisher-policy.md) |
+| D1195 | M11: shared side-by-side assemblies are installed and resolved through their publisher policy (amends D316, D925) | active | M11 | D1198, D1625, D1637 | — | [D1195-m11-shared-side-by-side-assemblies-are-installed-and-resolved-through-publisher-policy.md](D1195-m11-shared-side-by-side-assemblies-are-installed-and-resolved-through-publisher-policy.md) |
 | D1196 | M11: the animation control and the functions setup programs of 2005 to 2010 import (adds to D372, D738, D1150) | active | M11 | D1304, D1323, D1329 | — | [D1196-m11-the-animation-control-and-the-functions-setup-programs-of-2005-to-2010-import.md](D1196-m11-the-animation-control-and-the-functions-setup-programs-of-2005-to-2010-import.md) |
 | D1197 | M11: a custom action can add temporary rows to the open package (amends D923, D924) | active | M11 | — | — | [D1197-m11-a-custom-action-can-add-temporary-rows-to-the-open-package.md](D1197-m11-a-custom-action-can-add-temporary-rows-to-the-open-package.md) |
 | D1198 | M11: the Visual C++ 2005 and 2008 redistributables install, and programs load their DLLs from the side-by-side store (amends D314, D859, D885, D924, D927, D930, D1195) | active | M11 | D1625 | — | [D1198-the-visual-cpp-2005-and-2008-redistributables-install.md](D1198-the-visual-cpp-2005-and-2008-redistributables-install.md) |
@@ -1429,5 +1429,6 @@ is in `claude.md`, section "Decisions".
 | D1634 | fusion.dll keeps the global assembly cache of .NET 1.0 to 3.5, and the registry has DirectX's version | active | M11 | — | — | [D1634-m11-fusion-dll-and-the-directx-version-for-directx-setup.md](D1634-m11-fusion-dll-and-the-directx-version-for-directx-setup.md) |
 | D1635 | Certificates that Microsoft distrusts are refused, and so is MD5 below a public root (amends D739, D1631) | active | M11 | — | — | [D1635-certificates-that-microsoft-distrusts-are-refused-and-md5-below-a-public-root.md](D1635-certificates-that-microsoft-distrusts-are-refused-and-md5-below-a-public-root.md) |
 | D1636 | M11: ShellExecute starts a program whose working directory is not there | active | M11 | — | — | [D1636-m11-shellexecute-starts-a-program-whose-working-directory-is-not-there.md](D1636-m11-shellexecute-starts-a-program-whose-working-directory-is-not-there.md) |
+| D1637 | M11: a Visual C++ 2005 runtime of our own, built in as Microsoft.VC80.CRT (amends D1195) | active | M11 | — | — | [D1637-m11-a-visual-cpp-2005-runtime-of-our-own-built-in-as-microsoft-vc80-crt.md](D1637-m11-a-visual-cpp-2005-runtime-of-our-own-built-in-as-microsoft-vc80-crt.md) |
 
 <!-- index:end -->

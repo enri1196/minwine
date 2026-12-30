@@ -681,6 +681,13 @@ pub fn x86_absent(dir: &Path) -> BTreeSet<String> {
         }
         x86_only = false;
     }
+    // The frame handlers that `vcruntime_eh::assembly!` has for the i686 build
+    // (D1150), which msvcr80.dll forwards to msvcrt.dll (D1637).
+    if crate_sources(&src).contains("vcruntime_eh::assembly!") {
+        for name in ["__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3"] {
+            out.remove(name);
+        }
+    }
     // The x86 intrinsics have no stack probe (D11): ntdll's `__chkstk`, the
     // x64 one's name (D103), is left out with it.
     out.insert("___chkstk_ms".to_string());

@@ -144,7 +144,13 @@ impl Source for HostSource<'_> {
         if let Some(i) = self.private(&format!(r"{app}\{name}.manifest"), id)? {
             return Ok(Some(i));
         }
-        self.private(&format!(r"{app}\{name}\{name}.manifest"), id)
+        if let Some(i) = self.private(&format!(r"{app}\{name}\{name}.manifest"), id)? {
+            return Ok(Some(i));
+        }
+        // One that minwine has built in (D1637).
+        Ok(store::fallback(id, self.arch).map(|(file, text)| {
+            self.add(text.to_string(), store::FILES_DIR.to_string(), format!(r"{}\{file}", store::DIR), ASM_STORE)
+        }))
     }
 }
 
@@ -341,6 +347,56 @@ mod tests {
         assert_eq!(process_context(&disk, r"C:\app\a.exe", b"x", false), none, "another width's");
         disk.0.pop();
         assert_eq!(process_context(&disk, r"C:\app\a.exe", b"x", true), none, "no policy, another version");
+    }
+
+    /// The built-in Visual C++ 2005 runtime serves a program when neither the store
+    /// nor its folder has the assembly (D1637).
+    #[test]
+    fn the_built_in_visual_cxx_2005_runtime_comes_last() {
+        const TOKEN: &str = "1fc8b3b9a1e18e3b";
+        let open = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">";
+        let id = |version: &str, arch: &str| {
+            format!(
+                "<assemblyIdentity type=\"win32\" name=\"Microsoft.VC80.CRT\" version=\"{version}\" \
+                 processorArchitecture=\"{arch}\" publicKeyToken=\"{TOKEN}\"/>"
+            )
+        };
+        let genuine = format!("{open}{}<file name=\"msvcr80.dll\"/></assembly>", id("8.0.50727.762", "x86"));
+        let entry = installed::entry_name("x86", "Microsoft.VC80.CRT", TOKEN, [8, 0, 50727, 762]).unwrap();
+        struct Disk(Vec<(String, String)>);
+        impl Files for Disk {
+            fn read(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+                let found = self.0.iter().find(|(p, _)| p.eq_ignore_ascii_case(path));
+                found.map(|(_, t)| t.clone().into_bytes()).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)
+            }
+            fn list(&self, directory: &str) -> Vec<String> {
+                let dir = format!("{directory}\\");
+                self.0.iter().filter_map(|(p, _)| p.strip_prefix(&dir).map(str::to_string)).collect()
+            }
+        }
+        let run = |version: &str, arch: &str, more: Option<&str>| {
+            let mut disk = Disk(vec![(
+                r"\??\C:\app\a.exe.manifest".into(),
+                format!(
+                    "{open}<dependency><dependentAssembly>{}</dependentAssembly></dependency></assembly>",
+                    id(version, arch)
+                ),
+            )]);
+            disk.0.extend(more.map(|path| (path.to_string(), genuine.clone())));
+            process_context(&disk, r"C:\app\a.exe", b"x", arch == "x86").map(|b| dll_path(&b.unwrap(), "MSVCR80.dll"))
+        };
+        let built_in = Ok(Some(format!(r"{}\msvcr80.dll", store::FILES_DIR)));
+        for version in ["8.0.50608.0", "8.0.50727.42", "8.0.50727.762", "8.0.50727.6195"] {
+            assert_eq!(run(version, "x86", None), built_in, "{version}");
+        }
+        for (version, arch) in [("8.0.60000.0", "x86"), ("8.0.50727.762", "amd64")] {
+            assert_eq!(run(version, arch, None), Err(Error::MissingDependency), "{version} {arch}");
+        }
+        let store = format!(r"\??\{}\{}.manifest", store::DIR, entry.as_str());
+        let in_store = format!(r"{}\{}\msvcr80.dll", installed::ROOT, entry.as_str());
+        assert_eq!(run("8.0.50727.762", "x86", Some(&store)), Ok(Some(in_store)), "an installed one");
+        let private = r"\??\C:\app\Microsoft.VC80.CRT.manifest";
+        assert_eq!(run("8.0.50727.762", "x86", Some(private)), Ok(Some(r"C:\app\msvcr80.dll".into())), "a private one");
     }
 
     /// Visual Studio's own dependency line names the program's architecture

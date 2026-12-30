@@ -13942,6 +13942,10 @@ msvcp140.dll	_Thrd_start	core	M8	tested	POST	post-M9	tier-default-post-m9	post-t
 msvcp140.dll	_Thrd_yield	core	M10	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 msvcp140.dll	_Unlock_shared_ptr_spin_lock	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 msvcp140.dll	_Xtime_get_ticks	core	M10	tested	POST	post-M9	tier-default-post-m9	post-tracked
+msvcp80.dll	??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@ABV01@@Z	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+msvcp80.dll	??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@PBD@Z	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+msvcp80.dll	??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ	out	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+msvcp80.dll	??1?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ	out	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	??0__non_rtti_object@@QEAA@AEBV0@@Z	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	??0__non_rtti_object@@QEAA@PEBD@Z	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 msvcrt.dll	??0bad_cast@@AAE@PBQBD@Z	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
