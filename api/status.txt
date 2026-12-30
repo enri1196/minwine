@@ -11787,3 +11787,8 @@ msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@
 msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@PBD@Z partial  tests=conformance:m11_wow64_vc80_crt   # std::string from a text; no memory ends the process instead of std::bad_alloc (D1637)
 msvcp80.dll ??1?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ partial  tests=conformance:m11_wow64_vc80_crt   # ~std::string; no memory ends the process instead of std::bad_alloc (D1637)
 msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ implemented   # std::string, empty (D1637)
+
+# Typed DLLs, agent A (D1432): ntdll's lines above stand. New cases over integer texts, memory comparisons, the kernel calls
+# that ntdll answers itself, system questions, the loader's calls and a synchronous NtNotifyChangeKey, with bad and unusual
+# arguments, APCs and alerts: conformance:m11_ntdll_calls, conformance:m11_ntdll_calls_own,
+# conformance:m11_wow64_ntdll_calls, conformance:m11_wow64_ntdll_calls_own.

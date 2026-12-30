@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** D870
+- **Amended by:** D870, D1432
 - **Superseded by:** —
 
 **Decision.** `NtNotifyChangeKey` and `NtNotifyChangeMultipleKeys` are

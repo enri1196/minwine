@@ -9,7 +9,7 @@
 // this program (docs/m11-evidence/typed).
 //
 // Each part runs in a process of its own. `own`: what minwine answers where Windows reads
-// on behind the text or the memory.
+// on behind the text or the memory, faults, or loses a change.
 #include "m11_ntdll_parts.h"
 
 typedef struct { USHORT Length, MaximumLength; WCHAR *Buffer; } STRING16;

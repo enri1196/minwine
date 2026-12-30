@@ -3021,6 +3021,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   called, and there may be any number; a 32-bit chain of handlers that goes round ends the process as on Windows; bad
   places are answered as native runs A48 and A49 show. Throwing and catching takes 16 to 28 % less time in 64-bit
   programs. Cases `m11_ntdll_except`, `m11_ntdll_except_own` and `m11_wow64_ntdll_except`.
+- ntdll's system calls, integer texts, memory comparisons and loader calls (D1432), in both widths: a
+  `RegNotifyChangeKeyValue` that an APC or an alert ends writes nothing into its caller's stack later, leaves no handle
+  open, and the key's next call works; `LdrGetProcedureAddress` that finds nothing writes NULL; bad places and unusual
+  numbers are answered as native runs A51 to A55 show. `RtlCompareMemory` and `RtlIsZeroMemory` take about a tenth of the
+  time for long buffers. Cases `m11_ntdll_calls`, `m11_ntdll_calls_own` and their 32-bit twins.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
   threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and
