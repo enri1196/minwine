@@ -1950,6 +1950,10 @@ impl<S: Streams, U: TextUnit> Out<U> for StreamOut<'_, S> {
     fn converted(&mut self, c: U) -> Option<U> {
         U::converted(self.s, c)
     }
+    /// Into the stream's buffer (native run E5). Without one it stays one write.
+    fn at_once(&self) -> bool {
+        !self.s.marks().any(Marks::UNBUFFERED) && !self.s.direct()
+    }
 }
 
 /// `vfprintf` and its forms: the number of units, or -1. The stream is held for the whole
