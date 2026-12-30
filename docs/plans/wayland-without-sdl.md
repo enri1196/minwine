@@ -209,7 +209,7 @@ What it means for us:
 ## 6. Steps
 
 The new backend grows behind a setting. SDL stays the default until step 8, so games run on proven code
-until then. Every step is one pull request, and the same conformance cases run on both backends.
+until then. The work is merged once, at the end, and the same conformance cases run on both backends.
 
 The other way, replacing SDL part by part in the running path, was rejected. It needs both owners on one
 connection, with two seats and two cursors, and more SDL patches that are thrown away at the end.

@@ -7,13 +7,14 @@
 
 ## How to use this list
 
-- **In order, one at a time.** Each task is one pull request, and it is merged before the next one starts.
+- **In order, one at a time.** Each task is its own commits on `feat/wayland-windowing`. The branch is merged
+  once, at the end (the user, 2026-12-30); `typed/guest-dlls` is merged into it often.
 - **Games keep working.** SDL stays the default until T36. Until then a new part runs only with the setting
   of T08.
 - **A task is done when** its "done when" holds, its tests are in, and `cargo xtask ci` has passed once at the
   end (`CLAUDE.md`). Its row then gets **[DONE]** and the commit.
 - **"Both"** means that a case passes with SDL and with our backend.
-- **Too big?** A task that does not fit one readable pull request is split here first (T20a, T20b).
+- **Too big?** A task that does not fit one readable change is split here first (T20a, T20b).
 - **Decisions.** The letters are those of the plan's section 10. A decision is recorded in the task named here,
   with the next free number.
 - **You** marks what needs the user's machine or hands.
