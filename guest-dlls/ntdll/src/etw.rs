@@ -24,7 +24,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use alloc::vec::Vec;
 use guest_common::com::Guid;
 use guest_common::field;
-use nt_types::abi::Teb;
+use nt_types::abi::{Luid, Teb};
 use nt_types::{Ptr, narrow};
 
 use crate::heap::ProcessHeap;
@@ -372,9 +372,10 @@ pub extern "system" fn EtwEventActivityIdControl(code: u32, id: GuestPtr<Guid>) 
 /// An activity id no process has until the system restarts: the time and a
 /// LUID, which names this process and counts.
 fn new_activity() -> Guid {
-    let (time, mut luid) = (crate::time::RtlGetSystemTimePrecise(), 0u64);
-    NtAllocateLocallyUniqueId(GuestPtr::of(&mut luid).arg());
-    (u128::from(time) | u128::from(luid) << 64).to_le_bytes()
+    let (time, mut luid) = (crate::time::RtlGetSystemTimePrecise(), Luid { low_part: 0, high_part: 0 });
+    NtAllocateLocallyUniqueId(GuestPtr::of(&mut luid));
+    let id = u64::from(luid.low_part) | u64::from(luid.high_part as u32) << 32;
+    (u128::from(time) | u128::from(id) << 64).to_le_bytes()
 }
 
 // ------------------------------------------------------------ classic providers

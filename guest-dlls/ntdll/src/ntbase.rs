@@ -37,10 +37,10 @@ macro_rules! calls {
         )*
 
         #[cfg(not(target_arch = "x86"))]
-        pub(super) fn private(name: &[u8]) -> Option<u64> {
+        pub(super) fn private(name: &[u8]) -> Option<*const ()> {
             $(
                 if name == stringify!($nt).as_bytes() {
-                    return Some($raw as *const () as usize as u64);
+                    return Some($raw as *const ());
                 }
             )*
             None
@@ -55,12 +55,12 @@ use crate::ptr::{self, GuestPtr, Pod};
 
 /// `v` to the caller's `at`, which may be anything: a bad address is a status, as from
 /// the kernel (D1301).
-fn put<T: Pod>(at: GuestPtr<T>, mut v: T) -> Result<(), NtStatus> {
+pub(crate) fn put<T: Pod>(at: GuestPtr<T>, mut v: T) -> Result<(), NtStatus> {
     found(ptr::try_write(at, &mut v))
 }
 
 /// The same for bytes.
-fn put_bytes(at: GuestPtr<u8>, bytes: &[u8]) -> Result<(), NtStatus> {
+pub(crate) fn put_bytes(at: GuestPtr<u8>, bytes: &[u8]) -> Result<(), NtStatus> {
     found(ptr::try_copy(at, ptr::start_of(bytes), bytes.len()))
 }
 
@@ -118,7 +118,7 @@ pub mod token;
 
 /// The private implementation of the export `name`, if it has one here.
 #[cfg(not(target_arch = "x86"))]
-pub fn private(name: &[u8]) -> Option<u64> {
+pub(crate) fn private(name: &[u8]) -> Option<*const ()> {
     [atom::private, audit::private, info::private, keys::private, memory::private, names::private, profile::private]
         .iter()
         .find_map(|f| f(name))

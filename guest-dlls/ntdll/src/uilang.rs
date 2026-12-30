@@ -37,6 +37,7 @@ use nt_types::registry::{key_class, value_class};
 use rtl::uilang::{self, Form, Ids};
 
 use crate::heap::HeapBlock;
+use crate::ntbase::{code, put};
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 use crate::stubs;
 
@@ -441,11 +442,7 @@ pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: GuestPtr<u16>) -
 #[allow(non_snake_case)]
 #[inline(always)]
 fn body_NtQueryDefaultUILanguage(out: GuestPtr<u16>) -> NtStatus {
-    if out.is_null() {
-        return NtStatus::ACCESS_VIOLATION;
-    }
-    out.write(user_language());
-    NtStatus::SUCCESS
+    code(put(out, user_language()))
 }
 
 /// `NTSTATUS NtQueryInstallUILanguage(LANGID *InstallUILanguageId)`
@@ -469,11 +466,7 @@ pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: GuestPtr<u16>) -
 #[allow(non_snake_case)]
 #[inline(always)]
 fn body_NtQueryInstallUILanguage(out: GuestPtr<u16>) -> NtStatus {
-    if out.is_null() {
-        return NtStatus::ACCESS_VIOLATION;
-    }
-    out.write(install_language());
-    NtStatus::SUCCESS
+    code(put(out, install_language()))
 }
 
 /// `NTSTATUS NtSetDefaultUILanguage(LANGID DefaultUILanguageId)`: the

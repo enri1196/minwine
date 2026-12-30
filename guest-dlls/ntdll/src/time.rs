@@ -114,14 +114,10 @@ pub(crate) fn performance_counter() -> u64 {
     c as u64
 }
 
-/// `BOOLEAN RtlQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter)`
+/// `BOOLEAN RtlQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter)`: a bad place
+/// raises (native run A51).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryPerformanceCounter(counter: GuestPtr<u64>) -> u8 {
-    // A null or misaligned pointer gets NtQueryPerformanceCounter's answer,
-    // as before D109.
-    if counter.is_null() || !counter.addr().is_multiple_of(4) {
-        return (stubs::NtQueryPerformanceCounter(counter.cast(), GuestPtr::null()) == NtStatus::SUCCESS) as u8;
-    }
     counter.write(performance_counter());
     1
 }

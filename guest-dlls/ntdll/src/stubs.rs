@@ -26,6 +26,7 @@ use nt_types::{NtStatus, Ptr, RawCall, Sysno};
 
 use crate::except::ThreadContext;
 use crate::keynotify::Watch;
+use crate::ntbase::{checked, code, put};
 use crate::ptr::{self, FnPtr, GuestPtr, call_user_apc};
 use crate::secabi::{GenericMapping, PrivilegeSet, TokenPrivileges};
 use crate::thread::ThreadStart;
@@ -703,7 +704,30 @@ pub extern "system" fn LdrGetDllHandle(
     name: GuestPtr<UnicodeString>,
     handle: GuestPtr<HModule>,
 ) -> NtStatus {
-    call(Sysno::LdrGetDllHandle, &[path.slot(), characteristics.slot(), name.slot(), handle.slot()])
+    if handle.is_null() {
+        return NtStatus::INVALID_PARAMETER;
+    }
+    let status = call(Sysno::LdrGetDllHandle, &[path.slot(), characteristics.slot(), name.slot(), handle.slot()]);
+    if status == NtStatus::ACCESS_VIOLATION || status == NtStatus::INVALID_PARAMETER {
+        use_text(name.read());
+        handle.write(HModule::NULL);
+    }
+    status
+}
+
+/// Read the text of `s`. The runtime's loader answers a status for a bad address that it
+/// is given, where Windows' is code of ntdll and raises (native run A51); this raises.
+#[cold]
+fn use_text(s: UnicodeString) {
+    use_bytes(GuestPtr::<u16>::from(s.buffer).cast(), s.length);
+}
+
+#[cold]
+#[inline(never)]
+fn use_bytes(at: GuestPtr<u8>, length: u16) {
+    for i in 0..usize::from(length) {
+        core::hint::black_box(at.add(i).read());
+    }
 }
 
 /// `NTSTATUS LdrGetProcedureAddress(PVOID DllHandle, PANSI_STRING ProcedureName,
@@ -715,7 +739,25 @@ pub extern "system" fn LdrGetProcedureAddress(
     ordinal: u32,
     address: GuestPtr<GuestPtr<c_void>>,
 ) -> NtStatus {
-    call(Sysno::LdrGetProcedureAddress, &[module.slot(), name.slot(), ordinal.slot(), address.slot()])
+    let args = [module.slot(), name.slot(), ordinal.slot(), address.slot()];
+    let status = call(Sysno::LdrGetProcedureAddress, &args);
+    if status.is_error() { no_address(name, ordinal, address, status) } else { status }
+}
+
+/// No address was found: it is NULL then. What is bad raises (native run A51).
+#[cold]
+fn no_address(
+    name: GuestPtr<AnsiString>,
+    ordinal: u32,
+    address: GuestPtr<GuestPtr<c_void>>,
+    status: NtStatus,
+) -> NtStatus {
+    if status == NtStatus::ACCESS_VIOLATION && !name.is_null() {
+        let s = name.read();
+        use_bytes(s.buffer.into(), s.length);
+    }
+    address.write(GuestPtr::null());
+    if name.is_null() && ordinal == 0 { NtStatus::INVALID_PARAMETER } else { status }
 }
 
 // ------------------------------------------------------------ M4
@@ -748,7 +790,18 @@ pub extern "system" fn LdrDisableThreadCalloutsForDll(handle: HModule) -> NtStat
 /// `NTSTATUS NtQuerySystemTime(PLARGE_INTEGER SystemTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQuerySystemTime(time: GuestPtr<i64>) -> NtStatus {
+    // raw-address: any place will do for Windows (native run A51), not for the gate.
+    if !time.addr().is_multiple_of(4) {
+        return system_time_anywhere(time);
+    }
     call(Sysno::NtQuerySystemTime, &[time.slot()])
+}
+
+#[cold]
+fn system_time_anywhere(time: GuestPtr<i64>) -> NtStatus {
+    let mut now = 0;
+    let status = call(Sysno::NtQuerySystemTime, &[GuestPtr::of(&mut now).slot()]);
+    code(checked(status).and_then(|()| put(time, now)))
 }
 
 /// `NTSTATUS NtQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter,
@@ -2606,13 +2659,43 @@ pub extern "system" fn LdrShutdownThread() -> NtStatus {
 /// `NTSTATUS LdrLockLoaderLock(ULONG Flags, PULONG Disposition, PULONG_PTR Cookie)`
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrLockLoaderLock(flags: u32, disposition: GuestPtr<u32>, cookie: GuestPtr<usize>) -> NtStatus {
-    call(Sysno::LdrLockLoaderLock, &[flags.slot(), disposition.slot(), cookie.slot()])
+    const TRY_ONLY: u32 = 2;
+    // Both places are 0 before anything is refused, and a bad one raises before the lock
+    // is taken (native run A51).
+    if !disposition.is_null() {
+        disposition.write(0);
+    }
+    if !cookie.is_null() {
+        cookie.write(0);
+    }
+    if flags & !(RAISE | TRY_ONLY) != 0 {
+        return loader_lock_status(flags, NtStatus::INVALID_PARAMETER_1);
+    }
+    if cookie.is_null() {
+        return loader_lock_status(flags, NtStatus::INVALID_PARAMETER_3);
+    }
+    if flags & TRY_ONLY != 0 && disposition.is_null() {
+        return loader_lock_status(flags, NtStatus::INVALID_PARAMETER_2);
+    }
+    let status = call(Sysno::LdrLockLoaderLock, &[(flags & TRY_ONLY).slot(), disposition.slot(), cookie.slot()]);
+    loader_lock_status(flags, status)
+}
+
+/// `LDR_LOCK_LOADER_LOCK_FLAG_RAISE_ON_ERRORS`, and the same of the unlock.
+const RAISE: u32 = 1;
+
+/// An error is raised if the caller's `flags` say so.
+fn loader_lock_status(flags: u32, status: NtStatus) -> NtStatus {
+    if flags & RAISE != 0 && status.is_error() {
+        crate::except::RtlRaiseStatus(status);
+    }
+    status
 }
 
 /// `NTSTATUS LdrUnlockLoaderLock(ULONG Flags, ULONG_PTR Cookie)`
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: usize) -> NtStatus {
-    call(Sysno::LdrUnlockLoaderLock, &[flags.slot(), cookie.slot()])
+    loader_lock_status(flags, call(Sysno::LdrUnlockLoaderLock, &[(flags & !RAISE).slot(), cookie.slot()]))
 }
 
 // M8b: file sections and views (D170).

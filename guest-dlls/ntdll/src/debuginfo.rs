@@ -353,10 +353,10 @@ fn look(held: &HeldHeap, list: &Entries) -> Result<RtlHeapInformation, NtStatus>
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryProcessHeapInformation(buffer: Buffer) -> NtStatus {
     // Bad memory in the buffer lets the pages go.
-    status(ptr::keeping(Entries::default(), |list| query_heaps(buffer, list)).1)
+    status(ptr::building(Entries::default(), |list| query_heaps(buffer, list)).1)
 }
 
-fn query_heaps(b: Buffer, list: &mut Entries) -> Result<(), NtStatus> {
+fn query_heaps(b: Buffer, list: &mut ptr::Building<Entries>) -> Result<(), NtStatus> {
     let listed = field!(b, RtlDebugInformation.flags).read() & flags::HEAP_ENTRIES != 0;
     let most = heaps().count();
     let at = room::<u8>(b, HEAPS_AT + most * size_of::<RtlHeapInformation>())?;
@@ -379,7 +379,8 @@ fn query_heaps(b: Buffer, list: &mut Entries) -> Result<(), NtStatus> {
             let count = info.number_of_entries as usize;
             if count > list.room {
                 // More room than it takes now, for the heap may grow until it is held again.
-                *list = Entries::with_room(count + count / 4 + 16)?;
+                let more = Entries::with_room(count + count / 4 + 16)?;
+                list.change(|list| *list = more);
                 all.again();
                 continue;
             }

@@ -416,7 +416,7 @@ fn no_memory(raises: bool) -> GuestPtr<u8> {
     if raises {
         crate::except::RtlRaiseStatus(NtStatus::NO_MEMORY);
     }
-    crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY.to_raw());
+    crate::misc::RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NtStatus::NO_MEMORY);
     GuestPtr::null()
 }
 
