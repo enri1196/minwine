@@ -238,10 +238,106 @@ static void leftovers(void) {
     ASK("scan._snscanf_s.0", F("_snscanf_s", int, P, size_t, P, ...)("abc", 0, "%s", room, 9), -1, 0, "....");
 }
 
+// ------------------------------------------------------------ texts that end with their page
+
+/// The end of a page behind which there is no memory: a page without access, or with `gone` none.
+static BYTE *edge(BOOL gone) {
+    DWORD old;
+    BYTE *p = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (gone) VirtualFree(p + 4096, 4096, MEM_DECOMMIT);
+    else VirtualProtect(p + 4096, 4096, PAGE_NOACCESS, &old);
+    return p + 4096;
+}
+static int at(const void *p, BOOL wide, int i) { return wide ? ((const WCHAR *)p)[i] : ((const BYTE *)p)[i]; }
+static void set(void *p, BOOL wide, int i, int c) {
+    if (wide) ((WCHAR *)p)[i] = (WCHAR)c;
+    else ((BYTE *)p)[i] = (BYTE)c;
+}
+static BOOL same(const void *p, BOOL wide, const char *want, int n) {
+    for (int i = 0; i < n; i++)
+        if (at(p, wide, i) != (BYTE)want[i]) return FALSE;
+    return TRUE;
+}
+#define TELL(ok, what) do { if (!(ok)) { if (!wrong++) SAY(FALSE, "%s, %d units, %d before the end", what, n, k); } } while (0)
+
+static int wrong;
+/// A text of `n` units, its NUL `k` units before the end of its page, and one whose NUL is the
+/// last unit of its own.
+static void whole_text(BYTE *one, BYTE *two, BOOL wide, int n, int k) {
+    const int u = wide ? 2 : 1;
+    P n_len = nt(wide ? "wcslen" : "strlen"), n_nlen = nt(wide ? "wcsnlen" : "strnlen"), n_chr = nt(wide ? "wcschr" : "strchr");
+    P n_rchr = nt(wide ? "wcsrchr" : "strrchr"), n_cmp = nt(wide ? "wcscmp" : "strcmp"), n_icmp = nt(wide ? "_wcsicmp" : "_stricmp");
+    P n_cpy = nt(wide ? "wcscpy" : "strcpy"), n_cat = nt(wide ? "wcscat" : "strcat"), n_cpy_s = nt(wide ? "wcscpy_s" : "strcpy_s");
+    P n_str = nt(wide ? "wcsstr" : "strstr"), n_cspn = nt(wide ? "wcscspn" : "strcspn");
+    static const WCHAR wset[] = L"YZ", wsub[] = L"xZ";
+    P the_set = wide ? (P)wset : (P) "YZ", sub = wide ? (P)wsub : (P) "xZ";
+    char want[72];
+    BYTE *a = one - u * (n + 1 + k), *b = two - u * (n + 1);
+    // Units before the texts that no function may take for a part of them.
+    for (int i = -20; i < 0; i++) set(a, wide, i, i & 1 ? 0 : 'Z'), set(b, wide, i, i & 1 ? 0 : 'Z');
+    for (int i = 0; i < n; i++) want[i] = "abCdx"[i % 5], set(a, wide, i, want[i]), set(b, wide, i, want[i]);
+    want[n] = 0, set(a, wide, n, 0), set(b, wide, n, 0);
+    TELL(((size_t(__cdecl *)(P))n_len)(a) == (size_t)n, "the length");
+    TELL(((size_t(__cdecl *)(P, size_t))n_nlen)(a, n + 5) == (size_t)n, "the length of at most 5 more");
+    TELL(((size_t(__cdecl *)(P, size_t))n_nlen)(a, n / 2) == (size_t)(n / 2), "the length of at most half");
+    TELL(((P(__cdecl *)(P, int))n_chr)(a, 0) == a + u * n, "the place of the NUL");
+    TELL(((P(__cdecl *)(P, int))n_chr)(a, 'Z') == NULL, "the place of what is not there");
+    TELL(((P(__cdecl *)(P, int))n_rchr)(a, 'a') == (n ? a + u * ((n - 1) / 5 * 5) : NULL), "the last place");
+    TELL(((int(__cdecl *)(P, P))n_cmp)(a, b) == 0, "the comparison");
+    TELL(((size_t(__cdecl *)(P, P))n_cspn)(a, the_set) == (size_t)n, "the units outside the set");
+    TELL(((P(__cdecl *)(P, P))n_str)(a, sub) == NULL, "the text that is not there");
+    if (n) {
+        set(b, wide, n - 1, want[n - 1] ^ 0x20);
+        TELL(((int(__cdecl *)(P, P))n_icmp)(a, b) == 0, "the comparison without case");
+        TELL(((int(__cdecl *)(P, P))n_cmp)(a, b) == (want[n - 1] & 0x20 ? 1 : -1), "the last unit's difference");
+        set(b, wide, n - 1, 'Z');
+        TELL(((P(__cdecl *)(P, int))n_chr)(b, 'Z') == b + u * (n - 1), "the last unit's place");
+        TELL(((size_t(__cdecl *)(P, P))n_cspn)(b, the_set) == (size_t)(n - 1), "the units before the set's");
+    }
+    // The copy ends with the memory as the text does.
+    for (int i = 0; i <= n; i++) set(b, wide, i, '.');
+    TELL(((P(__cdecl *)(P, P))n_cpy)(b, a) == b && same(b, wide, want, n + 1) && !at(b, wide, -1), "the copy");
+    for (int i = 0; i <= n; i++) set(b, wide, i, '.');
+    TELL(((int(__cdecl *)(P, size_t, P))n_cpy_s)(b, n + 1, a) == 0 && same(b, wide, want, n + 1), "the copy of a size");
+    for (int i = 0; i <= n; i++) set(b, wide, i, '.');
+    if (n) {
+        TELL(((int(__cdecl *)(P, size_t, P))n_cpy_s)(b, n, a) == 34 && !at(b, wide, 0) && at(b, wide, n) == '.', "the copy that does not fit");
+        set(b, wide, 0, want[0]), set(b, wide, 1, 0);
+        TELL(((P(__cdecl *)(P, P))n_cat)(b, a + u) == b && same(b, wide, want, n + 1), "the text behind another");
+    }
+}
+/// Every length and place, so that the texts begin at every place in a block.
+static BOOL whole_texts(BYTE *one, BYTE *two, BOOL wide) {
+    wrong = 0;
+    for (int n = 0; n <= 70; n++)
+        for (int k = 0; k <= 17; k++) {
+            CAUGHT(whole_text(one, two, wide, n, k));
+            TELL(!raised, "an exception in one of them");
+        }
+    return !wrong;
+}
+static void ends_of_pages(void) {
+    static const char *const names[2][3] = {
+        {"blocks.bytes.no_access", "blocks.units.no_access", "blocks.odd.no_access"},
+        {"blocks.bytes.no_memory", "blocks.units.no_memory", "blocks.odd.no_memory"},
+    };
+    for (int gone = 0; gone < 2; gone++) {
+        BYTE *one = edge(gone), *two = edge(gone);
+        BOOL ok = whole_texts(one, two, FALSE);
+        check(ok, names[gone][0]);
+        ok = whole_texts(one, two, TRUE);
+        check(ok, names[gone][1]);
+        // UTF-16 texts at odd addresses, whose NUL ends one byte before the page does.
+        ok = whole_texts(one - 1, two - 1, TRUE);
+        check(ok, names[gone][2]);
+    }
+}
+
 int main(int argc, char **argv) {
     static const Part parts[] = {
         {"ends_of_memory", ends_of_memory, FALSE},
         {"nulls", nulls, FALSE},
+        {"ends_of_pages", ends_of_pages, FALSE},
         {"leftovers", leftovers, FALSE},
         {"in_place", in_place, TRUE},
         {"copies", copies, TRUE},

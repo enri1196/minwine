@@ -1254,7 +1254,7 @@ mod texts {
             // SAFETY: SSE2 is in both targets' baseline.
             Block(unsafe {
                 if C::WIDE {
-                    let moved = _mm_add_epi16(self.0, _mm_set1_epi16(i16::MIN - 0x41));
+                    let moved = _mm_add_epi16(self.0, _mm_set1_epi16(i16::MIN.wrapping_sub(0x41)));
                     let capital = _mm_cmpgt_epi16(_mm_set1_epi16(i16::MIN + 26), moved);
                     _mm_or_si128(self.0, _mm_and_si128(capital, _mm_set1_epi16(0x20)))
                 } else {
