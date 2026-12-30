@@ -1,9 +1,8 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{
-    ClipboardProvider, DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow, set_clipboard_provider,
-};
+pub use sys::sdl::{ClipboardProvider, set_clipboard_provider};
+pub use sys::window::{DisplayInfo, FIXED_ONE, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {

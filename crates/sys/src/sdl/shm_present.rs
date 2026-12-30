@@ -29,20 +29,7 @@ use copy::{Source, Target};
 use pixels::Pixels;
 use plan::{Gate, Mapping, Pace, Pick, Rect};
 
-/// What a present did (D1031).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presented {
-    /// The frame is committed.
-    Shown,
-    /// Nothing to show: the window is hidden, held by Vulkan, empty, or its
-    /// presents keep failing after the first failure was reported.
-    Skipped,
-    /// Every buffer of the window is still the compositor's, or the
-    /// compositor has not drawn the window's last commit yet (its frame
-    /// callback, D1034): present again after the next pump (the frame's
-    /// dirty rectangle stays dirty).
-    Deferred,
-}
+use crate::window::Presented;
 
 /// How a commit damages the surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -291,7 +291,7 @@ fn blocked_input_is_left_out_and_injected_input_is_not() {
     // blocking thread's SendInput does.
     let (mut ui, a, _b, _engine) = desktop();
     let step = |ui: &mut Desktop, x: i32| {
-        let (x, y) = (x * sys::sdl::FIXED_ONE, 30 * sys::sdl::FIXED_ONE);
+        let (x, y) = (x * platform::video::FIXED_ONE, 30 * platform::video::FIXED_ONE);
         let e = WindowEvent::PointerMotion { id: a, x, y, dx: 0, dy: 0, relative: false, source: 0 };
         let button = WindowEvent::PointerButton { id: a, button: 0, down: true, x, y, source: 0 };
         deliver_events(ui, vec![Event::Window(e), Event::Window(button)], 7, true);
