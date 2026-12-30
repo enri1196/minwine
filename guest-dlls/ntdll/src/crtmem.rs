@@ -229,7 +229,8 @@ pub(crate) fn concat_n_s<C: Text>(dest: GuestPtr<C>, size: usize, src: GuestPtr<
     }
 }
 
-/// `_strlwr` and `_strupr`: every unit of the string through `f`.
+/// `_strlwr` and `_strupr`: every unit of the string through `f`. One that
+/// stays as it is is not written (native run E3).
 pub(crate) fn map<C: Text>(s: GuestPtr<C>, f: impl Fn(C) -> C) -> GuestPtr<C> {
     let mut at = s;
     loop {
@@ -237,8 +238,14 @@ pub(crate) fn map<C: Text>(s: GuestPtr<C>, f: impl Fn(C) -> C) -> GuestPtr<C> {
         if c == nul() {
             return s;
         }
-        at.write(f(c));
+        change(at, c, f(c));
         at = at.add(1);
+    }
+}
+
+fn change<C: Text>(at: GuestPtr<C>, from: C, to: C) {
+    if to != from {
+        at.write(to);
     }
 }
 
@@ -252,7 +259,8 @@ pub(crate) fn map_s<C: Text>(s: GuestPtr<C>, size: usize, f: impl Fn(C) -> C) ->
     }
     // The units that were counted and no others: the string's end may be gone.
     for at in (0..n).map(|i| s.add(i)) {
-        at.write(f(at.read()));
+        let c = at.read();
+        change(at, c, f(c));
     }
     0
 }

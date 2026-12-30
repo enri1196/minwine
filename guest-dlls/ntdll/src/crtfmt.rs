@@ -285,8 +285,7 @@ impl<C: Text> Scan for Input<C> {
 }
 
 /// A `sscanf` over at most `len` units of `text`; `EOF` for a NULL format. A
-/// NULL text faults as any bad pointer does (native run E2 has it of `sscanf_s`
-/// and `swscanf_s`; that the others do it is inferred).
+/// NULL text faults as any bad pointer does (native runs E2 and E3).
 fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Arguments, secure: bool) -> i32 {
     if format.is_null() {
         return EOF;
@@ -306,11 +305,13 @@ fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Argum
     if input.outgrown { result - 1 } else { result }
 }
 
-/// `_snscanf_s` and `_snwscanf_s`: a length that is no `int` is one of 0
-/// (native run E2 has it of `(size_t)-1`; the limit is inferred), and a text of
-/// no length is `EOF` to the narrow function alone.
+/// `_snscanf_s` and `_snwscanf_s`: a NULL text, and one whose bytes an `int`
+/// cannot count, are `EOF` (native run E3); a text of no length is `EOF` to the
+/// narrow function alone (E2).
 fn read_n<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Arguments) -> i32 {
-    let len = if i32::try_from(len).is_ok() { len } else { 0 };
+    if text.is_null() || len > i32::MAX as usize / size_of::<C>() {
+        return EOF;
+    }
     match read(text, len, format, args, true) {
         EOF if C::WIDE && len == 0 && !format.is_null() => 0,
         result => result,
