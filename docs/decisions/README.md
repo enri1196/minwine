@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1409 entries: 1396 active, 13 superseded.
+1410 entries: 1397 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -56,10 +56,10 @@ is in `claude.md`, section "Decisions".
 | D29 | No static TLS in M2 (M2) | superseded | M2 | — | D55 | [D29-no-static-tls-in-m2-m2.md](archive/D29-no-static-tls-in-m2-m2.md) |
 | D30 | The `freestanding` guest-program level (M2) | active | M2 | — | — | [D30-the-freestanding-guest-program-level-m2.md](D30-the-freestanding-guest-program-level-m2.md) |
 | D31 | Structure offsets checked against phnt; `KUSER_SHARED_DATA` contents (M2) | active | M2 | D595, D604 | — | [D31-structure-offsets-checked-against-phnt-kuser_shared_data-contents-m2.md](D31-structure-offsets-checked-against-phnt-kuser_shared_data-contents-m2.md) |
-| D32 | The gate page's entry slot holds 0 until M3 (M2) | active | M2 | — | — | [D32-the-gate-pages-entry-slot-holds-0-until-m3-m2.md](D32-the-gate-pages-entry-slot-holds-0-until-m3-m2.md) |
+| D32 | The gate page's entry slot holds 0 until M3 (M2) | active | M2 | D1642 | — | [D32-the-gate-pages-entry-slot-holds-0-until-m3-m2.md](D32-the-gate-pages-entry-slot-holds-0-until-m3-m2.md) |
 | D33 | M2 refuses images it cannot run (M2) | active | M2 | D46 | — | [D33-m2-refuses-images-it-cannot-run-m2.md](D33-m2-refuses-images-it-cannot-run-m2.md) |
 | D34 | Conformance runner; the oracle disables winedbg (M2) | active | M2 | — | — | [D34-conformance-runner-the-oracle-disables-winedbg-m2.md](D34-conformance-runner-the-oracle-disables-winedbg-m2.md) |
-| D35 | Safe `sys` primitives and the entry trust contract (M2) | active | M2 | D98 | — | [D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md](D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md) |
+| D35 | Safe `sys` primitives and the entry trust contract (M2) | active | M2 | D98, D1642 | — | [D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md](D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md) |
 | D36 | VA manager semantics, stacks (M2) | active | M2 | D98, D1124 | — | [D36-va-manager-semantics-stacks-m2.md](D36-va-manager-semantics-stacks-m2.md) |
 | D37 | Process environment details (M2) | active | M2 | D595 | — | [D37-process-environment-details-m2.md](D37-process-environment-details-m2.md) |
 | D38 | Fault-handling stopgap (M2, until M7) | superseded | M2 | — | D76 | [D38-fault-handling-stopgap-m2-until-m7.md](archive/D38-fault-handling-stopgap-m2-until-m7.md) |
@@ -99,11 +99,11 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | D1106 | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | D791, D1425 | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018, D1106, D1107, D1216, D1427 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978, D1018, D1106, D1107, D1216, D1427, D1642 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | D1431 | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | D792, D1106 | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
-| D79 | Unhandled exceptions, the exit code, threads and host boundaries (decided before M7) | active | — | D1326 | — | [D79-unhandled-exceptions-the-exit-code-threads-and-host-boundaries-decided-before-m7.md](D79-unhandled-exceptions-the-exit-code-threads-and-host-boundaries-decided-before-m7.md) |
+| D79 | Unhandled exceptions, the exit code, threads and host boundaries (decided before M7) | active | — | D1326, D1642 | — | [D79-unhandled-exceptions-the-exit-code-threads-and-host-boundaries-decided-before-m7.md](D79-unhandled-exceptions-the-exit-code-threads-and-host-boundaries-decided-before-m7.md) |
 | D80 | setjmp and longjmp (decided before M7) | active | — | — | — | [D80-setjmp-and-longjmp-decided-before-m7.md](D80-setjmp-and-longjmp-decided-before-m7.md) |
 | D81 | Unwinding through our own Rust frames (decided before M7) | active | — | — | — | [D81-unwinding-through-our-own-rust-frames-decided-before-m7.md](D81-unwinding-through-our-own-rust-frames-decided-before-m7.md) |
 | D82 | M7 test programs (decided before M7) | active | — | — | — | [D82-m7-test-programs-decided-before-m7.md](D82-m7-test-programs-decided-before-m7.md) |
@@ -855,7 +855,7 @@ is in `claude.md`, section "Decisions".
 | D840 | M11: image size limits from native run 48995863837: SizeOfImage below 0x7FFFF000 and image files below 4 GiB (amends D831) | active | M11 | — | — | [D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md](D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md) |
 | D841 | M11: `minwine run` lasts until every guest process has ended, and ends as its first process | active | M11 | — | — | [D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md](D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md) |
 | D842 | M11: SteamUtils010 GetSteamUILanguage and SteamUser021 GetAuthSessionTicket forwarded (amends D791) | active | M11 | D1013 | — | [D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md](D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md) |
-| D843 | A fatal guest fault logs the guest call stack | active | M11 | — | — | [D843-a-fatal-guest-fault-logs-the-guest-call-stack.md](D843-a-fatal-guest-fault-logs-the-guest-call-stack.md) |
+| D843 | A fatal guest fault logs the guest call stack | active | M11 | D1642 | — | [D843-a-fatal-guest-fault-logs-the-guest-call-stack.md](D843-a-fatal-guest-fault-logs-the-guest-call-stack.md) |
 | D844 | M11: object security by name and handle, file descriptors in an xattr, and SetEntriesInAcl (amends D307, D794) | active | M11 | D937, D951, D1401, D1421 | — | [D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md](D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md) |
 | D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | D1062 | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | D1062 | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
@@ -1434,5 +1434,6 @@ is in `claude.md`, section "Decisions".
 | D1639 | M11: pdh.dll has the counters whose values minwine has, and refuses the others | active | M11 | — | — | [D1639-m11-pdh-has-the-counters-whose-values-minwine-has.md](D1639-m11-pdh-has-the-counters-whose-values-minwine-has.md) |
 | D1640 | M11: nine exports that a Direct3D 12 game imports, and vcruntime140 imports kernelbase | active | M11 | — | — | [D1640-m11-exports-that-a-direct3d-12-game-imports.md](D1640-m11-exports-that-a-direct3d-12-game-imports.md) |
 | D1641 | M11: kernel32 and cryptsp forward the names that an API set sends to them | active | M11 | — | — | [D1641-m11-kernel32-and-cryptsp-forward-the-names-api-sets-send-to-them.md](D1641-m11-kernel32-and-cryptsp-forward-the-names-api-sets-send-to-them.md) |
+| D1642 | Programs are called by ntdll and kernel32, never by host code | active | M11 | — | — | [D1642-programs-are-called-by-ntdll-and-kernel32-never-by-host-code.md](D1642-programs-are-called-by-ntdll-and-kernel32-never-by-host-code.md) |
 
 <!-- index:end -->

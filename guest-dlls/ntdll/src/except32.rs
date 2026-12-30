@@ -367,6 +367,16 @@ _RtlUserThreadStart@8:
     push edx
     push dword ptr fs:[0]
     mov fs:[0], esp
+    mov ecx, dword ptr [{thunk}]
+    test ecx, ecx
+    jz 1f
+    push ebx
+    mov edx, eax
+    mov eax, ecx
+    xor ecx, ecx
+    call eax
+    ud2
+1:
     push ebx
     call eax
     push eax
@@ -468,6 +478,7 @@ _RtlGetCallersAddress@8:
     walk = sym walk_frames,
     callers = sym callers_address,
     exit_thread = sym crate::thread::RtlExitUserThread,
+    thunk = sym crate::thread::INIT_THUNK,
 );
 
 // ------------------------------------------------------------ dispatch

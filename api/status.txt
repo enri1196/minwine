@@ -11807,3 +11807,6 @@ vcruntime140.dll __C_specific_handler_noexcept       partial  tests=conformance:
 vcruntime140.dll __vcrt_GetModuleFileNameW           tested   tests=conformance:m11_loader_gaps,conformance:m11_wow64_loader_gaps   # GetModuleFileNameW (D1640)
 vcruntime140.dll __vcrt_InitializeCriticalSectionEx  tested   tests=conformance:m11_loader_gaps,conformance:m11_wow64_loader_gaps   # InitializeCriticalSectionEx (D1640)
 vcruntime140.dll __vcrt_LoadLibraryExW               tested   tests=conformance:m11_loader_gaps,conformance:m11_wow64_loader_gaps   # LoadLibraryExW (D1640)
+kernel32.dll BaseThreadInitThunk                     tested   tests=conformance:m11_thread_entry,conformance:m11_wow64_thread_entry   # ntdll's RtlUserThreadStart has every thread's first function called by it (D1642)
+ntdll.dll minwine_call_from_host                     partial  tests=conformance:m11_thread_entry   # private (D1642): the runtime's calls into 64-bit guest code go through it; partial: a private hook
+ntdll.dll minwine_thread_init_thunk                  partial  tests=conformance:m11_thread_entry,conformance:m11_wow64_thread_entry   # private (D1642): kernel32 gives ntdll its BaseThreadInitThunk with it; partial: a private hook

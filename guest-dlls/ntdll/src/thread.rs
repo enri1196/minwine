@@ -3,8 +3,11 @@
 //!
 //! - `RtlUserThreadStart` (assembly, with the `__except` that ends every
 //!   thread, M7): the runtime enters every thread here, the main one
-//!   included, with the start routine and its argument. The routine's
+//!   included, with the start routine and its argument. kernel32's
+//!   `BaseThreadInitThunk` calls the routine (D1642), and the routine's
 //!   return value goes to [`RtlExitUserThread`].
+//! - `minwine_call_from_host` (assembly, D1642): what every other call from
+//!   the runtime into guest code goes through.
 //! - [`RtlExitUserThread`]: the last thread ends the process
 //!   (`RtlExitUserProcess`, with `DLL_PROCESS_DETACH`); any other runs its
 //!   FLS callbacks, `LdrShutdownThread` (`DLL_THREAD_DETACH`, TLS), frees
@@ -16,6 +19,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use guest_common::field;
 use guest_common::handle::Handle;
@@ -27,6 +31,7 @@ use nt_types::abi::{ClientId, ObjectAttributes, PsAttribute, PsAttributeList, Te
 use nt_types::sync::thread as th;
 use nt_types::{NtStatus, Ptr, narrow};
 
+use crate::except::Code;
 use crate::ownhandle::OwnedHandle;
 use crate::ptr::{self, FnPtr, GuestPtr};
 use crate::stubs;
@@ -36,8 +41,9 @@ use crate::userproc::InitialTeb;
 pub(crate) type ThreadStart = extern "system" fn(parameter: GuestPtr<c_void>) -> NtStatus;
 
 // `VOID RtlUserThreadStart(PTHREAD_START_ROUTINE Function, PVOID Parameter)`:
-// call the start routine and end the thread with its result, inside the
-// `__except` that ends every thread (D79): its handler,
+// have kernel32's `BaseThreadInitThunk` call the start routine and end the
+// thread with its result ([`INIT_THUNK`]; without a kernel32 this does so
+// itself), inside the `__except` that ends every thread (D79): its handler,
 // `except::thread_start_handler`, ends the process from the search phase,
 // so nothing is unwound (D84).
 //
@@ -72,6 +78,15 @@ RtlUserThreadStart:
     mov byte ptr [rip + {starting}], 0
     and rsp, -16
     sub rsp, 0x20
+    mov rax, qword ptr [rip + {thunk}]
+    test rax, rax
+    jz 1f
+    mov r8, rdx
+    mov rdx, rcx
+    xor ecx, ecx
+    call rax
+    ud2
+1:
     mov rax, rcx
     mov rcx, rdx
     call rax
@@ -86,8 +101,53 @@ RtlUserThreadStart:
 "#,
     handler = sym crate::except::thread_start_handler,
     exit_thread = sym RtlExitUserThread,
+    thunk = sym INIT_THUNK,
     starting = sym crate::except::PROCESS_STARTING,
 );
+
+// `minwine_call_from_host`: minwine's private code, no Windows API (D1642).
+// The runtime calls a function of the program's or of a DLL's from outside
+// guest code (`sys::entry`), where Windows has ntdll call it: this makes the
+// function's return address one in ntdll. The runtime jumps here with this
+// frame made, the arguments in it and in the registers, and the function in RAX;
+// the word above the frame, where a caller's address would be, is zero, which
+// ends a walk of the stack. The gate page's second word is where the runtime
+// goes on. The `nop` keeps the return address off the `jmp`, which an unwinder
+// would take for the end of an epilogue.
+#[cfg(all(windows, not(target_arch = "x86")))]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl minwine_call_from_host
+    .def minwine_call_from_host; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_call_from_host:
+    .seh_proc minwine_call_from_host
+    .seh_stackalloc {frame}
+    .seh_endprologue
+    call rax
+    nop
+    jmp qword ptr [{return_slot}]
+    .seh_endproc
+
+    .section .drectve,"yni"
+    .ascii " -export:minwine_call_from_host"
+"#,
+    frame = const nt_types::layout::HOST_CALL_FRAME - 8,
+    return_slot = const nt_types::layout::HOST_RETURN_SLOT,
+);
+
+/// kernel32's `BaseThreadInitThunk`, 0 while there is no kernel32.
+pub(crate) static INIT_THUNK: AtomicUsize = AtomicUsize::new(0);
+
+/// `VOID minwine_thread_init_thunk(PVOID Thunk)`: minwine's private export, no
+/// Windows API (D1642). kernel32 gives its `BaseThreadInitThunk` when it is
+/// loaded, for every thread that starts from then on, and NULL when it is
+/// unloaded.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_thread_init_thunk(thunk: GuestPtr<Code>) {
+    INIT_THUNK.store(thunk.addr() as usize, Ordering::Release); // raw-address: only the assembly calls it.
+}
 
 // `RtlUserFiberStart`: where a fiber that kernelbase's `CreateFiberEx`
 // made starts, the first time `SwitchToFiber` switches to it (D795). The

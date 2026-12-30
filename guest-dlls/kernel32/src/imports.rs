@@ -135,6 +135,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlInitUnicodeString(
         s: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), text: (crate::ptr::GuestPtr<u16>),
     ) -> ();
+    fn RtlExitUserThread(status: (nt_types::NtStatus)) -> ();
+    fn minwine_thread_init_thunk(thunk: (crate::ptr::GuestPtr<core::ffi::c_void>)) -> ();
     fn RtlIsNameLegalDOS8Dot3(
         name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
         oem: (crate::ptr::GuestPtr<nt_types::abi::AnsiString>), spaces: (crate::ptr::GuestPtr<u8>),

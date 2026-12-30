@@ -788,7 +788,7 @@ address of a 32-byte stub, 32-byte aligned, of Windows x64's shape:
 |---|---|---|
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
 | `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109). At `+0xF18`, minwine's `ULONG` diagnostic flags, set once before the guest runs: bit 0 (`EXIT_STACK`) when the host variable `MINWINE_EXIT_STACK=1` is set, so ntdll logs the call stack of a process that ends itself with a non-zero status (D853) and, through its private export `VOID minwine_report_unhandled(PEXCEPTION_POINTERS)`, which kernelbase's `UnhandledExceptionFilter` calls first, the record, registers and call stack of an exception that reaches that filter (D854); the other bits are 0 |
-| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
+| gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39); next 8 bytes = where ntdll's `minwine_call_from_host` goes after a call for the runtime (D1642) |
 | fast-sync arena | `0x7FF0_0000` | `0xA_0000` bytes, read-write: the handle entries and state words of the fast path for events and semaphores (D421) and the threads' alert words (D423), below |
 
 Everything else is placed by the VA manager at run time, bottom-up from the
@@ -825,9 +825,13 @@ entries, addresses in and attributes out); the other classes below 16 are
   `DllMain(base, DLL_PROCESS_ATTACH, PEB)`; then the exe's TLS callbacks
   run (D55).
 - The main thread enters `ntdll!RtlUserThreadStart(entry, PEB)` on the
-  guest stack (RSP 16-byte aligned before the `call`, with 32 bytes of
-  shadow space), which calls the exe's entry point as
-  `extern "win64" fn(peb: *mut PEB) -> u32` (D75). Before that the runtime
+  guest stack (RSP 8 below a 16-byte boundary with 32 bytes of shadow space
+  above it, the return address 0, every register but RCX, RDX, R8 and R9 zero),
+  which has kernel32's `BaseThreadInitThunk(0, entry, PEB)` call the exe's entry
+  point as `extern "win64" fn(peb: *mut PEB) -> u32` (D75, D1642). kernel32 gives
+  ntdll the thunk's address with ntdll's private export `VOID
+  minwine_thread_init_thunk(Thunk)`; without a kernel32 `RtlUserThreadStart`
+  calls the function itself. Before that the runtime
   registers its TEB and passes the typed host start gate.
 - The entry point's return value goes to `RtlExitUserThread`: the Windows
   rule (D75). If the main thread is the last one, the process exits with
@@ -862,6 +866,13 @@ entries, addresses in and attributes out); the other classes below 16 are
   initialization order under the loader lock (unless created with
   `THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH`, or the module disabled thread
   calls), then enters `ntdll!RtlUserThreadStart(start, argument)`.
+- Every call of the runtime into 64-bit guest code but a thread's start goes
+  through ntdll's private `minwine_call_from_host` (D1642), found the same way as
+  the exports below. It is no function to call: the runtime makes its frame, 0x90
+  bytes below the stack top (sixteen argument slots, eight bytes, a return
+  address of 0), and jumps to it with the function in RAX, the arguments in the
+  frame and the registers, and every other register zero. Without the export the
+  function returns to the runtime directly.
 - Each `DllMain(DLL_THREAD_ATTACH)` is called through ntdll's private
   export `BOOL minwine_call_init_routine(Entry, Base, Reason, Reserved)`
   (D687), which the runtime finds next to `RtlUserThreadStart`: on a thread

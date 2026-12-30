@@ -46,6 +46,7 @@ mod ptr;
 pub mod resupdate;
 mod slots;
 mod text;
+pub mod thread;
 pub mod toolhelp;
 pub mod uilang;
 pub mod volumes;
@@ -74,8 +75,28 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/entries.s")));
 
-// kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
-guest_common::dll_entry!();
+guest_common::dll_entry!(dll_main);
+
+const DLL_PROCESS_DETACH: u32 = 0;
+const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// kernel32's entry point: ntdll's `RtlUserThreadStart` calls a thread's
+/// function through `BaseThreadInitThunk` while kernel32 is loaded (D1642).
+/// The rest is forwarders and functions that need nothing initialised (M4).
+extern "system" fn dll_main(
+    _instance: nt_types::Ptr, // raw-address: `dll_entry!`'s, a number here.
+    reason: u32,
+    reserved: nt_types::Ptr, // raw-address: only whether it is NULL.
+) -> u32 {
+    match reason {
+        DLL_PROCESS_ATTACH => imports::minwine_thread_init_thunk(ptr::base_thread_init_thunk()),
+        // `reserved` is NULL when the DLL is unloaded, and not when the
+        // process ends, where threads may still start.
+        DLL_PROCESS_DETACH if reserved == 0 => imports::minwine_thread_init_thunk(GuestPtr::null()),
+        _ => {}
+    }
+    1
+}
 
 // Every allocation names its allocator (D682 item 3).
 guest_common::explicit_allocators_only!();

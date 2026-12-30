@@ -2612,3 +2612,6 @@ ref kernel32.dll timeEndPeriod
 ref kernel32.dll timeGetDevCaps
 ref kernel32.dll timeGetSystemTime
 ref kernel32.dll timeGetTime
+plan kernel32.dll timeBeginPeriod|timeEndPeriod|timeGetDevCaps|timeGetSystemTime|timeGetTime M11
+# D1642: what calls a thread's first function.
+plan kernel32.dll BaseThreadInitThunk M11

@@ -20,6 +20,16 @@ pub const KUSER_SHARED_DATA: u64 = 0x7FFE_0000;
 /// 64 KiB aligned, just below `KUSER_SHARED_DATA`.
 pub const GATE_PAGE: u64 = 0x7FFD_0000;
 
+/// In a 64-bit process, the gate page's second `u64`: where ntdll's
+/// `minwine_call_from_host` goes when the code it called for the host has
+/// returned (D1642).
+pub const HOST_RETURN_SLOT: u64 = GATE_PAGE + 8;
+
+/// The stack a call into 64-bit guest code takes (D1642): sixteen argument
+/// slots, the first four the shadow space, eight bytes that align it, and the
+/// zero that is the return address of ntdll's `minwine_call_from_host`.
+pub const HOST_CALL_FRAME: u64 = 0x90;
+
 /// In a 32-bit process, whose transition page is at [`GATE_PAGE`]: the page's
 /// second `u32`, the address of the entry for direct Vulkan calls (D1169).
 pub const VULKAN_ENTRY32: u64 = GATE_PAGE + 4;

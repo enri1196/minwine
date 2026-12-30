@@ -899,6 +899,10 @@ impl Env for Walk {
         self.stack
     }
 
+    fn outermost(&self, function: u64) -> bool {
+        function == ptr::rtl_user_thread_start() || function == ptr::call_from_host()
+    }
+
     fn call_handler(&mut self, call: HandlerCall<'_>) -> u32 {
         let walk = GuestPtr::of(call.walk);
         call.dc.context_record = walk.addr(); // raw-address: rtl's structures have numbers.

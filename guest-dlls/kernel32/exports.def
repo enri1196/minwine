@@ -1384,3 +1384,5 @@ timeEndPeriod = winmm.timeEndPeriod
 timeGetDevCaps = winmm.timeGetDevCaps
 timeGetSystemTime = winmm.timeGetSystemTime
 timeGetTime = winmm.timeGetTime
+; What calls the first function of every thread (D1642).
+BaseThreadInitThunk

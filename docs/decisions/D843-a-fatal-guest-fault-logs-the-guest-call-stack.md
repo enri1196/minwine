@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1642
 - **Superseded by:** —
 
 When a guest fault ends the process, minwine logs the faulting thread's

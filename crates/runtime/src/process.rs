@@ -10,7 +10,7 @@ use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
 use nt_types::Handle;
 use nt_types::abi::{Peb, Plain, Teb, TebBlock};
-use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
+use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, HOST_RETURN_SLOT, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
 use crate::RunError;
@@ -218,7 +218,8 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
 }
 
 /// Map the fixed pages: `KUSER_SHARED_DATA`, the gate page, whose
-/// entry slot holds `gate_entry` (D32), and the fast-sync arena's range
+/// entry slot holds `gate_entry` (D32) and whose second slot holds where a
+/// call from the host returns (D1642), and the fast-sync arena's range
 /// (D421). They come first, before any image,
 /// so nothing can take their addresses.
 pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
@@ -226,6 +227,8 @@ pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), R
     // guest-common's `gate_call` and the loader's thunks read.
     let mut gate = vec![0u8; PAGE_SIZE as usize];
     gate_entry.write_to(&mut gate);
+    let slot = (HOST_RETURN_SLOT - GATE_PAGE) as usize;
+    sys::entry::return_address().write_to(&mut gate[slot..]);
     map_fixed(vm, "gate page", gate, Protect::ReadOnly)
 }
 

@@ -9835,7 +9835,7 @@ kernel32.dll	BaseProcessStart	core	wontfix	missing	POST	post-M9	tier-default-pos
 kernel32.dll	BaseQueryModuleData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BaseReadAppCompatDataForProcessWorker	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BaseSetLastNTError	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	BaseThreadInitThunk	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	BaseThreadInitThunk	core	wontfix	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	BaseThreadStart	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BaseUpdateAppcompatCache	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BaseUpdateAppcompatCacheWorker	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11466,11 +11466,11 @@ kernel32.dll	lstrcpynW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tra
 kernel32.dll	lstrlen	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	lstrlenA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	lstrlenW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	timeBeginPeriod	core	unplanned	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-kernel32.dll	timeEndPeriod	core	unplanned	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-kernel32.dll	timeGetDevCaps	core	unplanned	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-kernel32.dll	timeGetSystemTime	core	unplanned	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-kernel32.dll	timeGetTime	core	unplanned	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeBeginPeriod	core	M11	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeEndPeriod	core	M11	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeGetDevCaps	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeGetSystemTime	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeGetTime	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	uaw_lstrcmpW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	uaw_lstrcmpiW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	uaw_lstrlenW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked

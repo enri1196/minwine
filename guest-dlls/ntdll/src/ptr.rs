@@ -682,6 +682,7 @@ mod x64 {
         fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
         fn DbgUiRemoteBreakin(context: u64) -> !;
         fn RtlUserThreadStart(start: u64, parameter: u64) -> !;
+        fn minwine_call_from_host();
     }
 
     /// Return `status` from a system call through the process's
@@ -732,6 +733,12 @@ mod x64 {
     /// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
     pub fn rtl_user_thread_start() -> u64 {
         RtlUserThreadStart as unsafe extern "system" fn(u64, u64) -> ! as usize as u64
+    }
+
+    /// `minwine_call_from_host`'s address (thread.rs), where the runtime goes to
+    /// call a function.
+    pub fn call_from_host() -> u64 {
+        minwine_call_from_host as unsafe extern "system" fn() as usize as u64
     }
 
     /// Where `RtlCopyMappedMemory` returns its status (except.rs).

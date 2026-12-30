@@ -3038,5 +3038,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the game's own installer has put the Visual C++ 2008 runtime in the prefix, shows its window, saves its settings and
   writes the user's ini files that the game reads. A DLL finds its imports by its own manifest. Cases `m11_dotnet_console`,
   `m11_dotnet_unhandled`, `m11_dotnet_forms`, `m11_dotnet_drawing` and their 32-bit twins. Under "Open": what is missing.
+- A program finds Windows modules as its callers (D1642): kernel32's `BaseThreadInitThunk` calls the entry point and every
+  thread's routine; in 64-bit programs ntdll calls TLS callbacks, `DllMain` and other callbacks, and no register holds a
+  host address there. A 64-bit program that looks for kernel32 or ntdll from its return address finds it. Cases `m11_thread_entry` and
+  `m11_wow64_thread_entry`.
 - `gdiplus.dll` has 222 functions (D1623): pictures from files and streams, pixel formats, regions, matrices, fonts,
   texture brushes and text of several lines. `CreateIconIndirect` takes DIB sections and alpha.

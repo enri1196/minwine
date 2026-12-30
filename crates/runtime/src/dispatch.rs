@@ -903,7 +903,8 @@ impl<H: Host> Runtime<H> {
     /// `ntdll!minwine_call_tls_callback` (D981), and what is told of a DLL
     /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277), and what
     /// puts a DLL's own context on the stack: `ntdll!minwine_module_context`
-    /// (D1625).
+    /// (D1625), and what every call from here into guest code goes through:
+    /// `ntdll!minwine_call_from_host` (D1642).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -925,6 +926,9 @@ impl<H: Host> Runtime<H> {
             let addr = export("RtlUserThreadStart")?;
             self.thread_start.store(addr, Ordering::Relaxed);
             return Some(addr);
+        }
+        if let Some(addr) = export("minwine_call_from_host") {
+            sys::entry::set_guest_caller(addr);
         }
         if let Some(addr) = export("RtlRestoreContext") {
             self.context_restore.store(addr, Ordering::Relaxed);
