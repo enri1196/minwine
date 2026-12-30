@@ -1373,3 +1373,14 @@ ReplaceFile = k32_ReplaceFile
 SetFileBandwidthReservation
 SetFileShortNameA
 SetFileShortNameW
+; D1641: names an API set sends to kernel32, which another of our DLLs has.
+; Windows' kernel32 exports them all, the last seven as code of its own.
+OpenProcessToken = kernelbase.OpenProcessToken
+SetThreadToken = kernelbase.SetThreadToken
+CreateProcessAsUserA = advapi32.CreateProcessAsUserA
+CreateProcessAsUserW = advapi32.CreateProcessAsUserW
+timeBeginPeriod = winmm.timeBeginPeriod
+timeEndPeriod = winmm.timeEndPeriod
+timeGetDevCaps = winmm.timeGetDevCaps
+timeGetSystemTime = winmm.timeGetSystemTime
+timeGetTime = winmm.timeGetTime

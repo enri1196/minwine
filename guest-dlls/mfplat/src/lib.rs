@@ -1,7 +1,7 @@
 //! Our mfplat.dll (M11, D945, D1002): the Media Foundation platform
 //! functions NieR Replicant looks up. Attribute stores and media types
 //! ([`attrs`]), the DXGI device manager ([`dxgi`]), asynchronous results
-//! and MFInvokeCallback ([`asyncres`]), and the arithmetic helpers, whose
+//! and MFInvokeCallback ([`asyncres`]), a byte stream on an IStream ([`bytestream`]), and the arithmetic helpers, whose
 //! rules are `crates/mfcore`'s. No decoding happens here (D945).
 
 #![no_std]
@@ -19,6 +19,7 @@ pub(crate) use guest_common::fn_addr as f;
 
 pub mod asyncres;
 pub mod attrs;
+pub mod bytestream;
 pub mod com;
 pub mod dxgi;
 pub mod dxgibuf;
@@ -28,8 +29,8 @@ pub mod sample;
 pub mod store;
 
 use guest_common::com::{
-    IMFAsyncCallback, IMFAsyncResult, IMFAttributes, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType, IMFSample,
-    IUnknown,
+    IMFAsyncCallback, IMFAsyncResult, IMFAttributes, IMFByteStream, IMFDXGIDeviceManager, IMFMediaBuffer, IMFMediaType,
+    IMFSample, IStream, IUnknown,
 };
 use mfcore::{Guid, hr};
 
@@ -42,7 +43,9 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(attrs::init() && dxgi::init() && asyncres::init() && sample::init() && dxgibuf::init())
+    u32::from(
+        attrs::init() && dxgi::init() && asyncres::init() && sample::init() && dxgibuf::init() && bytestream::init(),
+    )
 }
 
 guest_common::dll_entry!(dll_main);
@@ -137,6 +140,16 @@ pub extern "system" fn MFCreateAsyncResult(
 #[unsafe(no_mangle)]
 pub extern "system" fn MFInvokeCallback(result: GuestPtr<IMFAsyncResult>) -> u32 {
     asyncres::invoke(result)
+}
+
+/// `HRESULT MFCreateMFByteStreamOnStream(IStream *pStream, IMFByteStream
+/// **ppByteStream)` (D1640).
+#[unsafe(no_mangle)]
+pub extern "system" fn MFCreateMFByteStreamOnStream(
+    stream: GuestPtr<IStream>,
+    out: GuestPtr<GuestPtr<IMFByteStream>>,
+) -> u32 {
+    bytestream::create(stream, out)
 }
 
 /// `LONGLONG MFllMulDiv(LONGLONG a, LONGLONG b, LONGLONG c, LONGLONG d)`.

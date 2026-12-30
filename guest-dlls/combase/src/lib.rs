@@ -3,7 +3,8 @@
 //! (`context`), activation (`activate`), calls between apartments and waits
 //! (`call`), marshaling (`marshal`, `stub`, `proxy`, `ftm`, `security`), the
 //! HGLOBAL stream (`stream`), CoTaskMem (`memory`), GUID text and ProgIDs
-//! (`guid`), PROPVARIANTs and error objects. ole32 forwards to it; oleaut32
+//! (`guid`), PROPVARIANTs, error objects and the Windows Runtime's two
+//! functions that say there is none (`winrt`). ole32 forwards to it; oleaut32
 //! builds on it.
 
 #![no_std]
@@ -33,6 +34,7 @@ mod security;
 mod small;
 mod stream;
 mod stub;
+mod winrt;
 
 guest_common::explicit_allocators_only!();
 

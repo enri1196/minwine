@@ -2495,6 +2495,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   wins. Batman: Arkham City, which names it and does not ship it, loads all its DLLs
   and runs up to its check for Steam; it has not been started from Steam since. Case
   `m11_wow64_vc80_crt`.
+- Performance counters (M11, D1639): `pdh.dll` has the processors' times, this process's times
+  and counts, and the numbers of processes and threads; every other counter is refused. Cases
+  `m11_pdh`, `m11_wow64_pdh`.
+- Exports that Direct3D 12 games import (M11, D1640, D1641): a Media Foundation byte stream on an
+  `IStream`, `SymFromAddrW`, the Visual C++ runtime's `__vcrt_` functions, the Windows
+  Runtime's activation (which finds no class), and 40 forwarders of `kernel32.dll` and
+  `cryptsp.dll`. Cases `m11_loader_gaps`, `m11_wow64_loader_gaps`.
 - `ShellExecute` starts a program in the current directory when the working directory it is
   given does not exist (M11, D1636, inferred).
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
@@ -2670,6 +2677,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     redistributable (D1637);
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
+- Performance counters of memory, disks, networks and other processes (D1639); credentials for
+  HTTP servers and proxies, and Windows Runtime classes (D1640); 45 names that an API set
+  sends to a DLL of minwine's that lacks them, while another has them (D1641).
 - .NET Framework programs (D1621) lack:
   - `mscoree.dll`'s hosting interfaces and other functions, and COM objects written in .NET;
   - .NET Framework 3.5's own setup: it ends with 5100, because its rules refuse Windows 8 and

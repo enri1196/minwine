@@ -13,7 +13,7 @@ pub struct Bstr(HeapBlock);
 
 impl Bstr {
     /// The `len` bytes at `from`; `None` without memory.
-    fn new(from: GuestPtr<u16>, len: u32) -> Option<Bstr> {
+    pub fn new(from: GuestPtr<u16>, len: u32) -> Option<Bstr> {
         let new = Bstr(HeapBlock::new(block_size(len.into())?)?);
         // The padding before the length is not written (D693).
         field!(GuestPtr::<Header>::new(new.0.addr()), Header.byte_len).write(len);

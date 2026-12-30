@@ -246,6 +246,36 @@ fn set_option(h: HInternet, option: u32, value: Value) -> Result<(), u32> {
     }
 }
 
+/// `BOOL WinHttpSetCredentials(HINTERNET hRequest, DWORD AuthTargets, DWORD
+/// AuthScheme, LPCWSTR pwszUserName, LPCWSTR pwszPassword, LPVOID pAuthParams)`
+/// (D1640): minwine answers no challenge of a server or a proxy, so there is no
+/// scheme that it can take a name and a password for: `ERROR_NOT_SUPPORTED`, once
+/// the arguments are right. The program sees the failure here, and the 401 or 407
+/// if it sends the request all the same.
+#[unsafe(no_mangle)]
+pub extern "system" fn WinHttpSetCredentials(
+    h: HInternet,
+    target: u32,
+    scheme: u32,
+    user: GuestPtr<u16>,
+    _password: GuestPtr<u16>,
+    parameters: GuestPtr<u8>,
+) -> u32 {
+    /// `WINHTTP_AUTH_TARGET_PROXY`; the server is 0.
+    const TARGET_PROXY: u32 = 1;
+    /// `WINHTTP_AUTH_SCHEME_BASIC`, `_NTLM`, `_PASSPORT`, `_DIGEST`, `_NEGOTIATE`.
+    const SCHEMES: u32 = 0x1F;
+    let set = || {
+        HANDLES.lock().request(h)?.1.idle()?;
+        let is_scheme = scheme.count_ones() == 1 && scheme & !SCHEMES == 0;
+        if target > TARGET_PROXY || !is_scheme || user.is_null() || !parameters.is_null() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        Err(ERROR_NOT_SUPPORTED)
+    };
+    succeeded(set())
+}
+
 /// `BOOL WinHttpCheckPlatform(void)`: TRUE, WinHTTP is supported (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHttpCheckPlatform() -> u32 {

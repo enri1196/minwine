@@ -329,5 +329,6 @@ gpu-driver-m11	^atiadlxx[.]dll$	.	POST	gpu-driver-m11-post-m9
 d3dcompiler-m11	^d3dcompiler_47[.]dll$	.	POST	d3dcompiler-reflection-m11-post-m9
 rpcrt4-m11	^rpcrt4[.]dll$	.	POST	rpcrt4-m11-post-m9
 setupapi-rest	^setupapi[.]dll$	.	POST	setupapi-unowned-post-m9
+m11-loader-gaps	^(kernel32|winhttp|api-ms-win-core-processthreads-.*|api-ms-win-core-winrt-.*|api-ms-win-mm-time-.*)[.]dll$	^(CreateProcessAsUserA|CreateProcessAsUserW|OpenProcessToken|SetThreadToken|RoGetActivationFactory|RoOriginateLanguageException|WinHttpSetCredentials|timeBeginPeriod|timeEndPeriod|timeGetDevCaps|timeGetSystemTime|timeGetTime)$	POST	loader-gaps-m11-post-m9
 # ---- catch-all: every other tracked row is explicitly post-M9 (dispositions in the generator) ----
 post-tracked	.	.	POST	tier-default-post-m9

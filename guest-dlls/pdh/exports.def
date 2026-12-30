@@ -1,0 +1,15 @@
+; Exports of our pdh.dll (M11, D1639): queries of performance counters, one
+; value at a time. The rest (arrays, wildcards, browsing, log files, raw values)
+; is missing: an import of it binds to a fail-closed thunk (D54).
+LIBRARY pdh.dll
+EXPORTS
+PdhAddCounterA
+PdhAddCounterW
+PdhAddEnglishCounterA
+PdhAddEnglishCounterW
+PdhCloseQuery
+PdhCollectQueryData
+PdhGetFormattedCounterValue
+PdhOpenQueryA
+PdhOpenQueryW
+PdhRemoveCounter

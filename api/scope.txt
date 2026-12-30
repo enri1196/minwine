@@ -937,7 +937,7 @@ plan gdi32.dll CreateDCA|CreateFontA|CreateFontIndirectA|Escape|ExtEscape|GetCha
 plan user32.dll DefMDIChildProcA|DefMDIChildProcW|DrawTextA|DrawTextExA|FlashWindow|GetMenuCheckMarkDimensions|GetMenuItemInfoA|GetMenuStringA|GetWindowContextHelpId|InsertMenuItemA|SetMenuItemInfoA|SetWindowContextHelpId|WaitForInputIdle|keybd_event|mouse_event M11
 # D1202 (M11, WoW64): BioShock's and Batman: Arkham City's imports from
 # kernel32, dbghelp, shell32 and faultrep.
-plan dbghelp.dll SymGetModuleInfo64|SymGetSymFromAddr64|SymLoadModule64|SymSetSearchPath M11
+plan dbghelp.dll SymFromAddrW|SymGetModuleInfo64|SymGetSymFromAddr64|SymLoadModule64|SymSetSearchPath M11
 plan faultrep.dll ReportFault M11
 plan faultrep.dll * later
 # D1209 (M11, WoW64): the Games Explorer's class, which BioShock asks at its
@@ -1955,7 +1955,7 @@ plan vcruntime140.dll _IsExceptionObjectToBeDestroyed later
 plan vcruntime140.dll _SetWinRTOutOfMemoryExceptionCallback later
 plan vcruntime140.dll __BuildCatchObject later
 plan vcruntime140.dll __BuildCatchObjectHelper later
-plan vcruntime140.dll __C_specific_handler_noexcept later
+plan vcruntime140.dll __C_specific_handler_noexcept M11
 plan vcruntime140.dll __CxxDetectRethrow later
 plan vcruntime140.dll __CxxExceptionFilter later
 plan vcruntime140.dll __CxxFrameHandler later
@@ -1985,10 +1985,10 @@ plan vcruntime140.dll __unDName later
 plan vcruntime140.dll __unDNameEx later
 plan vcruntime140.dll __uncaught_exception later
 plan vcruntime140.dll __uncaught_exceptions later
-plan vcruntime140.dll __vcrt_GetModuleFileNameW later
+plan vcruntime140.dll __vcrt_GetModuleFileNameW M11
 plan vcruntime140.dll __vcrt_GetModuleHandleW later
-plan vcruntime140.dll __vcrt_InitializeCriticalSectionEx later
-plan vcruntime140.dll __vcrt_LoadLibraryExW later
+plan vcruntime140.dll __vcrt_InitializeCriticalSectionEx M11
+plan vcruntime140.dll __vcrt_LoadLibraryExW M11
 plan vcruntime140.dll _get_purecall_handler later
 plan vcruntime140.dll _get_unexpected later
 plan vcruntime140.dll _is_exception_typeof later
@@ -2599,3 +2599,16 @@ plan fusion.dll * later
 plan msvcr80.dll _decode_pointer|_encode_pointer|_encoded_null|__clean_type_info_names_internal|??_7exception@std@@6B@ M11
 plan msvcr80.dll * later
 plan msvcp80.dll * M11
+# D1639: performance counters.
+plan pdh.dll PdhAddCounterA|PdhAddCounterW|PdhAddEnglishCounterA|PdhAddEnglishCounterW|PdhCloseQuery|PdhCollectQueryData|PdhGetFormattedCounterValue|PdhOpenQueryA|PdhOpenQueryW|PdhRemoveCounter M11
+plan pdh.dll * later
+# D1641: exports of Windows' kernel32 that mingw's list lacks (docs/m11-evidence/msi-install/run-49606840429/).
+ref kernel32.dll CreateProcessAsUserA
+ref kernel32.dll CreateProcessAsUserW
+ref kernel32.dll OpenProcessToken
+ref kernel32.dll SetThreadToken
+ref kernel32.dll timeBeginPeriod
+ref kernel32.dll timeEndPeriod
+ref kernel32.dll timeGetDevCaps
+ref kernel32.dll timeGetSystemTime
+ref kernel32.dll timeGetTime

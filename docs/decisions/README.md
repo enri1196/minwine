@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1406 entries: 1393 active, 13 superseded.
+1409 entries: 1396 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1431,5 +1431,8 @@ is in `claude.md`, section "Decisions".
 | D1636 | M11: ShellExecute starts a program whose working directory is not there | active | M11 | — | — | [D1636-m11-shellexecute-starts-a-program-whose-working-directory-is-not-there.md](D1636-m11-shellexecute-starts-a-program-whose-working-directory-is-not-there.md) |
 | D1637 | M11: a Visual C++ 2005 runtime of our own, built in as Microsoft.VC80.CRT (amends D1195) | active | M11 | — | — | [D1637-m11-a-visual-cpp-2005-runtime-of-our-own-built-in-as-microsoft-vc80-crt.md](D1637-m11-a-visual-cpp-2005-runtime-of-our-own-built-in-as-microsoft-vc80-crt.md) |
 | D1638 | M11: the steam.exe helper lasts until the last process of the game has ended (amends D837, D900) | active | M11 | — | — | [D1638-m11-the-steam-helper-lasts-until-the-last-process-of-the-game-has-ended.md](D1638-m11-the-steam-helper-lasts-until-the-last-process-of-the-game-has-ended.md) |
+| D1639 | M11: pdh.dll has the counters whose values minwine has, and refuses the others | active | M11 | — | — | [D1639-m11-pdh-has-the-counters-whose-values-minwine-has.md](D1639-m11-pdh-has-the-counters-whose-values-minwine-has.md) |
+| D1640 | M11: nine exports that a Direct3D 12 game imports, and vcruntime140 imports kernelbase | active | M11 | — | — | [D1640-m11-exports-that-a-direct3d-12-game-imports.md](D1640-m11-exports-that-a-direct3d-12-game-imports.md) |
+| D1641 | M11: kernel32 and cryptsp forward the names that an API set sends to them | active | M11 | — | — | [D1641-m11-kernel32-and-cryptsp-forward-the-names-api-sets-send-to-them.md](D1641-m11-kernel32-and-cryptsp-forward-the-names-api-sets-send-to-them.md) |
 
 <!-- index:end -->

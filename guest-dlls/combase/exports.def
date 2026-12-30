@@ -90,3 +90,6 @@ StringFromIID
 minwine_com_internal_thread
 minwine_com_program_mta
 minwine_com_set_pump
+; D1640: src/winrt.rs.
+RoGetActivationFactory
+RoOriginateLanguageException

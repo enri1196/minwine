@@ -1,0 +1,9 @@
+# M11 (D1640, D1641): exports a D3D12 game imports, in combase, mfplat, dbghelp,
+# winhttp, vcruntime140, kernel32 and cryptsp (tests/guest-progs/m11_wow64_loader_gaps.c). Checked by the
+# program itself (D49): minwine has no Windows Runtime class and no HTTP credentials; no
+# native run.
+exe = m11_wow64_loader_gaps.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

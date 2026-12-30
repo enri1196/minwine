@@ -134,6 +134,18 @@ pub extern "system" fn CreateErrorInfo(out: GuestPtr<GuestPtr<ICreateErrorInfo>>
     }))
 }
 
+/// Make an error object with a description, the thread's from now on (D1640).
+pub fn originate(description: Bstr) -> Result<(), u32> {
+    if base::state().is_null() {
+        return Err(hr::E_OUTOFMEMORY);
+    }
+    let details = Details { description: Some(description), ..Details::default() };
+    let object = create(ErrorObject { details: RwLock::new(details) })?;
+    // The old one's `Release` may set another.
+    drop(Com::from_raw(base::ts_replace(ts::errinfo, object.into_com::<IErrorInfo>().into_raw())));
+    Ok(())
+}
+
 /// The thread's error object, which it no longer has. Its `Release` may set
 /// another.
 pub fn taken() -> Option<Com<IErrorInfo>> {
