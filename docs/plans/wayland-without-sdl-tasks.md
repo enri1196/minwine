@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 is done. Next: **T02**.
+- **Status:** T01 and T02 are done. Next: **T03**.
 
 ## How to use this list
 
@@ -24,7 +24,7 @@
 | | task | done when |
 |---|---|---|
 | **T01** **[DONE]** f6e53aca | **Cost of an idle window.** `cargo xtask idle-window` counts wakeups per second and CPU time, with and without a pad. Also `startup-entry`, `gdi-window-present`, `peek-message-empty`, and even frames with `m10_gl_swap_interval_lavapipe`. | the SDL numbers are filed in `docs/m11-evidence/own-wayland/t01-sdl-baseline/` |
-| **T02** | **Input delay.** sway's virtual keyboard and pointer send at a known time; a new guest program notes when `GetMessage` and raw input return it. | median and 99th percentile are filed, and two runs agree |
+| **T02** **[DONE]** 7ef1cf7a | **Input delay.** `cargo xtask input-delay`: sway's virtual keyboard and pointer send at a known time; `input_delay.exe` notes when `GetMessage` and raw input return it. | two runs agree, and are filed in `docs/m11-evidence/own-wayland/t02-sdl-input-delay/` |
 | **T03** | **What each compositor offers.** A command that lists the protocols and their versions. Run on sway, COSMIC, and gamescope 3.17.1 or later, where input and menus are tried too. **You:** KDE and GNOME, if a machine is at hand. | the lists are filed, and the plan's table is corrected |
 | **T04** | **A scripted desktop.** The window cases of today mostly send messages to themselves, so they do not show that real input arrives. Under a private sway, a script presses keys, moves and clicks the mouse, opens menus and copies text, and a guest program prints what it got. | the script passes with SDL, and is the yardstick ("the script") for the tasks below |
 
