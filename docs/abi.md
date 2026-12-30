@@ -1181,7 +1181,7 @@ used again.
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
 program entered at `mainCRTStartup`, and it imports only from
-kernelbase.dll. `cargo xtask guest-dlls` copies it beside the DLLs. Under
+kernel32.dll, kernelbase.dll and user32.dll. `cargo xtask guest-dlls` copies it beside the DLLs. Under
 `--steam`, the CLI installs it as `C:\Program Files (x86)\Steam\steam.exe`
 and runs `steam.exe <program> <args>`.
 
@@ -1190,8 +1190,8 @@ and runs `steam.exe <program> <args>`.
   process id, `SteamClientDll64`, `SteamClientDll`) and `InstallPath` of
   `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`.
 - **Then it runs the rest of its command line** as its child, without
-  handle inheritance. When the child ends, it sets `pid` to 0 and exits
-  with the child's exit code.
+  handle inheritance. When the child and all that descend from it have
+  ended (D1638), it sets `pid` to 0 and exits with the child's exit code.
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -6678,9 +6678,9 @@ that function. Everything else takes syscall 159 as above.
   environment, else the number at the start of `steam_appid.txt` in its
   current directory (`steam_abi::parse_app_id`).
 - **The Steam client process** (D837): `ActiveProcess\pid` names the
-  `steam.exe` helper, a guest process that runs as long as the game, when
-  the host's Steam client runs (`~/.steam/steam.pid`, its executable
-  inside `~/.steam/root`). Until D837 it named a query-only process object
+  `steam.exe` helper, a guest process that runs as long as the game's last
+  process (D1638), when the host's Steam client runs (`~/.steam/steam.pid`,
+  its executable inside `~/.steam/root`). Until D837 it named a query-only process object
   over the host client's pidfd, which the NT layer no longer has.
 
 ## M10 what DXVK's DLLs import (D764)
