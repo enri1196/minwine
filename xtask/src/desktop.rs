@@ -1,0 +1,234 @@
+//! `cargo xtask scripted-desktop`: a person at a desktop, for the windows'
+//! backends (`docs/plans/wayland-without-sdl-tasks.md`, T04).
+//!
+//! `scripted_desktop.exe` runs on a headless sway of its own and prints what
+//! reaches it. Here a virtual keyboard and pointer type, click, turn the
+//! wheel, open menus and copy text. After each step the program must have
+//! printed exactly the step's lines, so an event that comes twice, or late,
+//! fails too.
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use crate::probe::Probe;
+use crate::util::Result;
+use crate::wayland::{self, Keyboard, PointerHold};
+
+const READY: Duration = Duration::from_secs(30);
+const SETTLE: Duration = Duration::from_secs(2);
+const LIMIT: Duration = Duration::from_secs(10);
+/// How long a step's lines may take.
+const ANSWER: Duration = Duration::from_secs(5);
+/// How long the program must then stay silent.
+const SILENCE: Duration = Duration::from_millis(300);
+/// Between a person's acts: a menu opens, a click is not a double click.
+const PAUSE: Duration = Duration::from_millis(100);
+/// Longer than a double click.
+const APART: Duration = Duration::from_millis(700);
+
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
+
+/// What a person does. Places are the window's, whose menu bar is 20 high;
+/// sway puts the window at the output's corner.
+#[derive(Clone, Copy, Debug)]
+enum Act {
+    /// A key with its modifiers (`wayland::combo_events`).
+    Key(&'static str),
+    Type(&'static str),
+    Move(f64, f64),
+    Click(u32),
+    DoubleClick,
+    /// Notches; up is positive.
+    Wheel(i32),
+}
+
+use Act::*;
+
+struct Step {
+    name: &'static str,
+    acts: &'static [Act],
+    lines: &'static [&'static str],
+}
+
+const STEPS: &[Step] = &[
+    Step { name: "a key", acts: &[Key("a")], lines: &["key down 65", "character 97", "key up 65"] },
+    Step {
+        name: "a key with Shift",
+        acts: &[Key("shift+a")],
+        lines: &["key down 16", "key down 65", "character 65", "key up 65", "key up 16"],
+    },
+    Step {
+        name: "a click",
+        acts: &[Move(500.0, 300.0), Click(LEFT)],
+        lines: &["left button down 500,280", "left button up 500,280"],
+    },
+    Step {
+        name: "a double click",
+        acts: &[Move(400.0, 120.0), DoubleClick],
+        lines: &[
+            "left button down 400,100",
+            "left button up 400,100",
+            "double click 400,100",
+            "left button up 400,100",
+        ],
+    },
+    Step { name: "the wheel up", acts: &[Wheel(1)], lines: &["wheel 120"] },
+    Step { name: "the wheel down", acts: &[Wheel(-1)], lines: &["wheel -120"] },
+    Step {
+        name: "a menu by keys",
+        acts: &[Key("alt+f"), Key("n")],
+        lines: &["menu opens", "menus closed", "command 101", "key up 78"],
+    },
+    Step {
+        name: "a menu by the mouse",
+        acts: &[Move(18.0, 10.0), Click(LEFT), Move(24.0, 34.0), Click(LEFT)],
+        lines: &["menu opens", "menus closed", "command 101"],
+    },
+    Step {
+        name: "a menu closed by Escape",
+        acts: &[Move(18.0, 10.0), Click(LEFT), Key("Escape"), Key("Escape")],
+        lines: &["menu opens", "menus closed", "key up 27"],
+    },
+    Step {
+        name: "a context menu",
+        acts: &[Move(300.0, 120.0), Click(RIGHT), Move(320.0, 132.0), Click(LEFT)],
+        lines: &["context menu", "menu opens", "menus closed", "command 201"],
+    },
+    Step {
+        name: "typing in a control",
+        acts: &[Move(100.0, 234.0), Click(LEFT), Type("Hi 5")],
+        lines: &["edit \"H\"", "edit \"Hi\"", "edit \"Hi \"", "edit \"Hi 5\""],
+    },
+    Step { name: "copying", acts: &[Key("shift+Home"), Key("ctrl+c")], lines: &["clipboard \"Hi 5\""] },
+    Step { name: "pasting", acts: &[Key("End"), Key("ctrl+v")], lines: &["edit \"Hi 5Hi 5\""] },
+    Step {
+        name: "leaving",
+        acts: &[Move(500.0, 300.0), Click(LEFT), Key("alt+f"), Key("q")],
+        lines: &[
+            "left button down 500,280",
+            "left button up 500,280",
+            "menu opens",
+            "menus closed",
+            "command 102",
+            "ended",
+        ],
+    },
+];
+
+struct Person {
+    keyboard: Keyboard,
+    pointer: PointerHold,
+}
+
+impl Person {
+    fn act(&mut self, act: Act) -> Result<()> {
+        match act {
+            Key(k) => self.keyboard.send(&wayland::combo_events(k)?, Duration::from_millis(10), LIMIT)?,
+            Type(t) => self.keyboard.send(&wayland::text_events(t)?, Duration::from_millis(10), LIMIT)?,
+            Move(x, y) => {
+                // The corner stops the pointer, so its place is known.
+                self.pointer.motion(-10_000.0, -10_000.0, LIMIT)?;
+                self.pointer.motion(x, y, LIMIT)?;
+            }
+            Click(b) => {
+                // The one before must not make it a double click.
+                std::thread::sleep(APART);
+                self.click(b)?;
+            }
+            DoubleClick => {
+                std::thread::sleep(APART);
+                self.click(LEFT)?;
+                std::thread::sleep(PAUSE);
+                self.click(LEFT)?;
+            }
+            Wheel(n) => self.pointer.wheel(n, LIMIT)?,
+        }
+        std::thread::sleep(PAUSE);
+        Ok(())
+    }
+
+    fn click(&mut self, button: u32) -> Result<()> {
+        self.pointer.button(button, true, LIMIT)?;
+        self.pointer.button(button, false, LIMIT)
+    }
+}
+
+/// The lines that came, until there are `count` and then silence.
+fn answer(rx: &Receiver<String>, count: usize, limit: Duration, silence: Duration) -> Vec<String> {
+    let start = Instant::now();
+    let mut lines = Vec::new();
+    loop {
+        let wait = if lines.len() < count { limit.saturating_sub(start.elapsed()) } else { silence };
+        match rx.recv_timeout(wait) {
+            Ok(line) => lines.push(line),
+            Err(_) => return lines,
+        }
+    }
+}
+
+pub fn run(root: &Path, repeat: u32) -> Result<()> {
+    let probe = Probe::new(root, "scripted-desktop", "scripted_desktop")?;
+    let socket = probe.sway().socket();
+    let mut person =
+        Person { keyboard: Keyboard::hold(&socket, LIMIT)?, pointer: wayland::hold_pointer(&socket, LIMIT)? };
+    let mut text = String::new();
+    let mut failed = 0;
+    for round in 1..=repeat {
+        let mut program = probe.launch(&[], &[], Stdio::piped())?;
+        let stdout = BufReader::new(program.0.stdout.take().expect("piped"));
+        let (tx, rx) = channel();
+        std::thread::spawn(move || stdout.lines().map_while(|l| l.ok()).try_for_each(|l| tx.send(l)));
+        match rx.recv_timeout(READY) {
+            Ok(l) if l == "ready" => {}
+            other => return Err(format!("scripted-desktop: not ready: {other:?}; logs: {}", probe.dir.display())),
+        }
+        // sway gives the window its size.
+        std::thread::sleep(SETTLE);
+        while rx.try_recv().is_ok() {}
+        for step in STEPS {
+            for act in step.acts {
+                person.act(*act)?;
+            }
+            let got = answer(&rx, step.lines.len(), ANSWER, SILENCE);
+            let ok = got == step.lines;
+            text.push_str(&format!("{round}\t{}\t{}\n", if ok { "pass" } else { "FAIL" }, step.name));
+            if !ok {
+                failed += 1;
+                text.push_str(&format!("\texpected {:?}\n\tgot      {got:?}\n", step.lines));
+            }
+        }
+    }
+    probe.finish("scripted-desktop", &text)?;
+    if failed == 0 { Ok(()) } else { Err(format!("scripted-desktop: {failed} steps failed")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_of_the_script_is_on_the_keyboard() {
+        for act in STEPS.iter().flat_map(|s| s.acts) {
+            match act {
+                Key(k) => drop(wayland::combo_events(k).unwrap()),
+                Type(t) => drop(wayland::text_events(t).unwrap()),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_has_the_lines_too_many_as_well() {
+        let (tx, rx) = channel();
+        for l in ["a", "b", "c"] {
+            tx.send(l.to_string()).unwrap();
+        }
+        let short = Duration::from_millis(1);
+        assert_eq!(answer(&rx, 2, short, short), ["a", "b", "c"]);
+        assert_eq!(answer(&rx, 2, short, short), [""; 0]);
+    }
+}

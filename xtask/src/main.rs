@@ -15,6 +15,7 @@ mod decisions;
 mod defs;
 mod delay;
 mod deps;
+mod desktop;
 mod dxvk;
 mod faudio;
 mod ffmpeg;
@@ -125,6 +126,8 @@ Builds
                                               and with a gamepad (10 s and 3 readings), on a headless sway
   input-delay [--samples N]                   from a key, button or motion to the program's message, on a headless
                                               sway (200 events of each kind)
+  scripted-desktop [--repeat N]               type, click, open menus and copy in a guest window on a headless sway,
+                                              and check what the program got
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
@@ -459,6 +462,13 @@ fn main() -> ExitCode {
                 None => Ok(200),
             };
             no_more(&args).and(samples).and_then(|samples| delay::run(&root, samples))
+        }
+        "scripted-desktop" => {
+            let repeat = match take_value(&mut args, "--repeat") {
+                Some(v) => v.parse().map_err(|_| format!("--repeat needs a number, not {v:?}")),
+                None => Ok(1),
+            };
+            no_more(&args).and(repeat).and_then(|repeat| desktop::run(&root, repeat))
         }
         "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
         "bench-publish" => match args.as_slice() {

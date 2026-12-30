@@ -360,6 +360,21 @@ impl PointerHold {
         self.roundtrip(limit)
     }
 
+    /// The wheel turned by `notches`, up positive, then `frame`.
+    pub fn wheel(&mut self, notches: i32, limit: Duration) -> Result<()> {
+        // axis_source(wheel), then axis_discrete(time, vertical, value,
+        // steps): 15 a notch, as libinput has it; down is positive there.
+        self.conn.send(&message(POINTER_ID, 5, &0u32.to_ne_bytes()))?;
+        let mut args = Vec::new();
+        put_u32(&mut args, self.start.elapsed().as_millis() as u32);
+        put_u32(&mut args, 0);
+        put_u32(&mut args, (-notches * 15 * 256) as u32);
+        put_u32(&mut args, -notches as u32);
+        self.conn.send(&message(POINTER_ID, 7, &args))?;
+        self.conn.send(&message(POINTER_ID, 4, &[]))?;
+        self.roundtrip(limit)
+    }
+
     /// `wl_display.sync`, and wait for its `done`; a protocol error ends it.
     fn roundtrip(&mut self, limit: Duration) -> Result<()> {
         let id = self.next_id;
