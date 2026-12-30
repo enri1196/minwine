@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-30
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1644
 - **Superseded by:** —
 
 **Decision.** `kernel32.dll` exports nine more names and `cryptsp.dll` 31, each a forwarder to

@@ -1373,16 +1373,16 @@ ReplaceFile = k32_ReplaceFile
 SetFileBandwidthReservation
 SetFileShortNameA
 SetFileShortNameW
-; D1641: names an API set sends to kernel32, which another of our DLLs has.
-; Windows' kernel32 exports them all, the last seven as code of its own.
+; Names an API set sends to kernel32 (D1641). Windows' kernel32 has the last
+; seven as code; late.rs calls winmm and advapi32 for them (D1644).
 OpenProcessToken = kernelbase.OpenProcessToken
 SetThreadToken = kernelbase.SetThreadToken
-CreateProcessAsUserA = advapi32.CreateProcessAsUserA
-CreateProcessAsUserW = advapi32.CreateProcessAsUserW
-timeBeginPeriod = winmm.timeBeginPeriod
-timeEndPeriod = winmm.timeEndPeriod
-timeGetDevCaps = winmm.timeGetDevCaps
-timeGetSystemTime = winmm.timeGetSystemTime
-timeGetTime = winmm.timeGetTime
+CreateProcessAsUserA
+CreateProcessAsUserW
+timeBeginPeriod
+timeEndPeriod
+timeGetDevCaps
+timeGetSystemTime
+timeGetTime
 ; What calls the first function of every thread (D1642).
 BaseThreadInitThunk

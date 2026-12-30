@@ -838,6 +838,7 @@ impl<H: Host> Runtime<H> {
             m.set_application_path(image_path)?;
             m.hold_exe_range(env, bytes)?;
             m.load_dll(env, "ntdll.dll", "")?;
+            m.move_ldr_data(env)?;
             // Windows' process start loads kernel32 (and with it kernelbase)
             // before the exe's imports, so they follow ntdll in the loader
             // lists whatever the exe imports (D952). A System32 without

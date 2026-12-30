@@ -5767,7 +5767,7 @@ api-ms-win-gaming-tcui-l1-1-4.dll	ShowUserSettingsUIForUser	later	later	missing	
 api-ms-win-mm-time-l1-1-0.dll	timeBeginPeriod	later	later	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 api-ms-win-mm-time-l1-1-0.dll	timeEndPeriod	later	later	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 api-ms-win-mm-time-l1-1-0.dll	timeGetDevCaps	later	later	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-api-ms-win-mm-time-l1-1-0.dll	timeGetSystemTime	later	later	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+api-ms-win-mm-time-l1-1-0.dll	timeGetSystemTime	later	later	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 api-ms-win-mm-time-l1-1-0.dll	timeGetTime	later	later	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 api-ms-win-net-isolation-l1-1-0.dll	NetworkIsolationDiagnoseConnectFailureAndGetInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-net-isolation-l1-1-0.dll	NetworkIsolationEnumAppContainers	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11469,7 +11469,7 @@ kernel32.dll	lstrlenW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-trac
 kernel32.dll	timeBeginPeriod	core	M11	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	timeEndPeriod	core	M11	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	timeGetDevCaps	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
-kernel32.dll	timeGetSystemTime	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
+kernel32.dll	timeGetSystemTime	core	M11	partial	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	timeGetTime	core	M11	tested	POST	post-M9	loader-gaps-m11-post-m9	m11-loader-gaps
 kernel32.dll	uaw_lstrcmpW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	uaw_lstrcmpiW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked

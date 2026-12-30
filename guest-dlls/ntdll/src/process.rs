@@ -12,49 +12,48 @@ use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
-use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb};
+use crate::ptr::{self, GuestPtr, GuestSlice, OwnData, addr_of, peb};
 use crate::stubs;
 use nt_types::Ptr;
 
-/// Set up what the process-wide functions need, once the heap exists:
-/// `PEB.FastPebLock`, `PEB.LoaderLock` (D791) and the TLS bitmaps
-/// `PEB.TlsBitmap` and `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc`
-/// uses them).
-pub(crate) fn init() -> bool {
+/// What the PEB points at in ntdll's own data, as on Windows, where a program
+/// finds ntdll's image from any of these addresses (D1643).
+static PEB_LOCK: OwnData<RtlCriticalSection> = OwnData::zeroed();
+static LOADER_LOCK: OwnData<RtlCriticalSection> = OwnData::zeroed();
+static TLS_BITMAP: OwnData<RtlBitmap> = OwnData::zeroed();
+static TLS_EXPANSION_BITMAP: OwnData<RtlBitmap> = OwnData::zeroed();
+
+/// `PEB.Ldr`, which the runtime fills in and keeps (D1643).
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static minwine_ldr_data: OwnData<PebLdrData> = OwnData::zeroed();
+
+/// Set up what the process-wide functions need: `PEB.FastPebLock`,
+/// `PEB.LoaderLock` (D791) and the TLS bitmaps `PEB.TlsBitmap` and
+/// `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc` uses them).
+pub(crate) fn init() {
     let peb = peb();
-    let lock = HeapBlock::new_zeroed(size_of::<RtlCriticalSection>() as u64);
-    let bitmaps = HeapBlock::new_zeroed(size_of::<TlsBitmaps>() as u64);
-    let loader = HeapBlock::new_zeroed(size_of::<RtlCriticalSection>() as u64);
-    let (Some(lock), Some(bitmaps), Some(loader)) = (lock, bitmaps, loader) else { return false };
     // The loader lock the guest sees (D791): the runtime's lock stays the
     // real one and writes its owner here at each change; nothing in
     // minwine enters this section.
-    let loader = loader.into_raw();
-    critsec::RtlInitializeCriticalSection(GuestPtr::new(loader));
-    field!(peb, Peb.loader_lock).write(nt_types::narrow(loader));
-    // The PEB's for the rest of the process.
-    let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
-    critsec::RtlInitializeCriticalSection(GuestPtr::new(lock));
-    field!(peb, Peb.fast_peb_lock).write(nt_types::narrow(lock));
-    let (tls, expansion) = (bitmaps, bitmaps.add(1));
+    critsec::RtlInitializeCriticalSection(LOADER_LOCK.at());
+    field!(peb, Peb.loader_lock).write(LOADER_LOCK.at().arg());
+    critsec::RtlInitializeCriticalSection(PEB_LOCK.at());
+    field!(peb, Peb.fast_peb_lock).write(PEB_LOCK.at().arg());
     let (tls_bits, expansion_bits) = (field!(peb, Peb.tls_bitmap_bits), field!(peb, Peb.tls_expansion_bitmap_bits));
-    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: Default::default(), buffer: nt_types::narrow(tls_bits.addr()) });
-    expansion.write(RtlBitmap {
+    TLS_BITMAP.at().write(RtlBitmap {
+        size_of_bitmap: 64,
+        _pad0: Default::default(),
+        buffer: nt_types::narrow(tls_bits.addr()),
+    });
+    TLS_EXPANSION_BITMAP.at().write(RtlBitmap {
         size_of_bitmap: 1024,
         _pad0: Default::default(),
         buffer: nt_types::narrow(expansion_bits.addr()),
     });
-    field!(peb, Peb.tls_bitmap).write(nt_types::narrow(tls.addr()));
-    field!(peb, Peb.tls_expansion_bitmap).write(nt_types::narrow(expansion.addr()));
-    true
+    field!(peb, Peb.tls_bitmap).write(TLS_BITMAP.at().arg());
+    field!(peb, Peb.tls_expansion_bitmap).write(TLS_EXPANSION_BITMAP.at().arg());
 }
-
-/// The block of the PEB's two `RTL_BITMAP`s, `TlsBitmap` then
-/// `TlsExpansionBitmap`: 32 bytes of the process heap, a size a program
-/// can see in a heap walk (D688 rule 3).
-type TlsBitmaps = [RtlBitmap; 2];
-const _: () = assert!(size_of::<TlsBitmaps>() == nt_types::pick(32, 16));
 
 /// The PEB lock, `None` before [`init`].
 pub(crate) fn peb_lock() -> Option<GuestPtr<RtlCriticalSection>> {

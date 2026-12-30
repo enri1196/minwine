@@ -171,9 +171,9 @@ use nt_types::abi::Peb;
 const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// ntdll's entry point: process initialization on `DLL_PROCESS_ATTACH`.
-/// Creates the process heap unless the PEB already has one, then the PEB
-/// lock and the TLS bitmaps. Returns FALSE (the runtime then refuses to
-/// start the exe) if that fails.
+/// Creates the process heap unless the PEB already has one, and returns FALSE
+/// (the runtime then refuses to start the exe) if that fails; then the PEB
+/// lock and the TLS bitmaps.
 extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
@@ -181,9 +181,7 @@ extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt
             let Some(h) = heap::create_process_heap() else { return 0 };
             slot.write(h.raw());
         }
-        if !process::init() {
-            return 0;
-        }
+        process::init();
         actctx::init();
         debug::initial_breakpoint();
     }

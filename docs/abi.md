@@ -1572,8 +1572,8 @@ only).
 | structure | allocated | notes |
 |---|---|---|
 | TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, and that `errno` at 0x1088 |
-| PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
-| `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
+| PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at ntdll's `minwine_ldr_data` (D55, D1643); `ProcessHeap` set by ntdll (M3); `FastPebLock`, `LoaderLock` and the TLS bitmaps are ntdll's variables (D1643) |
+| `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | ntdll's data export `minwine_ldr_data` (D1643), a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
 | environment block | its size | separate allocation; UTF-16 `NAME=value\0`... `\0` (D37) |
 

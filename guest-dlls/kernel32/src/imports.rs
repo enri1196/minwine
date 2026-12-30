@@ -316,6 +316,12 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         pipe: (crate::handle::FileHandle), out: (crate::ptr::GuestPtr<u16>), length: u32,
     ) -> u32;
     fn SetEnvironmentStringsW(new: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn LoadLibraryExW(
+        name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
+    ) -> (crate::handle::HModule);
+    fn GetProcAddress(
+        module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>),
+    ) -> (crate::ptr::GuestPtr<u8>);
     fn GetProcessHeap() -> (crate::toolhelp::HeapId);
     fn GetProcessHeaps(n: u32, heaps: (crate::ptr::GuestPtr<crate::toolhelp::HeapId>)) -> u32;
     fn HeapWalk(

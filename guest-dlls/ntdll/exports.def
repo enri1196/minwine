@@ -21,7 +21,8 @@
 ; with it (D1625). minwine_call_from_host is a ninth: every other call from the
 ; runtime into 64-bit guest code goes through it. minwine_thread_init_thunk is a
 ; tenth: kernel32 gives RtlUserThreadStart its BaseThreadInitThunk with it
-; (D1642). Each `ZwX = NtX` line is also
+; (D1642). minwine_ldr_data is an eleventh: the runtime keeps PEB.Ldr's
+; PEB_LDR_DATA there (D1643). Each `ZwX = NtX` line is also
 ; a system call export (D1029): guest-build gives both names one 32-byte
 ; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
 ; function NtX, numbered in byte order of the Zw* names (D953's numbers).
@@ -558,6 +559,7 @@ minwine_call_tls_callback
 minwine_dll_directories
 minwine_dll_notification
 minwine_dos_devices
+minwine_ldr_data DATA
 minwine_module_context
 minwine_raw_syscall
 minwine_report_unhandled

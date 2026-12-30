@@ -14,7 +14,8 @@
 //! (D1112), the calendar functions ([`calendar`], D1279), mailslots, LZ
 //! files, volumes, short names and backup streams ([`mailslot`], [`lz`],
 //! [`volumes`], [`filenames`], [`backup`], D1304), and the older functions
-//! about programs ([`program`], D1305).
+//! about programs ([`program`], D1305), and those that load another DLL at
+//! their first call ([`late`], D1644).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -33,6 +34,7 @@ mod imports;
 #[cfg(target_arch = "x86")]
 pub mod interlocked;
 pub mod jobs;
+pub mod late;
 pub mod legacy;
 pub mod lz;
 pub mod mailslot;

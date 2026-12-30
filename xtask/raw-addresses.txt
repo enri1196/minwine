@@ -40,7 +40,7 @@ msftedit 1 4
 msi 1 39
 msvcrt 0 9
 ncrypt 0 0
-ntdll 177 2611
+ntdll 174 2609
 ntdsapi 2 9
 ole32 30 98
 oleaut32 49 159

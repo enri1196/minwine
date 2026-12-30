@@ -966,6 +966,38 @@ fn a_module_being_unloaded_is_given_up_once() {
     assert_eq!(m.release(b.base).unwrap().1, ["fixdll.dll"]);
 }
 
+/// D1643: from then on the lists' heads are in ntdll's data, and the region
+/// has only the entries. Without the export nothing moves.
+#[test]
+fn the_ldr_data_moves_into_ntdll() {
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    m.load_dll(&mut e, "ntdll.dll", "").unwrap();
+    let before = m.ldr_data().unwrap();
+    m.move_ldr_data(&mut e).unwrap();
+    assert_eq!(m.ldr_data(), Some(before));
+    // Stand in for ntdll's data export with a read-write region.
+    let ntdll = m.get("ntdll.dll").unwrap().base;
+    let at = e.vm.reserve(Some(ntdll + 0x10_0000), 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    e.vm.commit(at, 0x1_0000, Protect::ReadWrite).unwrap();
+    let mut exports = pe::Exports::default();
+    exports.push(Some("minwine_ldr_data"), pe::ExportTarget::Rva((at - ntdll) as u32));
+    m.table.remove("ntdll.dll");
+    m.table.insert(Module::mock("ntdll.dll", ntdll, exports)).unwrap();
+    m.move_ldr_data(&mut e).unwrap();
+    assert_eq!(m.ldr_data(), Some(at));
+    let load =
+        |e: &Env| e.walk(at, offset_of!(PebLdrData, in_load_order_module_list), offset_of!(Le, in_load_order_links));
+    assert_eq!(load(&e), ["ntdll.dll"]);
+    m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
+    assert_eq!(load(&e), ["fixexe.exe", "ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll"]);
+    let data: PebLdrData = e.read(at);
+    assert_eq!((data.length, data.initialized), (PebLdrData::SIZE as u32, 1));
+    m.shutdown_steps(&mut e);
+    assert_eq!(e.read::<PebLdrData>(at).shutdown_in_progress, 1);
+}
+
 #[test]
 fn the_inverted_function_table_follows_loads_and_unloads() {
     use nt_types::abi::{InvertedFunctionTable as T, InvertedFunctionTableEntry};
