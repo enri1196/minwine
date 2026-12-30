@@ -1,0 +1,8 @@
+# M11 (D1629): INF files through setupapi.dll and advpack.dll
+# (tests/guest-progs/m11_wow64_setup_inf.c). Checked by the program itself (D49): its values are Learn's;
+# no native run.
+exe = m11_wow64_setup_inf.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

@@ -7,12 +7,26 @@
 //! [`CabError::Unsupported`]. The blocks' checksums are not checked: the
 //! caller validates what it takes (D859).
 //!
+//! What a folder decompresses to is taken from memory with an answer if there
+//! is none ([`CabError::NoMemory`]); the lists of folders and files, which the
+//! cabinet itself holds, are not.
+//!
 //! MSZIP: each block's data is the signature `CK` and a deflate stream
 //! (RFC 1951) whose back-references may reach the previous blocks' output,
 //! up to 32 KiB back. The stream is decoded with that history in front, as
 //! a stored deflate block, by `zune-inflate` (D859).
 
+#![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
 mod lzx;
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use nt_types::abi::Plain;
 use zune_inflate::{DeflateDecoder, DeflateOptions};
@@ -99,7 +113,7 @@ nt_types::abi_struct! {
 /// `iFolder` values naming a file continued from or into another cabinet.
 const CONTINUED: u16 = 0xFFFD;
 /// `_A_NAME_IS_UTF`: the name is UTF-8.
-const NAME_IS_UTF: u16 = 0x80;
+pub const NAME_IS_UTF: u16 = 0x80;
 /// The most uncompressed bytes a `CFDATA` block holds.
 pub const BLOCK: usize = 0x8000;
 /// `typeCompress`' method (its low four bits).
@@ -126,10 +140,12 @@ pub enum CabError {
     Unsupported(u16),
     /// Inconsistent fields or data that does not decode.
     Corrupt(&'static str),
+    /// No memory for a folder's data.
+    NoMemory,
 }
 
-impl std::fmt::Display for CabError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for CabError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             CabError::NotCabinet => write!(f, "not a cabinet file"),
             CabError::Truncated => write!(f, "the cabinet is truncated"),
@@ -137,20 +153,78 @@ impl std::fmt::Display for CabError {
             CabError::Spanned => write!(f, "a cabinet set spanning several files is not read"),
             CabError::Unsupported(t) => write!(f, "compression type {t:#06x} is not read (none, MSZIP and LZX are)"),
             CabError::Corrupt(what) => write!(f, "corrupt cabinet: {what}"),
+            CabError::NoMemory => write!(f, "no memory for the cabinet's data"),
         }
     }
 }
 
-impl std::error::Error for CabError {}
+impl core::error::Error for CabError {}
 
 /// One file of a cabinet (`CFFILE`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
+    /// The name's bytes, in UTF-8 with [`NAME_IS_UTF`] and else in the
+    /// creator's code page.
+    pub bytes: Vec<u8>,
     pub size: u32,
+    /// Its date and time in the FAT file system's form.
+    pub date: u16,
+    pub time: u16,
+    pub attributes: u16,
     /// `uoffFolderStart`: where it starts in its folder's uncompressed data.
     offset: u32,
-    folder: u16,
+    pub folder: u16,
+}
+
+impl Entry {
+    /// Its place in the folder's data.
+    pub fn range(&self) -> Option<core::ops::Range<usize>> {
+        let start = usize::try_from(self.offset).ok()?;
+        Some(start..start.checked_add(usize::try_from(self.size).ok()?)?)
+    }
+}
+
+/// What a cabinet's header says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+    /// `cbCabinet`.
+    pub size: u32,
+    pub version: (u8, u8),
+    pub folders: u16,
+    pub files: u16,
+    pub set_id: u16,
+    /// Its number in the set.
+    pub index: u16,
+    /// There is a cabinet before it, and one after it.
+    pub previous: bool,
+    pub next: bool,
+    /// It has reserved fields.
+    pub reserve: bool,
+}
+
+impl Header {
+    /// How many bytes of the file [`read`](Self::read) needs.
+    pub const BYTES: usize = CfHeader::SIZE;
+
+    /// The header at the start of `bytes`, of any version.
+    pub fn read(bytes: &[u8]) -> Result<Header, CabError> {
+        if !bytes.starts_with(&SIGNATURE) {
+            return Err(CabError::NotCabinet);
+        }
+        let h: CfHeader = read(bytes, 0)?;
+        Ok(Header {
+            size: h.cb_cabinet,
+            version: (h.version_major, h.version_minor),
+            folders: h.c_folders,
+            files: h.c_files,
+            set_id: h.set_id,
+            index: h.i_cabinet,
+            previous: h.flags & PREV_CABINET != 0,
+            next: h.flags & NEXT_CABINET != 0,
+            reserve: h.flags & RESERVE_PRESENT != 0,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -227,7 +301,8 @@ impl<'a> Cabinet<'a> {
             } else {
                 String::from_utf8_lossy(raw).into_owned()
             };
-            files.push(Entry { name, size, offset, folder });
+            let (bytes, date, time) = (raw.to_owned(), f.date, f.time);
+            files.push(Entry { name, bytes, size, date, time, attributes, offset, folder });
         }
         Ok(Cabinet { bytes, data_reserve, folders, files })
     }
@@ -245,16 +320,27 @@ impl<'a> Cabinet<'a> {
         let mut out = Vec::with_capacity(picked.len());
         for (index, folder) in self.folders.iter().enumerate() {
             let mine: Vec<&&Entry> = picked.iter().filter(|e| usize::from(e.folder) == index).collect();
-            let Some(need) = mine.iter().map(|e| e.offset as usize + e.size as usize).max() else { continue };
+            let ranges: Option<Vec<_>> = mine.iter().map(|e| e.range()).collect();
+            let ranges = ranges.ok_or(CabError::Corrupt("a file's place in its folder"))?;
+            let Some(need) = ranges.iter().map(|r| r.end).max() else { continue };
             let data = self.folder_data(folder, need)?;
-            for e in mine {
-                let start = e.offset as usize;
-                out.push((e.name.clone(), data[start..start + e.size as usize].to_vec()));
+            for (e, range) in mine.iter().zip(ranges) {
+                out.push((e.name.clone(), data[range].to_vec()));
             }
         }
         // The cabinet's order, whatever the folders' order.
         out.sort_by_key(|(name, _)| picked.iter().position(|e| &e.name == name));
         Ok(out)
+    }
+
+    /// The uncompressed bytes of the folder of this number, up to the end of
+    /// its last file.
+    pub fn folder(&self, index: u16) -> Result<Vec<u8>, CabError> {
+        const PLACE: CabError = CabError::Corrupt("a file's place in its folder");
+        let folder = self.folders.get(usize::from(index)).ok_or(CabError::Corrupt("a file's folder index"))?;
+        let mine = self.files.iter().filter(|e| e.folder == index);
+        let need = mine.map(|e| e.range().map(|r| r.end)).try_fold(0, |most, end| Some(most.max(end?)));
+        self.folder_data(folder, need.ok_or(PLACE)?)
     }
 
     /// The first `need` uncompressed bytes of `folder` (or a few more: the
@@ -264,7 +350,15 @@ impl<'a> Cabinet<'a> {
         if !matches!(method, NONE | MSZIP | LZX) {
             return Err(CabError::Unsupported(folder.compression));
         }
-        let mut out: Vec<u8> = Vec::with_capacity(need);
+        // No more than its blocks can hold, whatever the files' entries say.
+        if need > usize::from(folder.blocks) * BLOCK {
+            return Err(CabError::Truncated);
+        }
+        let mut out: Vec<u8> = Vec::new();
+        if method != LZX {
+            // The last block may hold more than is needed.
+            out.try_reserve_exact(need.next_multiple_of(BLOCK)).map_err(|_| CabError::NoMemory)?;
+        }
         // LZX's stream runs through the blocks: its data, and each one's size.
         let (mut stream, mut frames, mut sum) = (Vec::new(), Vec::new(), 0);
         let mut at = folder.data;
@@ -283,14 +377,17 @@ impl<'a> Cabinet<'a> {
                 if packed != plain {
                     return Err(CabError::Corrupt("a stored block's sizes differ"));
                 }
+                out.try_reserve(data.len()).map_err(|_| CabError::NoMemory)?;
                 out.extend_from_slice(data);
             } else if method == LZX {
+                stream.try_reserve(data.len()).map_err(|_| CabError::NoMemory)?;
                 stream.extend_from_slice(data);
                 frames.push(plain);
                 sum += plain;
             } else {
                 let stream = data.strip_prefix(b"CK").ok_or(CabError::Corrupt("an MSZIP block without CK"))?;
                 let block = inflate(&out, stream, plain)?;
+                out.try_reserve(block.len()).map_err(|_| CabError::NoMemory)?;
                 out.extend_from_slice(&block);
             }
             at = start + packed;

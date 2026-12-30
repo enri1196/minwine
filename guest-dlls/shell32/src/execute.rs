@@ -17,6 +17,7 @@ use nt_types::abi::{ProcessInformation, StartupInfoExW, StartupInfoW};
 use nt_types::create_process::{
     ATTRIBUTE_ELEVATED, CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
 };
+use nt_types::file::attribute;
 use nt_types::{Ptr, wide, wide_s};
 use shell::execute::{self as x, Verb};
 use shell::known::{PATH_UNITS, PathBuf};
@@ -201,6 +202,14 @@ fn follow(path: &mut PathBuf, r: &Request) -> Result<Owned, u32> {
     create(x::verb(&Str(r.verb)), &mut to, &next)
 }
 
+/// The directory a program starts in: `dir`, or the caller's current one
+/// (NULL) when `dir` is no directory. `CreateProcessW` refuses such a one
+/// with ERROR_DIRECTORY; the shell starts the program (D1636, inferred).
+fn working_directory(dir: GuestPtr<u16>) -> GuestPtr<u16> {
+    let is_directory = |a: u32| a != u32::MAX && a & attribute::DIRECTORY != 0;
+    if !dir.is_null() && is_directory(k::GetFileAttributesW(dir)) { dir } else { GuestPtr::null() }
+}
+
 /// `CreateProcessW` of `"path" params`.
 fn create(verb: Verb, path: &mut PathBuf, r: &Request) -> Result<Owned, u32> {
     let params = if r.params.is_null() { 0 } else { ptr::wcslen(r.params.addr()) };
@@ -251,7 +260,8 @@ fn create(verb: Verb, path: &mut PathBuf, r: &Request) -> Result<Owned, u32> {
     let image = terminated(path);
     let (security, environment) = (GuestPtr::null(), GuestPtr::null());
     let (si, out) = (GuestPtr::of(&mut si), GuestPtr::of(&mut pi));
-    let started = k::CreateProcessW(image, line, security, security, 0, flags, environment, r.dir, si, out) != 0;
+    let dir = working_directory(r.dir);
+    let started = k::CreateProcessW(image, line, security, security, 0, flags, environment, dir, si, out) != 0;
     let error = k::GetLastError();
     drop(attributes);
     if !started {

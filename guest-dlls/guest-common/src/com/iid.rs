@@ -205,3 +205,27 @@ pub const IID_IXAPO_PARAMETERS: Guid = Fields {
     data4: [0xAD, 0x54, 0x5A, 0xE7, 0xF0, 0x1C, 0x6D, 0x98],
 }
 .to_bytes();
+/// `{e707dcde-d1cd-11d2-bab9-00c04f8eceae}` (`fusion.h`, D1634).
+pub const IID_IASSEMBLYCACHE: Guid = Fields {
+    data1: 0xe707_dcde,
+    data2: 0xd1cd,
+    data3: 0x11d2,
+    data4: [0xba, 0xb9, 0x00, 0xc0, 0x4f, 0x8e, 0xce, 0xae],
+}
+.to_bytes();
+/// `{cd193bc0-b4bc-11d2-9833-00c04fc31d2e}` (D1634).
+pub const IID_IASSEMBLYNAME: Guid = Fields {
+    data1: 0xcd19_3bc0,
+    data2: 0xb4bc,
+    data3: 0x11d2,
+    data4: [0x98, 0x33, 0x00, 0xc0, 0x4f, 0xc3, 0x1d, 0x2e],
+}
+.to_bytes();
+/// `{21b8916c-f28e-11d2-a473-00c04f8ef448}` (D1634).
+pub const IID_IASSEMBLYENUM: Guid = Fields {
+    data1: 0x21b8_916c,
+    data2: 0xf28e,
+    data3: 0x11d2,
+    data4: [0xa4, 0x73, 0x00, 0xc0, 0x4f, 0x8e, 0xf4, 0x48],
+}
+.to_bytes();

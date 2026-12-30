@@ -59,7 +59,7 @@ fn is_signed_by(file: &[u8], organizations: &[&str], roots: &[[u8; 32]]) -> bool
     let mut anchors: Vec<Anchor<'_>> = sd
         .certificates()
         .filter(|c| roots.contains(&sha2::Sha256::digest(c.raw).into()))
-        .map(|cert| Anchor { cert, usages: Usages::All })
+        .map(|cert| Anchor::new(cert, Usages::All))
         .collect();
     // These answer for a time stamp alone.
     for a in pinned().filter(|a| !a.usages.allows(oid::CODE_SIGNING)) {

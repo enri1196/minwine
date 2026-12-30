@@ -48,8 +48,8 @@ use alloc::vec::Vec;
 use certs::cert::Cert;
 use certs::message::Decoded;
 use certs::name::{self, Para};
-use certs::pe::Image;
 use certs::pkcs7::{SignedData, SignerId};
+use certs::trust::{Signed, SignedFile};
 use certs::{Property, layout, status};
 use guest_common::handles::HandleTable;
 use nt_types::Ptr;
@@ -456,7 +456,7 @@ pub(crate) fn now() -> FileTime {
 /// dwExpectedContentTypeFlags, DWORD dwExpectedFormatTypeFlags, DWORD dwFlags,
 /// DWORD *pdwMsgAndCertEncodingType, DWORD *pdwContentType, DWORD
 /// *pdwFormatType, HCERTSTORE *phCertStore, HCRYPTMSG *phMsg, const void
-/// **ppvContext)` (D739 §3, D1027): a PE's embedded PKCS #7
+/// **ppvContext)` (D739 §3, D1027, D1631): a PE's or a cabinet's embedded PKCS #7
 /// (`CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED`) or a PKCS #7 SignedData
 /// (`CERT_QUERY_CONTENT_PKCS7_SIGNED`, a `.p7s` or a `WIN_CERTIFICATE`'s
 /// `bCertificate`, trailing padding ignored), binary only, from a file or a
@@ -496,11 +496,12 @@ pub extern "system" fn CryptQueryObject(
         Ok(f) => f,
         Err(e) => return fail(e, 0),
     };
-    // A PE's embedded signature, else (D1027) a PKCS #7 SignedData itself.
-    let embedded =
-        (content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED != 0).then(|| Image::parse(&data).ok()).flatten();
-    let (sd, found) = if let Some(image) = embedded {
-        let Ok(sd) = SignedData::parse(image.signature) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
+    // A file's embedded signature, else (D1027) a PKCS #7 SignedData itself.
+    let embedded = (content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED != 0)
+        .then(|| SignedFile::parse(&data).ok())
+        .flatten();
+    let (sd, found) = if let Some(file) = embedded {
+        let Ok(sd) = SignedData::parse(file.signature()) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
         (sd, CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED)
     } else if content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED != 0
         && let Ok(Decoded::Signed(sd)) = certs::message::decode_content_info(&data)

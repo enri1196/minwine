@@ -238,7 +238,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 81] = [
+pub const WOW64_DLLS: [&str; 86] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -317,6 +317,11 @@ pub const WOW64_DLLS: [&str; 81] = [
     "wmadmod",
     "mscoree",
     "oleacc",
+    "cabinet",
+    "urlmon",
+    "advpack",
+    "sfc",
+    "fusion",
     "uiautomationcore",
     "steamclient64",
     "msacm32",
@@ -914,8 +919,9 @@ pub fn build_progs(root: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
 /// they are left out with a line that says so, and one named is an error.
 ///
 /// Their headers: `// output: dll`, `// reference:` with assemblies of the
-/// framework, `// library:` with other programs' stems, and `// x86:` with the
-/// name of a second program from the same source, for x86. A
+/// framework, `// library:` with other programs' stems, `// keyfile:` with a file
+/// beside the source that has the key of a strong name, `// sdk:` with the version of
+/// the framework to compile for if not the newest, and `// x86:` with the name of a second program from the same source, for x86. A
 /// `<stem>.exe.config` beside the source goes with both.
 fn build_dotnet(root: &Path, out: &Path, srcs: Vec<PathBuf>, asked: bool, built: &mut Vec<PathBuf>) -> Result<()> {
     if srcs.is_empty() {
@@ -957,6 +963,12 @@ fn build_dotnet(root: &Path, out: &Path, srcs: Vec<PathBuf>, asked: bool, built:
             cmd.arg(format!("-target:{}", if dll { "library" } else { "exe" }));
             cmd.arg(format!("-platform:{platform}"));
             cmd.args(names("reference").map(|r| format!("-r:{r}.dll")));
+            // By its path: with `-sdk:`, mcs still takes the mscorlib.dll it
+            // runs on, and the image's version of the runtime from that.
+            for core in names("sdk").map(|v| root.join(format!("target/guest/mono/lib/mono/{v}-api/mscorlib.dll"))) {
+                cmd.arg("-nostdlib").arg(format!("-r:{}", host(&core)));
+            }
+            cmd.args(names("keyfile").map(|k| format!("-keyfile:{}", host(&src.with_file_name(k)))));
             cmd.args(names("library").map(|r| format!("-r:{}", host(&out.join(format!("{r}.dll"))))));
             cmd.arg(format!("-out:{}", host(&image))).arg(host(&src));
             util::run(&mut cmd)?;

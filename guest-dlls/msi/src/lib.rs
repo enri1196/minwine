@@ -71,6 +71,8 @@ guest_common::own_entry! {
     MsiDoActionW => driven::MsiDoActionW,
     MsiEnableLogA => install::MsiEnableLogA,
     MsiEnableLogW => install::MsiEnableLogW,
+    MsiEnumComponentCostsA => session::MsiEnumComponentCostsA,
+    MsiEnumComponentCostsW => session::MsiEnumComponentCostsW,
     MsiEnumProductsA => install::MsiEnumProductsA,
     MsiEnumProductsW => install::MsiEnumProductsW,
     MsiEnumRelatedProductsA => install::MsiEnumRelatedProductsA,
@@ -83,8 +85,12 @@ guest_common::own_entry! {
     MsiGetComponentStateA => session::MsiGetComponentStateA,
     MsiGetComponentStateW => session::MsiGetComponentStateW,
     MsiGetDatabaseState => MsiGetDatabaseState,
+    MsiGetFeatureCostA => session::MsiGetFeatureCostA,
+    MsiGetFeatureCostW => session::MsiGetFeatureCostW,
     MsiGetFeatureStateA => session::MsiGetFeatureStateA,
     MsiGetFeatureStateW => session::MsiGetFeatureStateW,
+    MsiGetFeatureValidStatesA => session::MsiGetFeatureValidStatesA,
+    MsiGetFeatureValidStatesW => session::MsiGetFeatureValidStatesW,
     MsiGetLanguage => session::MsiGetLanguage,
     MsiGetLastErrorRecord => MsiGetLastErrorRecord,
     MsiGetMode => session::MsiGetMode,
@@ -103,7 +109,11 @@ guest_common::own_entry! {
     MsiOpenDatabaseW => MsiOpenDatabaseW,
     MsiOpenPackageA => driven::MsiOpenPackageA,
     MsiOpenPackageW => driven::MsiOpenPackageW,
+    MsiOpenProductA => driven::MsiOpenProductA,
+    MsiOpenProductW => driven::MsiOpenProductW,
     MsiProcessMessage => session::MsiProcessMessage,
+    MsiQueryFeatureStateA => install::MsiQueryFeatureStateA,
+    MsiQueryFeatureStateW => install::MsiQueryFeatureStateW,
     MsiQueryProductStateA => install::MsiQueryProductStateA,
     MsiQueryProductStateW => install::MsiQueryProductStateW,
     MsiRecordClearData => MsiRecordClearData,
@@ -120,6 +130,7 @@ guest_common::own_entry! {
     MsiSequenceA => driven::MsiSequenceA,
     MsiSequenceW => driven::MsiSequenceW,
     MsiSetExternalUIA => install::MsiSetExternalUIA,
+    MsiSetExternalUIRecord => install::MsiSetExternalUIRecord,
     MsiSetExternalUIW => install::MsiSetExternalUIW,
     MsiSetFeatureStateA => session::MsiSetFeatureStateA,
     MsiSetFeatureStateW => session::MsiSetFeatureStateW,
@@ -485,7 +496,8 @@ fn decode_row(package: &Package, bytes: &[u8], count: u32) -> Option<Record> {
 
 /// `UINT MsiViewFetch(MSIHANDLE hView, MSIHANDLE *phRecord)`: a new record
 /// of the next row; `ERROR_NO_MORE_ITEMS` after the last, and
-/// `ERROR_FUNCTION_FAILED` before `MsiViewExecute` (Learn). Rows come one
+/// `ERROR_FUNCTION_FAILED` before `MsiViewExecute`. Without a row `*phRecord`
+/// is 0 (Learn): programs close it whatever the outcome (D1633). Rows come one
 /// per host call.
 pub extern "system" fn MsiViewFetch(h: MsiHandle, out: GuestPtr<MsiHandle>) -> u32 {
     code(fetch(h, out))
@@ -498,6 +510,7 @@ fn fetch(h: MsiHandle, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
         if out.is_null() {
             return Err(ERROR_INVALID_PARAMETER);
         }
+        out.write(MsiHandle::NULL);
         view.take_row()?
     };
     let fetched = fetch_row(&row).and_then(|record| hand_out(Object::Record(record), out));

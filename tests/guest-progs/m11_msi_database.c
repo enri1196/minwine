@@ -119,7 +119,8 @@ static void view_tests(MSIHANDLE db) {
     rec = one_row(db, L"SELECT `Value` FROM `Property` WHERE `Property` = 'ProductName'", 0, &v);
     check(rec && wcscmp(text(rec, 1), L"Fixture App") == 0, "view.constant");
     MsiCloseHandle(rec);
-    rec = 0;
+    // Learn: with no row left the handle is 0, also over an old one.
+    rec = 0x1234;
     check(MsiViewFetch(v, &rec) == ERROR_NO_MORE_ITEMS && rec == 0, "view.no-more-items");
     MsiCloseHandle(v);
 

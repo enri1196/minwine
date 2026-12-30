@@ -1,0 +1,17 @@
+; Exports of our advpack.dll (M11, D1630). A name without a letter at its end
+; is the ANSI function, as in advpub.h.
+LIBRARY advpack.dll
+EXPORTS
+DelNode = DelNodeA
+DelNodeA
+DelNodeRunDLL32 == DelNodeRunDLL32A
+DelNodeRunDLL32A
+DelNodeRunDLL32W
+DelNodeW
+IsNTAdmin
+LaunchINFSection = LaunchINFSectionA
+LaunchINFSectionA
+LaunchINFSectionW
+RunSetupCommand = RunSetupCommandA
+RunSetupCommandA
+RunSetupCommandW

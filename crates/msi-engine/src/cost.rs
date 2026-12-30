@@ -97,6 +97,7 @@ pub mod feature_attributes {
     pub const FOLLOW_PARENT: u32 = 0x2;
     pub const FAVOR_ADVERTISE: u32 = 0x4;
     pub const DISALLOW_ADVERTISE: u32 = 0x8;
+    pub const UI_DISALLOW_ABSENT: u32 = 0x10;
 }
 
 /// Component Attributes bits.
@@ -250,6 +251,54 @@ fn descends(tables: &Tables<'_, '_>, i: usize, above: usize) -> bool {
         at = p;
     }
     false
+}
+
+/// `MsiGetFeatureValidStates`: the states feature `row` can be given, as bits
+/// `1 << State`. `in_cabinet` is whether a component, by its row, has a file
+/// that is not beside the package.
+///
+/// Learn says what each of the feature's attributes and its components'
+/// allow. Of a feature that follows its parent it says only that its states
+/// "are based upon the parent feature's action or installed state": it takes
+/// that state, or is absent (inferred).
+pub fn valid_states(
+    tables: &Tables<'_, '_>,
+    features: &[Selection],
+    row: usize,
+    in_cabinet: impl Fn(usize) -> bool,
+) -> u32 {
+    use component_attributes::{OPTIONAL, SOURCE_ONLY};
+    use feature_attributes::{DISALLOW_ADVERTISE, FOLLOW_PARENT, UI_DISALLOW_ABSENT};
+    let bit = |s: State| 1u32 << s.value();
+    let feature = &tables.features[row];
+    let mut own = tables
+        .links
+        .iter()
+        .filter(|l| l.feature == feature.key)
+        .filter_map(|l| tables.components.iter().position(|c| c.key == l.component))
+        .peekable();
+    let (mut local, mut source) = (own.peek().is_none(), own.peek().is_none());
+    let mut compressed = false;
+    for c in own {
+        let attributes = tables.components[c].attributes;
+        local |= attributes & SOURCE_ONLY == 0 || attributes & OPTIONAL != 0;
+        source |= attributes & (SOURCE_ONLY | OPTIONAL) != 0;
+        compressed |= in_cabinet(c);
+    }
+    let mut states = 0;
+    for (valid, state) in [
+        (local, State::Local),
+        (source && !compressed, State::Source),
+        (feature.attributes & DISALLOW_ADVERTISE == 0, State::Advertised),
+        (feature.attributes & UI_DISALLOW_ABSENT == 0, State::Absent),
+    ] {
+        states |= if valid { bit(state) } else { 0 };
+    }
+    let parent = parent_index(tables, row).filter(|_| feature.attributes & FOLLOW_PARENT != 0).map(|p| &features[p]);
+    match parent.map(|p| if p.action == State::Unknown { p.installed } else { p.action }) {
+        Some(s) if s != State::Unknown => states & (bit(s) | bit(State::Absent)),
+        _ => states,
+    }
 }
 
 /// The features' actions, and the components' states, from the requests.

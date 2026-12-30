@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-29
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1626, D1634
 - **Superseded by:** —
 
 **Decision.** The loader knows a managed image by its CLR header and enters a

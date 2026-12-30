@@ -7,6 +7,9 @@ pub const RSA_ENCRYPTION: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x
 pub const MD5_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x04];
 /// 1.2.840.113549.1.1.5
 pub const SHA1_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x05];
+/// 1.3.14.3.2.29 (`szOID_OIWSEC_sha1RSASign`): the same algorithm by the name
+/// that Microsoft's certificates of before 2006 have (D1631).
+pub const OIW_SHA1_WITH_RSA: &[u8] = &[0x2B, 0x0E, 0x03, 0x02, 0x1D];
 /// 1.2.840.113549.1.1.11
 pub const SHA256_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B];
 /// 1.2.840.113549.1.1.12
@@ -57,6 +60,8 @@ pub const RFC3161_COUNTER_SIGN: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x
 pub const SPC_INDIRECT_DATA: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, 0x04];
 /// 1.3.6.1.4.1.311.2.1.15
 pub const SPC_PE_IMAGE_DATA: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, 0x0F];
+/// 1.3.6.1.4.1.311.2.1.25: what a cabinet's signature names as its data.
+pub const SPC_CAB_DATA: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, 0x19];
 /// 1.3.6.1.4.1.311.2.4.1 (`szOID_NESTED_SIGNATURE`, D1015): an
 /// Authenticode signer's secondary signatures.
 pub const NESTED_SIGNATURE: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x04, 0x01];
@@ -117,6 +122,7 @@ pub const ALL: &[(&[u8], &str)] = &[
     (RSA_ENCRYPTION, "1.2.840.113549.1.1.1"),
     (MD5_WITH_RSA, "1.2.840.113549.1.1.4"),
     (SHA1_WITH_RSA, "1.2.840.113549.1.1.5"),
+    (OIW_SHA1_WITH_RSA, "1.3.14.3.2.29"),
     (SHA256_WITH_RSA, "1.2.840.113549.1.1.11"),
     (SHA384_WITH_RSA, "1.2.840.113549.1.1.12"),
     (SHA512_WITH_RSA, "1.2.840.113549.1.1.13"),
@@ -142,6 +148,7 @@ pub const ALL: &[(&[u8], &str)] = &[
     (RFC3161_COUNTER_SIGN, "1.3.6.1.4.1.311.3.3.1"),
     (SPC_INDIRECT_DATA, "1.3.6.1.4.1.311.2.1.4"),
     (SPC_PE_IMAGE_DATA, "1.3.6.1.4.1.311.2.1.15"),
+    (SPC_CAB_DATA, "1.3.6.1.4.1.311.2.1.25"),
     (NESTED_SIGNATURE, "1.3.6.1.4.1.311.2.4.1"),
     (CODE_SIGNING, "1.3.6.1.5.5.7.3.3"),
     (TIME_STAMPING, "1.3.6.1.5.5.7.3.8"),

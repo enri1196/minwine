@@ -3,6 +3,7 @@
 //! which runs it in the Wine Mono that ships with minwine (D1620), found at
 //! `C:\Windows\mono` (D1622). Nothing of Mono loads before that.
 //!
+//! - [`detect`]: what setup programs ask of the installed runtimes;
 //! - [`program`]: the run of a program;
 //! - [`mixed`]: managed images with native code;
 //! - [`mono`]: Mono's embedding API;
@@ -13,6 +14,7 @@
 
 extern crate alloc;
 
+mod detect;
 mod imports;
 mod mixed;
 mod mono;

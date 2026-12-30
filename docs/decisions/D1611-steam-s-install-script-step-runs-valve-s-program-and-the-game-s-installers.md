@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-29
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1626, D1627, D1629, D1633
 - **Superseded by:** —
 
 **Decision.** `minwine steam-compat` no longer skips Steam's install-script

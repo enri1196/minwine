@@ -1167,6 +1167,11 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | wmadmod.dll (M11, D1602) | `0x3FF8_5C00_0000` |
 | mscoree.dll (M11, D1621) | `0x3FF8_5D00_0000` |
 | oleacc.dll (M11, D1624) | `0x3FF8_5E00_0000` |
+| cabinet.dll (M11, D1627) | `0x3FF8_5F00_0000` |
+| urlmon.dll (M11, D1628) | `0x3FF8_6000_0000` |
+| advpack.dll (M11, D1630) | `0x3FF8_6100_0000` |
+| sfc.dll (M11, D1632) | `0x3FF8_6200_0000` |
+| fusion.dll (M11, D1634) | `0x3FF8_6300_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -7433,7 +7438,7 @@ go on at and EDX its own address, which is minwine's own convention.
 | loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1132) |
 
 **DLLs.** The 32-bit set (D1134, D1136, D1137, D1144, D1146,
-D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186, D1189, D1621, D1624: ntdll, kernelbase, kernel32,
+D1147, D1148, D1150, D1151, D1165, D1171, D1175, D1180, D1185, D1186, D1189, D1621, D1624, D1627, D1628, D1630, D1632, D1634: ntdll, kernelbase, kernel32,
 bcryptprimitives, advapi32, gdi32, user32, combase, ole32, oleaut32, shell32,
 shfolder, comctl32, comdlg32, shcore, winspool, bcrypt, crypt32, wintrust,
 wininet, uxtheme, imm32, dwmapi, shlwapi, sensapi, msimg32, version, dbghelp, faultrep,
@@ -7441,7 +7446,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, wmadmod, mscoree, oleacc, uiautomationcore, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, wmadmod, mscoree, oleacc, cabinet, urlmon, advpack, sfc, fusion, uiautomationcore, steamclient64 (as `steamclient.dll`, installed by `--steam`),
 and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and

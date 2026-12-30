@@ -22,6 +22,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "advpack"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "aead"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -60,6 +69,14 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+]
+
+[[package]]
+name = "assembly"
+version = "0.0.1"
+dependencies = [
+ "pe-core",
+ "sha1",
 ]
 
 [[package]]
@@ -161,6 +178,24 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
+]
+
+[[package]]
+name = "cab"
+version = "0.0.1"
+dependencies = [
+ "nt-types",
+ "zune-inflate",
+]
+
+[[package]]
+name = "cabinet"
+version = "0.0.1"
+dependencies = [
+ "cab",
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -767,6 +802,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
+name = "fusion"
+version = "0.0.1"
+dependencies = [
+ "assembly",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "gameux"
 version = "0.0.1"
 dependencies = [
@@ -941,6 +986,10 @@ dependencies = [
 
 [[package]]
 name = "inet"
+version = "0.0.1"
+
+[[package]]
+name = "inf"
 version = "0.0.1"
 
 [[package]]
@@ -1187,6 +1236,7 @@ dependencies = [
 name = "mscoree"
 version = "0.0.1"
 dependencies = [
+ "assembly",
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1722,6 +1772,17 @@ dependencies = [
 name = "setupapi"
 version = "0.0.1"
 dependencies = [
+ "cab",
+ "guest-build",
+ "guest-common",
+ "inf",
+ "nt-types",
+]
+
+[[package]]
+name = "sfc"
+version = "0.0.1"
+dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
@@ -1969,6 +2030,15 @@ checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
 dependencies = [
  "crypto-common",
  "ctutils",
+]
+
+[[package]]
+name = "urlmon"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -2301,6 +2371,12 @@ name = "zune-core"
 version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
+
+[[package]]
+name = "zune-inflate"
+version = "0.2.54"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02"
 
 [[package]]
 name = "zune-jpeg"

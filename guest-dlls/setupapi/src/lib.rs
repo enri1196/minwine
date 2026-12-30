@@ -60,26 +60,39 @@
 //!   properties; [`node`]: their numbers;
 //! - [`text`], [`error`], [`ptr`]: the program's strings, what the functions
 //!   answer, and the program's memory.
+//!
+//! D1629 (M11): INF files and cabinets, for installers.
+//!
+//! - [`inffile`]: open INFs and their lines; [`install`]: an install section
+//!   carried out, with [`queue`] for its files and [`registry`] for its keys;
+//!   [`cabinet`]: `SetupIterateCabinet`;
+//! - [`table`]: their handles; [`units`]: text; [`files`]: the files themselves.
 
 #![no_std]
 #![allow(non_snake_case)]
 
 extern crate alloc;
 
+mod cabinet;
 mod classes;
 mod cm;
 mod device;
 mod di;
 mod error;
+mod files;
 mod imports;
+mod inffile;
+mod install;
 mod node;
 mod ptr;
+mod queue;
+mod registry;
 mod set;
+mod table;
 mod text;
+mod units;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
-
-guest_common::explicit_allocators_only!();

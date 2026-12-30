@@ -57,6 +57,9 @@ mod kind {
     pub const TARGET_PATH: u32 = 26;
     pub const SET_TARGET_PATH: u32 = 27;
     pub const SET_FEATURE: u32 = 28;
+    pub const VALID_STATES: u32 = 29;
+    pub const FEATURE_COST: u32 = 30;
+    pub const COMPONENT_COST: u32 = 31;
 }
 
 /// The two pipe ends that one process holds, closed when dropped.
@@ -234,6 +237,9 @@ fn serve(link: &Link, path: &str, entry: &str, state: &mut Install) -> Result<u3
             kind::TARGET_PATH => Ask::TargetPath(one),
             kind::SET_TARGET_PATH => Ask::SetTargetPath(one, two),
             kind::SET_FEATURE => Ask::SetFeature(one, f.code),
+            kind::VALID_STATES => Ask::ValidStates(one),
+            kind::FEATURE_COST => Ask::FeatureCost(one, f.code),
+            kind::COMPONENT_COST => Ask::ComponentCost(one, f.code),
             kind::LOG => {
                 crate::install::log_line(one);
                 link.send(kind::ANSWER, ERROR_SUCCESS, &[], &[])?;
@@ -269,6 +275,9 @@ pub(crate) fn ask(ask: Ask<'_>) -> Option<Answer> {
         Ask::TargetPath(name) => (kind::TARGET_PATH, 0, name, ""),
         Ask::SetTargetPath(name, path) => (kind::SET_TARGET_PATH, 0, name, path),
         Ask::SetFeature(name, state) => (kind::SET_FEATURE, state, name, ""),
+        Ask::ValidStates(name) => (kind::VALID_STATES, 0, name, ""),
+        Ask::FeatureCost(name, how) => (kind::FEATURE_COST, how, name, ""),
+        Ask::ComponentCost(name, state) => (kind::COMPONENT_COST, state, name, ""),
     };
     question(kind, code, one, two)
 }

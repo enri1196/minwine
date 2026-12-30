@@ -173,7 +173,7 @@ pub trait Crypto {
 pub(crate) fn signature_kind(alg: &Algorithm<'_>, digest: Option<HashAlg>) -> Option<(bool, HashAlg)> {
     Some(match alg.oid {
         oid::MD5_WITH_RSA => (true, HashAlg::Md5),
-        oid::SHA1_WITH_RSA => (true, HashAlg::Sha1),
+        oid::SHA1_WITH_RSA | oid::OIW_SHA1_WITH_RSA => (true, HashAlg::Sha1),
         oid::SHA256_WITH_RSA => (true, HashAlg::Sha256),
         oid::SHA384_WITH_RSA => (true, HashAlg::Sha384),
         oid::SHA512_WITH_RSA => (true, HashAlg::Sha512),
@@ -250,7 +250,10 @@ pub fn verify_key(
     if ok { Ok(()) } else { Err(status::NTE_BAD_SIGNATURE) }
 }
 
-/// Whether `issuer` signed `cert` (its signature algorithm names the hash).
+/// Whether `issuer` signed `cert` (its signature algorithm names the hash). One
+/// whose unsigned algorithm differs from the signed one is not signed: it would
+/// have another thumbprint than the certificate it was made from (D1635).
 pub fn signed_by(crypto: &mut impl Crypto, cert: &Cert<'_>, issuer: &Cert<'_>) -> bool {
-    verify_data(crypto, issuer, &cert.signature_algorithm, None, &[cert.tbs], cert.signature).is_ok()
+    cert.names_one_algorithm
+        && verify_data(crypto, issuer, &cert.signature_algorithm, None, &[cert.tbs], cert.signature).is_ok()
 }

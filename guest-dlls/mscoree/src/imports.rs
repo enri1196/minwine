@@ -11,6 +11,10 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlImageDirectoryEntryToData(
         base: (crate::HModule), mapped: u8, entry: u16, size: (crate::GuestPtr<u32>),
     ) -> (crate::GuestPtr<u8>);
+    fn RtlImageNtHeader(base: (crate::HModule)) -> (crate::GuestPtr<u8>);
+    fn RtlImageRvaToVa(
+        headers: (crate::GuestPtr<u8>), base: (crate::HModule), rva: u32, last: (crate::GuestPtr<u8>),
+    ) -> (crate::GuestPtr<u8>);
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -18,6 +22,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn FreeLibrary(module: (crate::HModule)) -> u32;
     fn GetCommandLineW() -> (crate::GuestPtr<u16>);
     fn GetCurrentProcess() -> (crate::Handle);
+    fn GetFileAttributesW(path: (crate::GuestPtr<u16>)) -> u32;
     fn GetModuleFileNameW(module: (crate::HModule), path: (crate::GuestPtr<u16>), units: u32) -> u32;
     fn GetModuleHandleW(name: (crate::GuestPtr<u16>)) -> (crate::HModule);
     fn GetProcAddress(module: (crate::HModule), name: (crate::GuestPtr<u8>)) -> (crate::GuestPtr<u8>);

@@ -2,7 +2,8 @@
 //! certificates to a trusted root, at a time, for a usage.
 
 use crate::cert::Cert;
-use crate::crypto::{Crypto, signed_by};
+use crate::crypto::{Crypto, HashAlg, signature_kind, signed_by};
+use crate::distrust::is_untrusted;
 use crate::roots::Anchor;
 use crate::status;
 
@@ -24,6 +25,8 @@ pub struct Want<'p> {
 /// A chain's failures, by kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Errors {
+    /// Through a certificate that is explicitly not trusted (D1635).
+    distrusted: bool,
     signature: bool,
     untrusted: bool,
     expired: bool,
@@ -33,9 +36,12 @@ struct Errors {
 }
 
 impl Errors {
-    /// The status to report: the first kind in D739's order.
+    /// The status to report: the first kind in D739's order, after an explicit
+    /// distrust (D1635).
     fn status(self) -> u32 {
-        if self.signature {
+        if self.distrusted {
+            status::TRUST_E_EXPLICIT_DISTRUST
+        } else if self.signature {
             status::TRUST_E_CERT_SIGNATURE
         } else if self.untrusted {
             status::CERT_E_UNTRUSTEDROOT
@@ -55,7 +61,9 @@ impl Errors {
     /// Lower is a better chain: one that reaches a root with good
     /// signatures beats one that does not, then fewer problems win.
     fn rank(self) -> (u8, u8) {
-        let worst = if self.signature {
+        let worst = if self.distrusted {
+            6
+        } else if self.signature {
             5
         } else if self.partial {
             4
@@ -68,10 +76,9 @@ impl Errors {
         } else {
             0
         };
-        let count = [self.signature, self.untrusted, self.expired, self.usage, self.partial, self.constraints]
-            .iter()
-            .filter(|&&b| b)
-            .count() as u8;
+        let all =
+            [self.distrusted, self.signature, self.untrusted, self.expired, self.usage, self.partial, self.constraints];
+        let count = all.iter().filter(|&&b| b).count() as u8;
         (worst, count)
     }
 }
@@ -99,6 +106,7 @@ pub mod error {
     pub const CYCLIC: u32 = 0x80;
     pub const INVALID_BASIC_CONSTRAINTS: u32 = 0x400;
     pub const PARTIAL_CHAIN: u32 = 0x1_0000;
+    pub const HAS_WEAK_SIGNATURE: u32 = 0x10_0000;
     pub const OFFLINE_REVOCATION: u32 = 0x100_0000;
     pub const EXPLICIT_DISTRUST: u32 = 0x400_0000;
 }
@@ -165,7 +173,25 @@ impl<'a, C: Crypto, B: Iterator<Item = Cert<'a>> + Clone> Search<'_, 'a, C, B> {
     /// anchor (`trusted`) or an untrusted self-signed certificate, or no
     /// root (`partial`).
     fn finish(&mut self, path: &[Cert<'a>], root: Option<(&Cert<'a>, Option<&Anchor<'a>>)>, mut e: Errors) {
+        let broken = e.signature;
         let t = self.want.time;
+        // What is wrong with each certificate itself, the root last.
+        let mut own = [0; MAX_DEPTH + 1];
+        for (own, c) in own.iter_mut().zip(path.iter().chain(root.map(|r| r.0))) {
+            if is_untrusted(self.crypto, c) {
+                *own |= error::EXPLICIT_DISTRUST;
+                e.distrusted = true;
+            }
+        }
+        if root.and_then(|r| r.1).is_some_and(|a| a.is_public) {
+            // The root's own signature says nothing.
+            for (own, c) in own.iter_mut().zip(path) {
+                if signature_kind(&c.signature_algorithm, None).is_some_and(|(_, h)| h == HashAlg::Md5) {
+                    *own |= error::HAS_WEAK_SIGNATURE | error::NOT_SIGNATURE_VALID;
+                    e.signature = true;
+                }
+            }
+        }
         for (i, c) in path.iter().enumerate() {
             if !c.valid_at(t) {
                 e.expired = true;
@@ -211,18 +237,20 @@ impl<'a, C: Crypto, B: Iterator<Item = Cert<'a>> + Clone> Search<'_, 'a, C, B> {
         if self.best.is_none_or(|b| e.rank() < b.rank()) {
             self.best = Some(e);
             if self.keep {
-                self.built = self.elements_of(path, root, e);
+                self.built = self.elements_of(path, root, &own, broken);
             }
         }
     }
 
     /// The elements of a finished chain with their trust bits (D910): each
-    /// failure on the certificate it belongs to.
+    /// failure on the certificate it belongs to, `own` what [`Self::finish`]
+    /// found.
     fn elements_of(
         &self,
         path: &[Cert<'a>],
         root: Option<(&Cert<'a>, Option<&Anchor<'a>>)>,
-        e: Errors,
+        own: &[u32; MAX_DEPTH + 1],
+        broken: bool,
     ) -> Option<Built<'a>> {
         let t = self.want.time;
         let first = match (path.first(), root) {
@@ -239,7 +267,7 @@ impl<'a, C: Crypto, B: Iterator<Item = Cert<'a>> + Clone> Search<'_, 'a, C, B> {
         let has_root = root.is_some();
         for i in 0..n {
             let c = b.elements[i].cert;
-            let mut err = 0;
+            let mut err = own[i];
             if !c.valid_at(t) {
                 err |= error::NOT_TIME_VALID;
             }
@@ -295,14 +323,14 @@ impl<'a, C: Crypto, B: Iterator<Item = Cert<'a>> + Clone> Search<'_, 'a, C, B> {
                 }
                 None => last.error |= error::UNTRUSTED_ROOT,
             }
-            if e.signature {
+            if broken {
                 // A self-signed root whose own signature failed.
                 last.error |= error::NOT_SIGNATURE_VALID;
             }
         } else {
             let last = &mut b.elements[n - 1];
             last.error |= error::PARTIAL_CHAIN;
-            if e.signature {
+            if broken {
                 // The issuer found did not sign it.
                 last.error |= error::NOT_SIGNATURE_VALID;
             }

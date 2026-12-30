@@ -22,6 +22,7 @@
 //            stays
 //   driven   a session of the program's own (MsiOpenPackage): costing, the
 //            features' states, a folder moved, an action the package lacks,
+//            what a feature can be and what it and a component cost (D1633),
 //            and MsiDoAction("INSTALL") (Learn; no Windows run, D1198)
 //   msiexec  msiexec /i ADDLOCAL=ALL /qn /l*v and /x of the package; /i
 //            and /x with /quiet, D921's exit command; /x of a product that
@@ -303,6 +304,69 @@ static void feature_is(MSIHANDLE h, const WCHAR *name, INSTALLSTATE installed, I
     check(r == ERROR_SUCCESS && i == installed && a == action, id);
 }
 
+/// The component of the fixture's extra.txt.
+static void extra_component(MSIHANDLE h, WCHAR *out, DWORD room) {
+    MSIHANDLE db = MsiGetActiveDatabase(h), view = 0, row = 0;
+    out[0] = 0;
+    if (MsiDatabaseOpenViewW(db, L"SELECT `Component_`, `FileName` FROM `File`", &view) == ERROR_SUCCESS &&
+        MsiViewExecute(view, 0) == ERROR_SUCCESS)
+        while (!out[0] && MsiViewFetch(view, &row) == ERROR_SUCCESS) {
+            WCHAR name[64];
+            DWORD n = 64;
+            MsiRecordGetStringW(row, 2, name, &n);
+            // "short|long", or the one name.
+            if (n >= 9 && wsame(name + n - 9, L"extra.txt")) {
+                n = room;
+                MsiRecordGetStringW(row, 1, out, &n);
+            }
+            MsiCloseHandle(row);
+        }
+    MsiCloseHandle(view);
+    MsiCloseHandle(db);
+}
+
+/// What Learn says of MsiGetFeatureValidStates, MsiGetFeatureCost and
+/// MsiEnumComponentCosts, in a session that has costed. Extra is a feature with
+/// one small file in a cabinet, not selected.
+static void cost_tests(MSIHANDLE h) {
+    DWORD states = 0, room = 8, drive_room = 1;
+    INT cost = -1, temporary = -1;
+    WCHAR component[80], drive[8] = L"";
+    char drive_a[8] = "";
+    check(MsiGetFeatureValidStatesW(h, L"Extra", &states) == ERROR_SUCCESS && (states & (1u << INSTALLSTATE_LOCAL)) &&
+              (states & (1u << INSTALLSTATE_ABSENT)) && !(states & (1u << INSTALLSTATE_SOURCE)),
+          "driven-valid-states");
+    check_code(MsiGetFeatureValidStatesA(h, "NoSuchFeature", &states), ERROR_UNKNOWN_FEATURE, "driven-valid-unknown");
+    check_code(MsiGetFeatureValidStatesW(0, L"Extra", &states), ERROR_INVALID_HANDLE, "driven-valid-no-session");
+    // In units of 512 bytes.
+    check(MsiGetFeatureCostW(h, L"Extra", MSICOSTTREE_SELFONLY, INSTALLSTATE_LOCAL, &cost) == ERROR_SUCCESS && cost == 1,
+          "driven-feature-cost");
+    check(MsiGetFeatureCostA(h, "Extra", MSICOSTTREE_CHILDREN, INSTALLSTATE_ABSENT, &cost) == ERROR_SUCCESS && cost == 0,
+          "driven-feature-cost-absent");
+    check_code(MsiGetFeatureCostW(h, L"NoSuchFeature", MSICOSTTREE_SELFONLY, INSTALLSTATE_LOCAL, &cost),
+               ERROR_UNKNOWN_FEATURE, "driven-cost-unknown");
+    extra_component(h, component, 80);
+    check(component[0] && MsiEnumComponentCostsW(h, component, 0, INSTALLSTATE_LOCAL, drive, &room, &cost, &temporary) ==
+                              ERROR_SUCCESS &&
+              wsame(drive, L"C:") && room == 2 && cost == 1 && temporary == 0,
+          "driven-component-cost");
+    room = 8;
+    check_code(MsiEnumComponentCostsW(h, component, 1, INSTALLSTATE_LOCAL, drive, &room, &cost, &temporary),
+               ERROR_NO_MORE_ITEMS, "driven-component-cost-end");
+    check(MsiEnumComponentCostsW(h, component, 0, INSTALLSTATE_LOCAL, drive, &drive_room, &cost, &temporary) ==
+                  ERROR_MORE_DATA &&
+              drive_room == 2,
+          "driven-component-cost-room");
+    room = 8;
+    check_code(MsiEnumComponentCostsA(h, "NoSuchComponent", 0, INSTALLSTATE_LOCAL, drive_a, &room, &cost, &temporary),
+               ERROR_UNKNOWN_COMPONENT, "driven-component-unknown");
+    // The installer's own cost.
+    room = 8;
+    check(MsiEnumComponentCostsA(h, NULL, 0, INSTALLSTATE_LOCAL, drive_a, &room, &cost, &temporary) == ERROR_SUCCESS &&
+              strcmp(drive_a, "C:") == 0,
+          "driven-installer-cost");
+}
+
 static void driven_tests(void) {
     MSIHANDLE h = 0, second = 0;
     WCHAR missing[MAX_PATH * 2], path[MAX_PATH * 2], want[MAX_PATH * 2];
@@ -316,12 +380,20 @@ static void driven_tests(void) {
     second = MsiGetActiveDatabase(h);
     check(second != 0 && MsiCloseHandle(second) == ERROR_SUCCESS, "driven-database");
     check_code(MsiSetFeatureStateW(h, L"Extra", INSTALLSTATE_LOCAL), ERROR_UNKNOWN_FEATURE, "driven-before-costing");
+    {
+        WCHAR drive[8];
+        DWORD room = 8;
+        INT cost, temporary;
+        check_code(MsiEnumComponentCostsW(h, NULL, 0, INSTALLSTATE_LOCAL, drive, &room, &cost, &temporary),
+                   ERROR_FUNCTION_NOT_CALLED, "driven-cost-too-early");
+    }
     check_code(MsiDoActionW(h, L"CostInitialize"), ERROR_SUCCESS, "driven-cost-initialize");
     check_code(MsiDoActionA(h, "FileCost"), ERROR_SUCCESS, "driven-file-cost");
     check_code(MsiDoActionW(h, L"CostFinalize"), ERROR_SUCCESS, "driven-cost-finalize");
     check_code(MsiDoActionW(h, L"NoSuchAction"), ERROR_FUNCTION_NOT_CALLED, "driven-no-such-action");
     check_code(MsiSequenceW(h, L"NoSuchTable", 0), ERROR_INSTALL_FAILURE, "driven-no-such-sequence");
     feature_is(h, L"Extra", INSTALLSTATE_ABSENT, INSTALLSTATE_UNKNOWN, "driven-extra-not-selected");
+    cost_tests(h);
     check_code(MsiSetFeatureStateW(h, L"Extra", INSTALLSTATE_LOCAL), ERROR_SUCCESS, "driven-select-extra");
     feature_is(h, L"Extra", INSTALLSTATE_ABSENT, INSTALLSTATE_LOCAL, "driven-extra-selected");
     check_code(MsiSetFeatureStateA(h, "NoSuchFeature", INSTALLSTATE_LOCAL), ERROR_UNKNOWN_FEATURE,

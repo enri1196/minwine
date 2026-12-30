@@ -7,27 +7,31 @@
 //! point returns. A DLL of the other width runs in a server process
 //! (`server.rs`, D1151), whose session object asks the installing process.
 
+use msi_install::Machine;
+use msi_install::driven::{self, CostTree};
 use msi_install::script::When;
 use msi_install::session::State;
 
 use crate::handle::MsiHandle;
 use crate::host::{self, Bytes, Package};
 use crate::imports::ProcessHeap;
-use crate::install::{as_str, log_line};
+use crate::install::{NtMachine, as_str, log_line};
 use crate::object::{OBJECTS, Object, Session, SessionState, close_session, insert};
 use crate::ptr::GuestPtr;
 use crate::server;
 use crate::text::{self, Char, TextOut, Wide, text_in, text_or_none};
 use crate::{
-    ERROR_FUNCTION_FAILED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS,
-    ERROR_UNKNOWN_COMPONENT, ERROR_UNKNOWN_FEATURE, MSICONDITION_ERROR, MSICONDITION_NONE, MSICONDITION_TRUE, code,
-    result,
+    ERROR_FUNCTION_FAILED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_ITEMS, ERROR_NOT_ENOUGH_MEMORY,
+    ERROR_SUCCESS, ERROR_UNKNOWN_COMPONENT, ERROR_UNKNOWN_FEATURE, MSICONDITION_ERROR, MSICONDITION_NONE,
+    MSICONDITION_TRUE, code, result,
 };
 
 pub(crate) type Install = State<ProcessHeap>;
 
 /// `ERROR_DIRECTORY`.
 const ERROR_DIRECTORY: u32 = 267;
+/// `INSTALLSTATE_LOCAL`.
+const INSTALLSTATE_LOCAL: u32 = 3;
 /// `MSICONDITION_FALSE`.
 const MSICONDITION_FALSE: u32 = 0;
 
@@ -78,6 +82,13 @@ pub(crate) enum Ask<'a> {
     SetTargetPath(&'a str, &'a str),
     /// Ask for an `INSTALLSTATE` of a feature: the Windows error.
     SetFeature(&'a str, u32),
+    /// The states a feature can be given, as bits.
+    ValidStates(&'a str),
+    /// What a feature costs: the `MSICOSTTREE` and the `INSTALLSTATE`, in the
+    /// high and the low half.
+    FeatureCost(&'a str, u32),
+    /// What a component costs in an `INSTALLSTATE`: the number, and the drive.
+    ComponentCost(&'a str, u32),
 }
 
 pub(crate) struct Answer {
@@ -125,7 +136,14 @@ pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
 
         // An in-script action's session has no selection, as it has no
         // property or table (D935, inferred for these two).
-        Ask::Feature(_) | Ask::Component(_) | Ask::TargetPath(_) | Ask::SetTargetPath(..) | Ask::SetFeature(..)
+        Ask::Feature(_)
+        | Ask::Component(_)
+        | Ask::TargetPath(_)
+        | Ask::SetTargetPath(..)
+        | Ask::SetFeature(..)
+        | Ask::ValidStates(_)
+        | Ask::FeatureCost(..)
+        | Ask::ComponentCost(..)
             if state.deferred.is_some() =>
         {
             ERROR_INVALID_HANDLE
@@ -154,7 +172,27 @@ pub(crate) fn answer(state: &mut Install, ask: Ask<'_>) -> Answer {
             ERROR_SUCCESS
         }
         Ask::SetTargetPath(..) => ERROR_DIRECTORY,
-        Ask::SetFeature(key, wanted) => msi_install::driven::set_feature_state(state, key, wanted as i32),
+        Ask::SetFeature(key, wanted) => driven::set_feature_state(state, key, wanted as i32),
+        Ask::ValidStates(key) => number(&mut text, driven::valid_states(state, key)),
+        Ask::FeatureCost(key, how) => {
+            // MSICOSTTREE.
+            let tree = match how >> 16 {
+                0 => Ok(CostTree::SelfOnly),
+                1 => Ok(CostTree::Children),
+                2 => Ok(CostTree::Parents),
+                _ => Err(ERROR_INVALID_PARAMETER),
+            };
+            let cost = tree.and_then(|t| driven::feature_cost(state, key, t, i32::from(how as i16)));
+            number(&mut text, cost.map(|c| c as u32))
+        }
+        Ask::ComponentCost(key, wanted) => match driven::component_cost(state, key, wanted as i32) {
+            Ok((drive, cost)) => {
+                text.extend_from_slice(&cost.to_le_bytes());
+                text.extend_from_slice(&drive);
+                ERROR_SUCCESS
+            }
+            Err(e) => e,
+        },
     };
     Answer { code, text }
 }
@@ -172,6 +210,22 @@ fn states(text: &mut Bytes, selection: Option<(i32, i32)>, missing: u32) -> u32 
     text.extend_from_slice(&installed.to_le_bytes());
     text.extend_from_slice(&action.to_le_bytes());
     ERROR_SUCCESS
+}
+
+/// A number as an answer's text, or the error.
+fn number(text: &mut Bytes, n: Result<u32, u32>) -> u32 {
+    n.map_or_else(
+        |e| e,
+        |n| {
+            text.extend_from_slice(&n.to_le_bytes());
+            ERROR_SUCCESS
+        },
+    )
+}
+
+/// The number of [`number`], and what is behind it.
+fn number_in(text: &[u8]) -> Result<(u32, &[u8]), u32> {
+    text.split_first_chunk::<4>().map(|(n, rest)| (u32::from_le_bytes(*n), rest)).ok_or(ERROR_FUNCTION_FAILED)
 }
 
 /// The two states of [`states`].
@@ -573,6 +627,160 @@ pub extern "system" fn MsiSetFeatureStateA(h: MsiHandle, feature: GuestPtr<u8>, 
 }
 
 /// The `MSICONDITION` of `condition` in session `h`.
+fn valid_states<C: Char>(h: MsiHandle, feature: GuestPtr<C>, out: GuestPtr<u32>) -> Result<(), u32> {
+    let feature = utf8(text_in(feature))?;
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let answer = ask(h, Ask::ValidStates(as_str(&feature)))?;
+    answer.done()?;
+    out.write(number_in(&answer.text)?.0);
+    Ok(())
+}
+
+/// `UINT MsiGetFeatureValidStatesW(MSIHANDLE hInstall, LPCWSTR szFeature,
+/// LPDWORD lpInstallStates)` (Learn; D1633): a bit for each `INSTALLSTATE` the
+/// feature can be given.
+pub extern "system" fn MsiGetFeatureValidStatesW(h: MsiHandle, feature: GuestPtr<u16>, out: GuestPtr<u32>) -> u32 {
+    code(valid_states(h, feature, out))
+}
+
+/// `MsiGetFeatureValidStatesA`: [`MsiGetFeatureValidStatesW`] with an ANSI name.
+pub extern "system" fn MsiGetFeatureValidStatesA(h: MsiHandle, feature: GuestPtr<u8>, out: GuestPtr<u32>) -> u32 {
+    code(valid_states(h, feature, out))
+}
+
+fn feature_cost<C: Char>(
+    h: MsiHandle,
+    feature: GuestPtr<C>,
+    tree: u32,
+    state: i32,
+    out: GuestPtr<i32>,
+) -> Result<(), u32> {
+    let feature = utf8(text_in(feature))?;
+    let (Ok(tree), Ok(state)) = (u16::try_from(tree), i16::try_from(state)) else {
+        return Err(ERROR_INVALID_PARAMETER);
+    };
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let answer = ask(h, Ask::FeatureCost(as_str(&feature), u32::from(tree) << 16 | u32::from(state as u16)))?;
+    answer.done()?;
+    out.write(number_in(&answer.text)?.0 as i32);
+    Ok(())
+}
+
+/// `UINT MsiGetFeatureCostW(MSIHANDLE hInstall, LPCWSTR szFeature, MSICOSTTREE
+/// iCostTree, INSTALLSTATE iState, LPINT piCost)` (Learn; D1633): in units of
+/// 512 bytes.
+pub extern "system" fn MsiGetFeatureCostW(
+    h: MsiHandle,
+    feature: GuestPtr<u16>,
+    tree: u32,
+    state: i32,
+    out: GuestPtr<i32>,
+) -> u32 {
+    code(feature_cost(h, feature, tree, state, out))
+}
+
+/// `MsiGetFeatureCostA`: [`MsiGetFeatureCostW`] with an ANSI name.
+pub extern "system" fn MsiGetFeatureCostA(
+    h: MsiHandle,
+    feature: GuestPtr<u8>,
+    tree: u32,
+    state: i32,
+    out: GuestPtr<i32>,
+) -> u32 {
+    code(feature_cost(h, feature, tree, state, out))
+}
+
+/// The two numbers `MsiEnumComponentCosts` gives.
+#[derive(Clone, Copy)]
+struct Costs {
+    last: GuestPtr<i32>,
+    meanwhile: GuestPtr<i32>,
+}
+
+impl Costs {
+    fn write(self, last: i32, meanwhile: i32) {
+        self.last.write(last);
+        self.meanwhile.write(meanwhile);
+    }
+}
+
+fn component_costs<C: Char>(
+    h: MsiHandle,
+    component: GuestPtr<C>,
+    index: u32,
+    state: i32,
+    drive: TextOut<C>,
+    costs: Costs,
+) -> Result<(), u32> {
+    let component = utf8(text_or_none(component).map(|c| c.unwrap_or_else(text::wide)))?;
+    if drive.buf.is_null() || drive.count.is_null() || costs.last.is_null() || costs.meanwhile.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    costs.write(0, 0);
+    // The installer's own: on the drive of Windows, its copy of the package.
+    let (cost, meanwhile, answered) = if component.is_empty() {
+        // No component is named so: that is the answer once all is costed.
+        let costed = ask(h, Ask::ComponentCost("", INSTALLSTATE_LOCAL))?;
+        if costed.code != ERROR_UNKNOWN_COMPONENT {
+            costed.done()?;
+        }
+        let answer = ask(h, Ask::Get("OriginalDatabase"))?;
+        let size = NtMachine::quiet().file_info(as_str(&answer.text)).map_or(0, |f| f.size);
+        let package = size.div_ceil(512);
+        (0, i32::try_from(package).unwrap_or(i32::MAX), ask(h, Ask::Get("WindowsFolder"))?.text)
+    } else {
+        let answer = ask(h, Ask::ComponentCost(as_str(&component), state as u32))?;
+        answer.done()?;
+        (number_in(&answer.text)?.0 as i32, 0, answer.text)
+    };
+    if index != 0 {
+        return Err(ERROR_NO_MORE_ITEMS);
+    }
+    let place = if component.is_empty() { &answered[..] } else { number_in(&answered)?.1 };
+    let place = text::wide_of_utf8(place.get(..2).ok_or(ERROR_FUNCTION_FAILED)?).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    drive.write(&place)?;
+    costs.write(cost, meanwhile);
+    Ok(())
+}
+
+/// `UINT MsiEnumComponentCostsW(MSIHANDLE hInstall, LPCWSTR szComponent, DWORD
+/// dwIndex, INSTALLSTATE iState, LPWSTR szDriveBuf, LPDWORD pcchDriveBuf, LPINT
+/// piCost, LPINT piTempCost)` (Learn; D1633), in units of 512 bytes. A
+/// component's files are on one drive, that of its directory. Without a
+/// component it is what the installer takes itself, for as long as it runs: the
+/// copy of the package (inferred: Learn names it and the script, without
+/// numbers).
+pub extern "system" fn MsiEnumComponentCostsW(
+    h: MsiHandle,
+    component: GuestPtr<u16>,
+    index: u32,
+    state: i32,
+    buf: GuestPtr<u16>,
+    count: GuestPtr<u32>,
+    last: GuestPtr<i32>,
+    meanwhile: GuestPtr<i32>,
+) -> u32 {
+    code(component_costs(h, component, index, state, TextOut { buf, count }, Costs { last, meanwhile }))
+}
+
+/// `MsiEnumComponentCostsA`: [`MsiEnumComponentCostsW`] in ANSI.
+pub extern "system" fn MsiEnumComponentCostsA(
+    h: MsiHandle,
+    component: GuestPtr<u8>,
+    index: u32,
+    state: i32,
+    buf: GuestPtr<u8>,
+    count: GuestPtr<u32>,
+    last: GuestPtr<i32>,
+    meanwhile: GuestPtr<i32>,
+) -> u32 {
+    code(component_costs(h, component, index, state, TextOut { buf, count }, Costs { last, meanwhile }))
+}
+
 fn evaluate<C: Char>(h: MsiHandle, condition: GuestPtr<C>) -> u32 {
     let Ok(c) = utf8(text_in(condition)) else { return MSICONDITION_NONE };
     if as_str(&c).trim().is_empty() {

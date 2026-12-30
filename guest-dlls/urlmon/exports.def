@@ -1,0 +1,6 @@
+; Exports of our urlmon.dll (M11, D1628): downloading a URL to a file. Setup
+; programs import the DLL, few of them for more.
+LIBRARY urlmon.dll
+EXPORTS
+URLDownloadToFileA
+URLDownloadToFileW

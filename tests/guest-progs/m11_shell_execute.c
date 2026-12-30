@@ -9,6 +9,8 @@
 //   ex       ShellExecuteExW: a program by its path, with parameters that
 //            hold spaces and quotes, a directory, hProcess and hInstApp;
 //            hProcess stays untouched without SEE_MASK_NOCLOSEPROCESS
+//   lost     a directory that is not there, or an empty one: the program
+//            starts in the caller's current directory (D1636, inferred)
 //   class    a program under another extension: refused by itself, started
 //            with SEE_MASK_CLASSNAME "exefile" (what Inno Setup does)
 //   runas    the child is elevated, and so is that child's own child, which
@@ -156,6 +158,23 @@ static void ex(token_facts f) {
     check("ex.child-show", saw & 4);
     check("ex.child-window", saw & 8);
     check("ex.child-token", (saw & ELEVATED) == flag);
+    WCHAR before[MAX_PATH];
+    GetCurrentDirectoryW(MAX_PATH, before);
+    SetCurrentDirectoryW(temp);
+    static const struct {
+        const char *name;
+        const WCHAR *dir;
+    } lost[] = {{"lost.relative", L"m11-no-such-directory"},
+                {"lost.absolute", L"C:\\m11-no-such-directory"},
+                {"lost.a-file", copy_exe},
+                {"lost.empty", L""}};
+    for (int n = 0; n < 4; n++) {
+        i = info(NULL, copy_exe, L"child args");
+        i.lpDirectory = lost[n].dir;
+        check(lost[n].name, ShellExecuteExW(&i) && exit_of(i.hProcess) & 2);
+    }
+    SetCurrentDirectoryW(before);
+
     i = info(L"open", copy_exe, L"child leaf");
     i.fMask &= ~SEE_MASK_NOCLOSEPROCESS;
     check("ex.no-handle", ShellExecuteExW(&i) && !i.hProcess);

@@ -1,6 +1,6 @@
 //! Our wintrust.dll (M9 Task 46 step 3, D739 §4): `WinVerifyTrust` with
 //! `WINTRUST_ACTION_GENERIC_VERIFY_V2` on a file. The verdict is
-//! `crates/certs`' (`certs::trust`): the PE digest, the signer, the
+//! `crates/certs`' (`certs::trust`): the file's digest (a PE or, D1631, a cabinet), the signer, the
 //! timestamp and the chain, offline. The trusted roots are the pinned ones,
 //! the machine's root store (D739 §5) and its `AuthRoot` store, the host's
 //! CA bundle that `minwine run` puts there (D863), read from the registry at
@@ -30,10 +30,9 @@ use alloc::vec::Vec;
 
 use certs::bcrypt::Cng;
 use certs::layout::{CryptProviderCert, CryptProviderData, CryptProviderSgnr};
-use certs::pe::Image;
 use certs::roots::{Anchor, pinned};
 use certs::status;
-use certs::trust::{Policy, Verdict, provider, secondary_count, store_anchor, verify_file};
+use certs::trust::{Policy, SignedFile, Verdict, provider, secondary_count, store_anchor, verify_file};
 use guest_common::field;
 use guest_common::hwnd::Hwnd;
 use nt_types::abi::WintrustData;
@@ -192,7 +191,7 @@ fn verify(subject: Subject, data: GuestPtr<WintrustData>, settings: Option<Setti
     };
     let file = file.as_deref().unwrap_or(&[]);
     let state = if keep {
-        let signature = Image::parse(file).ok().and_then(|image| provider(&mut cng, &image, &anchors, &policy));
+        let signature = SignedFile::parse(file).ok().and_then(|f| provider(&mut cng, &f, &anchors, &policy));
         let call = Call { data, prov_flags, verdict, now };
         State::new(&call, signature.as_ref(), &policy).map_or(HWvtState::NULL, State::publish)
     } else {

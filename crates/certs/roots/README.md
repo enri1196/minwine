@@ -22,6 +22,7 @@ the entry. `cargo test -p certs` checks every file against this table and
 | entrust-net-certification-authority-2048.cer | Entrust.net Certification Authority (2048) | 503006091d97d4f5ae39f7cbe7927d7d652d3431 | 6dc47172e01cbcb0bf62580d895fe2b8ac9ad4f873801e0c10b9c837d21eb177 | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.8 |
 | digicert-assured-id-root-ca.cer | DigiCert Assured ID Root CA | 0563b8630d62d75abbc8ab1e4bdfb5a899b24d43 | 3e9099b5015e8f486c00bcea9d111ee721faba355a89bcf1df69561e3dc6325c | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.1 1.3.6.1.5.5.7.3.8 |
 | thawte-timestamping-ca.cer | Thawte Timestamping CA | be36a4562fb2ee05dbb3d32323adf445084ed656 | 6b6c1e01f590f5afc5fcf85cd0b9396884048659fc2c6d1170d68b045216c3fd | 1.3.6.1.5.5.7.3.8 |
+| microsoft-root-authority.cer | Microsoft Root Authority | a43489159a520f0d93d032ccaf37e7fe20a8b419 | f38406e540d7a9d90cb4a9479299640ffb6df9e224ecc7a01c0d9558d8dad77d | 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.8 |
 
 What each anchors: GlobalSign Code Signing Root R45, Notepad++ 8.9.9's
 signer (its files, `updater\GUP.exe` and `plugins\Config\nppPluginList.dll`);
@@ -39,5 +40,12 @@ those in the signature of Valve's `Steam.dll`, which have the SHA-256 the
 CTL gives); Thawte Timestamping CA, the
 time stamps of Symantec's (before 2012 VeriSign's) service until 2017, on
 Valve's `Steam.dll` among others (D1207; fetched on 2026-12-24, with an
-`authroot.stl` of the SHA-256 above). A root is added here by a
+`authroot.stl` of the SHA-256 above); Microsoft Root Authority,
+what Microsoft signed and stamped with until 2010, the cabinets of its
+DirectX redistributable among others (D1631). That one is Windows' own:
+its bytes are those in the signature of Microsoft's
+`dotnetfx35.exe`, its serial number (`00c1008b3c3c8811d13ef663ecdf40`) and
+its place among the trusted roots those of Learn's "Required trusted root
+certificates". Learn has it for all purposes; minwine takes it for the two
+that `WinVerifyTrust` asks for. A root is added here by a
 decision.

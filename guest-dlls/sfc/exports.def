@@ -1,0 +1,7 @@
+; Exports of our sfc.dll (M11, D1632): the functions Learn documents. Windows'
+; own setup programs also ask for some by ordinals that have no documentation.
+LIBRARY sfc.dll
+EXPORTS
+SfcGetNextProtectedFile
+SfcIsFileProtected
+SfcIsKeyProtected

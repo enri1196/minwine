@@ -2472,10 +2472,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Valve's own evaluator runs the installers the game ships, in the game's prefix. BioShock
   gets its Visual C++ 2005 runtime this way and Batman: Arkham City its 2008 one. An installer
   without a quiet switch asks on the desktop, as on Windows: BioShock's shows a licence to
-  accept. The run's log has a line for each installer with its exit code. Microsoft's DirectX
-  setup and .NET Framework 3.5 still fail, without stopping the game, and are tried again at
-  each step; BioShock's DirectX setup shows a message to close each time.
+  accept. The run's log has a line for each installer with its exit code. Microsoft's silent
+  DirectX setup installs (D1629, D1634), so Batman's D3DX DLLs are in `SysWOW64` with no step by
+  hand. Installers that end without success are tried again at each step, without stopping the
+  game: see "Open". Runs and times:
+  [`m11-evidence/steam-install-script/README.md`](m11-evidence/steam-install-script/README.md).
   `minwine run --cwd DIR` starts a program in a directory of the host.
+- What setup programs ask of Windows (M11, D1626 to D1635), in both widths: the registry keys
+  and `mscoree.dll` functions by which they see .NET Framework 2.0 to 4.8 (D1626); `cabinet.dll`
+  takes files out of cabinets (D1627); `urlmon.dll` downloads a URL to a file (D1628);
+  `setupapi.dll` reads INF files, keeps a file queue and installs a section (D1629);
+  `advpack.dll`, and one answer everywhere to "is this an administrator" (D1630); `sfc.dll`
+  (D1632); Windows Installer's costs and valid states (D1633); `fusion.dll` puts .NET
+  assemblies in the global cache, and the DirectX version keys (D1634); signed
+  cabinets are verified (D1631), and certificates that Microsoft distrusts are refused (D1635). Cases `m11_cabinet`, `m11_urlmon`, `m11_setup_inf`,
+  `m11_sfc`, `m11_fusion`, `m11_dotnet_detect` and their 32-bit twins.
+- `ShellExecute` starts a program in the current directory when the working directory it is
+  given does not exist (M11, D1636, inferred).
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
   exe is not marked NX compatible runs code from its data pages, stack and heap, as
   Windows allows by default. BioShock's exe starts that way.
@@ -2545,7 +2558,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `PathRemoveBlanksA/W`, and advapi32's `InitiateSystemShutdown*`, which refuse. Cases
   `m11_msvcrt_exception`, `m11_setup_imports` and their `m11_wow64_` twins.
 - Two 32-bit games from Steam reach their menus at 62 frames per second (M11): BioShock,
-  and Batman: Arkham City GOTY, which needs two things by hand (see "Open").
+  and Batman: Arkham City GOTY, which reached it with parts set up by hand (see "Open").
   [`m11-evidence/wow64-games/README.md`](m11-evidence/wow64-games/README.md) has each step.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
@@ -2645,20 +2658,30 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - 32-bit programs (WoW64, M11) lack:
   - Direct3D 12 (D1155) and type libraries for i686;
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
-  - Microsoft's DirectX setup, `DXSETUP.exe`, left for later by the user
-    ([`m11-evidence/dxsetup/README.md`](m11-evidence/dxsetup/README.md)): a game that needs
-    D3DX has to find its DLLs in the prefix's `SysWOW64`. Batman: Arkham City needs
-    `d3dx9_43.dll` and `d3dcompiler_43.dll` there, and a `UserEngine.ini` that only its .NET
-    launcher writes, which now runs (D1621);
+  - the Visual C++ 2005 runtime (`Microsoft.VC80.CRT`) without its redistributable: Batman:
+    Arkham City names it and does not ship it. Its launcher opens and its button Play starts
+    the game, which ends with "side-by-side configuration is incorrect";
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
 - .NET Framework programs (D1621) lack:
   - `mscoree.dll`'s hosting interfaces and other functions, and COM objects written in .NET;
-  - the registry keys by which setup programs see that .NET is installed: a game's own
-    .NET setup is still started, and fails;
+  - .NET Framework 3.5's own setup: it ends with 5100, because its rules refuse Windows 8 and
+    later (inferred: the same on Windows 10 and 11). Batman's script tries it at every start,
+    which takes about 3.5 of the step's 6 seconds;
+  - in `fusion.dll` (D1634): the check of a strong name's signature, who installed an
+    assembly, assemblies of more than one file, and the cache of .NET Framework 4;
   - about 350 of GDI+'s functions, among them paths, gradients, metafiles, arcs, curves, pen
     styles, caps and rotation: a program that calls one gets `EntryPointNotFoundException`;
   - WPF and Direct3D from .NET were not tried.
+- Setup programs (D1626 to D1634) lack:
+  - property sheets and wizards in `comctl32.dll`: `DXSETUP.exe` without `/silent`, as BioShock
+    starts it, ends with 0xC0000002, and the step goes on;
+  - per-user Windows Installer packages (D926): AMD's Dual-Core Optimizer ends with 1603;
+  - in `msi.dll`: the comparison of a product key with `PIDTemplate`;
+  - in `cabinet.dll`: cabinet sets that go over several files, and making cabinets;
+  - in `setupapi.dll`: the directives of an INF section other than those D1629 lists, files
+    compressed singly, and copies put off to the next start;
+  - in `urlmon.dll`: all but the download to a file.
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check

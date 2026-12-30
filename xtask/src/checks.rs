@@ -788,11 +788,14 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
 /// ones, each for a crate that allocates by itself, and guest-common's
 /// `heap.rs`, which defines the refusing one every other DLL that uses `alloc`
 /// installs (D682 item 3).
-const GLOBAL_ALLOCATORS: [&str; 3] = [
+const GLOBAL_ALLOCATORS: [&str; 5] = [
     // The RustCrypto crates' (D623).
     "guest-dlls/bcrypt/src/lib.rs",
     // zune-jpeg's; `global_allocation` keeps it to that (D1490).
     "guest-dlls/oleaut32/src/spare.rs",
+    // zune-inflate's and crates/cab's (D1627).
+    "guest-dlls/cabinet/src/lib.rs",
+    "guest-dlls/setupapi/src/cabinet.rs",
     "guest-dlls/guest-common/src/heap.rs",
 ];
 
@@ -864,7 +867,7 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 84] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 89] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -914,7 +917,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 84] = [
     ("winspool.drv", 0x3ff8_2a00_0000, &[]),
     // D948: the shader cache folder per GPU (environment, a directory).
     ("vulkan-1.dll", 0x3ff8_2b00_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("setupapi.dll", 0x3ff8_2c00_0000, &["ntdll.dll"]),
+    ("setupapi.dll", 0x3ff8_2c00_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("hid.dll", 0x3ff8_2d00_0000, &["ntdll.dll"]),
     ("xinput9_1_0.dll", 0x3ff8_2e00_0000, &["xinput1_4.dll"]),
     ("powrprof.dll", 0x3ff8_2f00_0000, &[]),
@@ -955,11 +958,48 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 84] = [
     ("wmadmod.dll", 0x3ff8_5c00_0000, &["ntdll.dll", "mfplat.dll"]),
     ("mscoree.dll", 0x3ff8_5d00_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("oleacc.dll", 0x3ff8_5e00_0000, &[]),
+    ("cabinet.dll", 0x3ff8_5f00_0000, &["ntdll.dll"]),
+    ("urlmon.dll", 0x3ff8_6000_0000, &["ntdll.dll", "kernelbase.dll", "wininet.dll"]),
+    ("advpack.dll", 0x3ff8_6100_0000, &["ntdll.dll", "kernelbase.dll", "setupapi.dll"]),
+    ("sfc.dll", 0x3ff8_6200_0000, &[]),
+    ("fusion.dll", 0x3ff8_6300_0000, &["ntdll.dll", "kernelbase.dll"]),
 ];
 
 /// The argument bytes of mscoree.dll's functions (`mscoree.h` and `cor.h` of
 /// the .NET Framework SDK), which llvm-mingw has no import library for.
-const MSCOREE_ARGUMENTS: [(&str, u32); 3] = [("CorExitProcess", 4), ("_CorDllMain", 12), ("_CorExeMain", 0)];
+const MSCOREE_ARGUMENTS: [(&str, u32); 8] = [
+    ("CorExitProcess", 4),
+    ("GetCORSystemDirectory", 12),
+    ("GetCORVersion", 12),
+    ("GetFileVersion", 16),
+    ("GetRequestedRuntimeInfo", 44),
+    ("LoadLibraryShim", 16),
+    ("_CorDllMain", 12),
+    ("_CorExeMain", 0),
+];
+
+/// The argument bytes of advpack.dll's functions (`advpub.h`) and fusion.dll's
+/// (`fusion.h` of the .NET Framework SDK), which llvm-mingw has no import
+/// libraries for either (D1630, D1634).
+const SETUP_ARGUMENTS: [(&str, u32); 17] = [
+    ("DelNode", 8),
+    ("DelNodeA", 8),
+    ("DelNodeW", 8),
+    ("DelNodeRunDLL32", 16),
+    ("DelNodeRunDLL32A", 16),
+    ("DelNodeRunDLL32W", 16),
+    ("IsNTAdmin", 8),
+    ("LaunchINFSection", 16),
+    ("LaunchINFSectionA", 16),
+    ("LaunchINFSectionW", 16),
+    ("RunSetupCommand", 32),
+    ("RunSetupCommandA", 32),
+    ("RunSetupCommandW", 32),
+    ("CreateAssemblyCache", 8),
+    ("CreateAssemblyEnum", 20),
+    ("CreateAssemblyNameObject", 16),
+    ("GetCachePath", 12),
+];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
 /// the opcode of `mov eax, imm32`, in Windows' encoding (D1029).
@@ -1297,7 +1337,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
-            "riched20" | "msftedit" | "vulkan-1" | "gameux" | "wmadmod" | "mscoree" => &[],
+            "riched20" | "msftedit" | "vulkan-1" | "gameux" | "wmadmod" | "mscoree" | "advpack" | "fusion" => &[],
             // C++ names and __cdecl functions: nothing decorated.
             "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
             _ => &[lib],
@@ -1313,6 +1353,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             sdk.insert("DllGetClassObject".to_string(), Some(12));
             // The .NET Framework's (D1621).
             sdk.extend(MSCOREE_ARGUMENTS.map(|(name, bytes)| (name.to_string(), Some(bytes))));
+            sdk.extend(SETUP_ARGUMENTS.map(|(name, bytes)| (name.to_string(), Some(bytes))));
         }
         for l in sdk_libs {
             let path = libs.join(format!("lib{l}.a"));

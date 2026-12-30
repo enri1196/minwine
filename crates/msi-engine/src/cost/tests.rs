@@ -8,7 +8,8 @@ use std::vec::Vec;
 use super::component_attributes::{OPTIONAL, PERMANENT, SOURCE_ONLY, TRANSITIVE};
 use super::feature_attributes::{DISALLOW_ADVERTISE, FAVOR_ADVERTISE, FAVOR_SOURCE, FOLLOW_PARENT};
 use super::{
-    ComponentRow, ConditionRow, CostError, FeatureComponent, FeatureRow, Selection, Tables, cost, install_level, select,
+    ComponentRow, ConditionRow, CostError, FeatureComponent, FeatureRow, Selection, Tables, cost, install_level,
+    select, valid_states,
 };
 use crate::State::{self, Absent, Advertised, Local, Source, Unknown};
 use crate::tests::Mock;
@@ -360,4 +361,36 @@ fn a_program_sets_a_features_state() {
     // Level 0.
     set(&mut r, "Extras", Some(Local));
     assert_eq!(r.feature("Extras"), (Absent, Unknown));
+}
+
+/// Learn's rules of `MsiGetFeatureValidStates`, its example first.
+#[test]
+fn a_features_attributes_and_components_say_what_it_can_be() {
+    let feature = |key, parent, attributes| FeatureRow { key, parent, level: 1, attributes };
+    let features = [
+        feature("Feature1", None, 0),
+        feature("Empty", None, 0),
+        feature("Fixed", None, 0x8 | 0x10),
+        feature("Child", Some("Feature1"), 0x2),
+    ];
+    let component = |key, attributes| ComponentRow { key, attributes, condition: None };
+    let components = [component("Local", 0), component("Source", 1), component("Either", 2)];
+    let of = |links: &[FeatureComponent<'_>], row, selections: &[Selection; 4], in_cabinet: &[usize]| {
+        let tables = Tables { features: &features, conditions: &[], components: &components, links };
+        valid_states(&tables, selections, row, |c| in_cabinet.contains(&c))
+    };
+    let none = [Selection::default(); 4];
+    let link = |feature, component| FeatureComponent { feature, component };
+    let (advertised, absent, local, source) = (2, 4, 8, 16);
+    assert_eq!(of(&[link("Feature1", "Local")], 0, &none, &[]), 14);
+    assert_eq!(of(&[], 1, &none, &[]), advertised | absent | local | source);
+    assert_eq!(of(&[link("Feature1", "Source")], 0, &none, &[]), advertised | absent | source);
+    assert_eq!(of(&[link("Feature1", "Either")], 0, &none, &[]), advertised | absent | local | source);
+    // Not from the source when a file is in a cabinet.
+    assert_eq!(of(&[link("Feature1", "Either")], 0, &none, &[2]), advertised | absent | local);
+    assert_eq!(of(&[link("Fixed", "Local")], 2, &none, &[]), local);
+    // One that follows its parent.
+    let mut parent = none;
+    parent[0].action = State::Local;
+    assert_eq!(of(&[link("Child", "Either")], 3, &parent, &[]), absent | local);
 }

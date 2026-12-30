@@ -1,0 +1,20 @@
+[package]
+name = "cabinet"
+description = "Our cabinet.dll (M11, D1627): the File Decompression Interface over crates/cab."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+cab.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

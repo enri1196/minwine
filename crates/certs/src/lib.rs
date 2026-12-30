@@ -6,12 +6,14 @@
 //!   attributes, `SpcIndirectDataContent` and `TSTInfo`; [`message`]:
 //!   `CryptVerifyMessageSignature`'s check (D954).
 //! - [`name`]: `CertNameToStr` and `CertGetNameString`.
-//! - [`pe`]: a PE's attribute certificate table and Authenticode digest.
+//! - [`pe`]: a PE's attribute certificate table and Authenticode digest;
+//!   [`cabinet`]: a cabinet's signature and digest (D1631).
 //! - [`pem`]: PEM certificate bundles (the host's CA bundle, D863).
 //! - [`crypto`]: hashes and signature checks through the caller's
 //!   [`crypto::Crypto`] (bcrypt.dll's exports in the guest).
 //! - [`chain`], [`roots`], [`trust`]: chains to the pinned roots and the
-//!   machine's root store, and `WinVerifyTrust`'s verdict.
+//!   machine's root store, and `WinVerifyTrust`'s verdict; `distrust`: the
+//!   certificates no chain may go through (D1635).
 //! - [`layout`]: the `CERT_CONTEXT` and `CMSG_SIGNER_INFO` blocks.
 //! - [`bcrypt`]: [`crypto::Crypto`] over bcrypt.dll's exports.
 //! - [`usage`]: the enhanced and intended key usages (D904).
@@ -27,9 +29,11 @@ extern crate std;
 
 pub mod asn1;
 pub mod bcrypt;
+pub mod cabinet;
 pub mod cert;
 pub mod chain;
 pub mod crypto;
+mod distrust;
 pub mod layout;
 pub mod message;
 pub mod name;

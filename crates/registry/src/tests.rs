@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 23);
+    assert_eq!(seed::LEVEL, 24);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1826,4 +1826,51 @@ fn an_older_store_gains_directsounds_and_the_games_explorers_classes_in_both_vie
         assert_eq!(value(server, ""), Some((seed::REG_EXPAND_SZ, seed::sz(dll))));
         assert_eq!(value(server, "ThreadingModel"), Some((REG_SZ, seed::sz("Both"))));
     }
+}
+
+/// Level 24 (D1626): an older store gains the .NET Framework versions Wine Mono
+/// stands in for, in both views, and keeps what a program wrote.
+#[test]
+fn an_older_store_gains_the_dotnet_versions_in_both_views() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+    txn.set_seed_level(23).unwrap();
+    let mut id = ROOT;
+    for c in seed::DOTNET[1].v35[0].split('\\') {
+        id = txn.create_key(id, &u(c), None, 0).unwrap().0;
+    }
+    txn.set_value(id, &u("Version"), REG_SZ, &seed::sz("3.5.30729.01")).unwrap();
+    seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    drop(txn);
+    let value = |p: &str, name: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let k = t.key(t.lookup(ROOT, &refs)?)?;
+        k.value(&u(name)).map(|v| (v.ty, v.data.clone()))
+    };
+    let text = |s: &str| Some((REG_SZ, seed::sz(s)));
+    let number = |v: u32| Some((seed::REG_DWORD, seed::dword(v)));
+    for (k, view, folder) in
+        [(&seed::DOTNET[0], r"SOFTWARE\", "Framework64"), (&seed::DOTNET[1], r"SOFTWARE\Wow6432Node\", "Framework")]
+    {
+        let root = format!(r"C:\Windows\Microsoft.NET\{folder}\");
+        assert_eq!(value(&format!(r"{view}Microsoft\.NETFramework"), "InstallRoot"), text(&root));
+        let ndp = |tail: &str, name| value(&format!(r"{view}Microsoft\NET Framework Setup\NDP\{tail}"), name);
+        assert_eq!((ndp("v2.0.50727", "Install"), ndp("v2.0.50727", "SP")), (number(1), number(2)));
+        assert_eq!(ndp("v2.0.50727", "Version"), text("2.0.50727.4927"));
+        assert_eq!(ndp(r"v3.0\Setup", "InstallSuccess"), number(1));
+        assert_eq!(ndp("v3.5", "InstallPath"), text(&format!(r"{root}v3.5\")));
+        assert_eq!((ndp(r"v4\Client", "Install"), ndp(r"v4\Full", "Install")), (number(1), number(1)));
+        assert_eq!(ndp(r"v4\Full", "Release"), number(seed::DOTNET_RELEASE));
+        assert_eq!(ndp(r"v4\Full\1033", "InstallPath"), None);
+        assert_eq!(k.framework, format!(r"{view}Microsoft\.NETFramework"));
+        // No version that Mono does not stand in for.
+        assert_eq!((ndp("v1.1.4322", "Install"), ndp("v1.0", "Install")), (None, None));
+    }
+    for key in seed::DIRECTX {
+        assert_eq!(value(key, "Version"), text("4.09.00.0904"));
+    }
+    assert_eq!(value(seed::DOTNET[0].v35[0], "Version"), text("3.5.30729.4926"));
+    assert_eq!(value(seed::DOTNET[1].v35[0], "Version"), text("3.5.30729.01"), "a program's value stays");
 }

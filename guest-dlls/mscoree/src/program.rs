@@ -49,6 +49,11 @@ fn start(path: &Wide) -> Result<Option<GuestPtr<Domain>>, NoMemory> {
 
 /// Did [`start`] start the runtime?
 static READY: AtomicBool = AtomicBool::new(false);
+/// Does the runtime run in this process?
+pub fn running() -> bool {
+    READY.load(Ordering::Acquire)
+}
+
 /// Held while a native process starts it.
 static STARTING: RwLock<()> = RwLock::new(());
 

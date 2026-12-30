@@ -474,7 +474,7 @@ fn version_of(path: &[u16]) -> (Option<u64>, Option<u16>) {
 // ---------------------------------------------------------------- machine
 
 /// The machine: kernelbase's registry and files, and the log file.
-struct NtMachine {
+pub(crate) struct NtMachine {
     /// The log file; `ACTION_LOG` has it while a custom action runs.
     log: Option<Owned>,
     /// The package that is installed, for the custom actions' sessions
@@ -581,7 +581,7 @@ impl NtMachine {
     }
 
     /// A machine for the queries: no log.
-    fn quiet() -> NtMachine {
+    pub(crate) fn quiet() -> NtMachine {
         NtMachine { log: None, package: None }
     }
 }
@@ -1376,6 +1376,28 @@ pub extern "system" fn MsiSetExternalUIA(
     set_external_ui(handler)
 }
 
+/// `UINT MsiSetExternalUIRecord(PINSTALLUI_HANDLER_RECORD puiHandler, DWORD
+/// dwMessageFilter, LPVOID pvContext, PPINSTALLUI_HANDLER_RECORD
+/// ppuiPrevHandler)`: a handler that takes records; like [`MsiSetExternalUIW`]'s
+/// it is kept and never called.
+pub extern "system" fn MsiSetExternalUIRecord(
+    handler: GuestPtr<UiHandler>,
+    _filter: u32,
+    _context: Ptr, // raw-address: the program's own, not used
+    previous: GuestPtr<GuestPtr<UiHandler>>,
+) -> u32 {
+    /// Learn has the two kinds of handler apart.
+    static RECORD_HANDLER: SpinLock<GuestPtr<UiHandler>> = SpinLock::new(GuestPtr::null());
+    if !handler.is_null() {
+        guest_common::log::log(&[b"msi: an external UI handler was set; it gets no messages (D1198)"]);
+    }
+    let old = core::mem::replace(&mut *RECORD_HANDLER.lock(), handler);
+    if !previous.is_null() {
+        previous.write(old);
+    }
+    crate::ERROR_SUCCESS
+}
+
 fn enable_log<C: Char>(path: GuestPtr<C>, attributes: u32) -> Result<(), u32> {
     let file = match text_or_none(path)? {
         Some(p) => {
@@ -1418,6 +1440,40 @@ pub extern "system" fn MsiQueryProductStateW(product: GuestPtr<u16>) -> i32 {
 /// `MsiQueryProductStateA`: [`MsiQueryProductStateW`] with an ANSI product.
 pub extern "system" fn MsiQueryProductStateA(product: GuestPtr<u8>) -> i32 {
     product_state(product)
+}
+
+/// The path of the package that installed `product` keeps.
+pub(crate) fn cached_package<C: Char>(product: GuestPtr<C>) -> Result<Wide, u32> {
+    let product = text::utf8_of(&text_in(product)?).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let path = query::local_package(&heap(), &mut NtMachine::quiet(), as_str(&product))?;
+    text::wide_of_utf8(&path).ok_or(ERROR_NOT_ENOUGH_MEMORY)
+}
+
+fn feature_state<C: Char>(product: GuestPtr<C>, feature: GuestPtr<C>) -> i32 {
+    if feature.is_null() {
+        return INSTALLSTATE_INVALIDARG;
+    }
+    let state = product_state(product);
+    if state < 0 {
+        return state;
+    }
+    // Which features an install chose is not recorded.
+    guest_common::log::log(&[
+        b"msi: limit msi-feature-state: the state of an installed product's feature is not known",
+    ]);
+    INSTALLSTATE_UNKNOWN
+}
+
+/// `INSTALLSTATE MsiQueryFeatureStateW(LPCWSTR szProduct, LPCWSTR szFeature)`:
+/// `INSTALLSTATE_UNKNOWN` for a product that is not installed (Learn; D1633).
+/// The features of one that is are not known here, which is logged.
+pub extern "system" fn MsiQueryFeatureStateW(product: GuestPtr<u16>, feature: GuestPtr<u16>) -> i32 {
+    feature_state(product, feature)
+}
+
+/// `MsiQueryFeatureStateA`: [`MsiQueryFeatureStateW`] with ANSI strings.
+pub extern "system" fn MsiQueryFeatureStateA(product: GuestPtr<u8>, feature: GuestPtr<u8>) -> i32 {
+    feature_state(product, feature)
 }
 
 fn product_info<C: Char>(product: GuestPtr<C>, property: GuestPtr<C>, out: TextOut<C>) -> Result<(), u32> {

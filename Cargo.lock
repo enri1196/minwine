@@ -122,6 +122,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "assembly"
+version = "0.0.1"
+dependencies = [
+ "pe-core",
+ "sha1",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -300,6 +308,15 @@ name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
+
+[[package]]
+name = "cab"
+version = "0.0.1"
+dependencies = [
+ "nt-types",
+ "redist",
+ "zune-inflate",
+]
 
 [[package]]
 name = "cbc"
@@ -1402,6 +1419,10 @@ name = "inet"
 version = "0.0.1"
 
 [[package]]
+name = "inf"
+version = "0.0.1"
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2204,9 +2225,8 @@ dependencies = [
 name = "redist"
 version = "0.0.1"
 dependencies = [
- "nt-types",
+ "cab",
  "pe-core",
- "zune-inflate",
 ]
 
 [[package]]

@@ -28,6 +28,8 @@ MsiDoActionA @33
 MsiDoActionW @34
 MsiEnableLogA @168
 MsiEnableLogW @169
+MsiEnumComponentCostsA @220
+MsiEnumComponentCostsW @221
 MsiEnumProductsA @44
 MsiEnumProductsW @45
 MsiEnumRelatedProductsA @204
@@ -40,8 +42,12 @@ MsiGetActiveDatabase @49
 MsiGetComponentStateA @50
 MsiGetComponentStateW @51
 MsiGetDatabaseState @52
+MsiGetFeatureCostA @53
+MsiGetFeatureCostW @54
 MsiGetFeatureStateA @57
 MsiGetFeatureStateW @58
+MsiGetFeatureValidStatesA @61
+MsiGetFeatureValidStatesW @62
 MsiGetLanguage @63
 MsiGetLastErrorRecord @48
 MsiGetMode @64
@@ -59,7 +65,11 @@ MsiOpenDatabaseA @91
 MsiOpenDatabaseW @92
 MsiOpenPackageA @93
 MsiOpenPackageW @94
+MsiOpenProductA @95
+MsiOpenProductW @96
 MsiProcessMessage @103
+MsiQueryFeatureStateA @110
+MsiQueryFeatureStateW @111
 MsiQueryProductStateA @112
 MsiQueryProductStateW @113
 MsiRecordClearData @167
@@ -76,6 +86,7 @@ MsiRecordSetStringW @125
 MsiSequenceA @132
 MsiSequenceW @133
 MsiSetExternalUIA @136
+MsiSetExternalUIRecord @281
 MsiSetExternalUIW @137
 MsiSetFeatureStateA @138
 MsiSetFeatureStateW @139

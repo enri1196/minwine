@@ -342,6 +342,13 @@ impl Prefix {
         for dir in ["Windows/Temp", "ProgramData", "Program Files", "work", SYSTEM_CATALOGS] {
             ensure_dir(&drive_c, dir)?;
         }
+        // Where the registry says the .NET Framework is (D1626).
+        for keys in &registry::seed::DOTNET {
+            let root = keys.root.trim_start_matches(r"C:\").replace('\\', "/");
+            for version in registry::seed::DOTNET_FOLDERS {
+                ensure_dir(&drive_c, &format!("{root}{version}"))?;
+            }
+        }
         ensure_dir(&drive_c, &format!("Users/{user}/AppData/Local/Temp"))?;
         known_folders(path, &drive_c, &user)?;
         // The registry store with its user identity (D304). A failure here
@@ -653,6 +660,8 @@ mod tests {
             "ProgramData/Microsoft/Windows/Start Menu/Programs/Startup",
             "Program Files (x86)/Common Files",
             "Windows/Fonts",
+            "Windows/Microsoft.NET/Framework/v2.0.50727",
+            "Windows/Microsoft.NET/Framework64/v4.0.30319",
             SYSTEM_CATALOGS,
         ] {
             assert!(c.join(d).is_dir(), "{d}");

@@ -1,0 +1,8 @@
+# M11 (D1626): how setup programs find the .NET Framework's versions
+# (tests/guest-progs/m11_dotnet_detect.c). Checked by the program itself (D49): its values are Learn's;
+# no native run.
+exe = m11_dotnet_detect.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

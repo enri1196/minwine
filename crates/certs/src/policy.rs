@@ -41,7 +41,6 @@ pub const CRYPT_E_REVOKED: u32 = 0x8009_2010;
 pub const CRYPT_E_NO_REVOCATION_CHECK: u32 = 0x8009_2012;
 pub const CRYPT_E_REVOCATION_OFFLINE: u32 = 0x8009_2013;
 pub const CERT_E_CN_NO_MATCH: u32 = 0x800B_010F;
-pub const TRUST_E_EXPLICIT_DISTRUST: u32 = 0x800B_0111;
 
 /// Whether cert `c`'s own extended key usage allows `p` (absent: yes; a
 /// malformed one allows nothing).
@@ -163,15 +162,15 @@ pub fn apply_revocation(b: &mut Built<'_>, chain_flags: u32) {
 
 /// The base policy's verdict over the elements' error bits (leaf first):
 /// `(dwError, element index)` of the first failure, `None` when the chain
-/// passes. The order of the checks is inferred (D739's order, then
-/// revocation); `policy_flags` are `CERT_CHAIN_POLICY_PARA.dwFlags`.
+/// passes. The order of the checks is inferred (an explicit distrust, D1635,
+/// D739's order, then revocation); `policy_flags` are `CERT_CHAIN_POLICY_PARA.dwFlags`.
 pub fn base(errors: &[u32], policy_flags: u32) -> Option<(u32, usize)> {
     let f = |bit: u32| policy_flags & bit != 0;
     let find = |bit: u32| errors.iter().position(|e| e & bit != 0);
     let checks: [(u32, bool, u32); 9] = [
+        (error::EXPLICIT_DISTRUST, false, status::TRUST_E_EXPLICIT_DISTRUST),
         (error::NOT_SIGNATURE_VALID, false, status::TRUST_E_CERT_SIGNATURE),
         (error::REVOKED, false, CRYPT_E_REVOKED),
-        (error::EXPLICIT_DISTRUST, false, TRUST_E_EXPLICIT_DISTRUST),
         (error::UNTRUSTED_ROOT, f(flags::ALLOW_UNKNOWN_CA), status::CERT_E_UNTRUSTEDROOT),
         (error::PARTIAL_CHAIN, false, status::CERT_E_CHAINING),
         (error::CYCLIC, false, status::CERT_E_CHAINING),

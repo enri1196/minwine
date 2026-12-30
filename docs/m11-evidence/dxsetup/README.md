@@ -1,5 +1,17 @@
 # DXSETUP.exe: what it needs, and a design (2026-12-25)
 
+> **2026-12-30: the silent setup works** (D1626, D1629, D1630, D1634). Batman's
+> `DXSetup.exe /silent` on a clean prefix ends with 0. Compared with the files in the
+> setup's own cabinets, all 86 files it put in System32 and all 88 in SysWOW64 are
+> identical, and 18 managed assemblies are in `C:\Windows\assembly`. The setup starts
+> `infinst.exe` in both widths and `regsvr32.exe`. `rundll32.exe` was not asked for. These
+> are minwine runs, not Windows runs.
+>
+> **Still open:** without `/silent`, as BioShock starts it, the setup calls
+> `CreatePropertySheetPageA`, which minwine's comctl32 lacks, and ends with 0xC0000002.
+>
+> What follows is the state of 2026-12-25, kept as it was written.
+
 BioShock and Batman: Arkham City ship Microsoft's DirectX setup. It does not
 work under minwine, and the user left it for later. These notes come from the
 imports and strings of the two games' copies and from their INF files. Nothing

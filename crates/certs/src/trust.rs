@@ -1,7 +1,8 @@
-//! `WinVerifyTrust`'s verdict for a PE file under
+//! `WinVerifyTrust`'s verdict for a PE file or a cabinet (D1631) under
 //! `WINTRUST_ACTION_GENERIC_VERIFY_V2` (D739 §4).
 
 use crate::asn1::{self, Tlv};
+use crate::cabinet::Cabinet;
 use crate::cert::{Algorithm, Cert};
 use crate::chain::{self, Want};
 use crate::crypto::{Crypto, HashAlg, Hasher, PublicKey, signature_kind, verify_key};
@@ -151,17 +152,76 @@ impl Verdict {
     }
 }
 
+/// A file of a format whose signatures are known.
+pub trait Signed<'a> {
+    /// The PKCS #7 blob.
+    fn signature(&self) -> &'a [u8];
+    /// What the signature has to name as its data.
+    fn data_type(&self) -> &'static [u8];
+    /// Feed what the signature covers to `h`; `false` if it cannot match.
+    fn feed(&self, h: &mut impl Hasher) -> bool;
+}
+
+impl<'a> Signed<'a> for Image<'a> {
+    fn signature(&self) -> &'a [u8] {
+        self.signature
+    }
+    fn data_type(&self) -> &'static [u8] {
+        oid::SPC_PE_IMAGE_DATA
+    }
+    fn feed(&self, h: &mut impl Hasher) -> bool {
+        self.digest(h)
+    }
+}
+
+/// A PE file or a cabinet with a signature.
+#[derive(Clone, Copy, Debug)]
+pub enum SignedFile<'a> {
+    Image(Image<'a>),
+    Cabinet(Cabinet<'a>),
+}
+
+impl<'a> SignedFile<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<SignedFile<'a>, PeError> {
+        match Image::parse(file) {
+            Err(PeError::NotPe) => Cabinet::parse(file).map(SignedFile::Cabinet),
+            image => image.map(SignedFile::Image),
+        }
+    }
+}
+
+impl<'a> Signed<'a> for SignedFile<'a> {
+    fn signature(&self) -> &'a [u8] {
+        match self {
+            SignedFile::Image(i) => i.signature,
+            SignedFile::Cabinet(c) => c.signature,
+        }
+    }
+    fn data_type(&self) -> &'static [u8] {
+        match self {
+            SignedFile::Image(i) => i.data_type(),
+            SignedFile::Cabinet(_) => oid::SPC_CAB_DATA,
+        }
+    }
+    fn feed(&self, h: &mut impl Hasher) -> bool {
+        match self {
+            SignedFile::Image(i) => i.digest(h),
+            SignedFile::Cabinet(c) => c.digest(h),
+        }
+    }
+}
+
 /// The verdict for the file whose bytes are `file`, with `anchors` the
-/// trusted roots. A file that is no image is `TRUST_E_SUBJECT_FORM_UNKNOWN`
+/// trusted roots. A file that is neither is `TRUST_E_SUBJECT_FORM_UNKNOWN`
 /// (run 52106714478 shows the last error, and that the result is not
 /// `TRUST_E_NOSIGNATURE`; D1417).
 pub fn verify_file<'a>(crypto: &mut impl Crypto, file: &'a [u8], anchors: &[Anchor<'a>], policy: &Policy) -> Verdict {
-    let image = match Image::parse(file) {
-        Ok(i) => i,
+    let file = match SignedFile::parse(file) {
+        Ok(f) => f,
         Err(PeError::NotPe) => return Verdict::of(status::TRUST_E_SUBJECT_FORM_UNKNOWN),
         Err(PeError::Unsigned | PeError::BadTable) => return Verdict::no_signature(status::TRUST_E_NOSIGNATURE),
     };
-    match verify_image(crypto, &image, anchors, policy) {
+    match verify_signed(crypto, &file, anchors, policy) {
         Ok(()) => Verdict::of(status::ERROR_SUCCESS),
         Err(e) => Verdict::of(e),
     }
@@ -186,24 +246,25 @@ pub fn secondaries<'a>(signer: &SignerInfo<'a>) -> impl Iterator<Item = &'a [u8]
 /// number of [`secondaries`] of its primary signature, 0 when it has none of
 /// the shape [`verify_file`] checks (inferred).
 pub fn secondary_count(file: &[u8]) -> u32 {
-    let Ok(image) = Image::parse(file) else { return 0 };
-    parse_signature(image.signature).map_or(0, |p| secondaries(&p.signer).count() as u32)
+    let Ok(file) = SignedFile::parse(file) else { return 0 };
+    parse_signature(file.signature(), file.data_type()).map_or(0, |p| secondaries(&p.signer).count() as u32)
 }
 
-/// Signature `index` of `image` ([`Policy::index`]): the primary one, or
+/// Signature `index` of `file` ([`Policy::index`]): the primary one, or
 /// the `index`th secondary one. An index past the last secondary signature
 /// is `TRUST_E_NOSIGNATURE` (inferred, D1015).
-fn parse<'a>(image: &Image<'a>, index: u32) -> Result<Parsed<'a>, u32> {
-    let primary = parse_signature(image.signature)?;
+fn parse<'a>(file: &impl Signed<'a>, index: u32) -> Result<Parsed<'a>, u32> {
+    let primary = parse_signature(file.signature(), file.data_type())?;
     if index == 0 {
         return Ok(primary);
     }
     let raw = secondaries(&primary.signer).nth(index as usize - 1).ok_or(status::TRUST_E_NOSIGNATURE)?;
-    parse_signature(raw)
+    parse_signature(raw, file.data_type())
 }
 
-/// One Authenticode signature, the `ContentInfo` at the start of `bytes`.
-fn parse_signature(bytes: &[u8]) -> Result<Parsed<'_>, u32> {
+/// One Authenticode signature of data of type `of`, the `ContentInfo` at the
+/// start of `bytes`.
+fn parse_signature<'a>(bytes: &'a [u8], of: &[u8]) -> Result<Parsed<'a>, u32> {
     let bad = status::TRUST_E_NOSIGNATURE;
     let sd = SignedData::parse(bytes).map_err(|_| bad)?;
     if sd.content_type != oid::SPC_INDIRECT_DATA || sd.signer_count() != 1 {
@@ -211,23 +272,23 @@ fn parse_signature(bytes: &[u8]) -> Result<Parsed<'_>, u32> {
     }
     let signer = sd.signer(0).ok_or(bad)?;
     let indirect = IndirectData::parse(sd.content.ok_or(bad)?).map_err(|_| bad)?;
-    if indirect.data_type != oid::SPC_PE_IMAGE_DATA {
+    if indirect.data_type != of {
         return Err(bad);
     }
     Ok(Parsed { sd, signer, indirect })
 }
 
-fn verify_image<'a>(
+fn verify_signed<'a>(
     crypto: &mut impl Crypto,
-    image: &Image<'a>,
+    file: &impl Signed<'a>,
     anchors: &[Anchor<'a>],
     policy: &Policy,
 ) -> Result<(), u32> {
-    let p = parse(image, policy.index)?;
-    // Step 4: the PE digest.
+    let p = parse(file, policy.index)?;
+    // Step 4: the file's digest.
     let alg = HashAlg::from_oid(p.indirect.digest_algorithm.oid).ok_or(status::NTE_BAD_ALGID)?;
     let mut h = crypto.hasher(alg).ok_or(status::NTE_BAD_ALGID)?;
-    let whole = image.digest(&mut h);
+    let whole = file.feed(&mut h);
     let d = h.finish();
     if !whole || d.as_bytes() != p.indirect.digest {
         return Err(status::TRUST_E_BAD_DIGEST);
@@ -315,16 +376,16 @@ fn stamp<'a>(
     Some(Stamp { signer: cs, time, chain })
 }
 
-/// The [`Provider`] view of `image`'s signature [`Policy::index`], `None`
+/// The [`Provider`] view of `file`'s signature [`Policy::index`], `None`
 /// when it has no signature of the shape [`verify_file`] checks or no
 /// signer certificate.
 pub fn provider<'a>(
     crypto: &mut impl Crypto,
-    image: &Image<'a>,
+    file: &impl Signed<'a>,
     anchors: &[Anchor<'a>],
     policy: &Policy,
 ) -> Option<Provider<'a>> {
-    let p = parse(image, policy.index).ok()?;
+    let p = parse(file, policy.index).ok()?;
     let signer_cert = p.sd.find_cert(p.signer.sid)?;
     let checked = timestamp(crypto, &p.sd, &p.signer, anchors, policy).ok().flatten();
     let lifetime = policy.lifetime || signer_cert.names_usage(oid::LIFETIME_SIGNING);
@@ -441,5 +502,5 @@ pub fn store_anchor(blob: &[u8]) -> Option<Anchor<'_>> {
         Some(_) => return None,
         None => crate::roots::Usages::All,
     };
-    Some(Anchor { cert, usages })
+    Some(Anchor::new(cert, usages))
 }

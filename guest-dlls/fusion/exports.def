@@ -1,0 +1,8 @@
+; Exports of our fusion.dll (M11, D1634): the documented functions that give
+; the objects of the global assembly cache.
+LIBRARY fusion.dll
+EXPORTS
+CreateAssemblyCache
+CreateAssemblyEnum
+CreateAssemblyNameObject
+GetCachePath

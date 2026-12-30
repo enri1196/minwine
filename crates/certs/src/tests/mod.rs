@@ -15,6 +15,7 @@ use crate::crypto::{Crypto, Curve, Digest, HashAlg, Hasher, PublicKey};
 use crate::oid;
 
 mod chains;
+pub mod distrust;
 mod fixtures;
 mod message;
 mod nested;
@@ -380,6 +381,11 @@ impl<'k> Spec<'k> {
 
     /// The certificate, signed by `issuer` with SHA-256.
     pub fn sign(&self, issuer: &Key) -> Vec<u8> {
+        self.sign_with(issuer, HashAlg::Sha256)
+    }
+
+    /// The certificate, signed by `issuer` with `hash`.
+    pub fn sign_with(&self, issuer: &Key, hash: HashAlg) -> Vec<u8> {
         let mut exts = Vec::new();
         let ext = |o: &[u8], critical: bool, v: Vec<u8>| {
             let mut parts = vec![oid_tlv(o)];
@@ -414,7 +420,7 @@ impl<'k> Spec<'k> {
         let mut tbs = vec![
             explicit(0, &small(2)),
             small(self.serial),
-            issuer.sig_alg(HashAlg::Sha256),
+            issuer.sig_alg(hash),
             self.issuer.clone(),
             seq(&[utc_time(self.not_before), utc_time(self.not_after)]),
             self.subject.clone(),
@@ -424,8 +430,8 @@ impl<'k> Spec<'k> {
             tbs.push(explicit(3, &seq(&exts)));
         }
         let tbs = seq(&tbs);
-        let sig = issuer.sign(HashAlg::Sha256, &tbs);
-        seq(&[tbs, issuer.sig_alg(HashAlg::Sha256), tlv(tag::BIT_STRING, &[&[0u8][..], &sig].concat())])
+        let sig = issuer.sign(hash, &tbs);
+        seq(&[tbs, issuer.sig_alg(hash), tlv(tag::BIT_STRING, &[&[0u8][..], &sig].concat())])
     }
 }
 
@@ -613,12 +619,21 @@ fn signed_data(
     certs: &[&[u8]],
     unsigned: impl FnOnce(&[u8], &mut Vec<Vec<u8>>) -> Vec<Vec<u8>>,
 ) -> Vec<u8> {
-    let digest = simple_digest(image, HashAlg::Sha256);
+    let data = [oid_tlv(oid::SPC_PE_IMAGE_DATA), seq(&[tlv(0x03, &[0]), explicit(0, &explicit(2, &tlv(0x80, &[])))])];
+    signed_digest(&data, &simple_digest(image, HashAlg::Sha256), key, sid, certs, unsigned)
+}
+
+/// The signature of [`signed_data`] over the SHA-256 `digest` of `data`.
+fn signed_digest(
+    data: &[Vec<u8>],
+    digest: &[u8],
+    key: &Key,
+    sid: Vec<u8>,
+    certs: &[&[u8]],
+    unsigned: impl FnOnce(&[u8], &mut Vec<Vec<u8>>) -> Vec<Vec<u8>>,
+) -> Vec<u8> {
     let sha256 = seq(&[oid_tlv(oid::SHA256), tlv(tag::NULL, &[])]);
-    let indirect = seq(&[
-        seq(&[oid_tlv(oid::SPC_PE_IMAGE_DATA), seq(&[tlv(0x03, &[0]), explicit(0, &explicit(2, &tlv(0x80, &[])))])]),
-        seq(&[sha256.clone(), octets(&digest)]),
-    ]);
+    let indirect = seq(&[seq(data), seq(&[sha256.clone(), octets(digest)])]);
     let content_value = crate::asn1::Tlv::whole(&indirect).unwrap().value.to_vec();
     let attrs = vec![
         seq(&[oid_tlv(oid::CONTENT_TYPE), set(&[oid_tlv(oid::SPC_INDIRECT_DATA)])]),
@@ -645,6 +660,30 @@ fn signed_data(
         set(&[seq(&si)]),
     ]);
     seq(&[oid_tlv(oid::SIGNED_DATA), explicit(0, &sd)])
+}
+
+/// A cabinet of `pki`'s leaf (D1631): a header with a signature's reserve and
+/// `body`, signed.
+pub fn signed_cabinet(pki: &Pki, body: &[u8]) -> Vec<u8> {
+    let mut f = vec![0u8; 60];
+    f[..4].copy_from_slice(b"MSCF");
+    let at = 60 + body.len() as u32;
+    f[8..12].copy_from_slice(&at.to_le_bytes());
+    f[24..26].copy_from_slice(&[3, 1]);
+    f[30] = 4;
+    f[34] = 9;
+    f[36] = 20;
+    f[42] = 0x10;
+    f[44..48].copy_from_slice(&at.to_le_bytes());
+    f.extend_from_slice(body);
+    let digest = Rc.digest(HashAlg::Sha256, &[b"MSCF", &f[8..36], &f[38..40], body]).unwrap();
+    let leaf = crate::cert::Cert::parse(&pki.leaf).unwrap();
+    let sid = seq(&[leaf.issuer.to_vec(), uint(leaf.serial)]);
+    let data = [oid_tlv(oid::SPC_CAB_DATA)];
+    let ci = signed_digest(&data, digest.as_bytes(), &pki.leaf_key, sid, &[&pki.leaf], |_, _| Vec::new());
+    f[48..52].copy_from_slice(&(ci.len() as u32).to_le_bytes());
+    f.extend_from_slice(&ci);
+    f
 }
 
 /// `image` with `pkcs7` as its attribute certificate, 8-aligned.

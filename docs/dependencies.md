@@ -206,7 +206,7 @@ everything but Vulkan.
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
-| `msi` | 0.11.1 (`=0.11.1`, default features) | crates.io; crate SHA-256 `d152e3015f63c656d51617047e0516ffa055874fc11e7bdbda83b7a96cb84354` | MIT | `crates/msi-package`, so the host only (never a guest DLL) | Reads a Windows Installer database: summary information, string pool, tables and streams, through `cfb`. Its writer is used only by the crate's tests, to build packages. Cabinets are not read by it: `crates/redist`'s reader (zune-inflate, §1d) decodes them. The `cab` crate is not used (D885). |
+| `msi` | 0.11.1 (`=0.11.1`, default features) | crates.io; crate SHA-256 `d152e3015f63c656d51617047e0516ffa055874fc11e7bdbda83b7a96cb84354` | MIT | `crates/msi-package`, so the host only (never a guest DLL) | Reads a Windows Installer database: summary information, string pool, tables and streams, through `cfb`. Its writer is used only by the crate's tests, to build packages. Cabinets are not read by it: `crates/cab`'s reader (zune-inflate, §1d) decodes them; `cabinet.dll` and `setupapi.dll` use the same one (D1627, D1629). The `cab` crate is not used (D885). |
 
 Its closure adds 21 crates.io packages to `Cargo.lock`. The 11 below are compiled on
 Linux. The other 10 (`wasm-bindgen` and its macro, macro-support and shared crates, `js-sys`,

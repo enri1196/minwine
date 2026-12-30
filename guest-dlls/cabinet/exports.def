@@ -1,0 +1,8 @@
+; Exports of our cabinet.dll (M11, D1627): the File Decompression Interface, at
+; Windows' ordinals, by which setup programs of the 2000s import it.
+LIBRARY cabinet.dll
+EXPORTS
+FDICreate @20
+FDIIsCabinet @21
+FDICopy @22
+FDIDestroy @23

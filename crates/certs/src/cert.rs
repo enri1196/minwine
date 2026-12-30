@@ -63,6 +63,9 @@ pub struct Cert<'a> {
     pub extensions: &'a [u8],
     /// `signatureValue`'s octets.
     pub signature: &'a [u8],
+    /// Do the signed part and the certificate name the same signature
+    /// algorithm, as RFC 5280 §4.1.1.2 has it? Nothing signs the latter.
+    pub names_one_algorithm: bool,
 }
 
 impl<'a> Cert<'a> {
@@ -142,6 +145,7 @@ impl<'a> Cert<'a> {
             subject_uid,
             extensions,
             signature,
+            names_one_algorithm: signature_algorithm == outer_alg,
         };
         for e in cert.extension_list() {
             e?;

@@ -26,14 +26,15 @@
 //! `CurrentVersion` keys ([`wow64_entries`]), level 19 (D1139) the shell
 //! classes of both views, level 20 (D1147) the 32-bit view's device
 //! enumerator, level 21 (D1151) DirectInput's classes there, level 22 (D1188)
-//! DirectSound's classes in both views, level 23 (D1209) the Games Explorer's.
+//! DirectSound's classes in both views, level 23 (D1209) the Games Explorer's,
+//! level 24 (D1626) the .NET Framework's ([`dotnet_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 23;
+pub const LEVEL: u32 = 24;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -1001,6 +1002,155 @@ fn game_explorer_entries() -> Vec<Entry> {
     out
 }
 
+/// Where the .NET Framework says what it has in one registry view (D1626).
+#[derive(Debug)]
+pub struct DotnetKeys {
+    /// `InstallRoot`'s key.
+    pub framework: &'static str,
+    /// The versions of the runtime (`policy\v2.0`, `policy\\v4.0`).
+    pub policy: [&'static str; 2],
+    pub v2: [&'static str; 2],
+    pub v3: &'static str,
+    pub v3_setup: &'static str,
+    pub v35: [&'static str; 2],
+    /// `v4\\Client`, `v4\\Full` and the English part of each.
+    pub v4: [&'static str; 4],
+    pub v40: &'static str,
+    pub v40_client: &'static str,
+    /// `InstallRoot`, with its backslash.
+    pub root: &'static str,
+}
+
+macro_rules! dotnet_keys {
+    ($software:literal, $root:literal) => {
+        DotnetKeys {
+            framework: concat!($software, r"\Microsoft\.NETFramework"),
+            policy: [
+                concat!($software, r"\Microsoft\.NETFramework\policy\v2.0"),
+                concat!($software, r"\Microsoft\.NETFramework\policy\v4.0"),
+            ],
+            v2: [
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v2.0.50727"),
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v2.0.50727\1033"),
+            ],
+            v3: concat!($software, r"\Microsoft\NET Framework Setup\NDP\v3.0"),
+            v3_setup: concat!($software, r"\Microsoft\NET Framework Setup\NDP\v3.0\Setup"),
+            v35: [
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v3.5"),
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v3.5\1033"),
+            ],
+            v4: [
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4\Client"),
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4\Client\1033"),
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4\Full"),
+                concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4\Full\1033"),
+            ],
+            v40: concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4.0"),
+            v40_client: concat!($software, r"\Microsoft\NET Framework Setup\NDP\v4.0\Client"),
+            root: $root,
+        }
+    };
+}
+
+/// The two views (D1626).
+pub const DOTNET: [DotnetKeys; 2] = [
+    dotnet_keys!("SOFTWARE", r"C:\Windows\Microsoft.NET\Framework64\"),
+    dotnet_keys!(r"SOFTWARE\Wow6432Node", r"C:\Windows\Microsoft.NET\Framework\"),
+];
+
+/// The folders of the .NET Framework's versions below each `InstallRoot`
+/// (D1626).
+pub const DOTNET_FOLDERS: [&str; 4] = ["v2.0.50727", "v3.0", "v3.5", "v4.0.30319"];
+
+/// `Release` of the .NET Framework 4.8 on Windows 11 (Learn, "Determine which
+/// .NET Framework versions are installed").
+pub const DOTNET_RELEASE: u32 = 528_449;
+
+/// Level 24 (M11, D1626): the .NET Framework versions Wine Mono stands in for,
+/// 2.0 SP2, 3.0 SP2, 3.5 SP1 and 4.8, as setup programs look them up (Learn,
+/// the same page): `Install`, `SP`, `Version`, 3.0's `InstallSuccess`, 4.x's
+/// `Release`, in both views. The version numbers of 2.0 to 3.5 are that page's
+/// example, a Windows with the 3.5 feature on. The rest, 4.8's build number,
+/// `CBS`, `Increment`, `OCM`, `Servicing`, `TargetVersion` and the `policy`
+/// keys, is inferred: no native run lists the keys.
+fn dotnet_entries() -> Vec<Entry> {
+    const ON: u32 = 1;
+    let key = |path| Entry { level: 24, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let number = |name: &'static str, v: u32| (name, REG_DWORD, dword(v));
+    let text = |name: &'static str, v: &str| (name, REG_SZ, sz(v));
+    let mut out = Vec::new();
+    for k in DOTNET {
+        out.push(Entry { values: vec![text("InstallRoot", k.root)], ..key(k.framework) });
+        out.push(Entry { values: vec![text("50727", "50727-50727")], ..key(k.policy[0]) });
+        out.push(Entry { values: vec![text("30319", "30319-30319")], ..key(k.policy[1]) });
+        for path in k.v2 {
+            let values = vec![
+                number("CBS", ON),
+                text("Increment", "4927"),
+                number("Install", ON),
+                number("OCM", ON),
+                number("SP", 2),
+                text("Version", "2.0.50727.4927"),
+            ];
+            out.push(Entry { values, ..key(path) });
+        }
+        let v3 = "3.0.30729.4926";
+        let values = vec![
+            number("CBS", ON),
+            text("Increment", "4926"),
+            number("Install", ON),
+            number("SP", 2),
+            text("Version", v3),
+        ];
+        out.push(Entry { values, ..key(k.v3) });
+        out.push(Entry { values: vec![number("InstallSuccess", ON), text("Version", v3)], ..key(k.v3_setup) });
+        for (path, folder) in k.v35.into_iter().zip([Some(format!(r"{}v3.5\", k.root)), None]) {
+            let mut values =
+                vec![number("CBS", ON), number("Install", ON), number("SP", 1), text("Version", "3.5.30729.4926")];
+            values.extend(folder.map(|f| text("InstallPath", &f)));
+            out.push(Entry { values, ..key(path) });
+        }
+        for (i, path) in k.v4.into_iter().enumerate() {
+            let mut values = vec![
+                number("Install", ON),
+                number("Release", DOTNET_RELEASE),
+                number("Servicing", 0),
+                text("TargetVersion", "4.0.0"),
+                text("Version", "4.8.04161"),
+            ];
+            // The English part names no folder.
+            if i % 2 == 0 {
+                values.push(number("CBS", ON));
+                values.push(text("InstallPath", &format!(r"{}v4.0.30319\", k.root)));
+            }
+            out.push(Entry { values, ..key(path) });
+        }
+        out.push(Entry { values: vec![text("", "deprecated")], ..key(k.v40) });
+        out.push(Entry { values: vec![number("Install", ON), text("Version", "4.0.0.0")], ..key(k.v40_client) });
+    }
+    out
+}
+
+/// DirectX's key in both views (M11, D1634).
+pub const DIRECTX: [&str; 2] = [r"SOFTWARE\Microsoft\DirectX", r"SOFTWARE\Wow6432Node\Microsoft\DirectX"];
+
+/// Level 24 (M11, D1634): the version of DirectX's core components, 9.0c,
+/// which setup programs read before they install the optional ones. Those
+/// components have not changed since (Learn, "DirectX Installation for Game
+/// Developers"). The value's text is the one Microsoft's DXSETUP compares it
+/// with, `4.09.00.0904`; that Windows 11 still has it is inferred: no native
+/// run lists the key.
+fn directx_entries() -> Vec<Entry> {
+    let entry = |path| Entry {
+        level: 24,
+        hive: HiveKind::Machine,
+        path,
+        flags: 0,
+        values: vec![("Version", REG_SZ, sz("4.09.00.0904"))],
+    };
+    DIRECTX.map(entry).into()
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -1024,7 +1174,9 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(wow64_audio_entries())
         .chain(wow64_directinput_entries())
         .chain(directsound_entries())
-        .chain(game_explorer_entries());
+        .chain(game_explorer_entries())
+        .chain(dotnet_entries())
+        .chain(directx_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

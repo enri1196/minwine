@@ -76,6 +76,17 @@ pub struct File<A: Alloc> {
     pub sequence: i32,
 }
 
+impl<A: Alloc> File<A> {
+    /// Whether it is in a cabinet; `package` is whether the package's files are.
+    pub(crate) fn is_compressed(&self, package: bool) -> bool {
+        /// `msidbFileAttributesNoncompressed`.
+        const NONCOMPRESSED: i32 = 0x2000;
+        /// `msidbFileAttributesCompressed`.
+        const COMPRESSED: i32 = 0x4000;
+        self.attributes & COMPRESSED != 0 || self.attributes & NONCOMPRESSED == 0 && package
+    }
+}
+
 /// A row of the Directory table.
 #[derive(Clone, Debug)]
 pub struct Directory<A: Alloc> {
@@ -94,6 +105,8 @@ pub struct Costed<A: Alloc> {
     pub components: Vec<Component<A>, A>,
     pub files: Vec<File<A>, A>,
     pub directories: Vec<Directory<A>, A>,
+    /// Whether the package keeps its files in cabinets, those that do not say.
+    pub compressed: bool,
     /// Whether `CostFinalize` has run: states are readable.
     pub finalized: bool,
 }

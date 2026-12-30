@@ -1,0 +1,18 @@
+[package]
+name = "cab"
+description = "Cabinet files (MS-CAB; D859, D1627): the header, folders and files of one cabinet, and stored, MSZIP and LZX data. no_std with alloc; used by crates/redist on the host and by cabinet.dll in the guest."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+zune-inflate.workspace = true
+
+[dev-dependencies]
+# The cabinets of the tests.
+redist = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

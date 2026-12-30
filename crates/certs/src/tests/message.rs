@@ -178,7 +178,7 @@ fn the_size_protocol() {
 fn the_provider_block_points_at_its_parts() {
     let pki = Pki::standard();
     let file = sign(&image(), &pki, &[&pki.leaf], Stamp::None);
-    let anchors = [Anchor { cert: Cert::parse(&pki.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&pki.root).unwrap(), Usages::All)];
     let image = Image::parse(&file).unwrap();
     let p = provider(&mut Rc, &image, &anchors, &Policy::of_flags(0, now())).unwrap();
     let els = p.chain.elements();
@@ -239,7 +239,7 @@ fn the_provider_block_points_at_its_parts() {
 #[test]
 fn a_timestamp_is_the_signers_countersigner() {
     let pki = Pki::standard();
-    let anchors = [Anchor { cert: Cert::parse(&pki.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&pki.root).unwrap(), Usages::All)];
     let at = now() - 86_400;
     for stamp in [Stamp::Rfc3161(at), Stamp::Legacy(at)] {
         let file = sign(&image(), &pki, &[&pki.leaf], stamp);

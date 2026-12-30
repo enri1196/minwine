@@ -1,0 +1,10 @@
+# M11 (D1634): the global assembly cache, through fusion.dll from mscoree.dll's
+# LoadLibraryShim: names, an assembly installed, found by a .NET program and
+# uninstalled (tests/guest-progs/m11_fusion.c; the .NET files are built by Wine
+# Mono's compiler: `cargo xtask mono-stage` and `guest-dlls` first). Checked by
+# the program itself (D49): its values are Learn's; no native run.
+exe = m11_fusion.exe
+files = m11_fusion_library.dll m11_fusion_user.exe m11_dotnet_library.dll
+since = M11
+oracle = no
+timeout-seconds = 120

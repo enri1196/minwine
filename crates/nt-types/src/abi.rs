@@ -28,8 +28,10 @@ use core::marker::PhantomData;
 use core::mem::size_of;
 
 mod actctx;
+mod assembly;
 mod audioclient;
 mod automation;
+mod cabinet;
 mod comboex;
 mod commctrl;
 mod commdlg;
@@ -67,6 +69,7 @@ mod registry;
 mod richedit;
 mod rtl;
 mod service;
+mod setupinf;
 mod shell;
 mod symbols;
 mod user;
@@ -99,10 +102,12 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
+pub use assembly::AssemblyInfo;
 pub use audioclient::{
     AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
     IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
 };
+pub use cabinet::{CabErf, FdiCabinetInfo, FdiContext, FdiNotification};
 pub use comboex::{
     CBE_MAX_STR_LEN, ComboBoxExItemW, NmCbeDragBeginA, NmCbeDragBeginW, NmCbeEndEditA, NmCbeEndEditW, NmComboBoxExW,
     NmUpDown, UdAccel,
@@ -422,6 +427,7 @@ pub(crate) use rtl::{
 pub use rtl::{
     ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, RtlHeapUsage, RtlHeapWalkEntry,
 };
+pub use setupinf::{CabinetInfo, FileInCabinet, FilePaths, InfContext};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 // Ported to i686 (D1127).

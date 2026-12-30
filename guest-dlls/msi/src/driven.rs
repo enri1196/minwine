@@ -47,6 +47,31 @@ pub extern "system" fn MsiOpenPackageA(path: GuestPtr<u8>, out: GuestPtr<MsiHand
     code(open(path, out))
 }
 
+fn open_product<C: Char>(product: GuestPtr<C>, out: GuestPtr<MsiHandle>) -> Result<(), u32> {
+    if out.is_null() {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let path = install::cached_package(product)?;
+    let (package, path, state) = install::open_session(&path)?;
+    hand_out(
+        Object::Session(Session { package: Some(package), state: SessionState::Here(Some(state)), opened: Some(path) }),
+        out,
+    )
+}
+
+/// `UINT MsiOpenProductW(LPCWSTR szProduct, MSIHANDLE *hProduct)`: a session
+/// over the package that an installed product keeps, as [`MsiOpenPackageW`]
+/// opens one; `ERROR_UNKNOWN_PRODUCT` for a product that is not installed
+/// (Learn; D1633).
+pub extern "system" fn MsiOpenProductW(product: GuestPtr<u16>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_product(product, out))
+}
+
+/// `MsiOpenProductA`: [`MsiOpenProductW`] with an ANSI product.
+pub extern "system" fn MsiOpenProductA(product: GuestPtr<u8>, out: GuestPtr<MsiHandle>) -> u32 {
+    code(open_product(product, out))
+}
+
 /// Run action or sequence table `name` in session `h`.
 fn run<C: Char>(h: MsiHandle, name: GuestPtr<C>, what: for<'a> fn(&'a str) -> Run<'a>) -> Result<(), u32> {
     let name = text::utf8_of(&text_in(name)?).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;

@@ -1,6 +1,12 @@
-; Exports of our mscoree.dll (M11, D1621): what starts managed images.
+; Exports of our mscoree.dll (M11, D1621): what starts managed images,
+; and what setup programs ask of the runtimes (D1626).
 LIBRARY mscoree.dll
 EXPORTS
 CorExitProcess
+GetCORSystemDirectory
+GetCORVersion
+GetFileVersion
+GetRequestedRuntimeInfo
+LoadLibraryShim
 _CorDllMain
 _CorExeMain

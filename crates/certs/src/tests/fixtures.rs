@@ -89,7 +89,7 @@ fn guest_case_verdicts() {
     let files = fixtures();
     let get = |n: &str| files.iter().find(|(f, _)| *f == n).unwrap().1.clone();
     let root = get("root.cer");
-    let trusted = [Anchor { cert: Cert::parse(&root).unwrap(), usages: Usages::All }];
+    let trusted = [Anchor::new(Cert::parse(&root).unwrap(), Usages::All)];
     let v =
         |f: &str, anchors: &[Anchor<'_>]| verify_file(&mut Rc, &get(f), anchors, &Policy::of_flags(0, now())).result;
     assert_eq!(v("valid.bin", &[]), crate::status::CERT_E_UNTRUSTEDROOT);
@@ -116,7 +116,7 @@ fn nested_case_verdicts() {
     let get = |n: &str| files.iter().find(|(f, _)| *f == n).unwrap().1.clone();
     let root = get("root.cer");
     let file = get("nested.bin");
-    let trusted = [Anchor { cert: Cert::parse(&root).unwrap(), usages: Usages::All }];
+    let trusted = [Anchor::new(Cert::parse(&root).unwrap(), Usages::All)];
     let v = |index, strong| {
         let mut p = Policy::of_flags(0, now());
         p.index = index;

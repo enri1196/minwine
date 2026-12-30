@@ -6,6 +6,9 @@
 //! The stream is back at a word's start after each frame. Blocks have their
 //! own sizes and run over the frames' ends; a match does not.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use super::{BLOCK, CabError};
 
 /// The window sizes, as powers of two, and each one's position slots.
@@ -161,7 +164,8 @@ enum Kind {
 pub(super) fn decode(data: &[u8], frames: &[usize], window: u16) -> Result<Vec<u8>, CabError> {
     let slots = SLOTS.iter().find(|(w, _)| *w == window).ok_or(corrupt("an LZX window size"))?.1;
     let mut bits = Bits { data, at: 0 };
-    let mut out: Vec<u8> = Vec::with_capacity(frames.iter().sum());
+    let mut out: Vec<u8> = Vec::new();
+    out.try_reserve_exact(frames.iter().sum()).map_err(|_| CabError::NoMemory)?;
     let mut main_lengths = vec![0u8; LITERALS + 8 * slots];
     let mut length_lengths = [0u8; LENGTHS];
     let (mut main, mut lengths) = (Tree::new(&[])?, Tree::new(&[])?);

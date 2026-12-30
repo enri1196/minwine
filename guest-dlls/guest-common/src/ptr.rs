@@ -448,6 +448,16 @@ pod!(
 pod!(nt_types::winevent::Event);
 // Calendar dates and NLS versions (D1279).
 pod!(nt_types::abi::CalDateTime, nt_types::abi::NlsVersionInfoEx);
+// cabinet.dll's decompression interface (D1627).
+pod!(nt_types::abi::CabErf, nt_types::abi::FdiCabinetInfo, nt_types::abi::FdiContext, nt_types::abi::FdiNotification,);
+// setupapi.dll's INF files (D1629).
+pod!(
+    nt_types::abi::CabinetInfo,
+    nt_types::abi::FileInCabinet,
+    nt_types::abi::FilePaths,
+    nt_types::abi::InfContext,
+    nt_types::abi::VsFixedFileInfo,
+);
 // An access control list's head, and an entry's before its SID (D1445).
 pod!(nt_types::abi::AccessAllowedAce, nt_types::abi::AceHeader, nt_types::abi::Acl);
 // An error code, in a list of the program's (D1445).

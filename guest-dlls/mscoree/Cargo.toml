@@ -13,6 +13,7 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
+assembly.workspace = true
 pe-core.workspace = true
 shell.workspace = true
 [build-dependencies]

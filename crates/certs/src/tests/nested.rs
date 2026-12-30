@@ -21,7 +21,7 @@ use crate::trust::{Policy, Strong, Verdict, secondaries, secondary_count, verify
 pub const NESTED_NAME: &str = "minwine Test Nested Root";
 
 fn anchor(root: &[u8]) -> Anchor<'_> {
-    Anchor { cert: Cert::parse(root).unwrap(), usages: Usages::All }
+    Anchor::new(Cert::parse(root).unwrap(), Usages::All)
 }
 
 fn policy(index: u32, strong: Option<Strong>) -> Policy {

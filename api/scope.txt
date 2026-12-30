@@ -946,6 +946,8 @@ noref gameux.dll
 plan gameux.dll DllCanUnloadNow|DllGetClassObject M11
 noref wmadmod.dll
 noref mscoree.dll
+# D1634: fusion.dll, which llvm-mingw has no import library for.
+noref fusion.dll
 plan wmadmod.dll DllCanUnloadNow|DllGetClassObject M11
 plan kernel32.dll OpenFile M11
 plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
@@ -998,6 +1000,8 @@ plan kernelbase.dll|advapi32.dll|api-ms-win-security-base-*.dll|api-ms-win-downl
 plan ntdll.dll NtOpenThreadToken|ZwOpenThreadToken|NtOpenThreadTokenEx|ZwOpenThreadTokenEx|NtImpersonateThread|ZwImpersonateThread|NtAccessCheck|ZwAccessCheck M11
 plan shlwapi.dll PathMatchSpecA M11
 plan iphlpapi.dll GetCurrentThreadCompartmentId|SetCurrentThreadCompartmentId M11
+# D1629: INF files, file queues and cabinets.
+plan setupapi.dll SetupCloseFileQueue|SetupCloseInfFile|SetupCommitFileQueueA|SetupCommitFileQueueW|SetupCopyOEMInfA|SetupCopyOEMInfW|SetupDefaultQueueCallbackA|SetupDefaultQueueCallbackW|SetupDiSetDeviceRegistryPropertyA|SetupDiSetDeviceRegistryPropertyW|SetupFindFirstLineA|SetupFindFirstLineW|SetupFindNextLine|SetupFindNextMatchLineA|SetupFindNextMatchLineW|SetupGetFieldCount|SetupGetInfInformationA|SetupGetInfInformationW|SetupGetIntField|SetupGetLineByIndexA|SetupGetLineByIndexW|SetupGetLineCountA|SetupGetLineCountW|SetupGetLineTextA|SetupGetLineTextW|SetupGetStringFieldA|SetupGetStringFieldW|SetupInitDefaultQueueCallback|SetupInitDefaultQueueCallbackEx|SetupInstallFilesFromInfSectionA|SetupInstallFilesFromInfSectionW|SetupInstallFromInfSectionA|SetupInstallFromInfSectionW|SetupIterateCabinetA|SetupIterateCabinetW|SetupOpenFileQueue|SetupOpenInfFileA|SetupOpenInfFileW|SetupTermDefaultQueueCallback M11
 plan setupapi.dll CM_Get_Device_ID_List_SizeW|CM_Get_Device_ID_ListW|CM_Locate_DevNodeW|SetupGetInfDriverStoreLocationW M11
 plan version.dll GetFileVersionInfoExW|GetFileVersionInfoSizeExW M11
 
@@ -1096,6 +1100,8 @@ plan imagehlp.dll * later
 # install API (slice 3d); the rest of msi is absent.
 plan msi.dll MsiConfigureProductA|MsiConfigureProductExA|MsiConfigureProductExW|MsiConfigureProductW|MsiEnableLogA|MsiEnableLogW|MsiEnumProductsA|MsiEnumProductsW|MsiEnumRelatedProductsA|MsiEnumRelatedProductsW|MsiGetProductInfoA|MsiGetProductInfoW|MsiInstallProductA|MsiInstallProductW|MsiQueryProductStateA|MsiQueryProductStateW|MsiSetInternalUI M11
 plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPrimaryKeysA|MsiDatabaseGetPrimaryKeysW|MsiDatabaseIsTablePersistentA|MsiDatabaseIsTablePersistentW|MsiDatabaseOpenViewA|MsiDatabaseOpenViewW|MsiGetDatabaseState|MsiGetSummaryInformationA|MsiGetSummaryInformationW|MsiOpenDatabaseA|MsiOpenDatabaseW|MsiRecordClearData|MsiRecordDataSize|MsiRecordGetFieldCount|MsiRecordGetInteger|MsiRecordGetStringA|MsiRecordGetStringW|MsiRecordIsNull|MsiRecordReadStream|MsiRecordSetInteger|MsiRecordSetStringA|MsiRecordSetStringW|MsiSummaryInfoGetPropertyA|MsiSummaryInfoGetPropertyCount|MsiSummaryInfoGetPropertyW|MsiViewClose|MsiViewExecute|MsiViewFetch|MsiViewGetColumnInfo M11
+# D1633: what InstallShield's setups ask.
+plan msi.dll MsiEnumComponentCostsA|MsiEnumComponentCostsW|MsiGetFeatureCostA|MsiGetFeatureCostW|MsiGetFeatureValidStatesA|MsiGetFeatureValidStatesW|MsiOpenProductA|MsiOpenProductW|MsiQueryFeatureStateA|MsiQueryFeatureStateW|MsiSetExternalUIRecord M11
 # D1151: what WixDependencyCheck asks of its session.
 plan msi.dll MsiGetComponentStateA|MsiGetComponentStateW|MsiGetFeatureStateA|MsiGetFeatureStateW M11
 # D1197: what the side-by-side merge module's custom action asks.
@@ -2567,6 +2573,23 @@ plan user32.dll CharLowerA|CharLowerBuffA|CharUpperA|CharUpperBuffA M11
 # ------------------------------------------------------- M11 .NET Framework
 # D1621: mscoree.dll starts .NET Framework programs; D1624: oleacc.dll.
 plan mscoree.dll _CorExeMain|_CorDllMain|CorExitProcess M11
+# D1626: what setup programs ask of the installed runtimes.
+plan mscoree.dll GetCORVersion|GetCORSystemDirectory|GetFileVersion|GetRequestedRuntimeInfo|LoadLibraryShim M11
 plan mscoree.dll * later
 plan oleacc.dll CreateStdAccessibleObject M11
 plan oleacc.dll * later
+
+# ------------------------------------------------------- M11 setup programs
+# What the installers of Batman: Arkham City and BioShock ask for (D1627 to
+# D1634): cabinets, INF files, advpack, a download, file protection, the global
+# assembly cache, and a session's costs.
+plan cabinet.dll FDICreate|FDIIsCabinet|FDICopy|FDIDestroy M11
+plan cabinet.dll * later
+plan urlmon.dll URLDownloadToFileA|URLDownloadToFileW M11
+plan urlmon.dll * later
+plan advpack.dll IsNTAdmin|LaunchINFSection|LaunchINFSectionA|LaunchINFSectionW|RunSetupCommand|RunSetupCommandA|RunSetupCommandW|DelNode|DelNodeA|DelNodeW|DelNodeRunDLL32|DelNodeRunDLL32A|DelNodeRunDLL32W M11
+plan advpack.dll * later
+plan sfc.dll SfcIsFileProtected|SfcIsKeyProtected|SfcGetNextProtectedFile M11
+plan sfc.dll * later
+plan fusion.dll CreateAssemblyCache|CreateAssemblyEnum|CreateAssemblyNameObject|GetCachePath M11
+plan fusion.dll * later

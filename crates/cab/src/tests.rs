@@ -1,5 +1,7 @@
 use super::*;
-use crate::fixture::{Sym, cabinet, mszip_fixed, mszip_stored, stored};
+use alloc::string::ToString;
+use alloc::vec;
+use redist::fixture::{Sym, cabinet, mszip_fixed, mszip_stored, stored};
 
 #[test]
 fn stored_files_come_back_across_blocks() {

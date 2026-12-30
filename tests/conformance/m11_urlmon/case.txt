@@ -1,0 +1,8 @@
+# M11 (D1628): URLDownloadToFile from a server in the program itself
+# (tests/guest-progs/m11_urlmon.c). Checked by the program itself (D49): its
+# values are Learn's; no native run.
+exe = m11_urlmon.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

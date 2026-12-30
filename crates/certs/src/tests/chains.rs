@@ -73,7 +73,7 @@ fn w(s: &str) -> Vec<u16> {
 #[test]
 fn a_trusted_chain_has_its_three_elements_and_no_error() {
     let web = standard_web();
-    let anchors = [Anchor { cert: Cert::parse(&web.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&web.root).unwrap(), Usages::All)];
     let b = build(&web.leaf, &[&web.ca], &anchors, now());
     assert_eq!(b.elements().len(), 3);
     assert_eq!(b.elements()[0].cert.raw, &web.leaf[..]);
@@ -106,7 +106,7 @@ fn an_untrusted_root_and_a_missing_issuer() {
 #[test]
 fn time_usage_and_revocation_bits_and_their_policy_flags() {
     let web = web(at(2025, 1, 1, 0, 0, 0), vec![oid::CODE_SIGNING], Some(dns_san()));
-    let anchors = [Anchor { cert: Cert::parse(&web.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&web.root).unwrap(), Usages::All)];
     let mut b = build(&web.leaf, &[&web.ca], &anchors, now());
     assert_eq!(errors(&b), [error::NOT_TIME_VALID, 0, 0]);
     policy::apply_usage(&mut b, &[SERVER_AUTH], true);
@@ -125,7 +125,7 @@ fn time_usage_and_revocation_bits_and_their_policy_flags() {
     // Both client and server authentication (AND): the CA allows both, the
     // leaf neither.
     let web = standard_web();
-    let anchors = [Anchor { cert: Cert::parse(&web.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&web.root).unwrap(), Usages::All)];
     let mut b = build(&web.leaf, &[&web.ca], &anchors, now());
     policy::apply_usage(&mut b, &[SERVER_AUTH, CLIENT_AUTH], false);
     assert_eq!(errors(&b), [error::NOT_VALID_FOR_USAGE, 0, 0]);
@@ -133,7 +133,7 @@ fn time_usage_and_revocation_bits_and_their_policy_flags() {
     policy::apply_usage(&mut b, &[SERVER_AUTH, CLIENT_AUTH], true);
     assert_eq!(errors(&b), [0, 0, 0]);
     // A root store entry limited to client authentication.
-    let limited = [Anchor { cert: Cert::parse(&web.root).unwrap(), usages: Usages::List(&[CLIENT_AUTH]) }];
+    let limited = [Anchor::new(Cert::parse(&web.root).unwrap(), Usages::List(&[CLIENT_AUTH]))];
     let mut b = build(&web.leaf, &[&web.ca], &limited, now());
     policy::apply_usage(&mut b, &[SERVER_AUTH], true);
     assert_eq!(errors(&b), [0, 0, error::NOT_VALID_FOR_USAGE]);
@@ -142,7 +142,7 @@ fn time_usage_and_revocation_bits_and_their_policy_flags() {
 #[test]
 fn application_usages_are_what_every_issuer_allows() {
     let web = web(at(2049, 1, 1, 0, 0, 0), vec![SERVER_AUTH, oid::CODE_SIGNING], None);
-    let anchors = [Anchor { cert: Cert::parse(&web.root).unwrap(), usages: Usages::All }];
+    let anchors = [Anchor::new(Cert::parse(&web.root).unwrap(), Usages::All)];
     let b = build(&web.leaf, &[&web.ca], &anchors, now());
     let get = |i| {
         let mut v = Vec::new();

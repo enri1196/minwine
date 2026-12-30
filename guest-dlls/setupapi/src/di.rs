@@ -462,6 +462,36 @@ fn registry_property(
     Ok(())
 }
 
+/// `BOOL SetupDiSetDeviceRegistryPropertyA(HDEVINFO DeviceInfoSet,
+/// PSP_DEVINFO_DATA DeviceInfoData, DWORD Property, const BYTE *PropertyBuffer,
+/// DWORD PropertyBufferSize)` (D1629): what is known of a device is the host's,
+/// so there is no place to keep another value (`limit device-property-set`).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetupDiSetDeviceRegistryPropertyA(
+    set: HDevInfo,
+    device: GuestPtr<DevInfoData>,
+    _property: u32,
+    _buffer: GuestPtr<u8>,
+    _size: u32,
+) -> u32 {
+    bool_of(set.check().and_then(|()| DevInfoData::device(device, set)).and_then(|_| {
+        guest_common::log::log(&[b"setupapi.dll: limit device-property-set: a device's property is not set"]);
+        Err(Error::NotImplemented)
+    }))
+}
+
+/// `SetupDiSetDeviceRegistryPropertyW`: as the A form.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetupDiSetDeviceRegistryPropertyW(
+    set: HDevInfo,
+    device: GuestPtr<DevInfoData>,
+    property: u32,
+    buffer: GuestPtr<u8>,
+    size: u32,
+) -> u32 {
+    SetupDiSetDeviceRegistryPropertyA(set, device, property, buffer, size)
+}
+
 /// `BOOL SetupDiGetDeviceInstanceIdW(HDEVINFO DeviceInfoSet,
 /// PSP_DEVINFO_DATA DeviceInfoData, PWSTR DeviceInstanceId, DWORD
 /// DeviceInstanceIdSize, PDWORD RequiredSize)` (D800): the device's

@@ -1,0 +1,12 @@
+[package]
+name = "inf"
+description = "Setup information (INF) files for setupapi.dll and advpack.dll (M11, D1629): the text's lines, keys and fields, string and directory substitution, where a file of a section is copied from and to, and what a copy's flags ask. no_std with alloc, generic over the allocator; used by guest-dlls/setupapi, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

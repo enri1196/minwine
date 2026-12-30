@@ -199,7 +199,7 @@ fn anchor_of(e: &Entry) -> Option<Anchor<'_>> {
         Some(_) => return None,
         None => Usages::All,
     };
-    Some(Anchor { cert, usages })
+    Some(Anchor::new(cert, usages))
 }
 
 /// The requested usages of a `CERT_CHAIN_PARA` (its dotted OIDs encoded):

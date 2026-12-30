@@ -85,7 +85,13 @@ mono! {
     fn mono_assembly_load_from as assembly_of_image(
         image: GuestPtr<Image>, name: GuestPtr<u8>, status: GuestPtr<i32>,
     ) -> GuestPtr<Assembly>;
+    fn mono_assembly_name_get_culture as culture(name: GuestPtr<AssemblyName>) -> GuestPtr<u8>;
     fn mono_assembly_name_get_name as simple_name(name: GuestPtr<AssemblyName>) -> GuestPtr<u8>;
+    // In 16 hexadecimal digits and a NUL; NULL for a name without one.
+    fn mono_assembly_name_get_pubkeytoken as key_token(name: GuestPtr<AssemblyName>) -> GuestPtr<u8>;
+    fn mono_assembly_name_get_version as version(
+        name: GuestPtr<AssemblyName>, minor: GuestPtr<u16>, build: GuestPtr<u16>, revision: GuestPtr<u16>,
+    ) -> u16;
     fn mono_config_parse as config_parse(file: GuestPtr<u8>) -> ();
     fn mono_domain_assembly_open as assembly_open(domain: GuestPtr<Domain>, path: GuestPtr<u8>) -> GuestPtr<Assembly>;
     fn mono_domain_get as domain() -> GuestPtr<Domain>;

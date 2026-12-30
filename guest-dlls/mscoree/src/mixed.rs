@@ -12,6 +12,7 @@
 use alloc::vec::Vec;
 use core::mem::ManuallyDrop;
 
+use assembly::{Arch, FOLDERS, Key, Name};
 use guest_common::log::log;
 use guest_common::ptr::{FnPtr, GuestFn, fn_addr};
 use nt_types::memory::PAGE_READWRITE;
@@ -66,7 +67,7 @@ fn known(base: HModule) -> Option<Module> {
 }
 
 /// The CLR header of a loaded or mapped image.
-fn header(base: HModule) -> Option<ImageCor20Header> {
+pub fn header(base: HModule) -> Option<ImageCor20Header> {
     const MAPPED: u8 = 1;
     let mut size = 0u32;
     let at = k::RtlImageDirectoryEntryToData(
@@ -232,15 +233,19 @@ pub fn program() -> Result<Option<GuestPtr<Assembly>>, NoMemory> {
     assembly_of(base).map(Some)
 }
 
-/// `MonoAssemblyPreLoadFunc`: the assembly `name` if it is one with native
-/// code in the program's folder, or in one of `folders`. NULL lets Mono look
-/// for it.
+/// `MonoAssemblyPreLoadFunc`: the assembly `name` if it is in the global
+/// assembly cache, or one with native code in the program's folder or in one of
+/// `folders`. NULL lets Mono look for it.
 pub extern "C" fn preload(
     name: GuestPtr<AssemblyName>,
     folders: GuestPtr<GuestPtr<u8>>,
     _data: GuestPtr<u8>,
 ) -> GuestPtr<Assembly> {
     let find = || -> Result<GuestPtr<Assembly>, NoMemory> {
+        let cached = in_cache(name)?;
+        if !cached.is_null() {
+            return Ok(cached);
+        }
         let name = Utf8::read(mono::simple_name(name))?;
         let program = Wide::program()?;
         let found = in_folder(program.split_path().0, name.get())?;
@@ -259,6 +264,52 @@ pub extern "C" fn preload(
         Ok(GuestPtr::null())
     };
     find().unwrap_or_else(|NoMemory| GuestPtr::null())
+}
+
+/// An assembly with a key from the cache that fusion.dll installs it in
+/// (D1634), where Windows looks first (Learn, "How the Runtime Locates
+/// Assemblies"): that of the version asked for, of the process's width before
+/// one of any.
+fn in_cache(name: GuestPtr<AssemblyName>) -> Result<GuestPtr<Assembly>, NoMemory> {
+    let (token, culture) = (mono::key_token(name), mono::culture(name));
+    if token.is_null() {
+        return Ok(GuestPtr::null());
+    }
+    let (mut minor, mut build, mut revision) = (0u16, 0u16, 0u16);
+    let major = mono::version(name, GuestPtr::of(&mut minor), GuestPtr::of(&mut build), GuestPtr::of(&mut revision));
+    let culture = if culture.is_null() { Wide::new()? } else { Wide::of(Utf8::read(culture)?.get())? };
+    let said = Name {
+        version: [major, minor, build, revision].map(Some),
+        culture: Some(culture.get()),
+        key: Key::parse(Wide::of(Utf8::read(token)?.get())?.get()),
+        ..Name::default()
+    };
+    let mut leaf = Wide::new()?;
+    if !said.folder(&mut |u| leaf.push(&[u]))? {
+        return Ok(GuestPtr::null());
+    }
+    let simple = Utf8::read(mono::simple_name(name))?;
+    let other_width = if cfg!(target_pointer_width = "64") { Arch::X86 } else { Arch::Amd64 };
+    for (part, _) in FOLDERS.into_iter().filter(|f| f.1 != Some(other_width)) {
+        let mut folder = Wide::windows()?;
+        for more in [r"\assembly\", part, r"\"] {
+            folder.push_str(more)?;
+        }
+        folder.push(Wide::of(simple.get())?.get())?;
+        folder.push_str(r"\")?;
+        folder.push(leaf.get())?;
+        folder.push_str(r"\")?;
+        let native = in_folder(folder.get(), simple.get())?;
+        if !native.is_null() {
+            return Ok(native);
+        }
+        folder.push(Wide::of(simple.get())?.get())?;
+        folder.push_str(".dll")?;
+        if k::GetFileAttributesW(folder.at()) != u32::MAX {
+            return Ok(mono::assembly_open(mono::domain(), folder.utf8()?.at()));
+        }
+    }
+    Ok(GuestPtr::null())
 }
 
 /// The assembly `<folder><name>.dll`, if that is an image with native code.

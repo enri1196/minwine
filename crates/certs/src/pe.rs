@@ -26,9 +26,10 @@ const MAX_SECTIONS: usize = 96;
 /// Why a file has no signature to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeError {
-    /// Not a PE32 or PE32+ image.
+    /// Not a PE32 or PE32+ image (nor a cabinet, for what reads both).
     NotPe,
-    /// A PE with an empty security directory, or none of PKCS type.
+    /// A PE with an empty security directory, or none of PKCS type; a cabinet
+    /// without a signature.
     Unsigned,
     /// The directory or its entry does not fit the file.
     BadTable,

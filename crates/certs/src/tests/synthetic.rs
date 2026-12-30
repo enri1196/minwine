@@ -17,7 +17,7 @@ use crate::trust::{Policy, Verdict, store_anchor, verify_file};
 use crate::{CERT_KEY_IDENTIFIER_PROP_ID, CERT_SHA1_HASH_PROP_ID, Property, property, status};
 
 fn anchor(root: &[u8]) -> Anchor<'_> {
-    Anchor { cert: Cert::parse(root).unwrap(), usages: Usages::All }
+    Anchor::new(Cert::parse(root).unwrap(), Usages::All)
 }
 
 fn verdict(file: &[u8], anchors: &[Anchor<'_>], flags: u32, now: i64) -> Verdict {
@@ -53,9 +53,10 @@ fn pinned_roots_match_their_readme() {
         }
         assert!(row.trim_end_matches(" |").ends_with(&usages), "{row} / {usages}");
         // Self-signed, a CA, and valid today: only a root that is left with
-        // the time stamps of its own time may have expired (D1207).
+        // the time stamps of its own time may have expired (D1207), and
+        // Microsoft's own of before 2021 (D1631).
         assert!(c.is_self_issued() && crate::crypto::signed_by(&mut Rc, &c, &c));
-        assert!(c.valid_at(now()) || p.usages == [oid::TIME_STAMPING]);
+        assert!(c.valid_at(now()) || p.usages == [oid::TIME_STAMPING] || sha1.starts_with("a43489159a52"));
     }
 }
 
@@ -104,6 +105,50 @@ fn a_signed_image_verifies() {
 }
 
 #[test]
+fn a_signed_cabinet_verifies() {
+    let pki = Pki::standard();
+    let roots = [anchor(&pki.root)];
+    let file = signed_cabinet(&pki, b"folders, files and data");
+    let of = |f: &[u8]| verdict(f, &roots, 0, now()).result;
+    assert_eq!(of(&file), 0);
+    let changed = |at: usize| {
+        let mut f = file.clone();
+        f[at] ^= 1;
+        of(&f)
+    };
+    // The header, the body and what follows the signature count.
+    for at in [8, 34, 39, 60, 70] {
+        assert_eq!(changed(at), status::TRUST_E_BAD_DIGEST, "{at}");
+    }
+    assert_eq!(of(&[&file[..], b"x"].concat()), status::TRUST_E_BAD_DIGEST);
+    // No signature, a table past the end, and too short for a header.
+    let mut none = file.clone();
+    none[44..52].fill(0);
+    assert_eq!(of(&none), status::TRUST_E_NOSIGNATURE);
+    assert_eq!(of(&file[..file.len() - 1]), status::TRUST_E_NOSIGNATURE);
+    let mut far = file.clone();
+    far[44..52].fill(0xFF);
+    assert_eq!(of(&far), status::TRUST_E_NOSIGNATURE);
+    assert_eq!(of(b"MSCF"), status::TRUST_E_SUBJECT_FORM_UNKNOWN);
+    // Cut anywhere, and a signature's place that is out of range, before the
+    // header's end, or wraps around: never trusted.
+    for n in 0..file.len() {
+        assert_ne!(of(&file[..n]), 0, "{n}");
+    }
+    let len = file.len() as u32;
+    for (at, n) in [(0, 8), (1, 8), (59, 8), (60, len), (len, 1), (len - 1, 2), (u32::MAX, 1), (60, u32::MAX), (len, 0)]
+    {
+        let mut f = file.clone();
+        f[44..48].copy_from_slice(&at.to_le_bytes());
+        f[48..52].copy_from_slice(&n.to_le_bytes());
+        assert_eq!(of(&f), status::TRUST_E_NOSIGNATURE, "{at} {n}");
+    }
+    // A cabinet's signature on an image is of another thing.
+    let sig = crate::cabinet::Cabinet::parse(&file).unwrap().signature;
+    assert_eq!(of(&embed(&image(), sig)), status::TRUST_E_NOSIGNATURE);
+}
+
+#[test]
 fn failures_have_windows_statuses() {
     let pki = Pki::standard();
     let roots = [anchor(&pki.root)];
@@ -141,8 +186,7 @@ fn failures_have_windows_statuses() {
     bad[sig_byte] ^= 1;
     assert_ne!(verdict(&bad, &roots, 0, now()).result, 0);
     // Not for code signing: a root that may only stamp time.
-    let ts_only =
-        [Anchor { cert: Cert::parse(&pki.root).unwrap(), usages: Usages::List(&[crate::oid::TIME_STAMPING]) }];
+    let ts_only = [Anchor::new(Cert::parse(&pki.root).unwrap(), Usages::List(&[crate::oid::TIME_STAMPING]))];
     assert_eq!(verdict(&file, &ts_only, 0, now()), Verdict::of(status::CERT_E_WRONG_USAGE));
     assert_eq!(verdict(&file, &ts_only, crate::trust::WTD_NO_POLICY_USAGE_FLAG, now()), Verdict::of(0));
     // Hash only: no chain.

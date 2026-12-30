@@ -1,0 +1,8 @@
+# M11 (D1632): sfc.dll: no file and no registry key is protected
+# (tests/guest-progs/m11_sfc.c). Checked by the program itself (D49): Windows protects its own files, minwine none;
+# no native run.
+exe = m11_sfc.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

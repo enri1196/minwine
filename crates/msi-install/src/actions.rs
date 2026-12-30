@@ -23,11 +23,6 @@ use crate::{
     Package, Root, Table, Text, as_str, text, version,
 };
 
-/// `msidbFileAttributesNoncompressed`.
-const FILE_NONCOMPRESSED: i32 = 0x2000;
-/// `msidbFileAttributesCompressed`.
-const FILE_COMPRESSED: i32 = 0x4000;
-
 /// Why an action stopped the install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stop(pub u32);
@@ -485,12 +480,23 @@ fn launch_conditions<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     Ok(())
 }
 
+/// Learn, "ValidateProductID Action": it sets `ProductID` once the user's
+/// `PIDKEY` fits `PIDTemplate`, and succeeds whether or not it does. The fit
+/// itself is not here, so a key leaves `ProductID` as one that does not fit.
 fn validate_product_id<A: Alloc>(s: &mut Session<'_, A>) -> Done {
-    if !s.state.get("PIDTemplate").is_empty() {
-        s.log(&["ValidateProductID: PIDTemplate is set, which minwine does not apply yet; the install fails (D925)"]);
-        return Err(fail());
-    }
-    s.log(&["ValidateProductID: no effect: the package has no PIDTemplate"]);
+    let set = |s: &Session<'_, A>, name: &str| !s.state.get(name).is_empty();
+    s.log(&[
+        "ValidateProductID: ",
+        if set(s, "ProductID") {
+            "no effect: ProductID is set"
+        } else if !set(s, "PIDTemplate") {
+            "no effect: the package has no PIDTemplate"
+        } else if !set(s, "PIDKEY") {
+            "no effect: there is no PIDKEY to validate"
+        } else {
+            "minwine does not compare a PIDKEY with a PIDTemplate; ProductID stays unset (D1633)"
+        },
+    ]);
     Ok(())
 }
 
@@ -639,6 +645,7 @@ fn cost_initialize<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         components: Vec::new_in(a.clone()),
         files: Vec::new_in(a.clone()),
         directories: Vec::new_in(a.clone()),
+        compressed: s.package.word_count() & 2 != 0,
         finalized: false,
     };
     if let Some(t) = s.table("Directory").map_err(Stop)? {
@@ -1071,7 +1078,6 @@ fn cabinet_for<A: Alloc>(s: &Session<'_, A>, seq: i32) -> Option<Text<A>> {
 
 fn install_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     let a = s.state.a.clone();
-    let compressed = s.package.word_count() & 2 != 0;
     let short_source = s.package.word_count() & 1 != 0;
     let local = components_to(s, InstallState::Local);
     let mut ops: Vec<Op<A>, A> = Vec::new_in(a.clone());
@@ -1093,14 +1099,7 @@ fn install_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
                 s.machine.log("InstallFiles: a component's directory has no target path");
                 return Err(fail());
             };
-            let is_compressed = if f.attributes & FILE_COMPRESSED != 0 {
-                true
-            } else if f.attributes & FILE_NONCOMPRESSED != 0 {
-                false
-            } else {
-                compressed
-            };
-            let source = if is_compressed {
+            let source = if f.is_compressed(costed.compressed) {
                 let Some(cabinet) = cabinet_for(s, f.sequence) else {
                     s.machine.log("InstallFiles: no Media row with a cabinet holds a file's sequence");
                     return Err(fail());

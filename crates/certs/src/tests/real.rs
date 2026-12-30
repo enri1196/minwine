@@ -165,7 +165,7 @@ fn hogwarts_legacy_steam_api64_verifies_through_the_host_bundle() {
     // After: the pinned roots and every root of the host's bundle, each for
     // every usage, as wintrust reads them from the AuthRoot store.
     let mut all = before;
-    all.extend(ders.iter().map(|d| Anchor { cert: Cert::parse(d).unwrap(), usages: Usages::All }));
+    all.extend(ders.iter().map(|d| Anchor::new(Cert::parse(d).unwrap(), Usages::All)));
     let v = verify_file(&mut Rc, &bytes, &all, &Policy::of_flags(0, now()));
     std::eprintln!("with {} ({} roots): {:#x}", bundle.display(), ders.len(), v.result);
     assert_eq!(v.result, status::ERROR_SUCCESS, "{:#x}", v.result);
@@ -218,7 +218,7 @@ fn streamline_plugins_verify_with_their_nested_nvidia_key() {
     let Some(dir) = std::env::var_os("MINWINE_STREAMLINE_DIR") else { return };
     let mut all = anchors();
     let bundle = host_bundle().map(|(_, d)| d).unwrap_or_default();
-    all.extend(bundle.iter().map(|d| Anchor { cert: Cert::parse(d).unwrap(), usages: Usages::All }));
+    all.extend(bundle.iter().map(|d| Anchor::new(Cert::parse(d).unwrap(), Usages::All)));
     for f in ["sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.pcl.dll", "sl.reflex.dll"] {
         let Ok(bytes) = std::fs::read(Path::new(&dir).join(f)) else {
             std::eprintln!("skipped: no {f}");
@@ -243,5 +243,23 @@ fn streamline_plugins_verify_with_their_nested_nvidia_key() {
         let v = verify_file(&mut Rc, &bytes, &all, &p);
         std::eprintln!("{f}: nested signature {:#x}", v.result);
         assert_eq!(v.result, status::CERT_E_UNTRUSTEDROOT, "{f}");
+    }
+}
+
+/// The cabinets of Microsoft's DirectX redistributable of June 2010 (D1631):
+/// the user's own copy, under `MINWINE_SIGNED_SAMPLES`.
+#[test]
+fn directx_cabinets_verify_under_microsoft_root_authority() {
+    for f in ["dxupdate.cab", "Jun2010_d3dx9_43_x86.cab", "Jun2010_XAudio_x64.cab", "Apr2006_MDX1_x86_Archive.cab"] {
+        let Some(mut bytes) = sample(f) else { continue };
+        let v = |b: &[u8]| verify_file(&mut Rc, b, &anchors(), &Policy::of_flags(0, now())).result;
+        assert_eq!(v(&bytes), status::ERROR_SUCCESS, "{f}: {:#x}", v(&bytes));
+        assert_eq!(v(&[&bytes[..], b"x"].concat()), status::TRUST_E_BAD_DIGEST, "{f}");
+        // In the header, and in the data.
+        for at in [8, 0x100] {
+            bytes[at] ^= 1;
+            assert_eq!(v(&bytes), status::TRUST_E_BAD_DIGEST, "{f}");
+            bytes[at] ^= 1;
+        }
     }
 }

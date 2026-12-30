@@ -61,6 +61,11 @@ pub const PINNED: &[Pinned] = &[
     },
     // Expired at the end of 2020: it answers for the time stamps before (D1207).
     Pinned { der: include_bytes!("../roots/thawte-timestamping-ca.cer"), usages: &[oid::TIME_STAMPING] },
+    // Microsoft's own until 2020, under what it signed and stamped before (D1631).
+    Pinned {
+        der: include_bytes!("../roots/microsoft-root-authority.cer"),
+        usages: &[oid::CODE_SIGNING, oid::TIME_STAMPING],
+    },
 ];
 
 /// What an anchor may be used for.
@@ -92,11 +97,20 @@ impl Usages<'_> {
 pub struct Anchor<'a> {
     pub cert: Cert<'a>,
     pub usages: Usages<'a>,
+    /// A public authority's, one of [`PINNED`]: no certificate below it may have
+    /// an MD5 signature (D1635).
+    pub is_public: bool,
+}
+
+impl<'a> Anchor<'a> {
+    pub fn new(cert: Cert<'a>, usages: Usages<'a>) -> Anchor<'a> {
+        Anchor { cert, usages, is_public: PINNED.iter().any(|p| p.der == cert.raw) }
+    }
 }
 
 /// The pinned roots as anchors (each parses: `tests` checks it).
 pub fn pinned() -> impl Iterator<Item = Anchor<'static>> + Clone {
-    PINNED.iter().filter_map(|p| Some(Anchor { cert: Cert::parse(p.der).ok()?, usages: Usages::List(p.usages) }))
+    PINNED.iter().filter_map(|p| Some(Anchor::new(Cert::parse(p.der).ok()?, Usages::List(p.usages))))
 }
 
 /// `CERT_CERT_PROP_ID`.
