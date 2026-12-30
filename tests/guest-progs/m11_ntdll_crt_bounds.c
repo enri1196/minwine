@@ -110,6 +110,27 @@ static void scans(void) {
     WC("swscanf_s.S", F("swscanf_s", int, P, P, ...)(wtext, L"%S", room, size));
 }
 
+/// The other two C runtimes check each unit's room as they store it.
+static void other_scans(void) {
+    fresh();
+    const HMODULE ucrt = LoadLibraryA("ucrtbase.dll"), msvcrt = LoadLibraryA("msvcrt.dll");
+    typedef int(__cdecl *Common)(unsigned __int64, P, size_t, const void *, P, P);
+    typedef int(__cdecl *Old)(const void *, const void *, ...);
+    const Common narrow = (Common)GetProcAddress(ucrt, "__stdio_common_vsscanf"), wide = (Common)GetProcAddress(ucrt, "__stdio_common_vswscanf");
+    const Old old = (Old)GetProcAddress(msvcrt, "sscanf_s"), old_wide = (Old)GetProcAddress(msvcrt, "swscanf_s");
+    int size = UNITS;
+    P args[2] = {room, (P)(size_t)UNITS}, wargs[2] = {wroom, (P)(size_t)UNITS};
+    NC("ucrtbase.s", narrow(1, text, (size_t)-1, "%s", NULL, args));
+    NC("ucrtbase.set", narrow(1, text, (size_t)-1, "%[aB]", NULL, args));
+    NC("ucrtbase.S", narrow(1, text, (size_t)-1, "%S", NULL, wargs));
+    WC("ucrtbase.wide.s", wide(3, wtext, (size_t)-1, L"%s", NULL, wargs));
+    WC("ucrtbase.wide.S", wide(3, wtext, (size_t)-1, L"%S", NULL, args));
+    NC("msvcrt.s", old(text, "%s", room, size));
+    NC("msvcrt.set", old(text, "%[aB]", room, size));
+    WC("msvcrt.wide.s", old_wide(wtext, L"%s", wroom, size));
+    WC("msvcrt.wide.S", old_wide(wtext, L"%S", room, size));
+}
+
 /// The directory's last unit is a separator or not, and the extension's first one a point or not:
 /// with both the path fits exactly, and without them there are two units more.
 static void paths(void) {
@@ -288,6 +309,90 @@ static void full(void) {
     ASK("string.lw", F("_snprintf", int, P, size_t, P, ...)(room, 40, "%lwZ|", &wide), 6, 0, "abcde|\0.");
 }
 
+static BYTE *edge(BOOL gone);
+/// What run E4 has of the other two runtimes: each unit is in the buffer before a text is read.
+static void other_prints(void) {
+    static P none[2];
+    none[0] = no_page();
+    static HMODULE ucrt, msvcrt;
+    ucrt = LoadLibraryA("ucrtbase.dll"), msvcrt = LoadLibraryA("msvcrt.dll");
+#define U(name) ((int(__cdecl *)(unsigned __int64, P, size_t, const void *, P, P))GetProcAddress(ucrt, name))
+#define US(name) ((int(__cdecl *)(unsigned __int64, P, size_t, size_t, const void *, P, P))GetProcAddress(ucrt, name))
+#define M(name) ((int(__cdecl *)(P, size_t, const void *, P))GetProcAddress(msvcrt, name))
+#define MS(name) ((int(__cdecl *)(P, size_t, size_t, const void *, P))GetProcAddress(msvcrt, name))
+    ASK("ucrtbase.before_bad", U("__stdio_common_vsprintf")(1, room, 40, "ab%s", NULL, none), 0, RAISES, "ab......");
+    ASK("ucrtbase.before_bad.exact", U("__stdio_common_vsprintf")(1, room, 4, "1234%s", NULL, none), 0, RAISES, "1234....");
+    ASK("ucrtbase.before_bad.standard", U("__stdio_common_vsprintf")(2, room, 4, "12345%s", NULL, none), 0, RAISES, "1234....");
+    ASKW("ucrtbase.before_bad.wide", U("__stdio_common_vswprintf")(1, wroom, 40, L"ab%s", NULL, none), 0, RAISES, L"ab......");
+    ASK("ucrtbase.before_bad._s", US("__stdio_common_vsnprintf_s")(0, room, 5, (size_t)-1, "12345%s", NULL, none), 0, RAISES, "12345...");
+    ASK("ucrtbase.full", U("__stdio_common_vsprintf")(1, room, 4, "12345%s", NULL, none), -1, 0, "1234....");
+    ASK("ucrtbase.full.neither", U("__stdio_common_vsprintf")(0, room, 4, "12345%s", NULL, none), -2, 0, "123\0....");
+    ASK("msvcrt.before_bad", M("_vsnprintf")(room, 40, "ab%s", none), 0, RAISES, "ab......");
+    ASK("msvcrt.before_bad.exact", M("_vsnprintf")(room, 4, "1234%s", none), 0, RAISES, "1234....");
+    ASKW("msvcrt.before_bad.wide", M("_vsnwprintf")(wroom, 40, L"ab%s", none), 0, RAISES, L"ab......");
+    ASK("msvcrt.before_bad._s", MS("_vsnprintf_s")(room, 5, (size_t)-1, "12345%s", none), 0, RAISES, "12345...");
+    ASK("msvcrt.full", M("_vsnprintf")(room, 4, "12345%s", none), -1, 0, "1234....");
+}
+
+/// What runs E2 and E4 have of ntdll's scanner.
+static void scanned(void) {
+    static char *s;
+    s = at_end("abcdefgh", 8);
+#define SC(what, want, code, bytes, text, ...) ASK("scan." what, F("sscanf_s", int, P, P, ...)(text, __VA_ARGS__), want, code, bytes)
+    SC("s", 0, 0, "\0b......", "abc", "%s", room, 3);
+    SC("c", 0, 0, "\0b......", "abc", "%3c", room, 2);
+    SC("set", 0, 0, "\0.......", "abc", "%[a-b]", room, 2);
+    ASKW("scan.wide.s", F("swscanf_s", int, P, P, ...)(L"abc", L"%s", wroom, 3), 0, 0, L"\0b......");
+    ASKW("scan.wide.set", F("swscanf_s", int, P, P, ...)(L"abc", L"%[a-c]", wroom, 3), 0, 0, L"\0b......");
+    SC("set.open", 1, 0, "abc\0....", "abc", "%[abc", room, 9);
+    SC("set.open.not", 0, 0, "........", "abc", "%[^]", room, 9);
+    SC("percent", 0, 0, "........", " %5", "%%%d", room);
+    SC("sign", -1, 0, "........", "-", "%d", room);
+    SC("end", 0, RAISES, "........", s, "%8s", room, 20);
+}
+
+/// The difference comes before the memory ends (run E4), at every place in a block, and both texts
+/// may be the one that ends.
+static void memory_compared(void) {
+    typedef int(__cdecl *Compare)(P, P, size_t);
+    typedef size_t(__cdecl *Length)(P);
+    static const char *const names[] = {"ntdll.dll", "ucrtbase.dll", "msvcrt.dll", "vcruntime140.dll"};
+    static BYTE other[4096];
+    static BYTE *end;
+    static Compare compare;
+    static int wrong, i, n, k, first;
+    end = edge(FALSE);
+    for (i = 0; i < COUNT(names); i++) {
+        const HMODULE m = LoadLibraryA(names[i]);
+        compare = (Compare)GetProcAddress(m, "memcmp"), wrong = 0;
+        for (n = 1; n <= 70; n++)
+            for (k = 0; k < 17; k++) {
+                BYTE *a = end - n, *b = other + 64 + k;
+                memset(end - 90, 'x', 90), memset(other, 'x', sizeof other), b[n - 1] = 'y';
+                static int one, two, three, four;
+                CAUGHT((one = compare(a, b, n + 100), two = compare(b, a, n + 100), b[n - 1] = 'x', three = compare(a, b, n)));
+                wrong += raised || one >= 0 || two <= 0 || three;
+                // The first difference counts, wherever the next one is.
+                first = n / 2, b[first] = 'a', b[n - 1] = first == n - 1 ? 'a' : 'z';
+                CAUGHT(four = compare(a, b, n));
+                wrong += raised || four <= 0;
+            }
+        char what[60];
+        sprintf(what, "memcmp.%s", names[i]);
+        SAY(!wrong, "%d are wrong", wrong), check(!wrong, what);
+    }
+    const Length length = (Length)nt("strlen");
+    for (wrong = 0, n = 0; n <= 70; n++)
+        for (k = 0; k < 17; k++) {
+            BYTE *a = end - 1 - n - k;
+            memset(end - 120, 0, 120), memset(a, 'x', n);
+            static size_t got;
+            CAUGHT(got = length(a));
+            wrong += raised || got != (size_t)n;
+        }
+    check(!wrong, "strlen.ntdll.dll");
+}
+
 /// A page that can only be read, with `from` in it.
 static P read_only(const void *from, size_t n) {
     DWORD old;
@@ -417,9 +522,13 @@ int main(int argc, char **argv) {
         {"leftovers", leftovers, FALSE},
         {"full", full, FALSE},
         {"others", others, FALSE},
+        {"other_prints", other_prints, FALSE},
+        {"scanned", scanned, FALSE},
+        {"memory_compared", memory_compared, FALSE},
         {"in_place", in_place, TRUE},
         {"copies", copies, TRUE},
         {"scans", scans, TRUE},
+        {"other_scans", other_scans, TRUE},
         {"paths", paths, TRUE},
     };
     return run_parts(parts, COUNT(parts), argc, argv);

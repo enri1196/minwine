@@ -625,31 +625,6 @@ impl<S: Scan> State<'_, S> {
             let cap = if self.cfg.secure { self.s.arg() as u32 as usize } else { usize::MAX };
             (dst, cap)
         };
-        // ntdll's checks the size before anything is written: measure the field first.
-        if S::NTDLL && self.cfg.secure && !suppress {
-            let (mut at, mut chars, mut stored) = (self.i, 0usize, 0usize);
-            while chars < width {
-                let Some(u) = self.s.input(at) else { break };
-                if !self.takes(conv, &set, u) {
-                    break;
-                }
-                let (_, n, used) = self.char_at(at, wide).ok_or(Stop::Matching)?;
-                stored += n;
-                at += used;
-                chars += 1;
-                // Reads no further than that, since a stream has to take back
-                // what is not consumed.
-                if stored + usize::from(terminated) > cap {
-                    if cap != 0 {
-                        self.s.store(dst, 0, unit as usize);
-                    }
-                    return Err(Stop::Matching);
-                }
-            }
-            if chars == 0 {
-                return Err(Stop::Matching);
-            }
-        }
         let cut = |chars: usize| ucrt::<S>() && conv == b'c' && chars < width;
         let mut chars = 0usize;
         if suppress && !S::NTDLL {
@@ -685,7 +660,8 @@ impl<S: Scan> State<'_, S> {
                 self.s.commit(self.i);
                 continue;
             };
-            if !S::NTDLL && cap - (stored as usize) < n + usize::from(terminated) {
+            // Each unit as it is stored: another thread may change the text at any time (D1646).
+            if cap - (stored as usize) < n + usize::from(terminated) {
                 if cap != 0 || S::MSVCRT {
                     self.i += used;
                     self.s.commit(self.i);
@@ -1136,6 +1112,52 @@ mod tests {
         // A size of 0 is as one of 1 (native run C14).
         let (r, t) = old("ab", "%s", &[0x1000, 0]);
         assert_eq!((r, &t.mem[..2]), (Scanned { result: 0, consumed: 1 }, &b"\0\xee"[..]));
+    }
+
+    /// ntdll's scan of a text to which another thread adds once its end has been read.
+    struct Nt(T, core::cell::Cell<bool>);
+
+    impl Scan for Nt {
+        const NTDLL: bool = true;
+        fn fmt(&self, i: usize) -> u32 {
+            self.0.fmt(i)
+        }
+        fn input(&self, i: usize) -> Option<u32> {
+            let c = self.0.input.get(i).copied().filter(|&c| self.1.get() || c != 0);
+            self.1.set(self.1.get() || c.is_none());
+            c
+        }
+        fn arg(&mut self) -> u64 {
+            self.0.arg()
+        }
+        fn store(&mut self, addr: u64, value: u64, size: usize) {
+            self.0.store(addr, value, size);
+        }
+    }
+
+    fn nt(input: &str, format: &str, args: &[u64]) -> (i32, T) {
+        let t = run_cfg("", "", Config::default(), &[]).1;
+        let t = T { fmt: units(format), input: units(input), args: args.to_vec(), next: 0, ..t };
+        let mut nt = Nt(t, core::cell::Cell::new(false));
+        (scan_with(&mut nt, Config::ucrt(SECURECRT, false)).result, nt.0)
+    }
+
+    /// Nothing is stored past the size, whatever the text does meanwhile (D1646), and a field that
+    /// does not fit is there but for its first unit (native runs E2 and E4).
+    #[test]
+    fn ntdll_secure_sizes() {
+        for format in ["%s", "%[^b]", "%9c"] {
+            let (r, t) = nt("aa\0aaaaaaaa", format, &[0x1000, 4]);
+            assert!(r <= 1 && t.mem[4..].iter().all(|&b| b == 0xee), "{format}");
+        }
+        for (format, size, want) in
+            [("%s", 3, &b"\0b\xee"[..]), ("%3c", 2, b"\0b\xee"), ("%[a-b]", 2, b"\0\xee"), ("%s", 0, b"\xee")]
+        {
+            let (r, t) = nt("abc", format, &[0x1000, size]);
+            assert_eq!((r, &t.mem[..want.len()]), (0, want), "{format} {size}");
+        }
+        let (r, t) = nt("abc", "%s", &[0x1000, 4]);
+        assert_eq!((r, &t.mem[..5]), (1, &b"abc\0\xee"[..]));
     }
 
     /// [`T`] in a locale that has no character: 0 stays of each.

@@ -199,22 +199,6 @@ struct Input<C> {
     /// Units of `text` at most; a NUL ends it earlier.
     len: usize,
     args: Slots,
-    secure: bool,
-    /// The last two arguments: a secure field's place and its size.
-    last: [u64; 2],
-    /// A secure field grew past its size between the engine's look at it and the
-    /// copy, because another thread changed the text: the scan is over (D1436).
-    outgrown: bool,
-}
-
-impl<C: Text> Input<C> {
-    /// Whether a value for `addr` is a secure field's unit past its size, which is
-    /// what the engine asks for only when the text has changed since it measured
-    /// the field. An integer goes to the last argument itself.
-    fn is_past(&self, addr: u64, size: usize) -> bool {
-        let [place, room] = self.last;
-        self.secure && addr != room && addr.wrapping_sub(place) / size as u64 >= u64::from(room as u32)
-    }
 }
 
 impl<C: Text> Scan for Input<C> {
@@ -233,26 +217,15 @@ impl<C: Text> Scan for Input<C> {
         c
     }
     fn input(&self, i: usize) -> Option<u32> {
-        if i >= self.len || self.outgrown {
+        if i >= self.len {
             return None;
         }
         Some(self.text.add(i).read_once().into()).filter(|&c| c != 0)
     }
     fn arg(&mut self) -> u64 {
-        let arg = self.args.arg();
-        self.last = [self.last[1], arg];
-        arg
+        self.args.arg()
     }
     fn store(&mut self, addr: u64, value: u64, size: usize) {
-        if self.outgrown {
-            return;
-        }
-        let (addr, value) = if self.is_past(addr, size) {
-            self.outgrown = true;
-            (self.last[0], 0)
-        } else {
-            (addr, value)
-        };
         match size {
             1 => GuestPtr::new(addr).write(value as u8), // raw-address: an argument, as the engine has it
             2 => GuestPtr::new(addr).write(value as u16), // raw-address: as above
@@ -277,19 +250,8 @@ fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Argum
     if format.is_null() {
         return EOF;
     }
-    let mut input = Input {
-        format,
-        format_end: Cell::new(ALL),
-        text,
-        len,
-        args: slots(args),
-        secure,
-        last: [0; 2],
-        outgrown: false,
-    };
-    let result = scanf::scan_with(&mut input, Config { wide: C::WIDE, secure, legacy_wide: true }).result;
-    // As a field that did not fit from the start, which counts for nothing.
-    if input.outgrown { result - 1 } else { result }
+    let mut input = Input { format, format_end: Cell::new(ALL), text, len, args: slots(args) };
+    scanf::scan_with(&mut input, Config { wide: C::WIDE, secure, legacy_wide: true }).result
 }
 
 /// `_snscanf_s` and `_snwscanf_s`: a NULL text, and one whose bytes an `int`
