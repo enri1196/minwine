@@ -1,0 +1,9 @@
+# M11 (D1643, D1644): PEB.Ldr, FastPebLock, TlsBitmap, TlsExpansionBitmap and LoaderLock
+# are in ntdll's image, and kernel32's time functions and CreateProcessAsUserA are its own
+# code, which loads winmm and advapi32 at the first call
+# (tests/guest-progs/m11_peb_ntdll.c). Checked by the program itself (D49); no native run.
+exe = m11_peb_ntdll.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

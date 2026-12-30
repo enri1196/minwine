@@ -746,10 +746,14 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The main image's path as the guest sees it (D543), for
-    /// `QueryFullProcessImageNameW` here and in other processes.
-    pub fn image_started(&self, path: &str) {
+    /// `QueryFullProcessImageNameW` here and in other processes, what the
+    /// image says of itself and the command line (D1645).
+    pub fn image_started(&self, path: &str, image: nt_types::abi::SectionImageInformation, command_line: &str) {
         if let Some(gateway) = &self.in_process {
-            gateway.with_nt_layer(|nt| nt.set_image_path(path));
+            gateway.with_nt_layer(|nt| {
+                nt.set_image_path(path);
+                nt.set_image_information(image, command_line);
+            });
         }
     }
 
@@ -838,6 +842,7 @@ impl<H: Host> Runtime<H> {
             m.set_application_path(image_path)?;
             m.hold_exe_range(env, bytes)?;
             m.load_dll(env, "ntdll.dll", "")?;
+            m.move_ldr_data(env)?;
             // Windows' process start loads kernel32 (and with it kernelbase)
             // before the exe's imports, so they follow ntdll in the loader
             // lists whatever the exe imports (D952). A System32 without
@@ -903,7 +908,8 @@ impl<H: Host> Runtime<H> {
     /// `ntdll!minwine_call_tls_callback` (D981), and what is told of a DLL
     /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277), and what
     /// puts a DLL's own context on the stack: `ntdll!minwine_module_context`
-    /// (D1625).
+    /// (D1625), and what every call from here into guest code goes through:
+    /// `ntdll!minwine_call_from_host` (D1642).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -925,6 +931,9 @@ impl<H: Host> Runtime<H> {
             let addr = export("RtlUserThreadStart")?;
             self.thread_start.store(addr, Ordering::Relaxed);
             return Some(addr);
+        }
+        if let Some(addr) = export("minwine_call_from_host") {
+            sys::entry::set_guest_caller(addr);
         }
         if let Some(addr) = export("RtlRestoreContext") {
             self.context_restore.store(addr, Ordering::Relaxed);
@@ -1270,8 +1279,29 @@ impl<H: Host> Runtime<H> {
         r
     }
 
-    /// Call `nr` through the wait trace when it is on, else directly.
+    /// Handle `nr`, and name in the log, once, each information class that
+    /// Windows answers and minwine does not (D1645).
     fn dispatch_wait_or_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        use nt_types::classes::{Call, lacks};
+        static NAMED: std::sync::Mutex<std::collections::BTreeSet<(Call, u32)>> =
+            std::sync::Mutex::new(std::collections::BTreeSet::new());
+        let r = self.dispatch_width(nr, call);
+        if r == status(NtStatus::NOT_IMPLEMENTED)
+            && let Some((query, i)) = Call::of(nr)
+        {
+            let class = call.args[i] as u32;
+            if lacks(query, class, self.is_wow64())
+                && NAMED.lock().unwrap_or_else(|p| p.into_inner()).insert((query, class))
+            {
+                self.log(&format!("{nr:?} class {class}: Windows answers it, minwine does not yet (D1645)"));
+            }
+        }
+        r
+    }
+
+    /// Call `nr` as the program's width needs, through the wait trace when it
+    /// is on, else directly.
+    fn dispatch_width(&self, nr: Sysno, call: &RawCall) -> GateResult {
         if self.is_wow64() {
             return self.dispatch32(nr, call);
         }

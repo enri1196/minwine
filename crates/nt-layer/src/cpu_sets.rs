@@ -10,16 +10,16 @@
 //! Learn gives the functions and their access rights; the classes' numbers
 //! and layouts are phnt's and the statuses are inferred.
 
-use guest_mem::GuestPtr;
 use nt_types::memory::{
     PROCESS_AFFINITY_UPDATE_MODE, PROCESS_CYCLE_TIME, PROCESS_DEFAULT_CPU_SETS, PROCESS_GROUP_INFORMATION,
 };
 use nt_types::sync::process as pr;
 use nt_types::{Handle, NtStatus};
 
+use crate::NtLayer;
+use crate::classes::{Data, Place};
 use crate::info::affinity_mask;
 use crate::process::{Proc, process_of};
-use crate::{NtLayer, NtReply, Output};
 
 /// `PROCESS_AFFINITY_ENABLE_AUTO_UPDATE`, the only flag.
 const ENABLE_AUTO_UPDATE: u32 = 1;
@@ -33,60 +33,39 @@ pub(crate) struct ProcessCpuSets {
     auto_update: Option<bool>,
 }
 
-/// Is `class` one [`query_process`] answers?
-pub(crate) fn has_class(class: u32) -> bool {
-    matches!(
-        class,
-        PROCESS_CYCLE_TIME | PROCESS_AFFINITY_UPDATE_MODE | PROCESS_GROUP_INFORMATION | PROCESS_DEFAULT_CPU_SETS
-    )
-}
-
-/// `NtQueryInformationProcess` of the classes of [`has_class`], each with
-/// `PROCESS_QUERY_LIMITED_INFORMATION` (Learn). Another process answers its
-/// group and its cycle time (from its CPU time in clock ticks); its CPU sets
-/// and update mode are not known here: `STATUS_NOT_SUPPORTED`. This
-/// process's cycles include the runtime's own threads'.
-pub(crate) fn query_process(
-    b: &NtLayer,
-    h: Handle,
-    class: u32,
-    length: u32,
-    buffer: u64,
-    return_length: Option<GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
-    let (size, align) = match class {
-        PROCESS_CYCLE_TIME => (16, 8),
-        PROCESS_DEFAULT_CPU_SETS => (8, 8),
-        PROCESS_AFFINITY_UPDATE_MODE => (4, 4),
-        _ => (2, 2),
-    };
-    // The groups are an array: a longer buffer is fine, a shorter one gets
-    // the length needed.
-    let groups = class == PROCESS_GROUP_INFORMATION;
-    if !groups && length != size {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    if !buffer.is_multiple_of(align) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    let p = process_of(b, h, pr::QUERY_LIMITED_INFORMATION)?;
-    let data = match (class, p) {
-        (PROCESS_GROUP_INFORMATION, _) => vec![0; 2],
-        (PROCESS_CYCLE_TIME, Proc::Current) => b.cycles.information(b, sys::cputime::process_ns()),
+/// `NtQueryInformationProcess` of the four classes above. Another process
+/// answers its group and its cycle time (from its CPU time in clock ticks);
+/// its CPU sets and update mode are not known here: `STATUS_NOT_SUPPORTED`.
+/// This process's cycles include the runtime's own threads'.
+pub(crate) fn query_process(b: &NtLayer, p: &Proc, class: u32, place: Place) -> Result<Data, NtStatus> {
+    let length = place.length;
+    Ok(match (class, p) {
+        // The groups are an array: a longer buffer is fine, a shorter one
+        // gets the length needed, which is always told, and an odd length
+        // is no array.
+        (PROCESS_GROUP_INFORMATION, _) => match length {
+            _ if place.return_length.is_none() => return Err(NtStatus::INVALID_PARAMETER),
+            0 => Data::refused(NtStatus::BUFFER_TOO_SMALL, Some(2)),
+            n if n % 2 != 0 => return Err(NtStatus::INVALID_PARAMETER),
+            _ => vec![0; 2].into(),
+        },
+        (PROCESS_CYCLE_TIME, Proc::Current) => b.cycles.information(b, sys::cputime::process_ns()).into(),
         (PROCESS_CYCLE_TIME, Proc::Child(c)) => {
             let [_, _, kernel, user] = c.times();
-            b.cycles.information(b, (kernel + user).saturating_mul(100))
+            b.cycles.information(b, (kernel + user).saturating_mul(100)).into()
         }
         (_, Proc::Child(_)) => return Err(NtStatus::NOT_SUPPORTED),
-        (PROCESS_DEFAULT_CPU_SETS, Proc::Current) => b.cpu_sets.default.to_le_bytes().to_vec(),
-        (_, Proc::Current) => u32::from(b.cpu_sets.auto_update == Some(true)).to_le_bytes().to_vec(),
-    };
-    let mut outputs: Vec<Output> = return_length.map(|rl| Output::u32(rl, size)).into_iter().collect();
-    if length < size {
-        return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
-    }
-    outputs.insert(0, Output::new(buffer, data));
-    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+        (PROCESS_DEFAULT_CPU_SETS, Proc::Current) => set_mask(b.cpu_sets.default, length),
+        (_, Proc::Current) => u32::from(b.cpu_sets.auto_update == Some(true)).into(),
+    })
+}
+
+/// A mask of CPU sets, 64 a `ULONG64`, for a buffer of any number of them,
+/// none too: what is needed is one.
+pub(crate) fn set_mask(sets: u64, length: u32) -> Data {
+    let mut data = sets.to_le_bytes().to_vec();
+    data.resize(length as usize, 0);
+    Data::from(data).telling(Some(8))
 }
 
 /// `NtSetInformationProcess` of the default CPU sets or the affinity update

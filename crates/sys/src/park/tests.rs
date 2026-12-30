@@ -3,6 +3,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use nt_types::layout::HOST_CALL_FRAME;
+
 use super::*;
 use crate::entry::{GuestReturn, StartReturn, enter_guest, enter_start};
 use crate::gate::GateResult;
@@ -270,7 +272,7 @@ fn host_code_runs_on_and_stops_as_it_leaves() {
     assert_eq!(t.state.state(), RUNNING, "never stopped in host code");
     let mut c = t.state.capture().unwrap();
     assert_eq!((c.rip, c.rbx, c.xmm(6)), (at + after, 0x2222, 0x2222));
-    assert_eq!(c.rsp, at + STACK + STACK_SIZE - 32 - 8 - 8 - 32, "as after the call");
+    assert_eq!(c.rsp, at + STACK + STACK_SIZE - HOST_CALL_FRAME - 8 - 8 - 32, "as after the call");
     assert_ne!(c.context_flags & Context::SERVICE_ACTIVE, 0);
     // A change is kept until the call returns, and read back meanwhile;
     // RAX stays the call's result where the thread goes on after the call.

@@ -77,12 +77,7 @@ pub fn build32<H: Host>(
     p: &Process,
     transition: u32,
 ) -> Result<Process32, RunError> {
-    let mut argv = vec![spec.image_path.clone()];
-    argv.extend(spec.args.iter().cloned());
-    let command_line = match &spec.command_line {
-        Some(c) => c.clone(),
-        None => lp::command_line(&argv)?,
-    };
+    let command_line = spec.whole_command_line()?;
     let env_block = lp32::environment32(&match &spec.environment_block {
         Some(b) => b.clone(),
         None => lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?,

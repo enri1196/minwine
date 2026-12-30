@@ -52,3 +52,9 @@ __telemetry_main_invoke_trigger
 __telemetry_main_return_trigger
 ; D1178: Microsoft's msvcp140.dll imports it (src/rtti.rs).
 __AdjustPointer
+; D1640: C SEH in a function that no exception may leave (src/throw.rs), and the
+; system functions under the runtime's own names (src/std.rs).
+__C_specific_handler_noexcept
+__vcrt_GetModuleFileNameW
+__vcrt_InitializeCriticalSectionEx
+__vcrt_LoadLibraryExW

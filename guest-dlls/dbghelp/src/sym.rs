@@ -237,6 +237,39 @@ fn put_displacement(out: GuestPtr<u64>, e: &Export<'_>) {
     }
 }
 
+/// The work of [`SymFromAddr`] and [`SymFromAddrW`], whose structures differ in the
+/// name's characters only: `put_name` copies the name to the structure, with room for so many
+/// characters, and gives its length.
+fn from_addr(
+    session: Handle,
+    at: Address,
+    displacement: GuestPtr<u64>,
+    out: GuestPtr<SymbolInfo>,
+    put_name: impl FnOnce(&Export<'_>, GuestPtr<u8>, u32) -> u32,
+) -> Result<(), Error> {
+    live(session)?;
+    if out.is_null() {
+        return Err(Error::InvalidParameter);
+    }
+    let modules = Modules::lock();
+    let (module, export) = symbol(&modules, at)?;
+    let room = field!(out, SymbolInfo.max_name_len).read();
+    let name_len = put_name(&export, field!(out, SymbolInfo.name).cast(), room);
+    field!(out, SymbolInfo.type_index).write(0);
+    field!(out, SymbolInfo.index).write(0);
+    field!(out, SymbolInfo.size).write(0);
+    field!(out, SymbolInfo.mod_base).write(Address::from(module.base()).get());
+    field!(out, SymbolInfo.flags).write(SYMFLAG_EXPORT);
+    field!(out, SymbolInfo.value).write(0);
+    field!(out, SymbolInfo.address).write(export.address.get());
+    field!(out, SymbolInfo.register).write(0);
+    field!(out, SymbolInfo.scope).write(0);
+    field!(out, SymbolInfo.tag).write(SYM_TAG_PUBLIC_SYMBOL);
+    field!(out, SymbolInfo.name_len).write(name_len);
+    put_displacement(displacement, &export);
+    Ok(())
+}
+
 /// `BOOL SymFromAddr(HANDLE hProcess, DWORD64 Address, PDWORD64
 /// Displacement, PSYMBOL_INFO Symbol)`: the nearest export at or below the
 /// address, `SYMFLAG_EXPORT`, its name cut to `MaxNameLen` (with the
@@ -250,30 +283,20 @@ pub extern "system" fn SymFromAddr(
     displacement: GuestPtr<u64>,
     out: GuestPtr<SymbolInfo>,
 ) -> u32 {
-    let find = || {
-        live(session)?;
-        if out.is_null() {
-            return Err(Error::InvalidParameter);
-        }
-        let modules = Modules::lock();
-        let (module, export) = symbol(&modules, at)?;
-        let room = field!(out, SymbolInfo.max_name_len).read();
-        let name_len = export.copy_name(field!(out, SymbolInfo.name).cast(), room);
-        field!(out, SymbolInfo.type_index).write(0);
-        field!(out, SymbolInfo.index).write(0);
-        field!(out, SymbolInfo.size).write(0);
-        field!(out, SymbolInfo.mod_base).write(Address::from(module.base()).get());
-        field!(out, SymbolInfo.flags).write(SYMFLAG_EXPORT);
-        field!(out, SymbolInfo.value).write(0);
-        field!(out, SymbolInfo.address).write(export.address.get());
-        field!(out, SymbolInfo.register).write(0);
-        field!(out, SymbolInfo.scope).write(0);
-        field!(out, SymbolInfo.tag).write(SYM_TAG_PUBLIC_SYMBOL);
-        field!(out, SymbolInfo.name_len).write(name_len);
-        put_displacement(displacement, &export);
-        Ok(())
-    };
-    bool_of(find())
+    bool_of(from_addr(session, at, displacement, out, |export, name, room| export.copy_name(name, room)))
+}
+
+/// `BOOL SymFromAddrW(HANDLE hProcess, DWORD64 Address, PDWORD64
+/// Displacement, PSYMBOL_INFOW Symbol)`: [`SymFromAddr`] with the name in UTF-16
+/// (D1640). `SYMBOL_INFOW` has it in the same place.
+#[unsafe(no_mangle)]
+pub extern "system" fn SymFromAddrW(
+    session: Handle,
+    at: Address,
+    displacement: GuestPtr<u64>,
+    out: GuestPtr<SymbolInfo>,
+) -> u32 {
+    bool_of(from_addr(session, at, displacement, out, |export, name, room| export.copy_wide_name(name.cast(), room)))
 }
 
 /// `BOOL SymGetLineFromAddr64(HANDLE hProcess, DWORD64 qwAddr, PDWORD

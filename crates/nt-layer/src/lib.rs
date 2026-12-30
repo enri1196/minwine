@@ -36,10 +36,12 @@ use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
 
+use classes::Place;
 use nt_abi::{CreateFile, NtReply, NtRequest, Output};
 use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
+mod classes;
 pub mod cng;
 pub mod console;
 mod cpu_sets;
@@ -81,6 +83,7 @@ pub mod serial;
 pub mod share;
 pub mod sockets;
 pub mod sync;
+mod sysinfo;
 pub mod threads;
 pub mod timers;
 pub mod tokens;
@@ -397,6 +400,10 @@ pub struct NtLayer {
     /// The main image's path as the guest sees it (D543), for
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
+    /// The main image's `SECTION_IMAGE_INFORMATION` and the command line the
+    /// process was started with (D1645), once the runtime gave them.
+    image_information: Option<nt_types::abi::SectionImageInformation>,
+    command_line: Vec<u16>,
     /// This process's PEB32 (D1152); 0 when it is a 64-bit one.
     wow64_peb: u32,
     diagnostics: Diagnostics,
@@ -561,6 +568,8 @@ impl NtLayer {
             started: false,
             cookie: 0,
             image_path: Vec::new(),
+            image_information: None,
+            command_line: Vec::new(),
             wow64_peb: 0,
             diagnostics: Diagnostics::stderr(),
             entropy: Arc::new(cng::HostEntropy),
@@ -851,6 +860,13 @@ impl NtLayer {
         if let Some(f) = self.engine.family() {
             f.set_image_path(&self.image_path);
         }
+    }
+
+    /// Process setup: what the main image says of itself, at its address, and
+    /// the command line (D1645). Not reachable from guest calls.
+    pub fn set_image_information(&mut self, image: nt_types::abi::SectionImageInformation, command_line: &str) {
+        self.image_information = Some(image);
+        self.command_line = command_line.encode_utf16().collect();
     }
 
     /// Process setup of a 32-bit process: its PEB32, for
@@ -1728,28 +1744,8 @@ impl NtLayer {
             NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } => {
                 pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
-            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
-                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32
-                    || class == nt_types::memory::PROCESS_IMAGE_FILE_NAME =>
-            {
-                let device = class == nt_types::memory::PROCESS_IMAGE_FILE_NAME;
-                process::image_name(self, process, device, length, buffer.addr(), return_length)
-            }
-            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
-                if class == nt_types::procinfo::PROCESS_DEBUG_OBJECT_HANDLE =>
-            {
-                procinfo::debug_object(self, process, length, buffer.addr(), return_length)
-            }
-            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
-                if cpu_sets::has_class(class) =>
-            {
-                cpu_sets::query_process(self, process, class, length, buffer.addr(), return_length)
-            }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
-                procinfo::query(self, process, class, length, buffer.addr())
-                    .or_else(|| process::query(self, process, class, length, buffer.addr()))
-                    .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
-                    .map(|data| query_reply(buffer.addr(), data, return_length))
+                classes::process(self, process, class, Place { buffer: buffer.addr(), length, return_length })
             }
             NtRequest::OpenProcessToken { process, access, attributes, handle_out } => {
                 tokens::open(self, process, access, attributes, handle_out)
@@ -1757,22 +1753,14 @@ impl NtLayer {
             NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
                 tokens::query(self, ctx, token, class, buffer.addr(), length, return_length)
             }
-            NtRequest::QuerySystemInformation { class, buffer, length, return_length }
-                if class == nt_types::memory::SYSTEM_PROCESS_INFORMATION =>
-            {
-                info::query_processes(self, buffer.addr(), length, return_length)
-            }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
-                procinfo::query_system(self, class, buffer, length, return_length).unwrap_or_else(|| {
-                    info::query_system(self, class, length, buffer.addr())
-                        .map(|data| query_reply(buffer.addr(), data, return_length))
-                })
+                classes::system(self, class, Place { buffer: buffer.addr(), length, return_length })
             }
             NtRequest::QueryFirmwareTable { head, buffer, length, return_length } => {
                 firmware::query(self, head, buffer, length, return_length)
             }
             NtRequest::QuerySystemInformationEx { class, input, buffer, length, return_length } => {
-                info::query_system_ex(self, class, &input, buffer.addr(), length, return_length)
+                classes::system_ex(self, class, &input, Place { buffer: buffer.addr(), length, return_length })
             }
             NtRequest::PowerInformation { level, output, length } => info::power(self, level, output.addr(), length),
             NtRequest::HidDevice { index, record, length } => hid::device_record(self, index, record.addr(), length),
@@ -1926,27 +1914,7 @@ impl NtLayer {
                 threads::open(self, handle_out, access, &object, client_id)
             }
             NtRequest::QueryInformationThread { thread, class, buffer, length, return_length } => {
-                let child = process::query_thread(self, thread, class).map(|r| {
-                    r.and_then(|data| {
-                        if length as usize != data.len() {
-                            return Err(NtStatus::INFO_LENGTH_MISMATCH);
-                        }
-                        let n = data.len() as u32;
-                        Ok((NtStatus::SUCCESS, data, n))
-                    })
-                });
-                child.unwrap_or_else(|| threads::query(self, ctx, thread, class, length, buffer.addr())).map(
-                    |(status, data, needed)| {
-                        let mut outputs = Vec::new();
-                        if !data.is_empty() {
-                            outputs.push(Output::new(buffer.addr(), data));
-                        }
-                        if let Some(rl) = return_length {
-                            outputs.push(Output::u32(rl, needed));
-                        }
-                        NtReply::Out { status, outputs }
-                    },
-                )
+                classes::thread(self, ctx, thread, class, Place { buffer: buffer.addr(), length, return_length })
             }
             NtRequest::SetInformationThread { thread, class, data, name } => {
                 threads::set(self, ctx, thread, class, &data, name.as_deref()).map(NtReply::Status)

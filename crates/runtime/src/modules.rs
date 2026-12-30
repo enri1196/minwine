@@ -341,6 +341,9 @@ pub struct InitStep {
 #[derive(Debug)]
 struct LdrRegion {
     base: u64,
+    /// The `PEB_LDR_DATA`: the region's own until
+    /// [`Modules::move_ldr_data`].
+    ldr: u64,
     slots: Vec<bool>,
 }
 
@@ -359,9 +362,13 @@ const _: () = assert!(size_of::<LdrSlot>() == ldr::SLOT_SIZE);
 impl LdrRegion {
     const SIZE: u64 = size_of::<LdrRegionLayout>() as u64;
 
+    fn new(base: u64) -> LdrRegion {
+        LdrRegion { base, ldr: base + offset_of!(LdrRegionLayout, ldr) as u64, slots: vec![false; MAX_MODULES] }
+    }
+
     /// The `PEB_LDR_DATA`'s address.
     fn ldr_addr(&self) -> u64 {
-        self.base + offset_of!(LdrRegionLayout, ldr) as u64
+        self.ldr
     }
 
     /// Slot `i`'s address: its entry's.
@@ -1164,7 +1171,7 @@ impl Modules {
                 vm.write(b, &ldr::ldr_data(b, x86))?;
                 Ok(b)
             });
-            self.ldr = Some(LdrRegion { base: r.map_err(ldr_err)?, slots: vec![false; MAX_MODULES] });
+            self.ldr = Some(LdrRegion::new(r.map_err(ldr_err)?));
         }
         let region = self.ldr.as_mut().expect("created above");
         let slot = region.slots.iter().position(|u| !u).ok_or(LoadError::TooManyModules)?;
@@ -1213,6 +1220,19 @@ impl Modules {
             context: self.loading,
         });
         added.push(key.to_string());
+        self.write_lists(env)
+    }
+
+    /// Keep the `PEB_LDR_DATA` in ntdll's own data from now on, where Windows
+    /// has it (D1643). Before guest code runs, which would know the old place.
+    /// An ntdll without the export (a test's) leaves it in the region.
+    pub fn move_ldr_data<E: ModuleEnv>(&mut self, env: &mut E) -> Result<(), RunError> {
+        let symbol = Symbol::Name("minwine_ldr_data".into());
+        let Ok((_, at)) = self.table.resolve("ntdll.dll", "ntdll.dll", &symbol) else { return Ok(()) };
+        let Some(region) = &mut self.ldr else { return Ok(()) };
+        region.ldr = at;
+        env.vm(|vm| vm.write(at, &ldr::ldr_data(at, self.wow64)))
+            .map_err(|err| RunError::Vm { what: "loader data", err })?;
         self.write_lists(env)
     }
 

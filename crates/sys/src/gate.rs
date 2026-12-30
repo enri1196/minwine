@@ -454,7 +454,7 @@ pub fn call_nested_frame(entry: u64, frame: &Win64CallFrame) -> Result<GuestRetu
     // Everything at or above the guest RSP is live (the stub's frame and
     // its RawCall); Win64 has no red zone, so the space below is free.
     let stack_top = guest_rsp & !15;
-    crate::entry::check_frame(entry, stack_top, frame).map_err(NestError::Entry)?;
+    crate::entry::check_frame(entry, stack_top).map_err(NestError::Entry)?;
     DEPTH.with(|d| d.set(depth + 1));
     // SAFETY: `entry` and `stack_top` lie in the claimed guest range, the
     // stack is 16-byte aligned and below every live guest frame (clauses 1

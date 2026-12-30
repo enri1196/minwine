@@ -249,4 +249,18 @@ impl Export<'_> {
         }
         len as u32
     }
+
+    /// As [`copy_name`](Self::copy_name), in UTF-16: an export's name is ASCII.
+    pub fn copy_wide_name(&self, out: GuestPtr<u16>, room: u32) -> u32 {
+        // Without room it gives the length only.
+        let len = self.copy_name(GuestPtr::null(), 0) as usize;
+        if let Some(most) = room.checked_sub(1) {
+            let n = len.min(most as usize);
+            for i in 0..n {
+                out.add(i).write(self.name.add(i).read().into());
+            }
+            out.add(n).write(0);
+        }
+        len as u32
+    }
 }

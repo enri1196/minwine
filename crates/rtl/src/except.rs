@@ -56,6 +56,9 @@ pub trait Env: Memory {
     fn lookup(&self, pc: u64) -> Result<Lookup, Error>;
     /// `[StackLimit, StackBase)` of the current thread.
     fn stack_limits(&self) -> (u64, u64);
+    /// Is the function that starts at `function` one that only the host goes to,
+    /// with a return address of 0 (D1642)?
+    fn outermost(&self, function: u64) -> bool;
     /// Call a language handler; returns its disposition. ntdll sets
     /// `dc.context_record` to the address of `call.walk`.
     fn call_handler(&mut self, call: HandlerCall<'_>) -> u32;
@@ -114,6 +117,13 @@ fn step<E: Env + ?Sized>(
             dc.function_entry = entry_addr;
             let u = virtual_unwind(env, handler_type, image_base, pc, entry, next, None)?;
             dc.handler_data = u.handler_data;
+            // Above such a frame are another call's or nobody's: the walk ends
+            // there as at host code (D79). Any other 0 is a value like the rest
+            // of a stack that is walked without unwind data, and the walk goes
+            // on, as on Windows (D981).
+            if next.rip == 0 && env.outermost(image_base + u64::from(entry.begin_address)) {
+                next.rip = GUEST_END;
+            }
             Ok(Some((u.establisher, u.handler)))
         }
     }

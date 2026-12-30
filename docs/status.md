@@ -2495,6 +2495,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   wins. Batman: Arkham City, which names it and does not ship it, loads all its DLLs
   and runs up to its check for Steam; it has not been started from Steam since. Case
   `m11_wow64_vc80_crt`.
+- The information classes of the system, process and thread queries (M11, D1645), in both
+  widths: every class of Windows 11 24H2 has its lengths, its order of checks and its status, from
+  a native run. Those minwine has true values for answer; the others are
+  `STATUS_NOT_IMPLEMENTED`, and the log names them. Cases `m11_ntclasses`,
+  `m11_wow64_ntclasses`.
+- Performance counters (M11, D1639): `pdh.dll` has the processors' times, this process's times
+  and counts, and the numbers of processes and threads; every other counter is refused. Cases
+  `m11_pdh`, `m11_wow64_pdh`.
+- Exports that Direct3D 12 games import (M11, D1640, D1641): a Media Foundation byte stream on an
+  `IStream`, `SymFromAddrW`, the Visual C++ runtime's `__vcrt_` functions, the Windows
+  Runtime's activation (which finds no class), and 40 forwarders of `kernel32.dll` and
+  `cryptsp.dll`. Cases `m11_loader_gaps`, `m11_wow64_loader_gaps`.
 - `ShellExecute` starts a program in the current directory when the working directory it is
   given does not exist (M11, D1636, inferred).
 - 32-bit programs from before data execution prevention (M11, D1199): a program whose
@@ -2670,6 +2682,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     redistributable (D1637);
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
+- Performance counters of memory, disks, networks and other processes (D1639); credentials for
+  HTTP servers and proxies, and Windows Runtime classes (D1640); 45 names that an API set
+  sends to a DLL of minwine's that lacks them, while another has them (D1641, D1644).
 - .NET Framework programs (D1621) lack:
   - `mscoree.dll`'s hosting interfaces and other functions, and COM objects written in .NET;
   - .NET Framework 3.5's own setup: it ends with 5100, because its rules refuse Windows 8 and
@@ -3033,5 +3048,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the game's own installer has put the Visual C++ 2008 runtime in the prefix, shows its window, saves its settings and
   writes the user's ini files that the game reads. A DLL finds its imports by its own manifest. Cases `m11_dotnet_console`,
   `m11_dotnet_unhandled`, `m11_dotnet_forms`, `m11_dotnet_drawing` and their 32-bit twins. Under "Open": what is missing.
+- A program finds Windows modules as its callers (D1642): kernel32's `BaseThreadInitThunk` calls the entry point and every
+  thread's routine; in 64-bit programs ntdll calls TLS callbacks, `DllMain` and other callbacks, and no register holds a
+  host address there. A 64-bit program that looks for kernel32 or ntdll from its return address finds it. Cases `m11_thread_entry` and
+  `m11_wow64_thread_entry`. The loader data, the PEB lock, the loader lock and the TLS bitmaps that the PEB points at
+  are in ntdll's image (D1643). Cases `m11_peb_ntdll` and `m11_wow64_peb_ntdll`.
 - `gdiplus.dll` has 222 functions (D1623): pictures from files and streams, pixel formats, regions, matrices, fonts,
   texture brushes and text of several lines. `CreateIconIndirect` takes DIB sections and alpha.

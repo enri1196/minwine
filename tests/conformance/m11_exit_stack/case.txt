@@ -14,4 +14,4 @@ timeout-seconds = 60
 host-env = MINWINE_EXIT_STACK=1
 profiles = no-display
 stderr-has = minwine[guest]: process exits with status 0x00000003 (MINWINE_EXIT_STACK, D853):
-stderr-has = minwine[guest]:  walk ended: host code (the thread's start)
+stderr-has = minwine[guest]:  walk ended: a zero return address

@@ -751,7 +751,7 @@ fn process_information() {
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 2, 48, 0)), NtStatus::DATATYPE_MISALIGNMENT);
     assert_eq!(t.call(q(u64::MAX, 0, BUF + 0x10000 - 8, 48, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, RO)), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.call(q(u64::MAX, 9, BUF, 48, 0)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(q(u64::MAX, 9, BUF, 48, 0)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(q(u64::MAX, 0x1000, BUF, 48, 0)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(q(u64::MAX - 1, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(q(STD_OUTPUT.0, 0, BUF, 48, 0)), NtStatus::OBJECT_TYPE_MISMATCH);
@@ -780,7 +780,10 @@ fn system_information() {
     assert_eq!(t.call(q(0, 0, 64, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(0, u64::MAX - 7, 64, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(0, BUF + 1, 64, 0)), NtStatus::DATATYPE_MISALIGNMENT);
-    assert_eq!(t.call(q(2, BUF, 64, 0)), NtStatus::NOT_IMPLEMENTED);
+    // SystemPerformanceInformation: Windows' length, no answer.
+    assert_eq!(t.call(q(2, BUF, 64, OUT)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 376);
+    assert_eq!(t.call(q(2, BUF, 376, 0)), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(q(0xFFFF, BUF, 64, 0)), NtStatus::INVALID_INFO_CLASS);
     let mut c = q(0, BUF, 64, 0);
     c.argc = 3;
@@ -820,14 +823,17 @@ fn firmware_table_lists_and_refusals() {
     head(&t.m, b"ACPI", 1, u32::from_be_bytes(*b"PCAF"), 16);
     assert_eq!(t.call(q(32, 0)), NtStatus::NOT_FOUND);
     // D806: 'FIRM' and an unknown provider, enumerated or got, are
-    // ERROR_INVALID_FUNCTION's status.
+    // STATUS_NOT_IMPLEMENTED, ERROR_INVALID_FUNCTION's status (run
+    // 52788880156).
     for (p, action) in [(b"FIRM", 0), (b"FIRM", 1), (b"XXXX", 0), (b"XXXX", 1)] {
         head(&t.m, p, action, 0, 16);
-        assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_DEVICE_REQUEST);
+        assert_eq!(t.call(q(32, OUT)), NtStatus::NOT_IMPLEMENTED);
+        assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
     }
     head(&t.m, b"RSMB", 2, 0, 16);
     assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
-    assert_eq!(t.call(q(15, 0)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.call(q(15, OUT)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 16);
     assert_eq!(t.call(RawCall::new(Sysno::NtQuerySystemInformation, &[76, 0, 32, 0])), NtStatus::ACCESS_VIOLATION);
 }
 
@@ -919,6 +925,7 @@ mod m11_k32_process;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;
+mod m11_ntclasses;
 mod m11_openid;
 mod m11_p05;
 mod m11_p07;

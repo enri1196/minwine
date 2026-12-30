@@ -13,6 +13,8 @@ EnumerateLoadedModules64
 StackWalk64
 SymCleanup
 SymFromAddr
+; D1640
+SymFromAddrW
 SymFunctionTableAccess64
 SymGetLineFromAddr64
 SymGetModuleBase64

@@ -2496,6 +2496,33 @@ impl<T> fmt::Debug for Heads<T> {
     }
 }
 
+/// A `T` in the DLL's own data, zero at first, whose address the program gets:
+/// what Windows has in a variable of the DLL, where a program may look for the
+/// DLL itself below the address (D1643). Rust reaches it as it does the
+/// program's own memory, through [`OwnData::at`].
+#[repr(transparent)]
+pub struct OwnData<T>(core::cell::UnsafeCell<core::mem::MaybeUninit<T>>);
+
+// SAFETY: there is no reference to the value, only its address, whose reads and
+// writes are those of the program's memory.
+unsafe impl<T> Sync for OwnData<T> {}
+
+impl<T> OwnData<T> {
+    pub const fn zeroed() -> OwnData<T> {
+        OwnData(core::cell::UnsafeCell::new(core::mem::MaybeUninit::zeroed()))
+    }
+
+    pub fn at(&'static self) -> GuestPtr<T> {
+        GuestPtr::new(self.0.get() as u64)
+    }
+}
+
+impl<T> fmt::Debug for OwnData<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OwnData")
+    }
+}
+
 /// The `T` whose address is `*addr`, a block [`object_new`] made (D1319, an
 /// exception to D688's rule 1). The contract:
 ///

@@ -16,12 +16,13 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::{GuestPtr, to_bytes};
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, KernelUserTimes, Plain, ProcessBasicInformation, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{ClientId, KernelUserTimes, ProcessBasicInformation, ThreadBasicInformation};
 use nt_types::file::OBJ_INHERIT;
 use nt_types::sync::process as pr;
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
+use crate::classes::{Data, Place};
 use crate::handles::{Entry, PROCESS_ALL_ACCESS};
 use crate::sync::{Engine, SyncBackend, SyncObject};
 use crate::{Access, NtLayer, Object};
@@ -458,115 +459,63 @@ pub(crate) fn suspend_resume(
     }))
 }
 
-/// `ThreadBasicInformation` of a child's initial thread (`None`: not one).
-pub(crate) fn query_thread(b: &NtLayer, h: Handle, class: u32) -> Option<Result<Vec<u8>, NtStatus>> {
-    let c = match child_thread(b, h, th::QUERY_LIMITED_INFORMATION) {
-        Ok(Some(c)) => c,
-        Ok(None) => return None,
-        Err(s) => return Some(Err(s)),
-    };
+/// `NtQueryInformationThread` of a child's initial thread: its basic class.
+pub(crate) fn query_thread(c: &ChildProcess, class: u32) -> Result<Vec<u8>, NtStatus> {
     if class != th::BASIC_INFORMATION {
-        return Some(Err(NtStatus::NOT_SUPPORTED));
+        return Err(NtStatus::NOT_SUPPORTED);
     }
-    let v = to_bytes(&ThreadBasicInformation {
+    Ok(to_bytes(&ThreadBasicInformation {
         exit_status: c.exit_code().unwrap_or(NtStatus::PENDING.to_raw()),
         client_id: ClientId { unique_process: c.pid as u64, unique_thread: c.tid as u64 },
         ..Default::default()
-    });
-    Some(Ok(v))
+    }))
 }
 
-/// `NtQueryInformationProcess` of a child, or the current process's
-/// `ProcessTimes` and `ProcessWow64Information` (`None`: the current process's other classes, for
-/// `info::query_process`).
-pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Option<Result<Vec<u8>, NtStatus>> {
-    use nt_types::memory::{PROCESS_BASIC_INFORMATION, PROCESS_TIMES, PROCESS_WOW64_INFORMATION};
-    let size = match class {
-        PROCESS_BASIC_INFORMATION => ProcessBasicInformation::SIZE,
-        PROCESS_TIMES => KernelUserTimes::SIZE,
-        PROCESS_WOW64_INFORMATION => size_of::<u64>(),
-        _ => {
-            return match process_of(b, h, 0) {
-                Ok(Proc::Child(_)) => Some(Err(NtStatus::NOT_SUPPORTED)),
-                _ => None,
-            };
+/// `ProcessTimes`.
+pub(crate) fn times(b: &NtLayer, p: &Proc) -> KernelUserTimes {
+    let [create_time, exit_time, kernel_time, user_time] = match p {
+        Proc::Current => {
+            let (user, kernel) = sys::process::self_times();
+            [b.create_time, 0, kernel, user]
         }
+        Proc::Child(c) => c.times(),
     };
-    let p = match process_of(b, h, 0) {
-        Ok(Proc::Current) if class == PROCESS_BASIC_INFORMATION => return None,
-        Err(_) => return None,
-        Ok(p) => p,
-    };
-    Some((|| {
-        if length as usize != size {
-            return Err(NtStatus::INFO_LENGTH_MISMATCH);
-        }
-        if !buffer.is_multiple_of(4) {
-            return Err(NtStatus::DATATYPE_MISALIGNMENT);
-        }
-        // The rights: re-checked now that the class is known.
-        if !h.is_pseudo() {
-            process_of(b, h, pr::QUERY_LIMITED_INFORMATION)?;
-        }
-        if class == PROCESS_WOW64_INFORMATION {
-            let peb32 = match &p {
-                Proc::Current => b.wow64_peb,
-                Proc::Child(c) => b.engine.family().map_or(0, |f| f.wow64_peb_of_pid(c.pid)),
-            };
-            return Ok(u64::from(peb32).to_le_bytes().to_vec());
-        }
-        if class == PROCESS_TIMES {
-            let [create_time, exit_time, kernel_time, user_time] = match &p {
-                Proc::Current => {
-                    let (user, kernel) = sys::process::self_times();
-                    [b.create_time, 0, kernel, user]
-                }
-                Proc::Child(c) => c.times(),
-            };
-            return Ok(to_bytes(&KernelUserTimes {
-                create_time: create_time as i64,
-                exit_time: exit_time as i64,
-                kernel_time: kernel_time as i64,
-                user_time: user_time as i64,
-            }));
-        }
-        let Proc::Child(c) = p else { unreachable!("the current process's basic class is info's") };
-        // The PEB of a debuggee (D1326), in the width of the caller; no
-        // address is given for another process.
-        let peb = match b.debuggee(c.pid) {
-            Some(l) if l.wow64() && b.wow64_peb != 0 => {
-                b.engine.family().map_or(0, |f| u64::from(f.wow64_peb_of_pid(c.pid)))
-            }
-            l => l.map_or(0, |l| l.peb()),
-        };
-        Ok(to_bytes(&ProcessBasicInformation {
-            exit_status: c.exit_status()?,
-            peb_base_address: peb,
-            affinity_mask: crate::info::affinity_mask(b.system.number_of_processors),
-            base_priority: crate::info::NORMAL_PRIORITY as i32,
-            unique_process_id: c.pid as u64,
-            inherited_from_unique_process_id: c.parent_pid as u64,
-            ..Default::default()
-        }))
-    })())
+    KernelUserTimes {
+        create_time: create_time as i64,
+        exit_time: exit_time as i64,
+        kernel_time: kernel_time as i64,
+        user_time: user_time as i64,
+    }
 }
 
-/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D543), and
-/// `ProcessImageFileName` with `device` (D1118), which gives the path in
-/// device form (Learn's `GetProcessImageFileName`): the main image's path as
-/// a `UNICODE_STRING` whose buffer follows it, for the process itself or a
-/// family member, with `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too
-/// small is `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a
+/// `PROCESS_BASIC_INFORMATION` of another process.
+pub(crate) fn basic(b: &NtLayer, c: &ChildProcess) -> Result<ProcessBasicInformation, NtStatus> {
+    // The PEB of a debuggee (D1326), in the width of the caller; no
+    // address is given for another process.
+    let peb = match b.debuggee(c.pid) {
+        Some(l) if l.wow64() && b.wow64_peb != 0 => {
+            b.engine.family().map_or(0, |f| u64::from(f.wow64_peb_of_pid(c.pid)))
+        }
+        l => l.map_or(0, |l| l.peb()),
+    };
+    Ok(ProcessBasicInformation {
+        exit_status: c.exit_status()?,
+        peb_base_address: peb,
+        affinity_mask: crate::info::affinity_mask(b.system.number_of_processors),
+        base_priority: crate::info::NORMAL_PRIORITY as i32,
+        unique_process_id: c.pid as u64,
+        inherited_from_unique_process_id: c.parent_pid as u64,
+        ..Default::default()
+    })
+}
+
+/// `ProcessImageFileNameWin32` (D543), and `ProcessImageFileName` with
+/// `device` (D1118), which gives the path in device form (Learn's
+/// `GetProcessImageFileName`): the main image's path as a `UNICODE_STRING`
+/// whose buffer follows it, for the process itself or a family member. A
 /// member whose path was too long to record is `STATUS_NAME_TOO_LONG`.
-pub(crate) fn image_name(
-    b: &NtLayer,
-    h: Handle,
-    device: bool,
-    length: u32,
-    buffer: u64,
-    return_length: Option<GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
-    let mut units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
+pub(crate) fn image_name(b: &NtLayer, p: &Proc, device: bool, place: Place) -> Result<Data, NtStatus> {
+    let mut units = match p {
         Proc::Current => b.image_path.clone(),
         Proc::Child(c) => {
             let f = b.engine.family().ok_or(NtStatus::UNSUCCESSFUL)?;
@@ -577,24 +526,7 @@ pub(crate) fn image_name(
         let path = String::from_utf16_lossy(&units);
         units = crate::vfs::Root::device_path(&path).ok_or(NtStatus::UNSUCCESSFUL)?.encode_utf16().collect();
     }
-    let size = UnicodeString::SIZE + 2 * units.len() + 2;
-    let mut outputs = Vec::new();
-    if let Some(rl) = return_length {
-        outputs.push(Output::u32(rl, size as u32));
-    }
-    if (length as usize) < size {
-        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs });
-    }
-    if !buffer.is_multiple_of(8) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    // The string, its text right after it, then a NUL.
-    let at = buffer + UnicodeString::SIZE as u64;
-    let mut out = to_bytes(&crate::objects::self_relative(units.len(), at, 2, false));
-    out.extend(crate::objects::utf16_le(&units));
-    out.extend([0, 0]);
-    outputs.insert(0, Output::new(buffer, out));
-    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+    Ok(crate::procinfo::string(&units, place))
 }
 
 /// The handle entry for a new handle to `object`.

@@ -135,6 +135,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlInitUnicodeString(
         s: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>), text: (crate::ptr::GuestPtr<u16>),
     ) -> ();
+    fn RtlExitUserThread(status: (nt_types::NtStatus)) -> ();
+    fn minwine_thread_init_thunk(thunk: (crate::ptr::GuestPtr<core::ffi::c_void>)) -> ();
     fn RtlIsNameLegalDOS8Dot3(
         name: (crate::ptr::GuestPtr<nt_types::abi::UnicodeString>),
         oem: (crate::ptr::GuestPtr<nt_types::abi::AnsiString>), spaces: (crate::ptr::GuestPtr<u8>),
@@ -314,6 +316,12 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
         pipe: (crate::handle::FileHandle), out: (crate::ptr::GuestPtr<u16>), length: u32,
     ) -> u32;
     fn SetEnvironmentStringsW(new: (crate::ptr::GuestPtr<u16>)) -> u32;
+    fn LoadLibraryExW(
+        name: (crate::ptr::GuestPtr<u16>), file: (crate::handle::Handle), flags: u32,
+    ) -> (crate::handle::HModule);
+    fn GetProcAddress(
+        module: (crate::handle::HModule), name: (crate::ptr::GuestPtr<u8>),
+    ) -> (crate::ptr::GuestPtr<u8>);
     fn GetProcessHeap() -> (crate::toolhelp::HeapId);
     fn GetProcessHeaps(n: u32, heaps: (crate::ptr::GuestPtr<crate::toolhelp::HeapId>)) -> u32;
     fn HeapWalk(

@@ -740,6 +740,7 @@ mod x64 {
         fn minwine_instrumentation_return(status: NtStatus, callback: GuestPtr<Code>) -> NtStatus;
         fn DbgUiRemoteBreakin(context: GuestPtr<c_void>) -> !;
         fn RtlUserThreadStart(start: FnPtr<ThreadStart>, parameter: GuestPtr<c_void>) -> !;
+        fn minwine_call_from_host();
     }
 
     /// Return `status` from a system call through the process's
@@ -790,6 +791,12 @@ mod x64 {
     /// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
     pub(crate) fn rtl_user_thread_start() -> GuestPtr<Code> {
         GuestPtr::new(RtlUserThreadStart as *const () as u64) // raw-address: a function of the assembly
+    }
+
+    /// `minwine_call_from_host`'s address (thread.rs), where the runtime goes to
+    /// call a function.
+    pub(crate) fn call_from_host() -> GuestPtr<Code> {
+        GuestPtr::new(minwine_call_from_host as *const () as u64) // raw-address: a function of the assembly
     }
 
     /// Where `RtlCopyMappedMemory` returns its status (except.rs).

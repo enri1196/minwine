@@ -216,3 +216,98 @@ crate::abi_struct! {
         pub reserved: crate::Ptr = 24 | 12,
     }
 }
+
+// ------------------------------------------------------- information classes (D1645)
+//
+// Structures of the native query calls. Their sizes are native run
+// 52788880156's; the fields are phnt's (inferred).
+
+crate::abi_struct! {
+    #[layout(size = 64, x86 = 32, no_padding, plain)]
+    /// `PROCESS_EXTENDED_BASIC_INFORMATION`: `ProcessBasicInformation`'s long
+    /// form.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessExtendedBasicInformation {
+        /// The size of the structure.
+        pub size: crate::Ptr = 0 | 0,
+        pub basic: crate::abi::ProcessBasicInformation = 8 | 4,
+        /// Bit 1 is `IsWow64Process`.
+        pub flags: u32 = 56 | 28,
+        pub _pad: [u8; crate::pick(4, 0)] = 60 | 32,
+    }
+}
+
+/// `PROCESS_EXTENDED_BASIC_INFORMATION.Flags.IsWow64Process`.
+pub const EXTENDED_IS_WOW64: u32 = 2;
+
+crate::abi_struct! {
+    #[layout(size = 48, x86 = 48, no_padding, plain)]
+    /// `SYSTEM_TIMEOFDAY_INFORMATION`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemTimeOfDay {
+        /// NT system times.
+        pub boot_time: u64 = 0 | 0,
+        pub current_time: u64 = 8 | 8,
+        pub time_zone_bias: i64 = 16 | 16,
+        pub time_zone_id: u32 = 24 | 24,
+        pub reserved: u32 = 28 | 28,
+        pub boot_time_bias: u64 = 32 | 32,
+        pub sleep_time_bias: u64 = 40 | 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, x86 = 12, no_padding, plain)]
+    /// `SYSTEM_QUERY_TIME_ADJUST_INFORMATION`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimeAdjustment {
+        pub adjustment: u32 = 0 | 0,
+        pub increment: u32 = 4 | 4,
+        /// `GetSystemTimeAdjustment`'s `lpTimeAdjustmentDisabled`.
+        pub disabled: u32 = 8 | 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 20, no_padding, plain)]
+    /// The head of `SYSTEM_NUMA_INFORMATION` and its first node's processors.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NumaProcessorMap {
+        pub highest_node: u32 = 0 | 0,
+        pub reserved: u32 = 4 | 4,
+        pub node0: crate::abi::GroupAffinity = 8 | 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 16, no_padding, plain)]
+    /// `SYSTEM_BASIC_PERFORMANCE_INFORMATION`, in pages.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BasicPerformance {
+        pub available: crate::Ptr = 0 | 0,
+        pub committed: crate::Ptr = 8 | 4,
+        pub commit_limit: crate::Ptr = 16 | 8,
+        pub peak_commitment: crate::Ptr = 24 | 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, x86 = 56, no_padding, plain)]
+    /// `SYSTEM_MEMORY_USAGE_INFORMATION`, in bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryUsage {
+        pub total_physical: u64 = 0 | 0,
+        pub available: u64 = 8 | 8,
+        pub resident_available: u64 = 16 | 16,
+        pub committed: u64 = 24 | 24,
+        pub shared_committed: u64 = 32 | 32,
+        pub commit_limit: u64 = 40 | 40,
+        pub peak_commitment: u64 = 48 | 48,
+    }
+}

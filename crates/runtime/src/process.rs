@@ -10,7 +10,7 @@ use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
 use nt_types::Handle;
 use nt_types::abi::{Peb, Plain, Teb, TebBlock};
-use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
+use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, HOST_RETURN_SLOT, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
 use crate::RunError;
@@ -60,6 +60,18 @@ pub struct ProcessSpec {
     /// An application child's `RuntimeData`: its creator's
     /// `STARTUPINFO.lpReserved2` bytes (D674 item 7).
     pub runtime_data: Option<Vec<u8>>,
+}
+
+impl ProcessSpec {
+    /// The command line the process starts with.
+    pub fn whole_command_line(&self) -> Result<String, RunError> {
+        if let Some(c) = &self.command_line {
+            return Ok(c.clone());
+        }
+        let mut argv = vec![self.image_path.clone()];
+        argv.extend(self.args.iter().cloned());
+        Ok(lp::command_line(&argv)?)
+    }
 }
 
 /// The mapped executable, as [`build`] needs it.
@@ -218,7 +230,8 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
 }
 
 /// Map the fixed pages: `KUSER_SHARED_DATA`, the gate page, whose
-/// entry slot holds `gate_entry` (D32), and the fast-sync arena's range
+/// entry slot holds `gate_entry` (D32) and whose second slot holds where a
+/// call from the host returns (D1642), and the fast-sync arena's range
 /// (D421). They come first, before any image,
 /// so nothing can take their addresses.
 pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
@@ -226,6 +239,8 @@ pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), R
     // guest-common's `gate_call` and the loader's thunks read.
     let mut gate = vec![0u8; PAGE_SIZE as usize];
     gate_entry.write_to(&mut gate);
+    let slot = (HOST_RETURN_SLOT - GATE_PAGE) as usize;
+    sys::entry::return_address().write_to(&mut gate[slot..]);
     map_fixed(vm, "gate page", gate, Protect::ReadOnly)
 }
 
@@ -253,12 +268,7 @@ fn map_fixed<H: Host>(vm: &mut Vm<H>, what: &'static str, page: Vec<u8>, protect
 /// stack, the environment, the process parameters, the PEB and the TEB.
 pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Result<Process, RunError> {
     let image_path = spec.image_path.clone();
-    let mut argv = vec![image_path.clone()];
-    argv.extend(spec.args.iter().cloned());
-    let command_line = match &spec.command_line {
-        Some(c) => c.clone(),
-        None => lp::command_line(&argv)?,
-    };
+    let command_line = spec.whole_command_line()?;
     debug_assert!(valid_client_id(spec.process_id) && valid_client_id(spec.thread_id));
     let env_block = match &spec.environment_block {
         Some(b) => lp::x86::environment64(b.clone()),

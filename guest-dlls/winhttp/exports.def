@@ -19,6 +19,7 @@ WinHttpQueryHeaders
 WinHttpReadData
 WinHttpReceiveResponse
 WinHttpSendRequest
+WinHttpSetCredentials
 WinHttpSetOption
 WinHttpSetStatusCallback
 WinHttpSetTimeouts

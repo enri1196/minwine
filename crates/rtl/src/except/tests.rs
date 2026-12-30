@@ -28,6 +28,8 @@ struct TestEnv {
     table: u64,
     count: u32,
     limits: (u64, u64),
+    /// The function the host goes to, 0 for none.
+    outermost: u64,
     handlers: Vec<(u64, Handler)>,
     calls: Vec<Call>,
 }
@@ -55,6 +57,10 @@ impl Env for TestEnv {
 
     fn stack_limits(&self) -> (u64, u64) {
         self.limits
+    }
+
+    fn outermost(&self, function: u64) -> bool {
+        function == self.outermost
     }
 
     fn call_handler(&mut self, mut call: HandlerCall<'_>) -> u32 {
@@ -112,6 +118,7 @@ fn env() -> TestEnv {
         table: TABLE,
         count: entries.len() as u32,
         limits: (STACK, STACK + STACK_SIZE as u64),
+        outermost: 0,
         handlers: Vec::new(),
         calls: Vec::new(),
     }
@@ -155,6 +162,32 @@ fn dispatch_ends_unhandled_at_host_code() {
     let mut e = with(env(), [SEARCH; 3]);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
     assert_eq!(e.calls.len(), 3);
+}
+
+/// A return address of 0 ends both walks if it is that of a function the host
+/// goes to (D1642), though the stack above it holds more; any other does not.
+#[test]
+fn a_zero_return_address_ends_a_walk_at_an_outermost_function() {
+    let zero = |outermost| {
+        let mut e = with(env(), [SEARCH; 3]);
+        e.outermost = outermost;
+        e.mem.put_u64(SP1 + 0x28, 0);
+        // What the 0, taken for a leaf's address, returns to: F3.
+        e.mem.put_u64(SP2, BASE + 0x1208);
+        e.mem.put_u64(SP2 + 8 + 0x28, HOST);
+        e
+    };
+    let (u, f3) = (ExceptionRecord::UNWINDING, SP2 + 8);
+    let mut e = zero(BASE + 0x1100);
+    assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
+    assert_eq!(e.calls, [call(H1, SP0, 0), call(H2, SP1, 0)]);
+    assert_eq!(e.mem.get_u32(RECORD + FLAGS), 0);
+    e.calls.clear();
+    assert_eq!(unwind(&mut e, f3, 0, RECORD, 0, &mut start()), Err(NtStatus::INVALID_UNWIND_TARGET));
+    assert_eq!(e.calls, [call(H1, SP0, u), call(H2, SP1, u)]);
+    let mut e = zero(BASE + 0x1000);
+    assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
+    assert_eq!(e.calls, [call(H1, SP0, 0), call(H2, SP1, 0), call(H3, f3, 0)]);
 }
 
 #[test]

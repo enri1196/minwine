@@ -235,11 +235,76 @@ fn process_basic_information_is_narrowed_with_the_peb32() {
 #[test]
 fn a_short_buffer_is_told_the_x86_length() {
     let m = mem();
-    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 0, OUT, 8, RET_AT], &m).unwrap();
-    assert_eq!(t.call.args[3], 8);
-    m.write_u32(t.call.args[4], ProcessBasicInformation::SIZE as u32).unwrap();
-    assert_eq!(finish(&t.fixups, NtStatus::INFO_LENGTH_MISMATCH, &CTX, &m), NtStatus::INFO_LENGTH_MISMATCH);
-    assert_eq!(m.read_u32(RET_AT).unwrap(), 24);
+    let t = tr(Sysno::NtQuerySystemInformation, &[0, OUT, 8, RET_AT], &m).unwrap();
+    assert_eq!(t.answer, Some(NtStatus::INFO_LENGTH_MISMATCH));
+    assert_eq!(m.read_u32(RET_AT).unwrap(), 44);
+}
+
+/// D1645: a class's checks are the ones of its x86 row (run 52788880156).
+#[test]
+fn an_information_class_is_checked_as_32_bit_code_has_it() {
+    let m = mem();
+    let ended = |nr, args: &[u64]| {
+        m.write_u32(RET_AT, !0).unwrap();
+        let t = tr(nr, args, &m)?;
+        Ok((t.answer, m.read_u32(RET_AT).unwrap()))
+    };
+    let (sys, process, ex) =
+        (Sysno::NtQuerySystemInformation, Sysno::NtQueryInformationProcess, Sysno::NtQuerySystemInformationEx);
+    let me = Handle::CURRENT_PROCESS.0;
+    // No class of that number, whatever the rest is.
+    assert_eq!(ended(sys, &[4000, 0, 0, 0]), Err(NtStatus::INVALID_INFO_CLASS));
+    assert_eq!(ended(process, &[0, 4000, OUT + 1, 4, 0]), Err(NtStatus::INVALID_INFO_CLASS));
+    // Its own length, told by the system call only.
+    let short = Some(NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(ended(sys, &[0, OUT, 64, RET_AT]), Ok((short, 44)));
+    assert_eq!(ended(process, &[me, 0, OUT, 48, RET_AT]), Ok((short, !0)));
+    // A class that WOW64 converts takes any address; one that it passes on
+    // does not.
+    assert_eq!(ended(sys, &[28, OUT + 2, 12, RET_AT]).map(|r| r.0), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(ended(sys, &[0, OUT + 2, 44, RET_AT]).map(|r| r.0), Ok(None));
+    assert_eq!(ended(process, &[me, 38, OUT + 2, 16, RET_AT]).map(|r| r.0), Ok(None));
+    // A class that Windows answers and minwine does not.
+    assert_eq!(ended(sys, &[2, OUT, 344, RET_AT]).map(|r| r.0), Ok(Some(NtStatus::NOT_IMPLEMENTED)));
+    // Succeeds with nothing written.
+    assert_eq!(ended(sys, &[51, OUT, 128, RET_AT]), Ok((Some(NtStatus::SUCCESS), 0)));
+    // The Ex call: the class, where 64-bit code hears of its input first.
+    assert_eq!(ended(ex, &[4000, 0, 0, OUT, 0, RET_AT]), Err(NtStatus::INVALID_INFO_CLASS));
+    assert_eq!(ended(ex, &[175, 0, 0, OUT, 0, RET_AT]), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
+fn a_cpu_set_query_widens_its_process_handle() {
+    let m = mem();
+    m.write_u32(OUT, u32::MAX).unwrap();
+    let a = [175, OUT, 4, OUT + 0x200, 0x100, RET_AT];
+    let t = tr(Sysno::NtQuerySystemInformationEx, &a, &m).unwrap();
+    assert_eq!((t.answer, t.call.args[2]), (None, 8));
+    assert_eq!(m.read_u64(t.call.args[1]).unwrap(), u64::MAX, "the pseudo handle");
+    let gone = [175, 0xF_0000, 4, OUT + 0x200, 0x100, RET_AT];
+    assert_eq!(tr(Sysno::NtQuerySystemInformationEx, &gone, &m).err(), Some(NtStatus::ACCESS_VIOLATION));
+}
+
+#[test]
+fn the_extended_basic_information_is_the_x86_one() {
+    use nt_types::procinfo::ProcessExtendedBasicInformation as Long;
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 0, OUT, 32, RET_AT], &m).unwrap();
+    assert_eq!(t.call.args[3], 64);
+    let long = Long {
+        size: 64,
+        basic: ProcessBasicInformation { peb_base_address: CTX.peb64, unique_process_id: 0x20, ..Default::default() },
+        flags: 2,
+        ..Default::default()
+    };
+    m.write_pod(GuestPtr::new(t.call.args[2]), &long).unwrap();
+    m.write_u32(t.call.args[4], 64).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let x86 = rd(&m, OUT, 32);
+    let w = |i: usize| u32::from_le_bytes(x86[i..i + 4].try_into().unwrap());
+    // Size, ExitStatus, PebBaseAddress, UniqueProcessId, Flags.
+    assert_eq!([w(0), w(4), w(8), w(20), w(28)], [32, 0, CTX.peb32 as u32, 0x20, 2]);
+    assert_eq!(m.read_u32(RET_AT).unwrap(), 32);
 }
 
 #[test]

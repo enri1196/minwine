@@ -1,0 +1,8 @@
+# M11 (D1639): pdh.dll: performance counters whose values minwine has
+# (tests/guest-progs/m11_wow64_pdh.c). Checked by the program itself (D49): the values are the
+# machine's and Windows has counters that minwine refuses; no native run.
+exe = m11_wow64_pdh.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

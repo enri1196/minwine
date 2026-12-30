@@ -51,7 +51,8 @@ fn processors<T>(class: u32, mut group: u16, buffer: GuestPtr<T>, length: u32) -
     let (mut bytes, length) = (0, if buffer.is_null() { 0 } else { length });
     let (input, at, needed) = (GuestPtr::of(&mut group).cast(), buffer.cast(), GuestPtr::of(&mut bytes));
     match ntdll::NtQuerySystemInformationEx(class, input, 2, at, length, needed) {
-        NtStatus::INFO_LENGTH_MISMATCH => Ok(Asked { bytes, written: false }),
+        // No room for one processor, or for all.
+        NtStatus::BUFFER_TOO_SMALL | NtStatus::INFO_LENGTH_MISMATCH => Ok(Asked { bytes, written: false }),
         status => check(status).map(|()| Asked { bytes, written: true }),
     }
 }

@@ -168,6 +168,42 @@ pub fn invoke(result: GuestPtr<IMFAsyncResult>) -> u32 {
     hr::S_OK
 }
 
+/// Run `callback` for an operation on `object` that is done: `bytes` of it with
+/// `status`, which [`outcome`] gives back (D1640).
+pub fn complete(
+    object: GuestPtr<IUnknown>,
+    callback: GuestPtr<IMFAsyncCallback>,
+    state: GuestPtr<IUnknown>,
+    status: u32,
+    bytes: u32,
+) -> u32 {
+    let mut result = GuestPtr::<IMFAsyncResult>::null();
+    let made = create(object, callback, state, GuestPtr::of(&mut result));
+    if made != hr::S_OK {
+        return made;
+    }
+    field!(result.cast::<Res>(), Res.status).write(status);
+    field!(result.cast::<Res>(), Res.bytes).write(bytes);
+    let started = invoke(result);
+    result.release();
+    started
+}
+
+/// The status and the bytes of an operation on `object`; `None` when `result` is
+/// not one of [`complete`]'s for it.
+pub fn outcome(object: GuestPtr<IUnknown>, result: GuestPtr<IMFAsyncResult>) -> Option<(u32, u32)> {
+    let result = result.cast::<Res>();
+    if result.is_null() {
+        return None;
+    }
+    let table = nt_types::wide(field!(result, Res.vtbl).read()); // raw-address: com::vtable gives the table by its number
+    if table != VTBL.load(Ordering::Acquire) {
+        return None;
+    }
+    let same = field!(result, Res.object).read() == object;
+    same.then(|| (field!(result, Res.status).read(), field!(result, Res.bytes).read()))
+}
+
 /// The thread MFInvokeCallback starts: IMFAsyncCallback::Invoke. `hEvent`
 /// is not set (D1006: native runs 50536350875 and 50537807182 see it
 /// unsignalled after Invoke). Only our own results carry the MFASYNCRESULT fields we read.

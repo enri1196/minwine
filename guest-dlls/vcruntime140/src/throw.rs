@@ -24,6 +24,28 @@ pub extern "system" fn __CxxFrameHandler3(
     frame_handler3::<Vcr>(&Dispatch::new(record, frame, context, dispatcher))
 }
 
+/// `EXCEPTION_DISPOSITION __C_specific_handler_noexcept(EXCEPTION_RECORD *, void
+/// *EstablisherFrame, CONTEXT *, DISPATCHER_CONTEXT *)` (D1640): the handler of a
+/// `noexcept` function with `__try` in it. It is `__C_specific_handler`, but
+/// an exception that finds no handler there does not go on to the caller: the
+/// program ends through `terminate`. An unwind that passes goes on.
+#[cfg(not(target_arch = "x86"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn __C_specific_handler_noexcept(
+    record: GuestPtr<nt_types::abi::ExceptionRecord>,
+    frame: GuestPtr<vcruntime_eh::StackFrame>,
+    context: GuestPtr<vcruntime_eh::Context>,
+    dispatcher: GuestPtr<nt_types::abi::DispatcherContext>,
+) -> u32 {
+    use nt_types::abi::ExceptionRecord;
+    let flags = guest_common::field!(record, ExceptionRecord.exception_flags).read();
+    let answer = imports::__C_specific_handler(record, frame, context, dispatcher);
+    if flags & ExceptionRecord::UNWIND == 0 && answer == nt_types::abi::disposition::CONTINUE_SEARCH {
+        crate::state::terminate();
+    }
+    answer
+}
+
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the C++
 /// exception (D165); `(NULL, NULL)` is `throw;`.
 ///

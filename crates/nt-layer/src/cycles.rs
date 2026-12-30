@@ -74,14 +74,10 @@ impl CycleClock {
 
 /// `SystemProcessorIdleCycleTimeInformation` or
 /// `SystemProcessorCycleTimeInformation`: a `ULONG64` per processor of the
-/// group in `input`, minwine's one group being 0. The host's idle time, or
-/// its interrupt and softirq time (Windows' DPCs), of the Linux CPU behind
-/// each processor; it moves in clock ticks, usually 10 ms. A host CPU that
+/// one group minwine has. The host's idle time, or its interrupt and softirq
+/// time (Windows' DPCs), of the Linux CPU behind each processor; it moves in clock ticks, usually 10 ms. A host CPU that
 /// is not there counts 0.
-pub(crate) fn processors(b: &NtLayer, class: u32, input: &[u8]) -> Result<Vec<u8>, NtStatus> {
-    if input != 0u16.to_le_bytes() {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
+pub(crate) fn processors(b: &NtLayer, class: u32) -> Result<Vec<u8>, NtStatus> {
     let host = sys::cputime::processors().map_err(|_| NtStatus::UNSUCCESSFUL)?;
     let of = |i: usize, cpu: Option<u32>| match cpu {
         Some(cpu) => host.iter().find(|p| p.cpu == cpu),

@@ -171,6 +171,21 @@ pub fn read(allowed: &[u32]) -> Host {
     host
 }
 
+/// The processor's brand string (`cpuid` leaves 0x80000002 to 0x80000004),
+/// zeros after it; all zeros for a processor without one.
+pub fn brand() -> [u8; 48] {
+    use core::arch::x86_64::__cpuid;
+    let mut out = [0; 48];
+    if __cpuid(0x8000_0000).eax < 0x8000_0004 {
+        return out;
+    }
+    let words = (0x8000_0002u32..=0x8000_0004).map(__cpuid).flat_map(|r| [r.eax, r.ebx, r.ecx, r.edx]);
+    for (to, word) in out.as_chunks_mut().0.iter_mut().zip(words) {
+        *to = word.to_le_bytes();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

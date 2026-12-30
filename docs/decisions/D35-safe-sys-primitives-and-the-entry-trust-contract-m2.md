@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M2
-- **Amended by:** D98
+- **Amended by:** D98, D1642
 - **Superseded by:** —
 
 Host crates other than `sys` cannot write `unsafe`, so `sys` offers safe functions whose soundness rests on the guest range (D26):

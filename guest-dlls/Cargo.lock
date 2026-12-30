@@ -1510,6 +1510,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdh"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "guest-slots",
+ "nt-types",
+]
+
+[[package]]
 name = "pe-core"
 version = "0.0.1"
 

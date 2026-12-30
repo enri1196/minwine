@@ -32,11 +32,15 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, KernelUserTimes, Plain, Teb, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{
+    ClientId, GroupAffinity, KernelUserTimes, Plain, ProcessorNumber, SystemThreadInformation, Teb,
+    ThreadBasicInformation, UnicodeString,
+};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
+use crate::classes::{Data, Place};
 use crate::handles::Entry;
 use crate::sync::{Engine, SyncBackend, SyncObject};
 use crate::tokens::TokenObject;
@@ -1004,86 +1008,85 @@ fn priority_of(increment: i32) -> i32 {
     }
 }
 
-/// `NtQueryInformationThread`: the data for the buffer, and the status
-/// (`STATUS_BUFFER_TOO_SMALL` with the needed length for a short name
-/// buffer).
+/// `NtQueryInformationThread` of `t`, for a length that the class takes and
+/// with the rights it needs ([`crate::classes`], D1645).
 pub(crate) fn query(
     b: &mut NtLayer,
     ctx: &CallCtx,
-    h: Handle,
+    t: &ThreadObject,
     class: u32,
-    length: u32,
-    buffer: u64,
-) -> Result<(NtStatus, Vec<u8>, u32), NtStatus> {
-    let (size, needed) = match class {
-        th::BASIC_INFORMATION => (ThreadBasicInformation::SIZE, th::QUERY_LIMITED_INFORMATION),
-        th::QUERY_SET_WIN32_START_ADDRESS => (8, th::QUERY_INFORMATION),
-        th::AM_I_LAST_THREAD | th::PRIORITY_BOOST | th::IS_IO_PENDING | th::IS_TERMINATED | th::SUSPEND_COUNT => {
-            (4, th::QUERY_LIMITED_INFORMATION)
-        }
-        th::CYCLE_TIME => (16, th::QUERY_LIMITED_INFORMATION),
-        th::SELECTED_CPU_SETS => (8, th::QUERY_LIMITED_INFORMATION),
-        th::PAGE_PRIORITY | th::DYNAMIC_CODE_POLICY => (4, th::QUERY_INFORMATION),
-        th::HIDE_FROM_DEBUGGER_CLASS => (1, th::QUERY_INFORMATION),
-        th::NAME_INFORMATION => (0, th::QUERY_LIMITED_INFORMATION),
-        th::TIMES => (KernelUserTimes::SIZE, th::QUERY_LIMITED_INFORMATION),
-        c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
-        _ => return Err(NtStatus::INVALID_INFO_CLASS),
-    };
-    if class != th::NAME_INFORMATION && length as usize != size {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    if !buffer.is_multiple_of(if size == 1 { 1 } else { 4 }) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    let t = thread_of(b, ctx, h, needed)?;
+    place: Place,
+) -> Result<Data, NtStatus> {
     let last = b.threads.live() == 1 && b.threads.live.contains_key(&t.tid);
     let st = t.state();
-    let u32_data = |v: u32| v.to_le_bytes().to_vec();
-    let data = match class {
+    let priority = priority_of(st.priority);
+    Ok(match class {
         th::BASIC_INFORMATION => to_bytes(&ThreadBasicInformation {
             exit_status: st.exit_code.unwrap_or(NtStatus::PENDING.to_raw()),
             teb_base_address: st.teb,
             client_id: ClientId { unique_process: b.process_id, unique_thread: t.tid as u64 },
             affinity_mask: st.affinity,
-            priority: priority_of(st.priority),
+            priority,
             base_priority: st.priority,
             ..Default::default()
-        }),
-        th::QUERY_SET_WIN32_START_ADDRESS => st.start_address.to_le_bytes().to_vec(),
-        th::AM_I_LAST_THREAD => u32_data(last as u32),
-        th::PRIORITY_BOOST => u32_data(st.boost_disabled as u32),
-        th::IS_IO_PENDING => u32_data(0),
-        th::IS_TERMINATED => u32_data(st.exit_code.is_some() as u32),
-        th::SUSPEND_COUNT => u32_data(st.suspend),
-        th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8],
-        th::TIMES => to_bytes(&thread_times(b, ctx, &t, &st)),
-        th::CYCLE_TIME => b.cycles.information(b, cpu_ns(ctx, &t, &st)),
-        th::SELECTED_CPU_SETS => st.cpu_sets.to_le_bytes().to_vec(),
-        th::PAGE_PRIORITY => u32_data(st.memory_priority.unwrap_or(MEMORY_PRIORITY_NORMAL)),
+        })
+        .into(),
+        th::QUERY_SET_WIN32_START_ADDRESS => st.start_address.to_le_bytes().to_vec().into(),
+        // ThreadPerformanceCount: always 0 (phnt).
+        11 => vec![0; 8].into(),
+        th::AM_I_LAST_THREAD => u32::from(last).into(),
+        th::PRIORITY_BOOST => u32::from(st.boost_disabled).into(),
+        // ThreadBreakOnTermination: no thread is critical.
+        th::IS_IO_PENDING | 18 => 0.into(),
+        th::IS_TERMINATED => u32::from(st.exit_code.is_some()).into(),
+        th::SUSPEND_COUNT => st.suspend.into(),
+        th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8].into(),
+        th::TIMES => to_bytes(&thread_times(b, ctx, t, &st)).into(),
+        th::CYCLE_TIME => b.cycles.information(b, cpu_ns(ctx, t, &st)).into(),
+        th::SELECTED_CPU_SETS => crate::cpu_sets::set_mask(st.cpu_sets, place.length),
+        // ThreadEffectivePagePriority is what was set.
+        th::PAGE_PRIORITY | 55 => st.memory_priority.unwrap_or(MEMORY_PRIORITY_NORMAL).into(),
+        // ThreadIoPriority and ThreadEffectiveIoPriority: normal, which
+        // nothing changes.
+        22 | 54 => crate::procinfo::IO_PRIORITY_NORMAL.into(),
+        // ThreadActualBasePriority.
+        25 => (priority as u32).into(),
+        // ThreadGroupInformation and ThreadActualGroupAffinity: group 0.
+        30 | 41 => to_bytes(&GroupAffinity { mask: st.affinity, ..GroupAffinity::default() }).into(),
+        // ThreadCounterProfiling and ThreadCpuAccountingInformation: off.
+        32 => vec![0].into(),
+        34 => vec![0].into(),
+        // ThreadIdealProcessorEx: its PROCESSOR_NUMBER.
+        33 => to_bytes(&ProcessorNumber { number: st.ideal as u8, ..ProcessorNumber::default() }).into(),
+        // ThreadSystemThreadInformation, as the process list has it.
+        40 => {
+            let times = thread_times(b, ctx, t, &st);
+            to_bytes(&SystemThreadInformation {
+                kernel_time: times.kernel_time as u64,
+                user_time: times.user_time as u64,
+                create_time: times.create_time as u64,
+                ..crate::info::thread(b.process_id as u32, (t.tid, priority, st.start_address))
+            })
+            .into()
+        }
         // minwine has no arbitrary-code guard, so no thread has an
-        // exemption from one.
-        th::DYNAMIC_CODE_POLICY => u32_data(0),
-        _ => {
+        // exemption from one; nothing sets ThreadExplicitCaseSensitivity;
+        // ThreadSubsystemInformation is Win32.
+        th::DYNAMIC_CODE_POLICY | 43 | 45 => 0.into(),
+        th::NAME_INFORMATION => {
             // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text (no
             // NUL).
-            let units = crate::objects::utf16_le(&st.name);
-            let needed_len = (UnicodeString::SIZE + units.len()) as u32;
-            if length < needed_len {
-                return Ok((NtStatus::BUFFER_TOO_SMALL, Vec::new(), needed_len));
-            }
-            let at = buffer + UnicodeString::SIZE as u64;
+            let at = place.buffer + UnicodeString::SIZE as u64;
             let mut v = to_bytes(&crate::objects::self_relative(st.name.len(), at, 0, true));
-            v.extend(units);
-            v
+            v.extend(crate::objects::utf16_le(&st.name));
+            Data::whole(v, place.length, NtStatus::BUFFER_TOO_SMALL)
         }
-    };
-    let n = data.len() as u32;
-    Ok((NtStatus::SUCCESS, data, n))
+        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+    })
 }
 
 /// The current NT system time (100 ns units since 1601).
-fn nt_now() -> u64 {
+pub(crate) fn nt_now() -> u64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     nt_types::sync::UNIX_EPOCH_AS_NT as u64 + (since.as_nanos() / 100) as u64
 }

@@ -9,12 +9,14 @@
 // - Loaded with LoadLibrary while its preferred base 0x3FF8_0400_0000 is
 //   free, it is mapped there. Its headers: that ImageBase, a relocatable
 //   DLL (DYNAMIC_BASE, relocations not stripped, a base relocation
-//   directory), imports from ntdll.dll and ucrtbase.dll only (D166).
-// - Its export directory names exactly the 36 names of `exports[]` below
+//   directory), imports from ntdll.dll, ucrtbase.dll (D166) and
+//   kernelbase.dll (D1640) only.
+// - Its export directory names exactly the 40 names of `exports[]` below
 //   (D772 added `__RTDynamicCast`, the type_info functions and the wide
 //   string forwarders; D794–D796 the setjmp/longjmp forwarders, the
 //   uncaught-exception counts and the purecall handlers; D904 and D913
-//   `__RTtypeid` and the telemetry triggers; D1178 `__AdjustPointer`),
+//   `__RTtypeid` and the telemetry triggers; D1178 `__AdjustPointer`;
+//   D1640 `__C_specific_handler_noexcept` and the `__vcrt_` functions),
 //   in that order; __C_specific_handler is a forwarder to
 //   "ntdll.__C_specific_handler", strchr and strstr to ucrtbase's, and
 //   GetProcAddress returns those DLLs' exports; the others are code in an
@@ -63,7 +65,7 @@ static IMAGE_SECTION_HEADER *section_of(u8 *base, DWORD rva) {
     return 0;
 }
 
-#define N_EXPORTS 36
+#define N_EXPORTS 40
 
 /// The exports in name order, with each forwarder's target.
 static const struct {
@@ -72,6 +74,7 @@ static const struct {
     {"_CxxThrowException", 0},
     {"__AdjustPointer", 0},
     {"__C_specific_handler", "ntdll.__C_specific_handler"},
+    {"__C_specific_handler_noexcept", 0},
     {"__CxxFrameHandler3", 0},
     {"__RTDynamicCast", 0},
     {"__RTtypeid", 0},
@@ -89,6 +92,9 @@ static const struct {
     {"__telemetry_main_return_trigger", 0},
     {"__uncaught_exception", 0},
     {"__uncaught_exceptions", 0},
+    {"__vcrt_GetModuleFileNameW", 0},
+    {"__vcrt_InitializeCriticalSectionEx", 0},
+    {"__vcrt_LoadLibraryExW", 0},
     {"_get_purecall_handler", 0},
     {"_purecall", 0},
     {"_set_purecall_handler", 0},
@@ -112,7 +118,7 @@ static void exports(u8 *base) {
     IMAGE_DATA_DIRECTORY *dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     expect("an export directory", dir->VirtualAddress != 0 && dir->Size != 0);
     IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(base + dir->VirtualAddress);
-    expect("thirty-six named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
+    expect("forty named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
     expect("the export directory names vcruntime140.dll", same((const char *)(base + e->Name), "vcruntime140.dll"));
     if (e->NumberOfNames != N_EXPORTS)
         return;
@@ -188,7 +194,8 @@ static void forwarder_resolves(HMODULE h) {
     expect("vcruntime140's strstr is ucrtbase's", ucrt && GetProcAddress(h, "strstr") == GetProcAddress(ucrt, "strstr"));
 }
 
-/// The import directory names exactly ntdll.dll and ucrtbase.dll (D166).
+/// The import directory names exactly ntdll.dll, ucrtbase.dll (D166) and kernelbase.dll
+/// (D1640).
 static void imports_ok(u8 *base) {
     IMAGE_DATA_DIRECTORY *d = &headers(base)->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
     expect("  an import directory", d->Size != 0);
@@ -198,9 +205,9 @@ static void imports_ok(u8 *base) {
     int n = 0, known = 0;
     for (; i->Name; i++, n++) {
         const char *dll = (const char *)(base + i->Name);
-        known += same(dll, "ntdll.dll") || same(dll, "ucrtbase.dll");
+        known += same(dll, "ntdll.dll") || same(dll, "ucrtbase.dll") || same(dll, "kernelbase.dll");
     }
-    expect("  imports from ntdll.dll and ucrtbase.dll only", n == 2 && known == 2);
+    expect("  imports from ntdll.dll, ucrtbase.dll and kernelbase.dll only", n == 3 && known == 3);
 }
 
 static volatile DWORD seen_code;

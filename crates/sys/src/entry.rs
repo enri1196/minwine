@@ -1,8 +1,10 @@
 //! Entering guest code: a Win64 call on the guest stack (plan §5 M2).
 
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::fmt;
 
 use nt_types::abi::Context;
+use nt_types::layout::HOST_CALL_FRAME;
 
 use crate::mm;
 use crate::park::{self, Leave, Place};
@@ -11,6 +13,18 @@ use crate::park::{self, Leave, Place};
 // RDX. The entry-frame slot and gate stack nest as before (D230).
 // Frame layout is asserted below. All stack arguments are copied below the
 // live guest frame; shadow space and the pre-call RSP remain 16-byte aligned.
+//
+// The guest finds no host address in the call (D1642): the registers that no
+// argument is in are zero, and the return address is
+//
+// - 0 for a thread's start ([`START`]), as nothing calls the code there;
+// - ntdll's for any other call: `minwine_call_from_host`, which
+//   `minwine_guest_caller` holds, is entered with its frame made and the
+//   function in RAX, calls it, and leaves through the gate page to
+//   `minwine_entry_return`. A zero is where its caller's address would be.
+//
+// Without an ntdll (this crate's tests) `minwine_guest_caller` is 0, and the
+// code returns to `minwine_entry_return` itself.
 core::arch::global_asm!(
     ".section .tbss,\"awT\",@nobits",
     ".p2align 3",
@@ -19,6 +33,14 @@ core::arch::global_asm!(
     ".type minwine_entry_frame,@object",
     ".size minwine_entry_frame,8",
     "minwine_entry_frame:",
+    ".zero 8",
+    ".bss",
+    ".p2align 3",
+    ".globl minwine_guest_caller",
+    ".hidden minwine_guest_caller",
+    ".type minwine_guest_caller,@object",
+    ".size minwine_guest_caller,8",
+    "minwine_guest_caller:",
     ".zero 8",
     ".text",
     ".p2align 4",
@@ -47,8 +69,7 @@ core::arch::global_asm!(
     "mov r10, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
     "push qword ptr fs:[r10]",
     "mov qword ptr fs:[rax], rsp",
-    "mov r12, rsp",
-    "test rcx, rcx",
+    "test ecx, {rearm}",
     "jz 3f",
     "lea r11, [rsp - 64]",
     "and r11, -16",
@@ -57,22 +78,34 @@ core::arch::global_asm!(
     "mov rax, rdi",
     "mov r10, rdx",
     "mov rsp, rsi",
-    "mov r11, [r10 + 160]",
-    "cmp r11, 4",
-    "ja 4f",
-    "mov r11, 4",
+    "mov r11, qword ptr [rip + minwine_guest_caller]",
+    "test r11, r11",
+    "jz 4f",
+    "test ecx, {start}",
+    "jz 4f",
+    "sub rsp, 32",
+    "push 0",
+    "mov r11, rax",
+    "xor eax, eax",
+    "jmp 6f",
     "4:",
-    "shl r11, 3",
-    "sub rsp, r11",
-    "and rsp, -16",
-    "mov rcx, 4",
+    "sub rsp, {frame}",
+    "mov qword ptr [rsp + {frame} - 8], 0",
+    "mov ecx, 4",
     "5:",
     "cmp rcx, [r10 + 160]",
-    "jae 6f",
+    "jae 9f",
     "mov rdx, [r10 + rcx*8]",
     "mov [rsp + rcx*8], rdx",
     "inc rcx",
     "jmp 5b",
+    "9:",
+    "test r11, r11",
+    "jnz 6f",
+    "lea r11, [rip + minwine_entry_return]",
+    "push r11",
+    "mov r11, rax",
+    // R11 is where to go, RAX the function to call there.
     "6:",
     "movq xmm0, [r10 + 128]",
     "movq xmm1, [r10 + 136]",
@@ -82,33 +115,70 @@ core::arch::global_asm!(
     "mov rdx, [r10 + 8]",
     "mov r8, [r10 + 16]",
     "mov r9, [r10 + 24]",
-    "call rax",
+    "xor r10d, r10d",
+    "xor ebx, ebx",
+    "xor ebp, ebp",
+    "xor esi, esi",
+    "xor edi, edi",
+    "xor r12d, r12d",
+    "xor r13d, r13d",
+    "xor r14d, r14d",
+    "xor r15d, r15d",
+    "xorps xmm4, xmm4",
+    "xorps xmm5, xmm5",
+    "xorps xmm6, xmm6",
+    "xorps xmm7, xmm7",
+    "xorps xmm8, xmm8",
+    "xorps xmm9, xmm9",
+    "xorps xmm10, xmm10",
+    "xorps xmm11, xmm11",
+    "xorps xmm12, xmm12",
+    "xorps xmm13, xmm13",
+    "xorps xmm14, xmm14",
+    "xorps xmm15, xmm15",
+    "jmp r11",
+    // The function returned RAX. Only the entry-frame slot knows the host
+    // stack.
+    ".globl minwine_entry_return",
+    ".hidden minwine_entry_return",
+    "minwine_entry_return:",
+    "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
+    "mov rsp, qword ptr fs:[rcx]",
     "xor edx, edx",
-    "mov rsp, r12",
     ".globl minwine_entry_epilogue",
     ".hidden minwine_entry_epilogue",
     "minwine_entry_epilogue:",
+    ".cfi_def_cfa rsp, 72",
     // The guest may have left AC or NT set (`crate::gate::FOREIGN_FLAGS`).
     "pushfq",
+    ".cfi_adjust_cfa_offset 8",
     "test dword ptr [rsp], {foreign}",
     "jnz 7f",
     "8:",
     "add rsp, 8",
+    ".cfi_adjust_cfa_offset -8",
     "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
     "pop r10",
+    ".cfi_adjust_cfa_offset -8",
     "mov qword ptr fs:[rcx], r10",
     "mov rcx, qword ptr [rip + minwine_entry_frame@GOTTPOFF]",
     "pop r10",
+    ".cfi_adjust_cfa_offset -8",
     "mov qword ptr fs:[rcx], r10",
     "pop r15",
+    ".cfi_adjust_cfa_offset -8",
     "pop r14",
+    ".cfi_adjust_cfa_offset -8",
     "pop r13",
+    ".cfi_adjust_cfa_offset -8",
     "pop r12",
+    ".cfi_adjust_cfa_offset -8",
     "pop rbx",
+    ".cfi_adjust_cfa_offset -8",
     "pop rbp",
-    ".cfi_def_cfa rsp, 8",
+    ".cfi_adjust_cfa_offset -8",
     "ret",
-    ".cfi_def_cfa rbp, 16",
+    ".cfi_def_cfa rsp, 80",
     "7:",
     "push 2",
     "popfq",
@@ -135,11 +205,38 @@ core::arch::global_asm!(
     "ud2",
     ".size minwine_exit_to_entry, .-minwine_exit_to_entry",
     foreign = const crate::gate::FOREIGN_FLAGS,
+    rearm = const REARM,
+    start = const START,
+    frame = const HOST_CALL_FRAME,
 );
 
+/// `minwine_call_entry`'s flags: the gate is to be re-armed below the caller's
+/// frame.
+const REARM: u64 = 1;
+/// `minwine_call_entry`'s flags: the code is a thread's first, which nothing
+/// calls.
+const START: u64 = 2;
+
 unsafe extern "sysv64" {
-    fn minwine_call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame, rearm: u64) -> RawReturn;
+    fn minwine_call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame, flags: u64) -> RawReturn;
     fn minwine_exit_to_entry();
+    fn minwine_entry_return();
+    static minwine_guest_caller: AtomicU64;
+}
+
+/// Make every call into guest code from now on through `caller`, ntdll's
+/// `minwine_call_from_host` (D1642).
+pub fn set_guest_caller(caller: u64) {
+    // SAFETY: the assembly above defines the word, zeroed and aligned, and
+    // nothing in Rust has it other than as this atomic.
+    let word = unsafe { &minwine_guest_caller };
+    word.store(caller, Ordering::Release);
+}
+
+/// Where `minwine_call_from_host` goes once the guest code has returned: the
+/// second word of the gate page (D1642).
+pub fn return_address() -> u64 {
+    minwine_entry_return as *const () as usize as u64
 }
 
 /// Bounded scalar Win64 arguments. Aggregate/hidden result arguments are
@@ -177,10 +274,6 @@ impl Win64CallFrame {
 
     pub fn arguments(&self) -> &[u64] {
         &self.slots[..self.count as usize]
-    }
-
-    fn stack_bytes(&self) -> u64 {
-        (self.count.max(4) * 8 + 15) & !15
     }
 }
 
@@ -308,7 +401,7 @@ pub unsafe fn call_entry(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> 
 /// enough of it left below the current frame for the nested gate calls.
 pub(crate) unsafe fn call_entry_rearmed(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> GuestReturn {
     // SAFETY: the caller upholds the contract above.
-    let v = in_guest(Place::Enter, || unsafe { minwine_call_entry(entry, stack_top, frame, 1) });
+    let v = in_guest(Place::Enter, || unsafe { minwine_call_entry(entry, stack_top, frame, REARM) });
     GuestReturn::from_raw(v.unwrap_or(RawReturn { value: 0, kind: 0 }))
 }
 
@@ -353,10 +446,12 @@ pub(crate) fn check_entry(entry: u64, stack_top: u64) -> Result<(), EntryError> 
     Ok(())
 }
 
-pub(crate) fn check_frame(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> Result<(), EntryError> {
+/// [`check_entry`], and the stack has room for the call's frame and the
+/// return address below it.
+pub(crate) fn check_frame(entry: u64, stack_top: u64) -> Result<(), EntryError> {
     check_entry(entry, stack_top)?;
     let (start, _) = mm::guest_range().ok_or(EntryError::NoGuestRange)?;
-    if stack_top < start + frame.stack_bytes() + 8 {
+    if stack_top < start + HOST_CALL_FRAME + 8 {
         return Err(EntryError::BadStack(stack_top));
     }
     Ok(())
@@ -396,15 +491,15 @@ impl StartReturn {
 /// of [`crate::park::ParkState::set_start`].
 pub fn enter_start(entry: u64, stack_top: u64, args: [u64; 3]) -> Result<StartReturn, EntryError> {
     let frame = args.into();
-    check_frame(entry, stack_top, &frame)?;
+    check_frame(entry, stack_top)?;
     // SAFETY: as in `enter_frame`.
-    let v = in_guest(Place::Start, || unsafe { minwine_call_entry(entry, stack_top, &frame, 0) });
+    let v = in_guest(Place::Start, || unsafe { minwine_call_entry(entry, stack_top, &frame, START) });
     Ok(StartReturn::of(v))
 }
 
 /// Enter guest code with an explicit scalar Win64 call frame.
 pub fn enter_frame(entry: u64, stack_top: u64, frame: &Win64CallFrame) -> Result<GuestReturn, EntryError> {
-    check_frame(entry, stack_top, frame)?;
+    check_frame(entry, stack_top)?;
     // SAFETY: `entry` and `stack_top` lie in the claimed guest range, where
     // no Rust object lives, and the stack is 16-byte aligned (clauses 1 and
     // 2, as far as they can be checked; a bad mapping faults in the guest).
@@ -544,6 +639,80 @@ pub(crate) mod tests {
         let code = [0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0x00, 0x00, 0x00, 0xC3];
         assert_eq!(run(0x2100_0030_0000, &code, teb, 0), 0xABCD);
         unmap(teb, 0x1000).unwrap();
+    }
+
+    /// Code that ORs every register no argument is in to RAX, which it first
+    /// loads with the word at RSP + `at`, and leaves RAX 0 only if all are 0.
+    fn anything_left(at: u32) -> Vec<u8> {
+        // mov rax, [rsp + at]
+        let mut c = vec![0x48, 0x8B, 0x84, 0x24];
+        c.extend(at.to_le_bytes());
+        // or rax, rbx / rbp / rsi / rdi / r10 / r12 / r13 / r14 / r15
+        for modrm in [0xD8, 0xE8, 0xF0, 0xF8] {
+            c.extend([0x48, 0x09, modrm]);
+        }
+        for modrm in [0xD0, 0xE0, 0xE8, 0xF0, 0xF8] {
+            c.extend([0x4C, 0x09, modrm]);
+        }
+        // For XMM4 to XMM15: movq rdx, xmmN; or rax, rdx
+        for n in 4..16u8 {
+            c.extend([0x66, if n < 8 { 0x48 } else { 0x4C }, 0x0F, 0x7E, 0xC2 | (n & 7) << 3, 0x48, 0x09, 0xD0]);
+        }
+        // neg rax; sbb eax, eax
+        c.extend([0x48, 0xF7, 0xD8, 0x19, 0xC0]);
+        c
+    }
+
+    /// D1642. In a process of its own: the caller is the whole process's.
+    #[test]
+    fn guest_code_finds_no_host_address_where_it_starts() {
+        const CHILD: &str = "MINWINE_ENTRY_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let forks = crate::test_forks::spawning();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "entry::tests::guest_code_finds_no_host_address_where_it_starts"])
+                .env(CHILD, "1")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            drop(forks);
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            return;
+        }
+        // mov r11, address; jmp r11
+        let jump = |to: u64| [&[0x49, 0xBB][..], &to.to_le_bytes(), &[0x41, 0xFF, 0xE3]].concat();
+        crate::mm::tests::claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let (at, stack) = (0x2100_00A0_0000, 0x2100_00A1_0000);
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        // call rax; nop; then on to the host.
+        let caller = [&[0xFF, 0xD0, 0x90][..], &jump(return_address())].concat();
+        // A thread's start: 0 is the return address. It ends without a return.
+        let start = [anything_left(0), vec![0x89, 0xC7], jump(exit_address())].concat();
+        // A call: 0 is the return address of the caller's frame.
+        let called = [anything_left(HOST_CALL_FRAME as u32), vec![0xC3]].concat();
+        // mov rax, [rsp]; ret
+        let returns_to = [0x48, 0x8B, 0x04, 0x24, 0xC3];
+        for (i, code) in [&caller[..], &start, &called, &returns_to].into_iter().enumerate() {
+            assert!(code.len() <= 0x200);
+            crate::guest_copy::GuestAccess::new().unwrap().write(at + i as u64 * 0x200, code).unwrap();
+        }
+        protect(at, 0x1000, Prot::RX).unwrap();
+        map_fixed_noreplace(stack, 0x1_0000, Prot::RW).unwrap();
+        set_guest_caller(at);
+        std::thread::spawn(move || {
+            let top = stack + 0x1_0000;
+            let ended = GuestReturn::Returned(0);
+            assert_eq!(enter_start(at + 0x200, top, [1, 2, 3]), Ok(StartReturn::Ended(ended)));
+            assert_eq!(enter_guest(at + 0x400, top, [1, 2, 3]), Ok(ended));
+            assert_eq!(enter_guest(at + 0x600, top, [0; 3]), Ok(GuestReturn::Returned(at + 2)), "in the caller");
+        })
+        .join()
+        .unwrap();
+        unmap(stack, 0x1_0000).unwrap();
     }
 
     #[test]

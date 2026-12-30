@@ -1228,12 +1228,13 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             length: a[3] as u32,
             return_length: opt_out_ptr(a[4], 4)?,
         }),
-        Sysno::NtQuerySystemInformation if a[0] as u32 == nt_types::memory::SYSTEM_FIRMWARE_TABLE_INFORMATION => {
-            // A buffer short of the head (inferred: the status is phnt-era
-            // practice, not observed).
-            if (a[2] as u32 as usize) < nt_types::abi::SystemFirmwareTableInformation::SIZE {
-                return Err(NtStatus::INFO_LENGTH_MISMATCH);
-            }
+        // A buffer short of the head, or at a bad address, is refused as any
+        // class's is (D1645).
+        Sysno::NtQuerySystemInformation
+            if a[0] as u32 == nt_types::memory::SYSTEM_FIRMWARE_TABLE_INFORMATION
+                && a[2] as u32 as usize >= nt_types::abi::SystemFirmwareTableInformation::SIZE
+                && a[1].is_multiple_of(4) =>
+        {
             Ok(NtRequest::QueryFirmwareTable {
                 head: mem.read_pod(GuestPtr::new(a[1]))?,
                 buffer: GuestPtr::new(a[1]),
@@ -2082,7 +2083,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             thread: Handle(a[0]),
             class: a[1] as u32,
             buffer: GuestPtr::new(a[2]),
-            length: (a[3] as u32).min(limits.max_info_len as u32),
+            length: a[3] as u32,
             return_length: opt_out_ptr(a[4], 4)?,
         }),
         Sysno::NtSetInformationThread => {

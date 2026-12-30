@@ -867,12 +867,12 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 91] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 92] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("ucrtbase.dll", 0x3ff8_0300_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "ucrtbase.dll"]),
+    ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll"]),
     ("msvcrt.dll", 0x3ff8_0500_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll", "vcruntime140.dll"]),
@@ -966,6 +966,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 91] = [
     // D1637: 32-bit only.
     ("msvcr80.dll", 0x3ff8_6400_0000, &["ntdll.dll", "msvcrt.dll"]),
     ("msvcp80.dll", 0x3ff8_6500_0000, &["msvcrt.dll"]),
+    ("pdh.dll", 0x3ff8_6600_0000, &["ntdll.dll", "kernelbase.dll"]),
 ];
 
 /// The argument bytes of mscoree.dll's functions (`mscoree.h` and `cor.h` of
