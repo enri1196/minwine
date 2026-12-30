@@ -1,0 +1,510 @@
+// level: crt
+// cflags: -fms-extensions -Wno-format -Wno-incompatible-pointer-types-discards-qualifiers
+//
+// M11, D1436, observation only: ntdll's own C runtime, called by address. First what no filed
+// run shows (bad places, NULL, sizes at the edges, texts between the widths), then random
+// calls, the same ones on every machine: each line has its arguments, the answer and what is
+// in the buffer. No address, no name of the machine.
+//
+//   m11_ntdll_crt_probe                     the questions, and calls 0 to 5999
+//   m11_ntdll_crt_probe <first> <count>     these random calls alone
+#include "m11_ntdll_parts.h"
+#include <stdarg.h>
+#include <stdlib.h>
+
+typedef void *P;
+
+static char line[4096];
+static int used;
+static void say(const char *f, ...) {
+    va_list a;
+    va_start(a, f);
+    used += vsnprintf(line + used, sizeof line - used, f, a);
+    va_end(a);
+    if (used > (int)sizeof line - 1) used = sizeof line - 1;
+}
+static void out(void) { printf("%s\n", line), used = 0, line[0] = 0; }
+#define NAME(x) say("%s:", x)
+
+static unsigned seed;
+static int dice(int n) {
+    seed = seed * 1103515245 + 12345;
+    return n > 0 ? (int)((seed >> 12) % (unsigned)n) : 0;
+}
+/// Two pages, and one that no access is allowed to: three for each width.
+static BYTE *slots[6];
+
+static char *text_n(int slot, int max);
+static WCHAR *text_w(int slot, int max);
+static void given_n(const char *p);
+static void given_w(const WCHAR *p);
+
+#define WIDE 0
+#include "m11_ntdll_crt_calls.h"
+#define WIDE 1
+#include "m11_ntdll_crt_calls.h"
+
+/// The memory functions, whose bytes have no end of their own.
+static void memory_call(int which) {
+    BYTE *a = slots[0] + 8192 - dice(80) - 1, *b = slots[1] + 8192 - dice(80) - 1, *o = slots[2] + 8192 - 48;
+    const int na = (int)(slots[0] + 8192 - a), nb = (int)(slots[1] + 8192 - b), least = na < nb ? na : nb;
+    size_t n = dice(least + 1), size = dice(4) ? dice(48) : 48;
+    for (int i = 0; i < na; i++) a[i] = "aAbB"[dice(4)];
+    for (int i = 0; i < nb; i++) b[i] = dice(12) && i < na ? a[i] : "aAbB"[dice(4)];
+    memset(o, '.', 48);
+    int c = "aAbBz"[dice(5)];
+    say("%d %d %x: ", (int)n, (int)size, c), show_n((char *)a, (int)n), show_n((char *)b, (int)n);
+#define CALL(name, ret, params, args) ret v = 0; say(" %s", name); CAUGHT(v = ((ret(__cdecl *) params)nt(name)) args); if (raised) { say(" raises %lx", raised); break; }
+    switch (which) {
+    case 0: { CALL("memcmp", int, (P, P, size_t), (a, b, n)) say(" %d", v); break; }
+    case 1: { CALL("_memicmp", int, (P, P, size_t), (a, b, n)) say(" %d", v); break; }
+    case 2: { CALL("memchr", P, (P, int, size_t), (a, c, n)) place_n((char *)a, v); break; }
+    case 3: { if (n > 48) n = 48; CALL("_memccpy", P, (P, P, int, size_t), (o, a, c, n)) place_n((char *)o, v), show_n((char *)o, 48); break; }
+    case 4: { CALL("memcpy_s", int, (P, size_t, P, size_t), (o, size, a, n)) say(" %d", v), show_n((char *)o, 48); break; }
+    case 5: { CALL("memmove_s", int, (P, size_t, P, size_t), (o, size, a, n)) say(" %d", v), show_n((char *)o, 48); break; }
+    case 6: {
+        // Within one block, either way.
+        BYTE m[96];
+        int from = dice(30), to = dice(30), k = dice(60);
+        for (int i = 0; i < 96; i++) m[i] = 48 + i % 75;
+        say(" %d to %d, %d", from, to, k);
+        CALL("memmove", P, (P, P, size_t), (m + to, m + from, k)) place_n((char *)m, v), show_n((char *)m, 96);
+        break;
+    }
+    case 7: { if (n > 48) n = 48; CALL("memcpy", P, (P, P, size_t), (o, a, n)) place_n((char *)o, v), show_n((char *)o, 48); break; }
+    case 8: { if (n > 48) n = 48; CALL("memset", P, (P, int, size_t), (o, c + 0x300, n)) place_n((char *)o, v), show_n((char *)o, 48); break; }
+    }
+#undef CALL
+}
+
+static int __cdecl by_value(const void *a, const void *b) { return *(const BYTE *)a - *(const BYTE *)b; }
+static int __cdecl by_context(void *context, const void *a, const void *b) { return *(const int *)context * by_value(a, b); }
+/// Elements of `width` bytes that are all equal to their first, so that equal ones cannot be told apart.
+static void sorted(int which) {
+    BYTE m[400], key[20];
+    int width = 1 + dice(12), number = dice(30), sign = dice(2) ? 1 : -1;
+    for (int i = 0; i < number; i++) memset(m + i * width, 'a' + dice(26), width);
+    memset(key, 'a' + dice(26), sizeof key);
+    say("%d of %d ", number, width), show_n((char *)m, number * width < 100 ? number * width : 100);
+    unsigned count = number;
+#define CALL(name, ret, params, args) say(" %s", name); CAUGHT(((ret(__cdecl *) params)nt(name)) args); if (raised) { say(" raises %lx", raised); return; }
+    P v = NULL;
+    if (which == 0 || which > 1) { CALL("qsort", void, (P, size_t, size_t, P), (m, number, width, by_value)) }
+    if (which == 1) { CALL("qsort_s", void, (P, size_t, size_t, P, P), (m, number, width, by_context, &sign)) }
+    for (int i = 0; i < number; i++) for (int j = 0; j < width; j++) say("%c", m[i * width + j]);
+    int k = -1;
+    for (int i = number - 1; i >= 0; i--) if (m[i * width] == key[0]) k = i;
+    if (which == 2) { CALL("bsearch", void, (P, P, size_t, size_t, P), (key, m, number, width, by_value)) CAUGHT(v = ((P(__cdecl *)(P, P, size_t, size_t, P))nt("bsearch"))(key, m, number, width, by_value)); }
+    if (which == 3) { CALL("bsearch_s", void, (P, P, size_t, size_t, P, P), (key, m, number, width, by_context, &(int){1})) CAUGHT(v = ((P(__cdecl *)(P, P, size_t, size_t, P, P))nt("bsearch_s"))(key, m, number, width, by_context, &(int){1})); }
+    if (which == 4) { CALL("_lfind", void, (P, P, P, unsigned, P), (key, m, &count, width, by_value)) CAUGHT(v = ((P(__cdecl *)(P, P, P, unsigned, P))nt("_lfind"))(key, m, &count, width, by_value)); }
+    if (which > 1) say(" %c %s, %s", key[0], k >= 0 ? "is there" : "is not there", !v ? "none" : *(BYTE *)v == key[0] ? "found" : "another");
+    if (which == 4 && v) say(" at %d of %d", (int)((BYTE *)v - m) / width, k);
+#undef CALL
+}
+
+static void random_call(int i) {
+    seed = i * 2654435761u + 99;
+    dice(2);
+    const int k = dice(42);
+    say("%d ", i);
+    if (k < 33 && dice(2)) call_w(k);
+    else if (k < 33) call_n(k);
+    else if (dice(4)) memory_call(dice(9));
+    else sorted(dice(5));
+    out();
+}
+
+// ------------------------------------------------------------ the questions
+
+static char buf[64];
+static WCHAR wbuf[64];
+/// `call` answers a number, or raises; then the first units of both buffers.
+#define Q(what, call)                                              \
+    do {                                                           \
+        memset(buf, '.', 64);                                      \
+        for (int i_ = 0; i_ < 64; i_++) wbuf[i_] = '.';            \
+        long long v_ = 0;                                          \
+        CAUGHT(v_ = (long long)(call));                            \
+        say("%s:", what);                                          \
+        if (raised) say(" raises %lx ", raised);                   \
+        else say(" %lld ", v_);                                    \
+        show_n(buf, 24), show_w(wbuf, 24);                         \
+        out();                                                     \
+    } while (0)
+#define F(name, ret, ...) ((ret(__cdecl *)(__VA_ARGS__))nt(name))
+#define I(name, ...) F(name, int, __VA_ARGS__)
+/// Where a pointer into a buffer is, -1 for none.
+static int in(P base, P at) { return at ? (int)((char *)at - (char *)base) : -1; }
+
+/// `n` bytes of `from` that end with the memory.
+static P at_end(const void *from, size_t n) {
+    BYTE *p = VirtualAlloc(NULL, 12288, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    memcpy(p + 8192 - n, from, n);
+    VirtualProtect(p + 8192, 4096, PAGE_NOACCESS, &old);
+    return p + 8192 - n;
+}
+/// The bytes before the end of the memory at `p`, after a call that may have faulted.
+static void left(const char *what, P p, int n) { say("%s:", what), show_n(p, n), out(); }
+
+static void ends_of_memory(void) {
+    char *s = at_end("abcdefgh", 8), *d = at_end("........", 8), *next;
+    WCHAR *w = at_end(L"abcdefgh", 16), *dw = at_end(L"........", 16), *nextw;
+    Q("strcpy from a text without an end", in(buf, F("strcpy", P, P, P)(buf, s)));
+    Q("strcpy to a place that ends", in(d, F("strcpy", P, P, P)(d, "0123456789abcdefghij"))); left("its bytes", d, 8);
+    d = at_end("ab\0.....", 8);
+    Q("strcat to a place that ends", in(d, F("strcat", P, P, P)(d, "0123456789abcdefghij"))); left("its bytes", d, 8);
+    Q("strncpy from a text without an end, 20", in(buf, F("strncpy", P, P, P, size_t)(buf, s, 20)));
+    Q("strncpy from a text without an end, 8", in(buf, F("strncpy", P, P, P, size_t)(buf, s, 8)));
+    Q("strcpy_s from a text without an end, 8", I("strcpy_s", P, size_t, P)(buf, 8, s));
+    Q("strcpy_s from a text without an end, 20", I("strcpy_s", P, size_t, P)(buf, 20, s));
+    d = at_end("........", 8);
+    Q("strcpy_s to a place that ends", I("strcpy_s", P, size_t, P)(d, 20, "0123456789abcdefghij")); left("its bytes", d, 8);
+    Q("strncpy_s from a text without an end, 20 and 8", I("strncpy_s", P, size_t, P, size_t)(buf, 20, s, 8));
+    Q("strncpy_s from a text without an end, 20 and 9", I("strncpy_s", P, size_t, P, size_t)(buf, 20, s, 9));
+    Q("strcat_s from a text without an end", (buf[0] = 0, I("strcat_s", P, size_t, P)(buf, 20, s)));
+    Q("wcscpy from a text without an end", in(wbuf, F("wcscpy", P, P, P)(wbuf, w)));
+    Q("wcscpy to a place that ends", in(dw, F("wcscpy", P, P, P)(dw, L"0123456789abcdefghij"))); left("its bytes", dw, 16);
+    Q("wcscpy_s from a text without an end, 20", I("wcscpy_s", P, size_t, P)(wbuf, 20, w));
+    Q("memcpy from memory that ends", in(buf, F("memcpy", P, P, P, size_t)(buf, s, 20)));
+    d = at_end("........", 8);
+    Q("memcpy to memory that ends", in(d, F("memcpy", P, P, P, size_t)(d, "0123456789abcdefghij", 20))); left("its bytes", d, 8);
+    Q("memmove from memory that ends", in(buf, F("memmove", P, P, P, size_t)(buf, s, 20)));
+    d = at_end("........", 8);
+    Q("memset to memory that ends", in(d, F("memset", P, P, int, size_t)(d, 'x', 20))); left("its bytes", d, 8);
+    Q("memcmp that differs before the end", I("memcmp", P, P, size_t)(s, "abcx567890123456789012345", 24));
+    Q("memcmp that differs in the last byte", I("memcmp", P, P, size_t)(s, "abcdefgx90123456789012345", 24));
+    Q("memcmp equal up to the end", I("memcmp", P, P, size_t)(s, "abcdefgh90123456789012345", 24));
+    Q("_memicmp that differs before the end", I("_memicmp", P, P, size_t)(s, "ABCDEFGX90123456789012345", 24));
+    Q("strncmp that differs in the last byte", I("strncmp", P, P, size_t)(s, "abcdefgx90123456789012345", 24));
+    Q("strncmp of 8", I("strncmp", P, P, size_t)(s, "abcdefgh90123456789012345", 8));
+    Q("strcmp that differs in the last byte", I("strcmp", P, P)(s, "abcdefgx90123456789012345"));
+    Q("wcscmp that differs in the last unit", I("wcscmp", P, P)(w, L"abcdefgx90123456789012345"));
+    Q("_stricmp that differs in the last byte", I("_stricmp", P, P)(s, "ABCDEFGX90123456789012345"));
+    Q("_wcsicmp that differs in the last unit", I("_wcsicmp", P, P)(w, L"ABCDEFGX90123456789012345"));
+    Q("memchr that is found before the end", in(s, F("memchr", P, P, int, size_t)(s, 'h', 24)));
+    Q("memchr that is not found", in(s, F("memchr", P, P, int, size_t)(s, 'x', 24)));
+    Q("strchr that is found before the end", in(s, F("strchr", P, P, int)(s, 'h')));
+    Q("wcschr that is found before the end", in(w, F("wcschr", P, P, int)(w, 'h')));
+    Q("strrchr without an end", in(s, F("strrchr", P, P, int)(s, 'h')));
+    Q("strnlen of 8", F("strnlen", size_t, P, size_t)(s, 8));
+    Q("strnlen of 9", F("strnlen", size_t, P, size_t)(s, 9));
+    Q("wcsnlen of 8", F("wcsnlen", size_t, P, size_t)(w, 8));
+    Q("strstr that is found before the end", in(s, F("strstr", P, P, P)(s, "gh")));
+    Q("_memccpy that stops before the end", in(buf, F("_memccpy", P, P, P, int, size_t)(buf, s, 'h', 24)));
+    Q("_strlwr_s of a text without an end, 8", I("_strlwr_s", P, size_t)(at_end("ABCDEFGH", 8), 8));
+    Q("_strlwr_s of a text without an end, 9", I("_strlwr_s", P, size_t)(at_end("ABCDEFGH", 8), 9));
+    Q("_snprintf %.8s of a text without an end", I("_snprintf", P, size_t, P, ...)(buf, 64, "%.8s|", s));
+    Q("_snprintf %.9s of a text without an end", I("_snprintf", P, size_t, P, ...)(buf, 64, "%.9s|", s));
+    Q("_snprintf %.8S of a text without an end", I("_snprintf", P, size_t, P, ...)(buf, 64, "%.8S|", w));
+    Q("_snprintf that is full before the bad text", I("_snprintf", P, size_t, P, ...)(buf, 4, "12345%s", s));
+    d = at_end("........", 8);
+    Q("_snprintf into a place that ends", I("_snprintf", P, size_t, P, ...)(d, 64, "%s", "0123456789")); left("its bytes", d, 8);
+    Q("sscanf_s of a text without an end", I("sscanf_s", P, P, ...)(s, "%8s", buf, 20));
+    Q("_snscanf_s of 8", I("_snscanf_s", P, size_t, P, ...)(s, 8, "%s", buf, 20));
+    Q("strtol of a text without an end", F("strtol", LONG, P, P, int)(at_end("12", 2), &next, 10));
+    Q("strtok_s of a text without an end", in(s, F("strtok_s", P, P, P, P)(s, "h", &next)));
+    char comma[] = "a,b,c";
+    Q("strtok_s with a bad context", in(comma, F("strtok_s", P, P, P, P)(comma, ",", no_page()))); left("the text", comma, 6);
+    char again[] = "a,b,c";
+    DWORD old;
+    char **readable = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    *readable = again, VirtualProtect(readable, 4096, PAGE_READONLY, &old);
+    Q("strtok_s with a context that can be read", in(again, F("strtok_s", P, P, P, P)(NULL, ",", readable))); left("the text", again, 6);
+    WCHAR wide[] = L"a,b";
+    Q("wcstok_s with a bad context", in(wide, F("wcstok_s", P, P, P, P)(wide, L",", no_page()))); left("the text", wide, 8);
+    Q("wcstol with a bad place for the end", F("wcstol", LONG, P, P, int)(L"12", no_page(), 10));
+    Q("wcstol of a bad text and a bad place", F("wcstol", LONG, P, P, int)(NULL, no_page(), 10));
+    (void)nextw;
+}
+
+static void nulls(void) {
+    char *next = NULL, t[] = "Text";
+    Q("strcpy_s to NULL, size 0", I("strcpy_s", P, size_t, P)(NULL, 0, "a"));
+    Q("strcpy_s size 0", I("strcpy_s", P, size_t, P)(buf, 0, "a"));
+    Q("strcpy_s from NULL to NULL", I("strcpy_s", P, size_t, P)(NULL, 5, NULL));
+    Q("strncpy_s NULL 0 NULL 0", I("strncpy_s", P, size_t, P, size_t)(NULL, 0, NULL, 0));
+    Q("strncpy_s NULL 0 text 1", I("strncpy_s", P, size_t, P, size_t)(NULL, 0, "a", 1));
+    Q("strncpy_s from NULL, 0", I("strncpy_s", P, size_t, P, size_t)(buf, 5, NULL, 0));
+    Q("strncpy_s from NULL, 1", I("strncpy_s", P, size_t, P, size_t)(buf, 5, NULL, 1));
+    Q("strncpy_s from NULL, size 0", I("strncpy_s", P, size_t, P, size_t)(buf, 0, NULL, 0));
+    Q("strncat_s from NULL, 0", (buf[0] = 0, I("strncat_s", P, size_t, P, size_t)(buf, 5, NULL, 0)));
+    Q("strncat_s from NULL, 1", (buf[0] = 0, I("strncat_s", P, size_t, P, size_t)(buf, 5, NULL, 1)));
+    Q("strncat_s NULL 0 NULL 0", I("strncat_s", P, size_t, P, size_t)(NULL, 0, NULL, 0));
+    Q("wcsncat_s from NULL, 0", (wbuf[0] = 0, I("wcsncat_s", P, size_t, P, size_t)(wbuf, 5, NULL, 0)));
+    Q("strcat_s from NULL", (buf[0] = 0, I("strcat_s", P, size_t, P)(buf, 5, NULL)));
+    Q("strcat_s of a full buffer", (buf[4] = 0, I("strcat_s", P, size_t, P)(buf, 5, "")));
+    Q("memcpy_s NULL 0 NULL 0", I("memcpy_s", P, size_t, P, size_t)(NULL, 0, NULL, 0));
+    Q("memcpy_s from NULL, 0", I("memcpy_s", P, size_t, P, size_t)(buf, 5, NULL, 0));
+    Q("memcpy_s from NULL, 1", I("memcpy_s", P, size_t, P, size_t)(buf, 5, NULL, 1));
+    Q("memcpy_s to NULL, 1", I("memcpy_s", P, size_t, P, size_t)(NULL, 5, "a", 1));
+    Q("memmove_s from NULL, 1", I("memmove_s", P, size_t, P, size_t)(buf, 5, NULL, 1));
+    Q("memmove_s too much", I("memmove_s", P, size_t, P, size_t)(buf, 5, "abcdefgh", 8));
+    Q("memmove_s to NULL, 1", I("memmove_s", P, size_t, P, size_t)(NULL, 5, "a", 1));
+    Q("strlen of NULL", F("strlen", size_t, P)(NULL));
+    Q("wcslen of NULL", F("wcslen", size_t, P)(NULL));
+    Q("strnlen of NULL, 0", F("strnlen", size_t, P, size_t)(NULL, 0));
+    Q("strnlen of NULL, 1", F("strnlen", size_t, P, size_t)(NULL, 1));
+    Q("wcsnlen of NULL, 1", F("wcsnlen", size_t, P, size_t)(NULL, 1));
+    Q("strcmp of NULL", I("strcmp", P, P)(NULL, "a"));
+    Q("_stricmp of NULL", I("_stricmp", P, P)(NULL, "a"));
+    Q("_strnicmp of NULL, 0", I("_strnicmp", P, P, size_t)(NULL, "a", 0));
+    Q("_wcsicmp of NULL", I("_wcsicmp", P, P)(L"a", NULL));
+    Q("_wcsicmp of NULL and NULL", I("_wcsicmp", P, P)(NULL, NULL));
+    Q("_wcsnicmp of NULL, 1", I("_wcsnicmp", P, P, size_t)(NULL, L"a", 1));
+    Q("_memicmp of NULL, 1", I("_memicmp", P, P, size_t)(NULL, "a", 1));
+    Q("_strlwr of NULL", in(NULL, F("_strlwr", P, P)(NULL)));
+    Q("_wcsupr of NULL", in(NULL, F("_wcsupr", P, P)(NULL)));
+    Q("_strlwr_s of NULL, 5", I("_strlwr_s", P, size_t)(NULL, 5));
+    Q("_wcslwr_s of NULL, 5", I("_wcslwr_s", P, size_t)(NULL, 5));
+    Q("_strlwr_s size 0", I("_strlwr_s", P, size_t)(t, 0));
+    Q("_strset_s of NULL, 0", I("_strset_s", P, size_t, int)(NULL, 0, 'x'));
+    Q("_strnset_s of NULL, 0, 0", I("_strnset_s", P, size_t, int, size_t)(NULL, 0, 'x', 0));
+    Q("_strnset_s count 0", (buf[3] = 0, I("_strnset_s", P, size_t, int, size_t)(buf, 5, 'x', 0)));
+    Q("_strnset_s count 0 without an end", I("_strnset_s", P, size_t, int, size_t)(buf, 5, 'x', 0));
+    Q("_strnset_s count above the size", (buf[3] = 0, I("_strnset_s", P, size_t, int, size_t)(buf, 5, 'x', 9)));
+    Q("_strnset_s count below, without an end", I("_strnset_s", P, size_t, int, size_t)(buf, 5, 'x', 2));
+    Q("_strnset_s of a NUL", (buf[3] = 0, I("_strnset_s", P, size_t, int, size_t)(buf, 5, 0, 2)));
+    Q("strtok_s NULL delimiters", in(t, F("strtok_s", P, P, P, P)(t, NULL, &next)));
+    Q("strtok_s NULL context", in(t, F("strtok_s", P, P, P, P)(t, "e", NULL)));
+    Q("strtok_s NULL and a NULL context", in(t, F("strtok_s", P, P, P, P)(NULL, "e", &next)));
+    Q("wcstok_s NULL and a NULL context", in(t, F("wcstok_s", P, P, P, P)(NULL, L"e", &next)));
+    Q("strtol of NULL with an end", (next = t, F("strtol", LONG, P, P, int)(NULL, &next, 10))); say("end %s", next == t ? "untouched" : next ? "other" : "NULL"), out();
+    Q("wcstoul of NULL with an end", (next = t, F("wcstoul", ULONG, P, P, int)(NULL, &next, 10))); say("end %s", next == t ? "untouched" : next ? "other" : "NULL"), out();
+    Q("strtol in base 1 with an end", (next = NULL, F("strtol", LONG, P, P, int)(t, &next, 1))); say("end %s", next == t ? "the text" : next ? "other" : "NULL"), out();
+    Q("atoi of NULL", I("atoi", P)(NULL));
+    Q("_wtoi of NULL", I("_wtoi", P)(NULL));
+    Q("_atoi64 of NULL", F("_atoi64", __int64, P)(NULL));
+    Q("_wtoi64 of NULL", F("_wtoi64", __int64, P)(NULL));
+    Q("_splitpath of NULL", (F("_splitpath", void, P, P, P, P, P)(NULL, buf, buf + 8, buf + 16, buf + 24), 0));
+    Q("_splitpath to NULLs", (F("_splitpath", void, P, P, P, P, P)("c:\\a\\b.c", NULL, NULL, buf, NULL), 0));
+    Q("_splitpath_s of NULL", I("_splitpath_s", P, P, size_t, P, size_t, P, size_t, P, size_t)(NULL, buf, 8, buf + 8, 8, buf + 16, 8, buf + 24, 8));
+    Q("_splitpath_s with a size and no place", I("_splitpath_s", P, P, size_t, P, size_t, P, size_t, P, size_t)("c:\\a\\b.c", NULL, 8, buf + 8, 8, buf + 16, 8, buf + 24, 8));
+    Q("_splitpath_s with a place and no size", I("_splitpath_s", P, P, size_t, P, size_t, P, size_t, P, size_t)("c:\\a\\b.c", buf, 0, buf + 8, 8, buf + 16, 8, buf + 24, 8));
+    Q("_makepath_s to NULL", I("_makepath_s", P, size_t, P, P, P, P)(NULL, 8, "c", "a", "b", "c"));
+    Q("_makepath_s size 0", I("_makepath_s", P, size_t, P, P, P, P)(buf, 0, "c", "a", "b", "c"));
+    Q("_makepath_s of NULLs", I("_makepath_s", P, size_t, P, P, P, P)(buf, 8, NULL, NULL, NULL, NULL));
+    Q("_makepath_s of empty texts", I("_makepath_s", P, size_t, P, P, P, P)(buf, 8, "", "", "", ""));
+    Q("_makepath_s that fits", I("_makepath_s", P, size_t, P, P, P, P)(buf, 9, "c:", "a", "b", "c"));
+    Q("_makepath_s without room for the end", I("_makepath_s", P, size_t, P, P, P, P)(buf, 8, "c:", "a", "b", "c"));
+    Q("_wmakepath_s without room", I("_wmakepath_s", P, size_t, P, P, P, P)(wbuf, 5, L"c:", L"a", L"b", L"c"));
+}
+
+static int __cdecl never(const void *a, const void *b) { return (void)a, (void)b, RaiseException(0xE1234567, 0, 0, NULL), 0; }
+static void searches(void) {
+    char m[] = "dcba";
+    unsigned four = 4, none = 0;
+    Q("qsort of NULL, 0", (F("qsort", void, P, size_t, size_t, P)(NULL, 0, 1, by_value), 0));
+    Q("qsort of NULL, 1", (F("qsort", void, P, size_t, size_t, P)(NULL, 1, 1, by_value), 0));
+    Q("qsort of width 0", (F("qsort", void, P, size_t, size_t, P)(m, 4, 0, by_value), 0)); left("its bytes", m, 4);
+    Q("qsort of 1 calls nothing", (F("qsort", void, P, size_t, size_t, P)(m, 1, 1, never), 0));
+    Q("qsort whose comparison raises", (F("qsort", void, P, size_t, size_t, P)(m, 4, 1, never), 0)); left("its bytes", m, 4);
+    Q("bsearch of NULL, 0", in(m, F("bsearch", P, P, P, size_t, size_t, P)("a", NULL, 0, 1, by_value)));
+    Q("bsearch without a comparison", in(m, F("bsearch", P, P, P, size_t, size_t, P)("a", m, 4, 1, NULL)));
+    Q("bsearch without a comparison, 0", in(m, F("bsearch", P, P, P, size_t, size_t, P)("a", m, 0, 1, NULL)));
+    Q("bsearch without a key", in(m, F("bsearch", P, P, P, size_t, size_t, P)(NULL, m, 4, 1, by_value)));
+    Q("bsearch of width 0", in(m, F("bsearch", P, P, P, size_t, size_t, P)("d", m, 4, 0, by_value)));
+    Q("bsearch_s without a key", in(m, F("bsearch_s", P, P, P, size_t, size_t, P, P)(NULL, m, 4, 1, by_context, &four)));
+    Q("bsearch_s of NULL, 0", in(m, F("bsearch_s", P, P, P, size_t, size_t, P, P)("a", NULL, 0, 1, by_context, &four)));
+    Q("bsearch_s of width 0", in(m, F("bsearch_s", P, P, P, size_t, size_t, P, P)("d", m, 4, 0, by_context, &four)));
+    Q("_lfind without a key", in(m, F("_lfind", P, P, P, P, unsigned, P)(NULL, m, &four, 1, by_value)));
+    Q("_lfind without a base", in(m, F("_lfind", P, P, P, P, unsigned, P)("a", NULL, &four, 1, by_value)));
+    Q("_lfind without a base, 0", in(m, F("_lfind", P, P, P, P, unsigned, P)("a", NULL, &none, 1, by_value)));
+    Q("_lfind without a number", in(m, F("_lfind", P, P, P, P, unsigned, P)("a", m, NULL, 1, by_value)));
+    Q("_lfind without a comparison", in(m, F("_lfind", P, P, P, P, unsigned, P)("a", m, &four, 1, NULL)));
+    Q("_lfind without a comparison, 0", in(m, F("_lfind", P, P, P, P, unsigned, P)("a", m, &none, 1, NULL)));
+    Q("_lfind of width 0", in(m, F("_lfind", P, P, P, P, unsigned, P)("d", m, &four, 0, by_value)));
+    Q("_lfind of width 0, not there", in(m, F("_lfind", P, P, P, P, unsigned, P)("x", m, &four, 0, by_value)));
+}
+
+static void conversions(void) {
+    const WCHAR *w = L"ab\x100\x20AC" L"c";
+    Q("mbstowcs 0", F("mbstowcs", size_t, P, P, size_t)(wbuf, "abc", 0));
+    Q("mbstowcs 2", F("mbstowcs", size_t, P, P, size_t)(wbuf, "abc", 2));
+    Q("mbstowcs 3", F("mbstowcs", size_t, P, P, size_t)(wbuf, "abc", 3));
+    Q("mbstowcs 4", F("mbstowcs", size_t, P, P, size_t)(wbuf, "abc", 4));
+    Q("mbstowcs of nothing", F("mbstowcs", size_t, P, P, size_t)(wbuf, "", 4));
+    Q("mbstowcs to NULL", F("mbstowcs", size_t, P, P, size_t)(NULL, "abc", 0));
+    Q("mbstowcs of NULL", F("mbstowcs", size_t, P, P, size_t)(wbuf, NULL, 4));
+    Q("mbstowcs beyond ASCII", F("mbstowcs", size_t, P, P, size_t)(wbuf, "\x80\x81\xe9", 9));
+    Q("mbstowcs of a count beyond 4 GB", F("mbstowcs", size_t, P, P, size_t)(wbuf, "abc", (size_t)-1));
+    Q("mbstowcs of a text without an end, 3", F("mbstowcs", size_t, P, P, size_t)(wbuf, at_end("abc", 3), 3));
+    Q("wcstombs 0", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", 0));
+    Q("wcstombs 2", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", 2));
+    Q("wcstombs 3", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", 3));
+    Q("wcstombs 4", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", 4));
+    Q("wcstombs 9", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", 9));
+    Q("wcstombs of nothing", F("wcstombs", size_t, P, P, size_t)(buf, L"", 4));
+    Q("wcstombs of nothing, 0", F("wcstombs", size_t, P, P, size_t)(buf, L"", 0));
+    Q("wcstombs to NULL", F("wcstombs", size_t, P, P, size_t)(NULL, L"abc", 0));
+    Q("wcstombs of NULL", F("wcstombs", size_t, P, P, size_t)(buf, NULL, 4));
+    Q("wcstombs beyond the code page", F("wcstombs", size_t, P, P, size_t)(buf, w, 20));
+    Q("wcstombs of a count beyond 4 GB", F("wcstombs", size_t, P, P, size_t)(buf, L"abc", (size_t)-1));
+    Q("wcstombs of a text without an end, 3", F("wcstombs", size_t, P, P, size_t)(buf, at_end(L"abc", 6), 3));
+    for (int radix = -1; radix < 40; radix += radix == 2 ? 33 : 1) {
+        char what[60];
+        sprintf(what, "_itoa in base %d", radix); Q(what, in(buf, F("_itoa", P, int, P, int)(35, buf, radix)));
+        sprintf(what, "_ui64tow in base %d", radix); Q(what, in(wbuf, F("_ui64tow", P, __int64, P, int)(35, wbuf, radix)));
+        sprintf(what, "_itoa_s in base %d", radix); Q(what, I("_itoa_s", int, P, size_t, int)(35, buf, 9, radix));
+    }
+    Q("_itoa_s to NULL", I("_itoa_s", int, P, size_t, int)(5, NULL, 9, 10));
+    Q("_itoa_s size 0", I("_itoa_s", int, P, size_t, int)(5, buf, 0, 10));
+    Q("_itoa_s size 1", I("_itoa_s", int, P, size_t, int)(5, buf, 1, 10));
+    Q("_itoa_s -5 size 1", I("_itoa_s", int, P, size_t, int)(-5, buf, 1, 10));
+    Q("_itoa_s -5 size 2", I("_itoa_s", int, P, size_t, int)(-5, buf, 2, 10));
+    Q("_itoa_s -5 size 3", I("_itoa_s", int, P, size_t, int)(-5, buf, 3, 10));
+}
+
+static void formats(void) {
+    typedef struct { USHORT Length, Maximum; const void *Buffer; } STR;
+    STR n = {5, 6, "abcde"}, w = {10, 12, L"abcde"}, odd = {5, 6, L"abcde"}, none = {4, 4, NULL};
+#define P1(f, ...) Q("_snprintf " f, I("_snprintf", P, size_t, P, ...)(buf, 40, f, __VA_ARGS__))
+#define PW(f, ...) Q("_snwprintf " f, I("_snwprintf", P, size_t, P, ...)(wbuf, 40, L##f, __VA_ARGS__))
+#define PP(f, ...) do { P1(f, __VA_ARGS__); PW(f, __VA_ARGS__); } while (0)
+    PP("%Z|", &n);
+    PP("%wZ|", &w);
+    PP("%hZ|", &n);
+    PP("%lZ|", &w);
+    PP("%.2Z|", &n);
+    PP("%.2wZ|", &w);
+    PP("%8wZ|", &w);
+    PP("%-8.3wZ|", &w);
+    PP("%wZ odd|", &odd);
+    PP("%wZ|%Z NULL|", NULL, NULL);
+    PP("%wZ none|", &none);
+    PP("%ls|", L"\xD83D\xDE00x");
+    PP("%.1ls|", L"\xD83D\xDE00x");
+    PP("%.3ls|", L"\xD83D\xDE00x");
+    PP("%6ls|", L"\xD83D\xDE00x");
+    PP("%ls|", L"a\x100" L"b");
+    PP("%.2ls|", L"a\x100" L"b");
+    PP("%5ls|", L"a\x20AC" L"b");
+    PP("%hs|", "a\x80\xe9" "b");
+    PP("%5hs|", "a\x80\xe9" "b");
+    PP("%lc|", 0x100);
+    PP("%lc|", 0x20AC);
+    PP("%hc|", 0xE9);
+    PP("%C|", 0xE9);
+    PP("%c|", 0);
+    PP("%3c|", 'x');
+    PP("%-3lc|", 'x');
+    PP("%.0c|", 'x');
+    PP("%.0s|", "abc");
+    PP("%.0ls|", L"abc");
+    PP("%.*d|", -3, 5);
+    PP("%*d|", -5, 5);
+    PP("%.d|", 0);
+    PP("%#.3x|", 5);
+    PP("%#o|", 8);
+    PP("%#010x|", 255);
+    PP("%+ d|", 5);
+    PP("%-05d|", 5);
+    PP("%05.3d|", 5);
+    PP("%hd|", 70000);
+    PP("%hu|", -1);
+    PP("%hhu|", 300);
+    PP("%I32d|", -5);
+    PP("%Ix|", (size_t)255);
+    PP("%Id|", (ptrdiff_t)-5);
+    PP("%tx|", (size_t)255);
+    PP("%jd|", (__int64)-5);
+    PP("%P|", &((char *)0)[0x1a2b]);
+    PP("%#p|", &((char *)0)[0x1a2b]);
+    PP("%20p|", &((char *)0)[0x1a2b]);
+    PP("%.3p|", &((char *)0)[0x1a2b]);
+    PP("%lls|", L"abc");
+    PP("%", 1);
+    PP("ab%", 1);
+    PP("%5", 1);
+    PP("%l", 1);
+    PP("%5%|", 1);
+    PP("%-", 1);
+    PP("%i|%u|%X|", -1, -1, -1);
+    PP("%LX|", (__int64)-1);
+    PP("%qd|", (__int64)-1);
+    Q("_vscprintf of NULL", I("_vscprintf", P, P)(NULL, NULL));
+    Q("_snprintf to a NULL, room 0, NULL format", I("_snprintf", P, size_t, P, ...)(NULL, 0, NULL));
+    Q("sprintf to NULL", I("sprintf", P, P, ...)(NULL, "abc"));
+    Q("sprintf of nothing to NULL", I("sprintf", P, P, ...)(NULL, ""));
+    Q("_snprintf_s NULL 0 0", I("_snprintf_s", P, size_t, size_t, P, ...)(NULL, 0, 0, "abc"));
+    Q("_snprintf_s NULL 0 5", I("_snprintf_s", P, size_t, size_t, P, ...)(NULL, 0, 5, "abc"));
+    Q("_snprintf_s 9 0", I("_snprintf_s", P, size_t, size_t, P, ...)(buf, 9, 0, "abc"));
+    Q("_snprintf_s 9 2", I("_snprintf_s", P, size_t, size_t, P, ...)(buf, 9, 2, "abc"));
+    Q("_snprintf_s 9 3", I("_snprintf_s", P, size_t, size_t, P, ...)(buf, 9, 3, "abc"));
+    Q("_snprintf_s 3 3", I("_snprintf_s", P, size_t, size_t, P, ...)(buf, 3, 3, "abc"));
+    Q("_snprintf_s 3 2", I("_snprintf_s", P, size_t, size_t, P, ...)(buf, 3, 2, "abc"));
+    Q("_snwprintf_s 3 _TRUNCATE", I("_snwprintf_s", P, size_t, size_t, P, ...)(wbuf, 3, (size_t)-1, L"abc"));
+    Q("sprintf_s NULL 9", I("sprintf_s", P, size_t, P, ...)(NULL, 9, "abc"));
+    Q("sprintf_s 2 into the middle of a number", I("sprintf_s", P, size_t, P, ...)(buf, 5, "ab%dcd", 12345));
+}
+
+static void scans(void) {
+    int i = 77;
+#define S(what, ...) do { Q("sscanf_s " what, I("sscanf_s", P, P, ...)(__VA_ARGS__)); } while (0)
+    S("NULL text", NULL, "%d", &i);
+    S("NULL format", "1", NULL, &i);
+    S("empty text", "", "%d", &i);
+    S("empty format", "1", "", &i);
+    S("%s size 0", "abc", "%s", buf, 0);
+    S("%s size 3", "abc", "%s", buf, 3);
+    S("%s size 4", "abc", "%s", buf, 4);
+    S("%c size 0", "abc", "%c", buf, 0);
+    S("%c size 1", "abc", "%c", buf, 1);
+    S("%3c size 2", "abc", "%3c", buf, 2);
+    S("%3c size 3", "abc", "%3c", buf, 3);
+    S("%5c size 9", "abc", "%5c", buf, 9);
+    S("%[a-b] size 2", "abc", "%[a-b]", buf, 2);
+    S("%[a-b] size 3", "abc", "%[a-b]", buf, 3);
+    S("%[ without an end", "abc", "%[abc", buf, 9);
+    S("%[] without an end", "abc", "%[]", buf, 9);
+    S("%[^] without an end", "abc", "%[^]", buf, 9);
+    S("%[b-] with the hyphen last", "b-c", "%[b-]", buf, 9);
+    S("%[c-a] backwards", "abcd", "%[c-a]", buf, 9);
+    S("%S size 4", "abc", "%S", wbuf, 4);
+    S("%S size 3", "abc", "%S", wbuf, 3);
+    S("%ls beyond ASCII", "a\x80\xe9", "%ls", wbuf, 9);
+    S("%0s", "abc", "%0s", buf, 9);
+    S("%s%n", "abc def", "%s%n", buf, 9, wbuf);
+    S("%% ", " %5", "%%%d", buf);
+    S("%hd", "70000", "%hd", buf);
+    S("%hhd", "300", "%hhd", buf);
+    S("%I64d", "-5", "%I64d", buf);
+    S("%o", "789", "%o", buf);
+    S("%x with a prefix", "0x1f", "%x", buf);
+    S("%x of 0x alone", "0xg", "%x", buf);
+    S("%i of 010", "010", "%i", buf);
+    S("%2d of 12345", "12345", "%2d", buf);
+    S("%d of a sign", "-", "%d", buf);
+    S("%d behind a text", "a1", "%*c%d", buf);
+    S("%C", "abc", "%C", wbuf, 2);
+    S("a space that is not there", "ab", "a b%n", buf);
+    S("a letter that is not there", "ab", "ac", buf);
+#define SW(what, ...) do { Q("swscanf_s " what, I("swscanf_s", P, P, ...)(__VA_ARGS__)); } while (0)
+    SW("NULL text", NULL, L"%d", &i);
+    SW("%s size 0", L"abc", L"%s", wbuf, 0);
+    SW("%s size 3", L"abc", L"%s", wbuf, 3);
+    SW("%S size 3", L"abc", L"%S", buf, 3);
+    SW("%S size 4", L"abc", L"%S", buf, 4);
+    SW("%hs beyond the code page", L"a\x100" L"b", L"%hs", buf, 9);
+    SW("%hs a euro", L"a\x20AC" L"b", L"%hs", buf, 9);
+    SW("%3c size 2", L"abc", L"%3c", wbuf, 2);
+    SW("%[ size 3", L"abc", L"%[a-c]", wbuf, 3);
+    Q("sscanf %s", I("sscanf", P, P, ...)("abc def", "%s", buf));
+    Q("sscanf %3c", I("sscanf", P, P, ...)("ab", "%3c", buf));
+    Q("_snscanf_s 0", I("_snscanf_s", P, size_t, P, ...)("abc", 0, "%s", buf, 9));
+    Q("_snscanf_s 2", I("_snscanf_s", P, size_t, P, ...)("abc", 2, "%s", buf, 9));
+    Q("_snwscanf_s 2", I("_snwscanf_s", P, size_t, P, ...)(L"123", 2, L"%d", buf));
+}
+
+int main(int argc, char **argv) {
+    for (int i = 0; i < 6; i++) {
+        DWORD old;
+        slots[i] = VirtualAlloc(NULL, 12288, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        VirtualProtect(slots[i] + 8192, 4096, PAGE_NOACCESS, &old);
+    }
+    const int first = argc > 2 ? atoi(argv[1]) : 0, count = argc > 2 ? atoi(argv[2]) : 6000;
+    if (argc < 3) ends_of_memory(), nulls(), searches(), conversions(), formats(), scans();
+    for (int i = first; i < first + count; i++) random_call(i);
+    printf("end\n");
+    return 0;
+}
