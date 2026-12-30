@@ -24,7 +24,7 @@ macro_rules! this_process {
     };
     ($type:ty, $read:expr) => {
         impl rtl::mem::Memory for $type {
-            type Ptr = nt_types::Ptr;
+            type Ptr = nt_types::Ptr; // raw-address: `Memory`'s name for this width
 
             fn read_u8(&self, at: u64) -> u8 {
                 $crate::ptr::read_u8(at)
@@ -123,8 +123,8 @@ enum Taken {
 impl Taken {
     fn addr(&self) -> u64 {
         match self {
-            Taken::Block(block) => block.addr(),
-            Taken::Pages(region) => region.addr(),
+            Taken::Block(block) => block.addr(),   // raw-address: `Memory` has numbers
+            Taken::Pages(region) => region.addr(), // raw-address: `Memory` has numbers
         }
     }
 }
@@ -139,14 +139,15 @@ impl Making<'_, '_> {
     /// The address of `new`, which the call owns now; 0 for none.
     fn own(&mut self, new: Option<Taken>) -> u64 {
         let Some(new) = new else { return 0 };
-        let at = new.addr();
+        let at = new.addr(); // raw-address: `Memory` has numbers
         if self.0.change(|all| push(all, new)).is_ok() { at } else { 0 }
     }
 
     /// What it took at `at` is gone.
     fn give_back(&mut self, at: u64) {
         self.0.change(|all| {
-            if let Some(i) = all.iter().position(|taken| taken.addr() == at) {
+            let found = all.iter().position(|taken| taken.addr() == at); // raw-address: `Memory` has numbers
+            if let Some(i) = found {
                 all.swap_remove(i);
             }
         });
@@ -281,7 +282,7 @@ impl Stock {
     }
 
     fn free(&mut self, at: u64) {
-        let block = GuestPtr::<Freed>::new(at);
+        let block = GuestPtr::<Freed>::new(at); // raw-address: `Memory` has numbers
         if !block.is_null() {
             block.cast::<GuestPtr<Freed>>().write(self.freed);
             self.freed = block;

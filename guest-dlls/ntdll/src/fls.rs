@@ -73,11 +73,11 @@ impl Link {
     const INDEX_SHIFT: u32 = 48;
 
     fn new(next: ArrayPtr, running: usize) -> Link {
-        Link(next.addr() | (running as u64) << Link::INDEX_SHIFT)
+        Link(next.addr() | (running as u64) << Link::INDEX_SHIFT) // raw-address: the pointer shares the word with a count
     }
 
     fn next(self) -> ArrayPtr {
-        ArrayPtr::new(self.0 & ((1 << Link::INDEX_SHIFT) - 1))
+        ArrayPtr::new(self.0 & ((1 << Link::INDEX_SHIFT) - 1)) // raw-address: the pointer shares the word with a count
     }
 
     fn running(self) -> usize {
@@ -199,11 +199,11 @@ impl Index {
     /// Handed out, with `callback`.
     fn opened(self, callback: FnPtr<Callback>) -> Index {
         let turn = (self.0 & Index::TURN).wrapping_add(1 << Index::TURN_SHIFT) & Index::TURN;
-        Index(turn | callback.addr()).at(Stage::Open)
+        Index(turn | callback.addr()).at(Stage::Open) // raw-address: the callback shares the word with a count
     }
 
     fn callback(self) -> Option<GuestFn<Callback>> {
-        FnPtr::new(self.0 & Index::CALLBACK).get()
+        FnPtr::new(self.0 & Index::CALLBACK).get() // raw-address: the callback shares the word with a count
     }
 
     /// Can values be set and got?
@@ -224,7 +224,7 @@ static INDEXES: [AtomicU64; FLS_SLOTS] = [const { AtomicU64::new(0) }; FLS_SLOTS
 static ENDED: AtomicU32 = AtomicU32::new(0);
 
 fn ended() -> GuestPtr<u32> {
-    GuestPtr::new(ENDED.as_ptr() as u64)
+    GuestPtr::new(ENDED.as_ptr() as u64) // raw-address: where the static is
 }
 
 /// Index `i`, if it is one that can be handed out.
@@ -242,7 +242,7 @@ fn store(word: &AtomicU64, to: Index) {
 
 /// The calling thread's array, NULL before its first value.
 fn my_array() -> ArrayPtr {
-    ArrayPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()))
+    ArrayPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read())) // raw-address: the TEB's layout has numbers
 }
 
 /// The calling thread's array, made and listed if it has none; `None` without
@@ -253,7 +253,7 @@ fn my_array_made() -> Option<ArrayPtr> {
         return Some(mine);
     }
     let block = HeapBlock::new_zeroed(size_of::<FlsArray>() as u64)?;
-    let array = ArrayPtr::new(block.addr());
+    let array: ArrayPtr = block.start();
     // The thread's (its TEB's) until `FLS_FREE`.
     field!(ptr::this_teb(), Teb.fls_data).write(nt_types::narrow(block.into_raw()));
     ARRAYS.lock().add(array);
@@ -363,7 +363,7 @@ pub extern "system" fn RtlProcessFlsData(array: ArrayPtr, flags: u32) {
         if my_array() == array {
             field!(ptr::this_teb(), Teb.fls_data).write(0);
         }
-        drop(HeapBlock::from_raw(array.addr()));
+        drop(HeapBlock::from_ptr(array));
     }
 }
 

@@ -504,6 +504,11 @@ impl Stack {
     }
 }
 
+/// Does `a` lie higher on the stack than `b`, in an older frame?
+fn is_above<T, U>(a: GuestPtr<T>, b: GuestPtr<U>) -> bool {
+    a.addr() > b.addr() // raw-address: compared
+}
+
 /// Does the chain come back to a registration that it has passed? A program that put
 /// a registration in twice has made such a ring. Windows calls no handler of it and
 /// takes the exception for an unhandled one (runs A48 and A49, `chain_ring` and
@@ -582,8 +587,7 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
             add_flags(record, STACK_INVALID);
             return false;
         }
-        if frame.addr() <= below.addr() && is_ring(frame, stack) {
-            // A number: compared.
+        if !is_above(frame, below) && is_ring(frame, stack) {
             return false;
         }
         let mut dc = GuestPtr::null();
@@ -604,8 +608,8 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
             disp::CONTINUE_SEARCH => {}
             disp::NESTED_EXCEPTION => {
                 add_flags(record, ExceptionRecord::NESTED_CALL);
-                if dc.addr() > nested_frame.addr() {
-                    // A number: the outer one lies higher.
+                // The outer one lies higher.
+                if is_above(dc, nested_frame) {
                     nested_frame = dc;
                 }
             }
@@ -655,7 +659,7 @@ impl Line {
     /// The module and offset of `pc`, for the 32-bit DLLs' `nm` (D1131);
     /// false if no module holds it.
     fn module(&mut self, pc: u32) -> bool {
-        let Some(e) = crate::image::entry_for(GuestPtr::<u8>::new(pc.into())) else { return false };
+        let Some(e) = crate::image::entry_for(GuestPtr::<u8>::new(pc.into())) else { return false }; // raw-address: compared: the stack grows down
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let name = field!(e, LdrDataTableEntry.base_dll_name).read();
         let chars = GuestPtr::<u16>::new(name.buffer.addr()); // raw-address: a word of the stack or a register.
@@ -715,12 +719,12 @@ pub(crate) fn log_stack(_code: u32, context: GuestPtr<Context32>) {
         let EbpFrame { caller, return_address } = frame.read();
         let mut line = Line::new();
         line.put(b" caller ");
-        if !line.module(return_address.addr() as u32) {
+        let pc = return_address.addr() as u32; // raw-address: printed
+        if !line.module(pc) {
             break;
         }
         line.log();
-        if caller.addr() <= frame.addr() {
-            // A number: compared.
+        if !is_above(caller, frame) {
             break;
         }
         frame = caller;
@@ -749,7 +753,7 @@ pub(crate) fn log_stack(_code: u32, context: GuestPtr<Context32>) {
 pub extern "system" fn minwine_report_unhandled(pointers: GuestPtr<ExceptionPointers>) {
     use core::sync::atomic::{AtomicBool, Ordering};
     static REPORTED: AtomicBool = AtomicBool::new(false);
-    let page = GuestPtr::<KuserSharedDataPage>::new(nt_types::layout::KUSER_SHARED_DATA);
+    let page = GuestPtr::<KuserSharedDataPage>::new(nt_types::layout::KUSER_SHARED_DATA); // raw-address: a fixed address (docs/abi.md)
     let flags = field!(page, KuserSharedDataPage.minwine_flags).read();
     // `rtl::stackwalk::filter_report_wanted`, which is x64-only: the flag
     // of D853's exit report.
@@ -805,8 +809,7 @@ extern "C" fn walk_frames(
             n += 1;
         }
         seen += 1;
-        if caller.addr() <= f.addr() {
-            // A number: compared.
+        if !is_above(caller, f) {
             break;
         }
         f = caller;
@@ -943,8 +946,7 @@ extern "system" fn unwind(
         if frame == target {
             resume(context)
         }
-        if !target.is_null() && target.addr() < frame.addr() {
-            // A number: compared.
+        if !target.is_null() && is_above(frame, target) {
             raise_nested(NtStatus::INVALID_UNWIND_TARGET, record);
         }
         if !stack.holds(frame) {

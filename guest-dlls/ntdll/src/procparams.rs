@@ -84,7 +84,7 @@ pub extern "system" fn RtlCreateProcessParametersEx(
         shell_info: part_at(shell_info),
         runtime_data: (!runtime_data.is_null()).then(|| part_at(runtime_data)),
         environment: if environment.is_null() { &[] } else { in_place(env::whole(environment)) },
-        console_handle: nt_types::wide_s(field!(own, RtlUserProcessParameters.console_handle).read()),
+        console_handle: nt_types::wide_s(field!(own, RtlUserProcessParameters.console_handle).read()), // raw-address: `rtl` has numbers
         console_flags: field!(own, RtlUserProcessParameters.console_flags).read(),
         ..Inputs::default()
     };
@@ -119,7 +119,7 @@ impl Copies {
         let (own, handle) = path::directory()?;
         Ok(Copies {
             directory: given.unwrap_or(own),
-            directory_handle: handle.wide(),
+            directory_handle: handle.wide(), // raw-address: `rtl` has numbers
             dll_path: dll_path.then(own_dll_path).transpose()?,
             environment: environment.then(env::of_process).transpose()?,
         })
@@ -150,7 +150,8 @@ fn build(inputs: &Inputs, normalized: bool) -> Result<(HeapBlock, RtlUserProcess
     let block = HeapBlock::new_zeroed(layout.total as u64).ok_or(NtStatus::NO_MEMORY)?;
     let write = |block: &mut HeapBlock| {
         let at = block.start::<u8>();
-        let params = procparams::write(inputs, block.addr(), normalized, |to, bytes| {
+        let start = block.addr(); // raw-address: `rtl` has numbers
+        let params = procparams::write(inputs, start, normalized, |to, bytes| {
             ptr::write_bytes(at.add(to), bytes);
         });
         if !inputs.environment.is_empty() {
@@ -190,8 +191,8 @@ pub extern "system" fn RtlCreateProcessParametersWithTemplate(
                 shell_info: part(t.shell_info),
                 runtime_data: (t.runtime_data.length != 0).then(|| part(t.runtime_data)),
                 environment: if environment.is_null() { &[] } else { in_place(env::whole(environment)) },
-                current_directory_handle: nt_types::wide_s(t.current_directory.handle),
-                console_handle: nt_types::wide_s(t.console_handle),
+                current_directory_handle: nt_types::wide_s(t.current_directory.handle), // raw-address: `rtl` has numbers
+                console_handle: nt_types::wide_s(t.console_handle), // raw-address: `rtl` has numbers
                 console_flags: t.console_flags,
             };
             build(&inputs, flags & NORMALIZED != 0)

@@ -229,7 +229,7 @@ impl Registry for Asking<'_, '_> {
             if block == 0 && room != 0 {
                 return Err(NtStatus::NO_MEMORY);
             }
-            let mut to = UnicodeString { length: 0, maximum_length: room, buffer: BuffPtr::new(block) };
+            let mut to = UnicodeString { length: 0, maximum_length: room, buffer: BuffPtr::new(block) }; // raw-address: `BuffPtr` is made of a number
             let (source, out) = (GuestPtr::of(&mut source), GuestPtr::of(&mut to));
             let s = RtlExpandEnvironmentStrings_U(from(environment), source, out, GuestPtr::of(&mut need));
             if s == NtStatus::SUCCESS {
@@ -265,7 +265,7 @@ impl Registry for Asking<'_, '_> {
 pub extern "system" fn RtlQueryRegistryValues(
     relative: u32,
     path: PlacePath,
-    table: GuestPtr<Entry<Ptr>>,
+    table: GuestPtr<Entry<Ptr>>, // raw-address: this width's layout
     context: GuestPtr<Context>,
     environment: GuestPtr<u16>,
 ) -> NtStatus {
@@ -282,7 +282,7 @@ pub extern "system" fn RtlQueryRegistryValues(
 pub extern "system" fn RtlQueryRegistryValuesEx(
     relative: u32,
     path: PlacePath,
-    table: GuestPtr<Entry<Ptr>>,
+    table: GuestPtr<Entry<Ptr>>, // raw-address: this width's layout
     context: GuestPtr<Context>,
     environment: GuestPtr<u16>,
 ) -> NtStatus {

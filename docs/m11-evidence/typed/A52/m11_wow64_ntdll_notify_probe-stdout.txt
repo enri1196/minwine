@@ -1,0 +1,69 @@
+plain: the first, a change before it: answers 0x10c later, 0 APCs, status 10c
+plain: the second: answers 0x10c later, 0 APCs, status 10c
+plain: a change came before: answers 0x10c at once, 0 APCs, status 10c
+plain: the change of the last one came since: answers 0x10c at once, 0 APCs, status 10c
+plain: again: answers 0x10c at once, 0 APCs, status 10c
+left by an APC: answers 0xc0 at once, 1 APCs, status 103
+left: the next, no change since: answers 0x10c later, 0 APCs, status 10c
+left: the one after it: answers 0x10c later, 0 APCs, status 10c
+left again: answers 0xc0 at once, 1 APCs, status 103
+left: the next, a change since: answers 0x10c at once, 0 APCs, status 10c
+left: the one after it: answers 0x10c at once, 0 APCs, status 10c
+left: and one more: answers 0x10c at once, 0 APCs, status 10c
+the APC changes the key: answers 0xc0 at once, 1 APCs, status 103
+changes: the next: answers 0x10c at once, 0 APCs, status 10c
+changes: the one after it: answers 0x10c at once, 0 APCs, status 10c
+changes: and one more: answers 0x10c at once, 0 APCs, status 10c
+changes: again: answers 0xc0 at once, 1 APCs, status 103
+changes: the next, a change since: answers 0x10c at once, 0 APCs, status 10c
+changes: the one after it: answers 0x10c at once, 0 APCs, status 10c
+changes: and one more: answers 0x10c at once, 0 APCs, status 10c
+an alert: answers 0x101 at once, 0 APCs, status 103
+alert: the next, a change since: answers 0x10c at once, 0 APCs, status 10c
+alert: the one after it: answers 0x10c at once, 0 APCs, status 10c
+an alert, no change: answers 0x101 at once, 0 APCs, status 103
+alert: the next, no change since: answers 0x10c later, 0 APCs, status 10c
+alert: the one after it: answers 0x10c later, 0 APCs, status 10c
+an alert after a change: answers 0x101 at once, 0 APCs, status 103
+alert still there: 0
+alert after a change: the next: answers 0x10c at once, 0 APCs, status 10c
+an APC after a change: answers 0xc0 at once, 1 APCs, status 103
+  1 APCs
+filter: left with VALUE: answers 0xc0 at once, 1 APCs, status 103
+  part filters does not end
+part filters: exit code 0x1
+beside: left: answers 0xc0 at once, 1 APCs, status 103
+beside: an asynchronous one: 0x103, status 103
+  after a change: event 0, status 10c
+beside: another asynchronous one: 0x103, status 103
+beside: a synchronous one, an asynchronous one waits: answers 0x10c later, 0 APCs, status 10c
+  the asynchronous one: event 0, status 10c
+beside: left again: answers 0xc0 at once, 1 APCs, status 103
+beside: by another handle: answers 0x10c later, 0 APCs, status 10c
+beside: by the first handle, a change since: answers 0x10c at once, 0 APCs, status 10c
+beside: left, and closed: answers 0xc0 at once, 1 APCs, status 103
+beside: on a new key: answers 0x10c later, 0 APCs, status 10c
+two: the second thread: answers 0x10c later, 0 APCs, status 10c
+two: the first ends: 1, 2
+routine: a synchronous call: answers 0x10c later, 0 APCs, status 10c
+  alertable: 0, 0 APCs, context another, block none
+routine: a change came before: answers 0x10c at once, 0 APCs, status 10c
+  alertable: 0, 0 APCs, block none
+routine: left by an APC: answers 0xc0 at once, 1 APCs, status 103
+  alertable, a change since: 0, 1 APCs
+routine: the next one without: answers 0x10c at once, 0 APCs, status 10c
+product to NULL: answers 0
+product to no page: raises 0xc0000005
+product of 5: answers 0
+  0
+device to a bad version: raises 0xc0000005
+uuids: answers 0
+  range written, sequence written
+uuids, a bad time: answers 0xc0000005
+  range not written
+uuids, a bad range: answers 0xc0000005
+uuids, a bad sequence: answers 0xc0000005
+  range not written
+uuids, a bad seed: answers 0xc0000005
+  range not written
+done failures=1

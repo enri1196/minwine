@@ -172,10 +172,13 @@ use nt_types::abi::Peb;
 const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// ntdll's entry point: process initialization on `DLL_PROCESS_ATTACH`.
+/// The module and the reserved pointer.
+type Unused = nt_types::Ptr; // raw-address: not read
+
 /// Creates the process heap unless the PEB already has one, then the PEB
 /// lock and the TLS bitmaps. Returns FALSE (the runtime then refuses to
 /// start the exe) if that fails.
-extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
+extern "system" fn dll_main(_instance: Unused, reason: u32, _reserved: Unused) -> u32 {
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
         if slot.read() == 0 {

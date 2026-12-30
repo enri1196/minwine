@@ -244,7 +244,7 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(
         put(APP_CONTAINER_OBJECTS);
         let at = path[n..].as_mut_ptr() as u64;
         let mut text =
-            UnicodeString { length: 0, maximum_length: 2 * (path.len() - n) as u16, buffer: BuffPtr::new(at) };
+            UnicodeString { length: 0, maximum_length: 2 * (path.len() - n) as u16, buffer: BuffPtr::new(at) }; // raw-address: `BuffPtr` is made of a number
         let s = crate::sid::RtlConvertSidToUnicodeString(GuestPtr::of(&mut text), sid, 0);
         if s != NtStatus::SUCCESS {
             return s;

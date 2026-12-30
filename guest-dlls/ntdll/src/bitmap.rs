@@ -9,7 +9,7 @@ use crate::mem::Guest;
 use crate::ptr::GuestPtr;
 
 /// `PRTL_BITMAP`.
-type HeaderPtr = GuestPtr<RtlBitmap<Ptr>>;
+type HeaderPtr = GuestPtr<RtlBitmap<Ptr>>; // raw-address: this width's layout
 
 /// The bitmap at `header`, which is read once.
 fn load(header: HeaderPtr) -> Bitmap {
@@ -69,7 +69,7 @@ pub extern "system" fn RtlSetBits(header: HeaderPtr, start: u32, len: u32) {
 fn interlocked(header: HeaderPtr, start: u32, len: u32, value: bool) {
     let b = load(header);
     for (i, bits) in words(u64::from(start), u64::from(len)) {
-        let at = GuestPtr::<u32>::new(b.buffer).add(i as usize);
+        let at = GuestPtr::<u32>::new(b.buffer).add(i as usize); // raw-address: `rtl` has numbers
         loop {
             let old = at.load();
             if at.compare_exchange(old, if value { old | bits } else { old & !bits }) {

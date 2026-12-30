@@ -205,12 +205,12 @@ impl Memory for Guest {
     }
     fn freed(&mut self, addr: u64, len: u64) {
         if cfg!(fill_freed) {
-            GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>()).fill(FREED);
+            GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>()).fill(FREED); // raw-address: `rtl`'s heap has numbers
         }
     }
     fn reused(&mut self, addr: u64, len: u64) {
         if cfg!(fill_freed) {
-            let words = GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>());
+            let words = GuestSlice::new(GuestPtr::<u64>::new(addr), len as usize / size_of::<u64>()); // raw-address: `rtl`'s heap has numbers
             if words.iter().any(|w| w != FREED) {
                 written_after_free();
             }
@@ -239,12 +239,12 @@ pub(crate) fn process_heap() -> HHeap {
 
 /// The heap of a handle, which may be none.
 fn heap(h: HHeap) -> Heap {
-    Heap(h.wide())
+    Heap(h.wide()) // raw-address: `rtl`'s heap has numbers
 }
 
 /// The heap's lock, in its header.
 fn lock_of(heap: Heap) -> GuestPtr<RecursiveLock> {
-    GuestPtr::new(heap.lock_word())
+    GuestPtr::new(heap.lock_word()) // raw-address: `rtl`'s heap has numbers
 }
 
 /// The lock of heap `h`, if it is a heap and has `flags` that ask for one.
@@ -369,7 +369,7 @@ pub(crate) fn free_stack(base: GuestPtr<u8>) -> NtStatus {
 
 /// Is `p` a block of the process heap? Read only as far as it can be one.
 pub(crate) fn is_heap_block<T>(p: GuestPtr<T>) -> bool {
-    !p.is_null() && locked(process_heap(), 0, |heap| heap.validate(&Guest, p.addr()))
+    !p.is_null() && locked(process_heap(), 0, |heap| heap.validate(&Guest, p.addr())) // raw-address: `rtl`'s heap has numbers
 }
 
 /// Process exit has begun and the other threads are gone: from now on no
@@ -447,7 +447,7 @@ pub extern "system" fn RtlDestroyHeap(h: HHeap) -> HHeap {
 pub extern "system" fn RtlAllocateHeap(h: HHeap, flags: u32, size: usize) -> GuestPtr<u8> {
     let size = size as u64;
     if let Some(p) = cache_alloc(h, flags, size) {
-        return GuestPtr::new(p);
+        return GuestPtr::new(p); // raw-address: `rtl`'s heap has numbers
     }
     locked(h, flags, |heap| heap.alloc(&mut Guest, flags, size))
         .map_or_else(|| no_memory(heap(h).raises(&Guest, flags)), GuestPtr::new)
@@ -456,7 +456,7 @@ pub extern "system" fn RtlAllocateHeap(h: HHeap, flags: u32, size: usize) -> Gue
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFreeHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> u8 {
-    (cache_free(h, p.addr()) || locked(h, flags, |heap| heap.free(&mut Guest, p.addr()))).into()
+    (cache_free(h, p.addr()) || locked(h, flags, |heap| heap.free(&mut Guest, p.addr()))).into() // raw-address: `rtl`'s heap has numbers
 }
 
 // ------------------------------------------------ the thread caches (D393)
@@ -513,7 +513,7 @@ fn class_in(c: CachePtr, class: usize) -> GuestPtr<CacheClass> {
 
 /// `TebBlock.heap_cache`: the calling thread's cache, or NULL.
 fn cache_slot() -> GuestPtr<u64> {
-    field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.heap_cache)
+    field!(ptr::this_teb().cast::<TebBlock>(), TebBlock.heap_cache)
 }
 
 /// The calling thread's cache of heap `h`, made at its first use; NULL when
@@ -524,13 +524,13 @@ fn cache_of(h: HHeap) -> CachePtr {
     }
     let c = cache_slot().read();
     if c != 0 {
-        return CachePtr::new(c);
+        return CachePtr::new(c); // raw-address: `rtl`'s heap has numbers
     }
     let c = locked(h, 0, |heap| heap.alloc(&mut Guest, heap::HEAP_ZERO_MEMORY, size_of::<HeapCache>() as u64))
         .map_or(CachePtr::null(), CachePtr::new);
     if !c.is_null() {
-        field!(c, HeapCache.heap).write(h.wide());
-        cache_slot().write(c.addr());
+        field!(c, HeapCache.heap).write(h.wide()); // raw-address: the TEB's and the cache's layout have numbers
+        cache_slot().write(c.addr()); // raw-address: the TEB's and the cache's layout have numbers
     }
     c
 }
@@ -623,7 +623,7 @@ fn cache_free(h: HHeap, p: u64) -> bool {
 /// memory: when the thread exits (after its DLL detach notifications and
 /// FLS callbacks, which may still free).
 pub(crate) fn cache_flush() {
-    let c = CachePtr::new(cache_slot().read());
+    let c = CachePtr::new(cache_slot().read()); // raw-address: the TEB's and the cache's layout have numbers
     if c.is_null() {
         return;
     }
@@ -634,7 +634,7 @@ pub(crate) fn cache_flush() {
             let head = field!(class_in(c, class), CacheClass.head).read();
             heap.cache_give(&mut Guest, head, u64::MAX);
         }
-        heap.free(&mut Guest, c.addr())
+        heap.free(&mut Guest, c.addr()) // raw-address: `rtl`'s heap has numbers
     });
 }
 
@@ -643,8 +643,8 @@ pub(crate) fn cache_flush() {
 pub extern "system" fn RtlReAllocateHeap(h: HHeap, flags: u32, p: GuestPtr<u8>, size: usize) -> GuestPtr<u8> {
     // Only for a block of the heap: a pointer that is none is no lack of
     // memory.
-    let of_heap = || locked(h, flags, |heap| heap.size(&Guest, p.addr())).is_some();
-    locked(h, flags, |heap| heap.realloc(&mut Guest, flags, p.addr(), size as u64))
+    let of_heap = || locked(h, flags, |heap| heap.size(&Guest, p.addr())).is_some(); // raw-address: `rtl`'s heap has numbers
+    locked(h, flags, |heap| heap.realloc(&mut Guest, flags, p.addr(), size as u64)) // raw-address: `rtl`'s heap has numbers
         .map_or_else(|| no_memory(heap(h).raises(&Guest, flags) && of_heap()), GuestPtr::new)
 }
 
@@ -652,7 +652,7 @@ pub extern "system" fn RtlReAllocateHeap(h: HHeap, flags: u32, p: GuestPtr<u8>, 
 /// `(SIZE_T)-1` for anything that is not a block of the heap.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSizeHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> usize {
-    locked(h, flags, |heap| heap.size(&Guest, p.addr())).map_or(usize::MAX, |n| n as usize)
+    locked(h, flags, |heap| heap.size(&Guest, p.addr())).map_or(usize::MAX, |n| n as usize) // raw-address: `rtl`'s heap has numbers
 }
 
 /// `ULONG RtlMultipleAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size,
@@ -689,7 +689,7 @@ pub extern "system" fn RtlMultipleFreeHeap(h: HHeap, flags: u32, count: u32, arr
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlValidateHeap(h: HHeap, flags: u32, p: GuestPtr<u8>) -> u8 {
-    locked(h, flags, |heap| heap.validate(&Guest, p.addr())).into()
+    locked(h, flags, |heap| heap.validate(&Guest, p.addr())).into() // raw-address: `rtl`'s heap has numbers
 }
 
 /// `BOOLEAN RtlLockHeap(PVOID HeapHandle)`: recursive, as Windows' heap

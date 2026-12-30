@@ -55,7 +55,7 @@ fn protection(slot: Slot) -> Option<u32> {
 
 /// Give the page of `slot` the protection `new`: did it have another, and has it this now?
 fn protect(slot: Slot, new: u32) -> bool {
-    let (mut base, mut size, mut old) = (slot.cast(), size_of::<Ptr>(), 0u32);
+    let (mut base, mut size, mut old) = (slot.cast(), size_of::<Ptr>(), 0u32); // raw-address: a size, as wide as a pointer
     let (base, size) = (GuestPtr::of(&mut base), GuestPtr::of(&mut size));
     let process = Handle::CURRENT_PROCESS;
     stubs::NtProtectVirtualMemory(process, base, size, new, GuestPtr::of(&mut old)) == NtStatus::SUCCESS
@@ -100,7 +100,8 @@ impl Env for Guest {
             return Err(NtStatus::NAME_TOO_LONG);
         }
         let mut units = [0u16; MAX_NAME + 1];
-        for (u, b) in units.iter_mut().zip(GuestSlice::new(GuestPtr::<u8>::new(name), n).iter()) {
+        let name = GuestPtr::<u8>::new(name); // raw-address: `Env` has numbers
+        for (u, b) in units.iter_mut().zip(GuestSlice::new(name, n).iter()) {
             *u = rtl::cp1252::to_unicode(b);
         }
         let mut us = UnicodeString::terminated(BuffPtr::of(&units), n);
@@ -111,7 +112,7 @@ impl Env for Guest {
             status => return Err(status),
         }
         match stubs::LdrAddRefDll(ADDREF_PIN, module) {
-            NtStatus::SUCCESS => Ok(module.wide()),
+            NtStatus::SUCCESS => Ok(module.wide()), // raw-address: `Env` has numbers
             status => Err(status),
         }
     }
@@ -123,7 +124,7 @@ impl Env for Guest {
         let status = match import {
             Import::Name(name) => {
                 let n = ptr::strlen(name).min(0xFFFE) as u16;
-                let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
+                let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) }; // raw-address: `Env` has numbers
                 stubs::LdrGetProcedureAddress(module, GuestPtr::of(&mut a), 0, out)
             }
             Import::Ordinal(o) => stubs::LdrGetProcedureAddress(module, GuestPtr::null(), o.into(), out),
@@ -136,14 +137,14 @@ impl Env for Guest {
 
     fn store_module(&mut self, slot: u64, module: u64) -> u64 {
         let slot = Slot::new(slot);
-        let own = GuestPtr::new(module);
+        let own = GuestPtr::new(module); // raw-address: `Env` has numbers
         let seen = writable(slot, || slot.compare_exchange_seen(GuestPtr::null(), own));
         seen.err().unwrap_or(own).addr() // raw-address: `Env` has numbers
     }
 
     fn write_slot(&mut self, slot: u64, value: u64) {
         let slot = Slot::new(slot);
-        writable(slot, || slot.store(GuestPtr::new(value)));
+        writable(slot, || slot.store(GuestPtr::new(value))); // raw-address: `Env` has numbers
     }
 
     fn dll_hook(&mut self, hook: u64, reason: u32, info: &Info) -> u64 {
@@ -153,7 +154,7 @@ impl Env for Guest {
     }
 
     fn system_hook(&mut self, hook: u64, dll_name: u64, proc: u64) -> u64 {
-        let (dll_name, proc) = (GuestPtr::new(dll_name), GuestPtr::new(proc));
+        let (dll_name, proc) = (GuestPtr::new(dll_name), GuestPtr::new(proc)); // raw-address: `Env` has numbers
         GuestFn::<SystemHook>::new(hook).call((dll_name, proc)).addr() // raw-address: `Env` has numbers
     }
 }
@@ -179,9 +180,9 @@ pub extern "system" fn LdrResolveDelayLoadedAPI(
     thunk: Slot,
     _flags: u32,
 ) -> GuestPtr<c_void> {
-    let (dll_hook, sys_hook) = (dll_hook.addr(), sys_hook.addr());
+    let (dll_hook, sys_hook) = (dll_hook.addr(), sys_hook.addr()); // raw-address: `rtl::delayload` has numbers
     let (descriptor, thunk) = (descriptor.addr(), thunk.addr()); // raw-address: `rtl::delayload` has numbers
-    GuestPtr::new(delayload::resolve(&mut Guest, base.wide(), descriptor, dll_hook, sys_hook, thunk))
+    GuestPtr::new(delayload::resolve(&mut Guest, base.wide(), descriptor, dll_hook, sys_hook, thunk)) // raw-address: `rtl::delayload` has numbers
 }
 
 /// What `f` does with the text at `name`. It is copied in: the loads run `DllMain`s,
@@ -208,7 +209,7 @@ pub extern "system" fn LdrResolveDelayLoadsFromDll(base: HModule, name: GuestPtr
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER;
     }
-    with_name(name, |name| delayload::resolve_from_dll(&mut Guest, base.wide(), name, flags))
+    with_name(name, |name| delayload::resolve_from_dll(&mut Guest, base.wide(), name, flags)) // raw-address: `rtl::delayload` has numbers
 }
 
 /// `NTSTATUS LdrQueryOptionalDelayLoadedAPI(PVOID ParentModuleBase, PCSTR
@@ -223,5 +224,5 @@ pub extern "system" fn LdrQueryOptionalDelayLoadedAPI(
     flags: u32,
 ) -> NtStatus {
     let procedure = procedure.addr(); // raw-address: `rtl::delayload` has numbers
-    with_name(name, |name| delayload::query(&mut Guest, base.wide(), name, procedure, flags))
+    with_name(name, |name| delayload::query(&mut Guest, base.wide(), name, procedure, flags)) // raw-address: `rtl::delayload` has numbers
 }

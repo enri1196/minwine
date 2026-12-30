@@ -197,7 +197,7 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
     }
     let end = base.wrapping_add(length.into());
     // A number: an identifier is where the entries of the others are.
-    let table = Table::new(function_table_type::CALLBACK, GuestPtr::new(id), 0, base, base, end);
+    let table = Table::new(function_table_type::CALLBACK, GuestPtr::new(id), 0, base, base, end); // raw-address: an identifier is where the entries of the others are
     let table = Table { callback, context, out_of_process_callback_dll: dll, ..table };
     let Some(block) = table.boxed() else { return 0 };
     TABLES.write().add(block);
@@ -284,7 +284,7 @@ pub(crate) fn lookup(pc: u64) -> Option<Lookup> {
         let (callback, context) = (field!(t, Table.callback).read(), field!(t, Table.context).read());
         drop(tables);
         let entry = callback.get().map_or(GuestPtr::null(), |f| f.call((pc, context)));
-        if entry.is_null() { None } else { ptr::try_read(entry).map(|e| (entry.addr(), e)) }
+        if entry.is_null() { None } else { ptr::try_read(entry).map(|e| (entry.addr(), e)) } // raw-address: `rtl` has numbers
     } else {
         let (entries, count) = (field!(t, Table.entries).read(), field!(t, Table.entry_count).load());
         if kind == function_table_type::SORTED {

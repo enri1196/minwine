@@ -384,7 +384,7 @@ fn new_activity() -> Guid {
 #[repr(C)]
 pub struct TraceGuidRegistration {
     guid: GuestPtr<Guid>,
-    handle: Ptr,
+    handle: Ptr, // raw-address: a registration is a number
 }
 
 /// `WMIDPREQUEST`, which is never called: no session.
@@ -437,7 +437,7 @@ pub extern "system" fn EtwUnregisterTraceGuids(handle: RegHandle) -> u32 {
 pub extern "system" fn EtwGetTraceLoggerHandle(buffer: GuestPtr<WnodeHeader>) -> SessionHandle {
     if buffer.is_null() {
         RtlSetLastWin32Error(ERROR_INVALID_PARAMETER);
-        return SessionHandle(nt_types::wide(Ptr::MAX));
+        return SessionHandle(nt_types::wide(Ptr::MAX)); // raw-address: INVALID_HANDLE_VALUE
     }
     field!(buffer, WnodeHeader.historical_context).read()
 }

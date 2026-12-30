@@ -290,8 +290,8 @@ pub(crate) extern "system" fn raw_NtAllocateLocallyUniqueId(luid: GuestPtr<Luid>
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtAllocateLocallyUniqueId(luid: GuestPtr<Luid>) -> NtStatus {
-    // raw-address: the kernel's probe of the place.
-    if !luid.addr().is_multiple_of(4) {
+    let at = luid.addr(); // raw-address: the kernel's probe of the place
+    if !at.is_multiple_of(4) {
         return NtStatus::DATATYPE_MISALIGNMENT;
     }
     let low = NEXT_LUID.fetch_add(1, Ordering::Relaxed);

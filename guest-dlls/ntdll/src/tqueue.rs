@@ -290,7 +290,7 @@ extern "system" fn fire(_: GuestPtr<CallbackInstance>, timer: GuestPtr<c_void>, 
             field!(timer, QueueTimer.fired).store(1);
         }
         let callback = field!(timer, QueueTimer.callback).read().addr(); // raw-address: NULL is called, and faults
-        GuestFn::<WaitOrTimerCallback>::new(callback).call((field!(timer, QueueTimer.parameter).read(), 1));
+        GuestFn::<WaitOrTimerCallback>::new(callback).call((field!(timer, QueueTimer.parameter).read(), 1)); // raw-address: as above
     }
     if running.fetch_sub(1) == 1 {
         wake_word_all(running);

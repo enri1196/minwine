@@ -15,9 +15,9 @@ use crate::secdesc::code;
 use crate::sync::SrwLock;
 
 /// `PRTL_MEMORY_ZONE`.
-type ZonePtr = GuestPtr<Zone<Ptr>>;
+type ZonePtr = GuestPtr<Zone<Ptr>>; // raw-address: this width's layout
 /// `PRTL_MEMORY_BLOCK_LOOKASIDE`.
-type LookasidePtr = GuestPtr<Lookaside<Ptr>>;
+type LookasidePtr = GuestPtr<Lookaside<Ptr>>; // raw-address: this width's layout
 /// The program's memory in a zone.
 type Block = GuestPtr<c_void>;
 
@@ -45,7 +45,7 @@ pub extern "system" fn RtlCreateMemoryZone(out: GuestPtr<ZonePtr>, size: usize, 
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER;
     }
-    code(making(|m| zone::create(m, size as u64).map(|at| out.write(ZonePtr::new(at)))))
+    code(making(|m| zone::create(m, size as u64).map(|at| out.write(ZonePtr::new(at))))) // raw-address: `rtl`'s zones have numbers
 }
 
 /// `NTSTATUS RtlDestroyMemoryZone(PRTL_MEMORY_ZONE MemoryZone)`
@@ -102,7 +102,7 @@ pub extern "system" fn RtlCreateMemoryBlockLookaside(
         return NtStatus::INVALID_PARAMETER;
     }
     let (size, min, max) = (size as u64, min as u64, max as u64);
-    code(making(|m| zone::lookaside_create(m, size, min, max).map(|at| out.write(LookasidePtr::new(at)))))
+    code(making(|m| zone::lookaside_create(m, size, min, max).map(|at| out.write(LookasidePtr::new(at))))) // raw-address: `rtl`'s zones have numbers
 }
 
 /// `NTSTATUS RtlDestroyMemoryBlockLookaside(PVOID MemoryBlockLookaside)`

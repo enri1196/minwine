@@ -331,10 +331,11 @@ pub extern "system" fn RtlFindUnicodeSubstring(full: Str, search: Str, ignore_ca
 }
 
 /// The program's `RTL_UNICODE_STRING_BUFFER`.
-type Growing = GuestPtr<StringBuffer<Ptr>>;
+type Growing = GuestPtr<Buffer>;
+type Buffer = StringBuffer<Ptr>; // raw-address: this width's layout
 
 /// Where `rtl` finds it.
-fn growing(buffer: Growing) -> At<StringBuffer<Ptr>> {
+fn growing(buffer: Growing) -> At<Buffer> {
     At::new(buffer.addr()) // raw-address: `rtl` has its own kind of address
 }
 

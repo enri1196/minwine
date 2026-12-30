@@ -213,13 +213,13 @@ pub(crate) extern "C" fn initialize_sid_va(
     p: GuestPtr<Sid>,
     authority: GuestPtr<[u8; 6]>,
     count: u8,
-    args: GuestPtr<Ptr>,
+    args: GuestPtr<Ptr>, // raw-address: variadic arguments, as wide as a pointer
 ) -> NtStatus {
     let s = RtlInitializeSid(p, authority, count);
     if s == NtStatus::SUCCESS {
         for i in 0..count.into() {
             // A slot's lower half.
-            sub_authorities(p).add(i).write(args.cast::<[u32; size_of::<Ptr>() / 4]>().add(i).read()[0]);
+            sub_authorities(p).add(i).write(args.cast::<[u32; size_of::<Ptr>() / 4]>().add(i).read()[0]); // raw-address: variadic arguments, as wide as a pointer
         }
     }
     s
@@ -410,7 +410,7 @@ pub extern "system" fn RtlIsElevatedRid(p: GuestPtr<SidEntry>) -> u8 {
 
 /// The entries a word of a `SID_AND_ATTRIBUTES_HASH` has bits for; later
 /// ones are searched in turn.
-const HASHED: usize = Ptr::BITS as usize;
+const HASHED: usize = Ptr::BITS as usize; // raw-address: words of bits
 const _: () = assert!(HASH_WORDS == sid::HASH_SIZE);
 
 /// The two words of the hash for the SID at `p`, whose header is not checked: they
@@ -454,7 +454,7 @@ pub extern "system" fn RtlSidHashLookup(hash: GuestPtr<SidHash>, p: GuestPtr<Sid
         return GuestPtr::null();
     }
     let h = hash.read();
-    let candidates = hash_slots(p).into_iter().fold(Ptr::MAX, |c, slot| c & h.hash[slot]);
+    let candidates = hash_slots(p).into_iter().fold(Ptr::MAX, |c, slot| c & h.hash[slot]); // raw-address: words of bits
     (0..h.sid_count as usize)
         .filter(|&i| i >= HASHED || candidates >> i & 1 != 0)
         .map(|i| h.sid_attr.add(i))

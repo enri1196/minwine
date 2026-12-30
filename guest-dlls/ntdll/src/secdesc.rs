@@ -121,8 +121,11 @@ impl Places {
     }
 }
 
+/// A field of `SECURITY_DESCRIPTOR`.
+type Field = Ptr; // raw-address: nt-types' structure has numbers
+
 /// Where a field of `SECURITY_DESCRIPTOR`, which the host has too, points.
-fn field_at<T>(p: Ptr) -> GuestPtr<T> {
+fn field_at<T>(p: Field) -> GuestPtr<T> {
     GuestPtr::new(wide(p)) // raw-address: nt-types' structure has numbers
 }
 

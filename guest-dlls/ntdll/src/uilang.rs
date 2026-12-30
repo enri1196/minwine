@@ -107,12 +107,15 @@ fn new_block<const N: usize>(ids: &[u16]) -> Option<HeapBlock> {
     let mut block = LangBlock { count: n as u16, ids: [0; N] };
     block.ids[..n].copy_from_slice(&ids[..n]);
     // A fresh block, not yet in the TEB: written whole.
-    GuestPtr::<LangBlock<N>>::new(b.addr()).write(block);
+    b.start::<LangBlock<N>>().write(block);
     Some(b)
 }
 
+/// A pointer of the TEB.
+type Slot = GuestPtr<nt_types::Ptr>; // raw-address: the TEB's layout has numbers
+
 /// A slot of the TEB that holds a list block, as a slot of its type.
-fn slot_of<const N: usize>(slot: GuestPtr<nt_types::Ptr>) -> GuestPtr<GuestPtr<LangBlock<N>>> {
+fn slot_of<const N: usize>(slot: Slot) -> GuestPtr<GuestPtr<LangBlock<N>>> {
     slot.cast()
 }
 
@@ -125,13 +128,13 @@ fn replace<const N: usize>(
     let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NtStatus::NO_MEMORY)?) };
     let old = slot.read();
     // The thread's (its TEB's) until replaced or cleaned up.
-    slot.write(new.map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw())));
+    slot.write(new.map_or(GuestPtr::null(), HeapBlock::into_ptr));
     Ok(old)
 }
 
 /// Free a list block that a slot of the TEB or a snapshot held.
 fn free_block<const N: usize>(block: GuestPtr<LangBlock<N>>) {
-    drop(HeapBlock::from_raw(block.addr()));
+    drop(HeapBlock::from_ptr(block));
 }
 
 fn thread_slot() -> GuestPtr<GuestPtr<ThreadBlock>> {
@@ -743,7 +746,7 @@ fn set_thread(
         // The previous block is the snapshot; an empty list gets an empty
         // block, so a snapshot is never NULL (r1 `set2-null`: snap=set).
         // The caller's, for `RtlRestoreThreadPreferredUILanguages`.
-        let empty = || new_block::<THREAD_IDS>(&[]).map_or(GuestPtr::null(), |b| GuestPtr::new(b.into_raw()));
+        let empty = || new_block::<THREAD_IDS>(&[]).map_or(GuestPtr::null(), HeapBlock::into_ptr);
         let saved = if old.is_null() { empty() } else { old };
         ptr::give(snapshot, saved, move || free_block(saved));
     }

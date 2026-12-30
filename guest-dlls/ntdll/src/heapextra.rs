@@ -19,7 +19,7 @@ use crate::stubs;
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnumProcessHeaps(routine: FnPtr<HeapRoutine>, parameter: GuestPtr<u8>) -> NtStatus {
     // NULL is called too, as Windows does: an access violation.
-    let routine = GuestFn::<HeapRoutine>::new(routine.addr());
+    let routine = GuestFn::<HeapRoutine>::new(routine.addr()); // raw-address: NULL is called, and faults
     let mut last = NtStatus::SUCCESS;
     for h in heaps() {
         last = routine.call((h, parameter));
@@ -103,7 +103,7 @@ pub extern "system" fn RtlZeroHeap(h: HHeap, flags: u32) -> NtStatus {
 /// that no other thread uses the heap.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlProtectHeap(h: HHeap, read_only: u8) {
-    let heap = Heap(h.wide());
+    let heap = Heap(h.wide()); // raw-address: `rtl`'s heap has numbers
     if !heap.valid(&Guest) {
         return;
     }
@@ -130,7 +130,7 @@ pub extern "system" fn RtlProtectHeap(h: HHeap, read_only: u8) {
 /// Size)`: no heap takes the program's memory, as `RtlCreateHeap` does not.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExtendHeap(h: HHeap, _flags: u32, _base: GuestPtr<u8>, _size: usize) -> NtStatus {
-    if Heap(h.wide()).valid(&Guest) { NtStatus::NOT_IMPLEMENTED } else { NtStatus::INVALID_HANDLE }
+    if Heap(h.wide()).valid(&Guest) { NtStatus::NOT_IMPLEMENTED } else { NtStatus::INVALID_HANDLE } // raw-address: `rtl`'s heap has numbers
 }
 
 /// `BOOLEAN RtlGetUserInfoHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress,

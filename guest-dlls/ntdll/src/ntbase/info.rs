@@ -114,7 +114,7 @@ fn by_name(
         *to = v.to_le_bytes();
     }
     put_bytes(info, &bytes[..need])?;
-    put(iosb, IoStatusBlock { status: 0, information: need as Ptr })
+    put(iosb, IoStatusBlock { status: 0, information: need as Ptr }) // raw-address: a size, as wide as a pointer
 }
 
 /// The next version 1 UUIDs of this process: their first time, their number.

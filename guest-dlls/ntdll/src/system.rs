@@ -5,11 +5,11 @@
 
 use guest_common::field;
 use guest_common::handle::Handle;
+use nt_types::NtStatus;
 use nt_types::abi::{KuserSharedData, ProcessBasicInformation, Teb, ThreadBasicInformation};
 use nt_types::sync::SESSION_ID;
-use nt_types::{NtStatus, Ptr};
 
-use crate::process::{self, RtlDecodePointer, RtlEncodePointer};
+use crate::process::{self, RtlDecodePointer, RtlEncodePointer, Word};
 use crate::ptr::{self, GuestPtr};
 use crate::stubs;
 
@@ -222,7 +222,7 @@ pub extern "system" fn RtlIsCurrentThread(thread: Handle) -> u8 {
 /// Write `value` to `out` if `process` is the caller's and the handle may ask
 /// for the cookie; an `HRESULT_FROM_NT` of the failed query otherwise. The place is
 /// not looked at before (native run A51).
-fn remote(process: Handle, out: GuestPtr<Ptr>, value: impl FnOnce() -> Ptr) -> u32 {
+fn remote(process: Handle, out: GuestPtr<Word>, value: impl FnOnce() -> Word) -> u32 {
     /// `FACILITY_NT_BIT`.
     const NT: u32 = 0x1000_0000;
     let mut cookie = 0u32;
@@ -243,14 +243,14 @@ fn remote(process: Handle, out: GuestPtr<Ptr>, value: impl FnOnce() -> Ptr) -> u
 /// *EncodedPointer)`: `RtlEncodePointer` with the process's cookie. An encoded pointer
 /// is a number.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEncodeRemotePointer(process: Handle, pointer: Ptr, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn RtlEncodeRemotePointer(process: Handle, pointer: Word, out: GuestPtr<Word>) -> u32 {
     remote(process, out, || nt_types::narrow(RtlEncodePointer(pointer)))
 }
 
 /// `HRESULT RtlDecodeRemotePointer(HANDLE ProcessHandle, PVOID Pointer, PVOID
 /// *DecodedPointer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDecodeRemotePointer(process: Handle, pointer: Ptr, out: GuestPtr<Ptr>) -> u32 {
+pub extern "system" fn RtlDecodeRemotePointer(process: Handle, pointer: Word, out: GuestPtr<Word>) -> u32 {
     remote(process, out, || nt_types::narrow(RtlDecodePointer(pointer)))
 }
 
@@ -275,7 +275,7 @@ pub extern "system" fn RtlSetProxiedProcessId(id: u32) -> u32 {
 /// `PVOID RtlSetThreadSubProcessTag(PVOID SubProcessTag)`: likewise. A tag points to
 /// nothing.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadSubProcessTag(tag: Ptr) -> Ptr {
+pub extern "system" fn RtlSetThreadSubProcessTag(tag: Word) -> Word {
     let kept = field!(ptr::this_teb(), Teb.sub_process_tag);
     let was = kept.read();
     kept.write(tag);

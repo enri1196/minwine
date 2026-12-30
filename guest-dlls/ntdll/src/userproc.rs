@@ -228,15 +228,16 @@ fn create(w: Wanted) -> Result<(), NtStatus> {
     let information = image_information(name)?;
     crate::procparams::RtlNormalizeProcessParams(w.parameters);
     let mut client_id = ClientId::default();
-    let attribute = |attribute: u64, size: usize, value: Ptr| PsAttribute {
+    type Value = Ptr; // raw-address: an attribute's value is a number or an address
+    let attribute = |attribute: u64, size: usize, value: Value| PsAttribute {
         attribute: narrow(attribute),
-        size: size as Ptr,
+        size: size as Ptr, // raw-address: a size, as wide as a pointer
         value,
         return_length: 0,
     };
     let text = GuestPtr::from(name.buffer);
     let mut list = PsAttributeList {
-        total_length: size_of::<PsAttributeList<2>>() as Ptr,
+        total_length: size_of::<PsAttributeList<2>>() as Ptr, // raw-address: a size, as wide as a pointer
         attributes: [
             attribute(user::ATTRIBUTE_IMAGE_NAME, name.length.into(), text.arg()),
             attribute(user::ATTRIBUTE_CLIENT_ID, size_of::<ClientId>(), GuestPtr::of(&mut client_id).arg()),
@@ -249,7 +250,7 @@ fn create(w: Wanted) -> Result<(), NtStatus> {
     let (mut process_attributes, mut thread_attributes) =
         (described(w.process_descriptor), described(w.thread_descriptor));
     const INFO: u64 = if cfg!(target_arch = "x86") { user::CREATE_INFO_SIZE_X86 } else { user::CREATE_INFO_SIZE };
-    let mut info = [0 as Ptr; INFO as usize / size_of::<Ptr>()];
+    let mut info = [0 as Ptr; INFO as usize / size_of::<Ptr>()]; // raw-address: a structure of which only the size is known
     info[0] = narrow(INFO);
     /// `MAXIMUM_ALLOWED`.
     const ACCESS: u32 = 0x0200_0000;
@@ -308,7 +309,8 @@ fn supported(parent: Handle, port: Handle, token: Handle, job: Handle) -> Result
         ))?;
     }
     if !token.is_null() {
-        if (token.wide() as i64) < 0 {
+        let number = token.wide() as i64; // raw-address: a pseudo handle is negative
+        if number < 0 {
             return Err(NtStatus::INVALID_HANDLE);
         }
         let mut size = 0u32;

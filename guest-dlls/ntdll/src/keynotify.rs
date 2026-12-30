@@ -1,10 +1,10 @@
 //! The wait of a registry notification that the caller waits for (D306, D1432).
 //!
 //! An APC or an alert ends the wait, and an APC's exception leaves it. Windows takes the
-//! request back then: nothing of the caller's is written later, and a change
-//! that comes meanwhile completes the key's next request at once (native run A51). The NT
-//! layer cannot take one back. So a request has a status block and an event of ntdll's, and
-//! one that was left waits here for the next call on its key, which goes on with it.
+//! request back then: nothing of the caller's is written later (native run A51), and a
+//! change that comes meanwhile completes the key's next request at once (native run A52). The
+//! NT layer cannot take one back. So a request has a status block and an event of ntdll's,
+//! and one that was left waits here for the next call on its key, which goes on with it.
 
 use guest_common::field;
 use guest_common::handle::Handle;
@@ -17,12 +17,10 @@ use crate::ownhandle::OwnedHandle;
 use crate::ptr::{self, GuestPtr};
 use crate::stubs;
 
-/// What a request watches for.
-#[derive(Clone, Copy, PartialEq)]
+/// What a request watches.
+#[derive(Clone, Copy)]
 pub(crate) struct Watch {
     pub key: Handle,
-    pub filter: u32,
-    pub tree: bool,
     /// It watches a second key too: no other call goes on with it while it waits.
     pub second: bool,
 }
@@ -39,10 +37,8 @@ nt_types::abi_struct! {
         next: GuestPtr<Block> = 16 | 8,
         event: Handle = 24 | 12,
         key: Handle = 32 | 16,
-        filter: u32 = 40 | 20,
-        tree: u8 = 44 | 24,
-        second: u8 = 45 | 25,
-        _pad: [u8; pick(2, 6)] = 46 | 26,
+        second: u32 = 40 | 20,
+        _pad: [u32; pick(1, 2)] = 44 | 24,
     }
 }
 
@@ -95,12 +91,10 @@ impl Request {
         // NotificationEvent, not signalled.
         let event = OwnedHandle::made(|out| stubs::NtCreateEvent(out, 0x1F_0003, GuestPtr::null(), 0, 0)).ok()?;
         block.start::<Block>().write(Block {
-            io_status: IoStatusBlock { status: NtStatus::PENDING.to_raw() as Ptr, information: 0 },
+            io_status: IoStatusBlock { status: NtStatus::PENDING.to_raw() as Ptr, information: 0 }, // raw-address: a status, as wide as a pointer
             next: GuestPtr::null(),
             event: event.into_raw(),
             key: w.key,
-            filter: w.filter,
-            tree: w.tree.into(),
             second: w.second.into(),
             _pad: Default::default(),
         });
@@ -150,10 +144,11 @@ fn forget_closed() {
 /// event and a status block.
 fn request(w: Watch, arm: impl FnOnce(Handle, GuestPtr<IoStatusBlock>) -> NtStatus) -> Result<Request, NtStatus> {
     forget_closed();
-    let same = |b: Block| !w.second && b.second == 0 && (b.filter, b.tree) == (w.filter, w.tree.into());
-    // One that has completed says that there was a change, whatever it is asked for.
+    // Its filter stays, as a key's first filter does on Windows (native run A52). One that
+    // has completed says that there was a change.
+    let one_key = |at| !w.second && field!(at, Block.second).read() == 0;
     if let Some(left) =
-        take(|at| field!(at, Block.key).read() == w.key && (status_of(at) != NtStatus::PENDING || same(at.read())))
+        take(|at| field!(at, Block.key).read() == w.key && (status_of(at) != NtStatus::PENDING || one_key(at)))
     {
         return Ok(left);
     }
@@ -181,18 +176,26 @@ pub(crate) fn wait(
         checked(stubs::NtResetEvent(event, GuestPtr::null()))?;
     }
     let request = request(w, arm)?;
-    set(IoStatusBlock { status: NtStatus::PENDING.to_raw() as Ptr, information: 0 })?;
-    // An APC runs in the wait.
-    let (mut request, status) = ptr::keeping(request, |r| stubs::NtWaitForSingleObject(r.event(), 1, GuestPtr::null()));
+    set(IoStatusBlock { status: NtStatus::PENDING.to_raw() as Ptr, information: 0 })?; // raw-address: a status, as wide as a pointer
+    let (mut request, status) = ptr::keeping(request, |r| {
+        // An alert or an APC that is there already comes before a change that is (native run
+        // A52); a wait for what is signalled looks at the APC only.
+        if status_of(r.at()) != NtStatus::PENDING {
+            let status = stubs::NtDelayExecution(1, GuestPtr::of(&mut 0));
+            if status != NtStatus::SUCCESS {
+                return status;
+            }
+        }
+        // An APC runs in the wait.
+        stubs::NtWaitForSingleObject(r.event(), 1, GuestPtr::null())
+    });
     if status != NtStatus::SUCCESS {
         return Ok(status);
     }
     let result = request.result();
     drop(request);
+    // The caller's event stays as it is (native run A52).
     set(result)?;
-    if !event.is_null() {
-        stubs::NtSetEvent(event, GuestPtr::null());
-    }
     Ok(NtStatus(result.status as u32))
 }
 

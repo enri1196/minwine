@@ -60,8 +60,11 @@ fn process_block() -> GuestSlice<u16> {
     whole(if at.is_null() { ptr::start_of(&EMPTY) } else { at })
 }
 
+/// `SIZE_T`.
+type Size = Ptr; // raw-address: a size, as wide as a pointer
+
 /// `RTL_USER_PROCESS_PARAMETERS.EnvironmentSize`, in bytes.
-fn environment_size() -> GuestPtr<Ptr> {
+fn environment_size() -> GuestPtr<Size> {
     field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
 }
 
@@ -282,7 +285,7 @@ fn set_in_process(name: &[u16], value: Option<&[u16]>) -> Result<(), NtStatus> {
             }
             let used = env::set(block, name, value, new.as_mut_bytes());
             process_environment().write(start(&new));
-            environment_size().write(2 * used as Ptr);
+            environment_size().write(2 * used as Size);
             Ok(old)
         };
         match swap() {
@@ -513,7 +516,7 @@ pub extern "system" fn RtlSetCurrentEnvironment(
         let _peb = hold_peb();
         let old = process_environment().read();
         process_environment().write(environment);
-        environment_size().write(size as Ptr);
+        environment_size().write(size as Size);
         old
     };
     if previous.is_null() {

@@ -33,6 +33,7 @@ use pe_core::image::{IMAGE_DIRECTORY_ENTRY_EXPORT, ImageExportDirectory};
 use rtl::except::DispatcherContext;
 
 use crate::except::{self, Code, ExceptionPointers, StackFrame};
+use crate::image::at;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 
 // minwine_raw_syscall: entered from the SIGSYS handler, not called. It
@@ -295,12 +296,14 @@ fn code(f: *const ()) -> Service {
 /// This image.
 fn image() -> HModule {
     static IMAGE: AtomicU64 = AtomicU64::new(0);
-    if IMAGE.load(Ordering::Relaxed) == 0 {
-        let mut place = HModule::NULL;
-        let here = code(raw_syscall_target as *const ());
-        IMAGE.store(except::RtlPcToFileHeader(here, GuestPtr::of(&mut place)).wide(), Ordering::Relaxed);
+    let known = HModule::from_wide(IMAGE.load(Ordering::Relaxed));
+    if !known.is_null() {
+        return known;
     }
-    HModule::from_wide(IMAGE.load(Ordering::Relaxed))
+    let mut place = HModule::NULL;
+    let found = except::RtlPcToFileHeader(code(raw_syscall_target as *const ()), GuestPtr::of(&mut place));
+    IMAGE.store(found.wide(), Ordering::Relaxed); // raw-address: an atomic is a number
+    found
 }
 
 /// Its export table: the names, and where what each of them names is.
@@ -343,11 +346,6 @@ impl Exports {
             (ptr::bytes(name, ptr::strlen(name)), self.functions.get(usize::from(self.ordinals.get(i))))
         })
     }
-}
-
-/// What the RVA `n` of `image` names.
-fn at<T>(image: HModule, n: u32) -> GuestPtr<T> {
-    GuestPtr::<u8>::new(image.wide()).add(n as usize).cast() // raw-address: a module starts at its handle.
 }
 
 /// The RVA of `p`, in `image`.

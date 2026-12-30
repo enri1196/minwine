@@ -176,7 +176,7 @@ mod boxes {
         // stack it is on) before this call, so this is the only box over it.
         // A program that writes a foreign address into the stack breaks this,
         // as it breaks Windows' own heap frames.
-        unsafe { Box::from_raw_in(frame.addr() as *mut Frame, ProcessHeap::new()) }
+        unsafe { Box::from_raw_in(frame.addr() as *mut Frame, ProcessHeap::new()) } // raw-address: ntdll's memory, through a pointer
     }
 
     /// The context object `object` back in the box it was handed out from
@@ -189,7 +189,7 @@ mod boxes {
         // count to zero and cleared the magic, so no other release frees it
         // again. A release racing a program's use of a stale handle is the
         // program's, as on Windows (D683).
-        unsafe { Box::from_raw_in(object.addr() as *mut ActCtxObject, ProcessHeap::new()) }
+        unsafe { Box::from_raw_in(object.addr() as *mut ActCtxObject, ProcessHeap::new()) } // raw-address: ntdll's memory, through a pointer
     }
 
     /// A held context's compiled context, for as long as the reference
@@ -261,7 +261,7 @@ mod loads {
     }
 
     impl LoadSize {
-        pub(crate) fn new(bytes: nt_types::Ptr) -> Option<LoadSize> {
+        pub(crate) fn new(bytes: usize) -> Option<LoadSize> {
             Some(match bytes {
                 1 => LoadSize::One,
                 2 => LoadSize::Two,
@@ -318,8 +318,8 @@ mod loads {
     pub(crate) fn try_give<T: Pod>(to: GuestPtr<T>, n: usize, v: &mut T) -> bool {
         const PAGE: u64 = 0x1000;
         let (at, bytes) = (to.add(n), size_of::<T>() as u64);
-        if n != 0 && at.addr().wrapping_add(bytes - 1) % PAGE >= bytes {
-            // A number: its place in the page.
+        let last = at.addr().wrapping_add(bytes - 1) % PAGE; // raw-address: its place in the page
+        if n != 0 && last >= bytes {
             at.write(*v);
             return true;
         }
@@ -604,7 +604,7 @@ mod attempts {
         extern "system" fn run<F: FnOnce() -> R, R>(work: GuestPtr<Work<F, R>>) {
             // SAFETY: the `Work` of the `attempt` that waits for this call, which
             // nothing else uses until the call is over.
-            let work = unsafe { &mut *(work.addr() as *mut Work<F, R>) };
+            let work = unsafe { &mut *(work.addr() as *mut Work<F, R>) }; // raw-address: ntdll's memory, through a pointer
             work.result = work.f.take().map(|f| f());
         }
         let mut work = Work { f: Some(f), result: None };
@@ -617,17 +617,22 @@ mod attempts {
         }
         #[cfg(all(windows, target_arch = "x86"))]
         {
-            let _ = guarded_call32(ended, run::<F, R> as *const () as u64, [nt_types::narrow(at.addr())]);
+            let _ = guarded_call32(ended, run::<F, R> as *const () as u64, [nt_types::narrow(at.addr())]); // raw-address: the assembly takes numbers
         }
         #[cfg(not(windows))]
         run::<F, R>(at);
         work.result
     }
 
+    /// What `guarded_call32` gives its handler.
+    #[cfg(target_arch = "x86")]
+    type Word = Ptr; // raw-address: the assembly gives numbers
+
     /// The handler of the frame that [`attempt`] calls in: the call ends there.
     #[cfg(target_arch = "x86")]
-    extern "system" fn ended(record: Ptr, frame: Ptr, _context: Ptr, _dispatcher: Ptr) -> u32 {
-        if crate::except::unwinding(GuestPtr::<ExceptionRecord>::new(record.into())) {
+    extern "system" fn ended(record: Word, frame: Word, _context: Word, _dispatcher: Word) -> u32 {
+        let record = GuestPtr::<ExceptionRecord>::new(record.into()); // raw-address: the assembly gives numbers
+        if crate::except::unwinding(record) {
             return disposition::CONTINUE_SEARCH;
         }
         rtl_unwind32(GuestPtr::new(frame.into())); // raw-address: guest-common's `guarded_call32` has numbers.
@@ -689,6 +694,11 @@ minwine_attempt_ended:
 mod x64 {
     use super::*;
     use crate::except::{Code, ConsolidateCallback, FrameHandler, StackFrame};
+    use crate::stubs::UserApc;
+    use crate::thread::ThreadStart;
+    use core::ffi::c_void;
+    use guest_common::handle::HModule;
+    use nt_types::NtStatus;
     use nt_types::abi::ExceptionRecord;
     use rtl::except::DispatcherContext;
     use rtl::unwind::Context;
@@ -712,23 +722,28 @@ mod x64 {
         ) -> u32;
         fn minwine_copy_mapped_done();
         fn minwine_tls_callback_done();
-        fn minwine_call_tls_callback(callback: unsafe extern "system" fn(), dll: u64, reason: u32, reserved: u64);
+        fn minwine_call_tls_callback(
+            callback: unsafe extern "system" fn(),
+            dll: HModule,
+            reason: u32,
+            reserved: GuestPtr<c_void>,
+        );
         fn DbgBreakPoint();
         fn minwine_consolidate(
             target: *const Context,
             record: GuestPtr<ExceptionRecord>,
             callback: FnPtr<ConsolidateCallback>,
         ) -> GuestPtr<Code>;
-        fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
-        fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
-        fn DbgUiRemoteBreakin(context: u64) -> !;
-        fn RtlUserThreadStart(start: u64, parameter: u64) -> !;
+        fn minwine_call_user_apc(routine: FnPtr<UserApc>, argument1: u64, argument2: u64, argument3: u64);
+        fn minwine_instrumentation_return(status: NtStatus, callback: GuestPtr<Code>) -> NtStatus;
+        fn DbgUiRemoteBreakin(context: GuestPtr<c_void>) -> !;
+        fn RtlUserThreadStart(start: FnPtr<ThreadStart>, parameter: GuestPtr<c_void>) -> !;
     }
 
     /// Return `status` from a system call through the process's
     /// instrumentation callback (icb.rs, D990): the callback runs with R10 the
     /// address it goes on at, and gives back the status it found in RAX.
-    pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+    pub(crate) fn instrumentation_return(status: NtStatus, callback: GuestPtr<Code>) -> NtStatus {
         // SAFETY: `minwine_instrumentation_return` jumps to `callback` with EAX
         // the status, RSP at its own return address and R10 the `ret` the
         // callback jumps back to; a callback that keeps RSP and RAX, as Windows
@@ -741,12 +756,12 @@ mod x64 {
     /// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
     /// in the APC dispatch frame (stubs.rs, D249, D251), whose unwind handler
     /// delivers the APCs still queued when an unwind leaves the routine.
-    pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
+    pub(crate) fn call_user_apc(routine: FnPtr<UserApc>, [first, second, third]: [u64; 3]) {
         // SAFETY: `minwine_call_user_apc` calls `routine` with the Win64
         // convention and the three arguments, and restores RSP before it
         // returns. The routine is guest code the guest queued, called under the
         // guest-pointer contract, as `call3` calls it.
-        unsafe { minwine_call_user_apc(routine, argument1, argument2, argument3) }
+        unsafe { minwine_call_user_apc(routine, first, second, third) }
     }
 
     /// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind
@@ -766,26 +781,24 @@ mod x64 {
     }
 
     /// `DbgUiRemoteBreakin`'s address (except.rs), a thread start routine.
-    pub fn dbg_ui_remote_breakin() -> u64 {
-        DbgUiRemoteBreakin as unsafe extern "system" fn(u64) -> ! as usize as u64
+    pub(crate) fn dbg_ui_remote_breakin() -> FnPtr<ThreadStart> {
+        FnPtr::new(DbgUiRemoteBreakin as *const () as u64) // raw-address: a function of the assembly
     }
 
     /// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
-    pub fn rtl_user_thread_start() -> u64 {
-        RtlUserThreadStart as unsafe extern "system" fn(u64, u64) -> ! as usize as u64
+    pub(crate) fn rtl_user_thread_start() -> GuestPtr<Code> {
+        GuestPtr::new(RtlUserThreadStart as *const () as u64) // raw-address: a function of the assembly
     }
 
     /// Where `RtlCopyMappedMemory` returns its status (except.rs).
     pub fn copy_mapped_done() -> GuestPtr<Code> {
-        // A number: a label's.
-        GuestPtr::new(minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64)
+        GuestPtr::new(minwine_copy_mapped_done as *const () as u64) // raw-address: a label's
     }
 
     /// Where `minwine_call_tls_callback` resumes after an exception ended the
     /// callback (except.rs, D981).
     pub fn tls_callback_done() -> GuestPtr<Code> {
-        // A number: a label's.
-        GuestPtr::new(minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64)
+        GuestPtr::new(minwine_tls_callback_done as *const () as u64) // raw-address: a label's
     }
 
     /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it
@@ -794,7 +807,7 @@ mod x64 {
         // SAFETY: `minwine_call_tls_callback` calls the function, which takes
         // no arguments, with the Win64 convention, and returns; an exception
         // it raises and nothing handles is unwound to the frame.
-        unsafe { minwine_call_tls_callback(DbgBreakPoint, 0, 0, 0) }
+        unsafe { minwine_call_tls_callback(DbgBreakPoint, HModule::NULL, 0, GuestPtr::null()) }
     }
 
     /// Is `address` [`guarded_break`]'s breakpoint?
@@ -865,6 +878,10 @@ mod x64 {
 mod x86 {
     use super::{FnPtr, GuestPtr};
     use crate::except::{ChainHandler, Code, Registration};
+    use crate::stubs::UserApc;
+    use crate::thread::ThreadStart;
+    use core::ffi::c_void;
+    use nt_types::NtStatus;
     use nt_types::abi::{Context32, ExceptionRecord};
 
     unsafe extern "C" {
@@ -877,8 +894,8 @@ mod x86 {
             guard: ChainHandler,
         ) -> u32;
         fn minwine_load_context32(context: GuestPtr<Context32>) -> !;
-        fn minwine_call_user_apc32(routine: u32, argument1: u32, argument2: u32, argument3: u32);
-        fn minwine_instrumentation_return(status: u32, callback: u32) -> u32;
+        fn minwine_call_user_apc32(routine: FnPtr<UserApc>, argument1: u32, argument2: u32, argument3: u32);
+        fn minwine_instrumentation_return(status: NtStatus, callback: GuestPtr<Code>) -> NtStatus;
         fn minwine_guarded_break32();
     }
     unsafe extern "system" {
@@ -890,24 +907,24 @@ mod x86 {
             record: GuestPtr<ExceptionRecord>,
             value: u32,
         );
-        fn DbgUiRemoteBreakin(context: u32) -> !;
+        fn DbgUiRemoteBreakin(context: GuestPtr<c_void>) -> !;
     }
 
     /// Return `status` from a system call through the process's
     /// instrumentation callback (icb.rs, D1192), which runs with ECX the
     /// address it goes on at and gives back the status it found in EAX.
-    pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+    pub(crate) fn instrumentation_return(status: NtStatus, callback: GuestPtr<Code>) -> NtStatus {
         // SAFETY: the assembly jumps to `callback` with EAX the status, ESP at
         // its own return address and ECX the `ret` the callback jumps back to;
         // a callback that keeps ESP, EAX and the registers cdecl keeps, as
         // Windows requires of one, returns the status here. It is guest code
         // the program installed, run under the guest-pointer contract.
-        unsafe { minwine_instrumentation_return(status, callback as u32) }
+        unsafe { minwine_instrumentation_return(status, callback) }
     }
 
     /// `DbgUiRemoteBreakin`'s address (except32.rs), a thread start routine.
-    pub fn dbg_ui_remote_breakin() -> u64 {
-        DbgUiRemoteBreakin as unsafe extern "system" fn(u32) -> ! as usize as u64
+    pub(crate) fn dbg_ui_remote_breakin() -> FnPtr<ThreadStart> {
+        FnPtr::new(DbgUiRemoteBreakin as *const () as u64) // raw-address: a function of the assembly
     }
 
     /// Call an x86 exception handler, `handler(record, frame, context, dc)`,
@@ -932,12 +949,12 @@ mod x86 {
     /// in the APC dispatch frame (except32.rs, D1143). The record's words hold
     /// 32-bit values; a status block's address has the mark the host knows it
     /// by above them (`nt_abi::iosb32`).
-    pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
+    pub(crate) fn call_user_apc(routine: FnPtr<UserApc>, [first, second, third]: [u64; 3]) {
         // SAFETY: the assembly calls `routine` with the three arguments,
         // takes ESP back from EBP and restores `fs:[0]` and the registers
         // cdecl keeps. The routine is guest code the guest queued, called
         // under the guest-pointer contract.
-        unsafe { minwine_call_user_apc32(routine as u32, argument1 as u32, argument2 as u32, argument3 as u32) }
+        unsafe { minwine_call_user_apc32(routine, first as u32, second as u32, third as u32) }
     }
 
     /// `DbgBreakPoint()`, whose exception ends here if nothing deals with it

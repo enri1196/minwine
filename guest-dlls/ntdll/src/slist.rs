@@ -16,7 +16,7 @@ use crate::ptr::{GuestPtr, LoadSize, cas_u128, try_load};
 
 /// An `SLIST_ENTRY`: its `Next`, at the start of a block of the program's.
 #[repr(transparent)]
-pub struct Entry(Ptr);
+pub struct Entry(Ptr); // raw-address: this width's layout
 
 type EntryPtr = GuestPtr<Entry>;
 
@@ -47,7 +47,7 @@ impl Header {
     }
 
     fn first(self) -> EntryPtr {
-        EntryPtr::new(self.region & !Header::TYPE_BITS)
+        EntryPtr::new(self.region & !Header::TYPE_BITS) // raw-address: this width's layout
     }
 
     fn depth(self) -> u16 {
@@ -58,13 +58,13 @@ impl Header {
     fn with(self, first: EntryPtr, depth: u16) -> Header {
         Header {
             alignment: (self.alignment & !Header::DEPTH).wrapping_add(Header::SEQUENCE_ONE) | u64::from(depth),
-            region: first.addr() | self.region & Header::TYPE_BITS,
+            region: first.addr() | self.region & Header::TYPE_BITS, // raw-address: the header packs it
         }
     }
 
     /// `to` in place of this header, if the list still has it.
     fn change(self, head: HeadPtr, to: Header) -> bool {
-        cas_u128(head.addr(), (self.alignment, self.region), (to.alignment, to.region)).0
+        cas_u128(head.addr(), (self.alignment, self.region), (to.alignment, to.region)).0 // raw-address: `cas_u128` takes a number
     }
 }
 
@@ -73,7 +73,8 @@ impl Header {
 /// A13), which `cmpxchg16b` needs.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeSListHead(head: HeadPtr) {
-    if !head.addr().is_multiple_of(16) {
+    let at = head.addr(); // raw-address: the CPU's rule for the exchange
+    if !at.is_multiple_of(16) {
         RtlRaiseStatus(NtStatus::DATATYPE_MISALIGNMENT);
     }
     field!(head, SlistHeader.alignment).store(0);
@@ -148,7 +149,8 @@ pub extern "system" fn RtlInterlockedPopEntrySList(head: HeadPtr) -> EntryPtr {
             }
             continue;
         };
-        if h.change(head, h.with(EntryPtr::new(after), h.depth().wrapping_sub(1))) {
+        let after = EntryPtr::new(after); // raw-address: the assembly gives numbers
+        if h.change(head, h.with(after, h.depth().wrapping_sub(1))) {
             return entry;
         }
     }

@@ -25,7 +25,7 @@ use crate::secdesc::code;
 use crate::strings::{Counted, Meanwhile, in_new_buffer, set, us_units};
 
 /// `PCPTABLEINFO`.
-type TablePtr = GuestPtr<CpTableInfo<Ptr>>;
+type TablePtr = GuestPtr<CpTableInfo<Ptr>>; // raw-address: this width's layout
 
 /// The character a code page has for one it does not.
 const DEFAULT: u8 = b'?';
@@ -300,7 +300,7 @@ pub extern "system" fn RtlCustomCPToUnicodeN(
         let n = if written.is_null() { GuestPtr::of(&mut n) } else { written };
         return utf8_status(RtlUTF8ToUnicodeN(dst, room, n, src, len));
     }
-    finish(codepage::to_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len), written)
+    finish(codepage::to_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len), written) // raw-address: `rtl`'s code pages have numbers
 }
 
 /// `NTSTATUS RtlUnicodeToCustomCPN(PCPTABLEINFO CustomCP, PCH
@@ -320,7 +320,7 @@ pub extern "system" fn RtlUnicodeToCustomCPN(
         let n = if written.is_null() { GuestPtr::of(&mut n) } else { written };
         return utf8_status(RtlUnicodeToUTF8N(dst, room, n, src, len));
     }
-    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, false), written)
+    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, false), written) // raw-address: `rtl`'s code pages have numbers
 }
 
 /// `NTSTATUS RtlUpcaseUnicodeToCustomCPN(PCPTABLEINFO CustomCP, PCH
@@ -336,5 +336,5 @@ pub extern "system" fn RtlUpcaseUnicodeToCustomCPN(
     src: GuestPtr<u16>,
     len: u32,
 ) -> NtStatus {
-    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, true), written)
+    finish(codepage::from_unicode(&mut Guest, table.addr(), dst.addr(), room, src.addr(), len, true), written) // raw-address: `rtl`'s code pages have numbers
 }

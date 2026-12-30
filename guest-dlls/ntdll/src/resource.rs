@@ -76,11 +76,14 @@ const VERSION: KeyArg = KeyArg::id(16);
 /// NUL-terminated text, which no address below 64 KiB is (`IS_INTRESOURCE`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct KeyArg(Ptr);
+pub struct KeyArg(IdOrName);
+
+/// A number below 0x10000, or the address of a name.
+type IdOrName = Ptr; // raw-address: an id or a name
 
 impl KeyArg {
     const fn id(id: u32) -> KeyArg {
-        KeyArg(id as Ptr)
+        KeyArg(id as IdOrName)
     }
 
     fn as_id(self) -> Option<u16> {
@@ -88,7 +91,7 @@ impl KeyArg {
     }
 
     fn text(self) -> GuestPtr<u16> {
-        GuestPtr::new(nt_types::wide(self.0))
+        GuestPtr::new(nt_types::wide(self.0)) // raw-address: an id or a name
     }
 }
 
@@ -139,9 +142,9 @@ impl Key {
     }
 
     /// As `LdrEnumResources` tells it.
-    fn number(self) -> Ptr {
+    fn number(self) -> IdOrName {
         match self {
-            Key::Id(id) => id as Ptr,
+            Key::Id(id) => id as IdOrName,
             Key::Name(name) => name.arg(),
         }
     }
@@ -229,7 +232,8 @@ impl Tree {
     /// set, as an image with bit 1.
     fn new(module: HModule) -> Result<Tree, NtStatus> {
         let base = start_of(module);
-        if base.is_null() || module.wide() & 3 == 3 {
+        let kinds = module.wide() & 3; // raw-address: bits of the handle that are none of the address
+        if base.is_null() || kinds == 3 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         if is_flat(module) {

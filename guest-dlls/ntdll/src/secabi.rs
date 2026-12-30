@@ -47,7 +47,7 @@ abi_struct! {
         pub sid_count: u32 = 0 | 0,
         pub _pad: [u8; pick(4, 0)] = 4 | 4,
         pub sid_attr: GuestPtr<SidEntry> = 8 | 4,
-        pub hash: [Ptr; HASH_WORDS] = 16 | 8,
+        pub hash: [Ptr; HASH_WORDS] = 16 | 8, // raw-address: words of bits
     }
 }
 

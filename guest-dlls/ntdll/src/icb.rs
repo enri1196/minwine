@@ -34,16 +34,15 @@ use guest_common::field;
 use nt_types::abi::TebBlock;
 use nt_types::{NtStatus, Sysno};
 
-use crate::ptr;
-#[cfg(not(target_arch = "x86"))]
-use crate::ptr::GuestPtr;
+use crate::except::Code;
+use crate::ptr::{self, GuestPtr};
 
 /// The callback's address; 0 for none. `rawsys.rs` reads it by symbol.
 pub(crate) static CALLBACK: AtomicU64 = AtomicU64::new(0);
 
-/// Install `callback` (0 removes it), after the NT layer accepted it.
-pub(crate) fn set(callback: u64) {
-    CALLBACK.store(callback, Ordering::Release);
+/// Install `callback` (NULL removes it), after the NT layer accepted it.
+pub(crate) fn set(callback: GuestPtr<Code>) {
+    CALLBACK.store(callback.addr(), Ordering::Release); // raw-address: an atomic is a number
 }
 
 /// A stub's return from its gate call `nr` with `status`: through the
@@ -53,19 +52,19 @@ pub(crate) fn set(callback: u64) {
 #[inline]
 pub(crate) fn after_call(nr: Sysno, status: NtStatus) -> NtStatus {
     let callback = CALLBACK.load(Ordering::Acquire);
-    if callback == 0 { status } else { through(nr, status, callback) }
+    if callback == 0 { status } else { through(nr, status, GuestPtr::new(callback)) } // raw-address: as in `set`
 }
 
 #[cold]
-fn through(nr: Sysno, status: NtStatus, callback: u64) -> NtStatus {
+fn through(nr: Sysno, status: NtStatus, callback: GuestPtr<Code>) -> NtStatus {
     if !nr.desc().name.starts_with("Nt") {
         return status;
     }
     #[cfg(not(target_arch = "x86"))]
-    if field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.raw_syscall_resume).read() != 0 {
+    if field!(ptr::this_teb().cast::<TebBlock>(), TebBlock.raw_syscall_resume).read() != 0 {
         return status;
     }
-    NtStatus(ptr::instrumentation_return(status.to_raw(), callback))
+    ptr::instrumentation_return(status, callback)
 }
 
 // minwine_instrumentation_return(Status, Callback): return `Status` through

@@ -437,7 +437,7 @@ fn default_pool() -> PoolPtr {
     let Some(new) = new_pool() else { return GuestPtr::null() };
     match DEFAULT_POOL.compare_exchange(GuestPtr::null(), new.start()) {
         // It lives as long as the process.
-        Ok(()) => GuestPtr::new(new.into_raw()),
+        Ok(()) => new.into_ptr(),
         Err(other) => other,
     }
 }
@@ -750,7 +750,7 @@ fn enqueue(o: ObjPtr, outcome: Outcome) -> bool {
             // The queue's, then the free list's, until it is freed there.
             let Some(block) = zeroed::<Node>() else { return false };
             state = field!(p, Pool.state).lock();
-            GuestPtr::new(block.into_raw())
+            block.into_ptr()
         }
     };
     if is_closed(&state) {
@@ -869,15 +869,15 @@ fn run(o: ObjPtr, outcome: Outcome) {
     let activation = field!(o, Object.activation).read();
     let activation = if activation.is_null() { None } else { PoolActivation::push(activation) };
     match kind {
-        Kind::Simple => ptr::GuestFn::<SimpleCallback>::new(callback).call((i, context)),
-        Kind::Work => ptr::GuestFn::<WorkCallback>::new(callback).call((i, context, o.cast())),
-        Kind::Timer => ptr::GuestFn::<TimerCallback>::new(callback).call((i, context, o.cast())),
-        Kind::Wait => ptr::GuestFn::<WaitCallback>::new(callback).call((i, context, o.cast(), outcome.status)),
+        Kind::Simple => ptr::GuestFn::<SimpleCallback>::new(callback).call((i, context)), // raw-address: of the type that `kind` says
+        Kind::Work => ptr::GuestFn::<WorkCallback>::new(callback).call((i, context, o.cast())), // raw-address: of the type that `kind` says
+        Kind::Timer => ptr::GuestFn::<TimerCallback>::new(callback).call((i, context, o.cast())), // raw-address: of the type that `kind` says
+        Kind::Wait => ptr::GuestFn::<WaitCallback>::new(callback).call((i, context, o.cast(), outcome.status)), // raw-address: of the type that `kind` says
         Kind::Io => {
             // The block is on this stack (D268).
-            let mut iosb = IoStatusBlock { status: outcome.status as Ptr, information: outcome.information as Ptr };
+            let mut iosb = IoStatusBlock { status: outcome.status as Ptr, information: outcome.information as Ptr }; // raw-address: a status and a size, as wide as a pointer
             let iosb = GuestPtr::of(&mut iosb);
-            ptr::GuestFn::<IoCallback>::new(callback).call((i, context, outcome.apc_context, iosb, o.cast()));
+            ptr::GuestFn::<IoCallback>::new(callback).call((i, context, outcome.apc_context, iosb, o.cast())); // raw-address: of the type that `kind` says
         }
     }
     // The environment's finalization callback follows every callback run
@@ -1016,7 +1016,7 @@ impl NewObject {
         let block = zeroed::<Object>().ok_or(NtStatus::NO_MEMORY)?;
         let o: ObjPtr = block.start();
         field!(o, Object.kind).write(kind as u32);
-        field!(o, Object.callback).write(GuestPtr::new(callback.addr()));
+        field!(o, Object.callback).write(GuestPtr::new(callback.addr())); // raw-address: of the type that `kind` says
         field!(o, Object.context).write(context);
         field!(o, Object.pool).write(pool);
         field!(o, Object.refs).write(1);
@@ -1248,7 +1248,7 @@ pub extern "system" fn TpQueryPoolStackInformation(p: PoolPtr, info: GuestPtr<Tp
     let state = field!(p, Pool.state).lock();
     let stack = locked_field!(state, PoolState.stack).read();
     drop(state);
-    info.write(TpPoolStackInformation { stack_reserve: stack.reserve as Ptr, stack_commit: stack.commit as Ptr });
+    info.write(TpPoolStackInformation { stack_reserve: stack.reserve as Ptr, stack_commit: stack.commit as Ptr }); // raw-address: a size, as wide as a pointer
     NtStatus::SUCCESS
 }
 
@@ -1464,7 +1464,7 @@ fn start_once(runs: &AtomicBool, start: ThreadStart) -> bool {
 }
 
 fn word_of(word: &'static AtomicU32) -> GuestPtr<u32> {
-    GuestPtr::new(word.as_ptr() as u64)
+    GuestPtr::new(word.as_ptr() as u64) // raw-address: where the static is
 }
 
 /// The timers that are due, as many as there is room for, each counted and held
@@ -1907,7 +1907,8 @@ fn is_waitable(h: Handle) -> bool {
     const REFUSED: [&str; 8] =
         ["Mutant", "Key", "Section", "Token", "Directory", "SymbolicLink", "IoCompletion", "KeyedEvent"];
     // The pseudo-handles of the process and the thread are none that is looked up.
-    if h.wide() as i64 <= 0 {
+    let number = h.wide() as i64; // raw-address: a pseudo handle is negative
+    if number <= 0 {
         return true;
     }
     // Room for the names of all types, which follow.
@@ -2173,7 +2174,7 @@ extern "system" fn io_thread(_: GuestPtr<c_void>) -> NtStatus {
         match started_operation(key) {
             Some((o, Operation::Callback)) => {
                 let outcome = Outcome {
-                    status: nt_types::wide(iosb.status) as u32,
+                    status: nt_types::wide(iosb.status) as u32, // raw-address: a status and a size, as wide as a pointer
                     apc_context,
                     information: iosb.information as usize,
                     ..Outcome::default()

@@ -56,8 +56,8 @@ pub extern "system" fn RtlCreateQueryDebugBuffer(maximum: u32, _event_pair: u8) 
     let b = Buffer::new(region.into_raw());
     b.write(RtlDebugInformation {
         view_base_client: b.arg(),
-        offset_free: HEAD as Ptr,
-        commit_size: PAGE as Ptr,
+        offset_free: HEAD as Ptr, // raw-address: a size, as wide as a pointer
+        commit_size: PAGE as Ptr, // raw-address: a size, as wide as a pointer
         view_size: narrow(size),
         ..RtlDebugInformation::default()
     });
@@ -104,9 +104,9 @@ pub extern "system" fn RtlCommitDebugInfo(buffer: Buffer, size: usize) -> GuestP
         if !pages(buffer, |r| r.commit_at(committed as u64, more as u64)) {
             return GuestPtr::null();
         }
-        field!(buffer, RtlDebugInformation.commit_size).write((committed + more) as Ptr);
+        field!(buffer, RtlDebugInformation.commit_size).write((committed + more) as Ptr); // raw-address: a size, as wide as a pointer
     }
-    field!(buffer, RtlDebugInformation.offset_free).write(end as Ptr);
+    field!(buffer, RtlDebugInformation.offset_free).write(end as Ptr); // raw-address: a size, as wide as a pointer
     buffer.cast::<u8>().add(at)
 }
 
@@ -115,7 +115,7 @@ pub extern "system" fn RtlCommitDebugInfo(buffer: Buffer, size: usize) -> GuestP
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeCommitDebugInfo(buffer: Buffer, p: GuestPtr<u8>, size: usize) {
     // One before the buffer is behind every end.
-    let at = wide(p.arg().wrapping_sub(buffer.arg())) as usize;
+    let at = wide(p.arg().wrapping_sub(buffer.arg())) as usize; // raw-address: a size, as wide as a pointer
     let end = rounded(size).and_then(|n| n.checked_add(at));
     if at >= HEAD && end == Some(field!(buffer, RtlDebugInformation.offset_free).read() as usize) {
         empty_from(buffer, at);
@@ -128,11 +128,11 @@ fn empty_from(b: Buffer, at: usize) {
     let committed = field!(b, RtlDebugInformation.commit_size).read() as usize;
     let keep = at.next_multiple_of(PAGE);
     if keep < committed && pages(b, |r| r.decommit_at(keep as u64, (committed - keep) as u64)) {
-        field!(b, RtlDebugInformation.commit_size).write(keep as Ptr);
+        field!(b, RtlDebugInformation.commit_size).write(keep as Ptr); // raw-address: a size, as wide as a pointer
     }
     let left = keep.min(committed) - at;
     ptr::fill(b.cast::<u8>().add(at).addr(), left as u64, 0); // raw-address: `ptr::fill` has numbers
-    field!(b, RtlDebugInformation.offset_free).write(at as Ptr);
+    field!(b, RtlDebugInformation.offset_free).write(at as Ptr); // raw-address: a size, as wide as a pointer
 }
 
 /// `bytes` of the buffer for a `T`, or `STATUS_NO_MEMORY`.
@@ -268,9 +268,10 @@ fn modules_ex(b: Buffer) -> Result<(), NtStatus> {
 
 /// Call `f` with each entry of the heap `held`.
 fn walk(held: &HeldHeap, mut f: impl FnMut(&RtlHeapWalkEntry)) -> Result<(), NtStatus> {
+    let heap = Heap(held.heap.wide()); // raw-address: `rtl`'s heap has numbers
     let mut at = RtlHeapWalkEntry::default();
     loop {
-        match Heap(held.heap.wide()).walk(&Guest, &at) {
+        match heap.walk(&Guest, &at) {
             Ok(Some(next)) => at = next,
             Ok(None) => return Ok(()),
             Err(BadEntry) => return Err(NtStatus::INVALID_PARAMETER),
@@ -282,7 +283,7 @@ fn walk(held: &HeldHeap, mut f: impl FnMut(&RtlHeapWalkEntry)) -> Result<(), NtS
 /// What the block at `e` takes, by Windows' count: with its 8 bytes of
 /// overhead, in units of 16 bytes or 8 (native run 52106714478, D1417).
 fn block_size(e: &RtlHeapWalkEntry) -> u64 {
-    (wide(e.data_size) + 8).next_multiple_of(pick(16, 8) as u64)
+    (wide(e.data_size) + 8).next_multiple_of(pick(16, 8) as u64) // raw-address: a size, as wide as a pointer
 }
 
 fn heap_entry(e: &RtlHeapWalkEntry) -> RtlHeapEntry {
@@ -314,7 +315,7 @@ impl Entries {
     }
 
     fn first(&self, n: usize) -> GuestSlice<RtlHeapEntry> {
-        let start = self.pages.as_ref().map_or(GuestPtr::null(), |pages| GuestPtr::new(pages.addr()));
+        let start = self.pages.as_ref().map_or(GuestPtr::null(), |pages| GuestPtr::new(pages.addr())); // raw-address: `VirtualRegion` has numbers
         GuestSlice::new(start, n.min(self.room))
     }
 }
@@ -325,7 +326,7 @@ fn look(held: &HeldHeap, list: &Entries) -> Result<RtlHeapInformation, NtStatus>
     const OVERHEAD: u16 = 16;
     /// `HEAP_CLASS_1`: a heap `RtlCreateHeap` made for the program.
     const PRIVATE: u32 = 0x1000;
-    let heap = Heap(held.heap.wide());
+    let heap = Heap(held.heap.wide()); // raw-address: `rtl`'s heap has numbers
     let committed = heap.usage(&Guest).map_err(|BadEntry| NtStatus::INVALID_HANDLE)?.committed;
     let own = list.first(list.room);
     let (mut n, mut allocated) = (0usize, 0);
@@ -419,7 +420,7 @@ pub extern "system" fn RtlQueryProcessBackTraceInformation(buffer: Buffer) -> Nt
 /// Is `pid` this process? Another one is an error of its own if it is not
 /// there.
 fn own(pid: usize) -> Result<(), NtStatus> {
-    let pid = pid as Ptr;
+    let pid = pid as Ptr; // raw-address: a process id
     if pid == field!(ptr::this_teb(), Teb.client_id).read().unique_process {
         return Ok(());
     }
@@ -459,7 +460,7 @@ fn query(pid: usize, asked: u32, b: Buffer) -> Result<(), NtStatus> {
     let of_the_view = b.read();
     b.write(RtlDebugInformation {
         view_base_client: of_the_view.view_base_client,
-        target_process_id: pid as Ptr,
+        target_process_id: pid as Ptr, // raw-address: a process id
         flags: asked,
         offset_free: of_the_view.offset_free,
         commit_size: of_the_view.commit_size,

@@ -48,7 +48,7 @@ static ELEMENT_COUNT: AtomicU32 = AtomicU32::new(EVENTS as u32);
 static ARRAY: AtomicUsize = AtomicUsize::new(0);
 
 fn address<T, U>(v: &'static T) -> GuestPtr<U> {
-    GuestPtr::new(core::ptr::from_ref(v) as u64)
+    GuestPtr::new(core::ptr::from_ref(v) as u64) // raw-address: where the static is
 }
 
 /// `module` is being unloaded: under the loader lock, while it is

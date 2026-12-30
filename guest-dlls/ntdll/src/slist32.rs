@@ -12,7 +12,7 @@ use crate::ptr::{GuestPtr, LoadSize, try_load};
 
 /// An `SLIST_ENTRY`: its `Next`, at the start of a block of the program's.
 #[repr(transparent)]
-pub struct Entry(Ptr);
+pub struct Entry(Ptr); // raw-address: this width's layout
 
 type EntryPtr = GuestPtr<Entry>;
 
@@ -43,7 +43,7 @@ impl Header {
     }
 
     fn first(self) -> EntryPtr {
-        EntryPtr::new(self.0 & 0xFFFF_FFFF)
+        EntryPtr::new(self.0 & 0xFFFF_FFFF) // raw-address: the header packs it
     }
 
     fn depth(self) -> u16 {
@@ -53,7 +53,7 @@ impl Header {
     /// The header with another first entry and depth.
     fn with(self, first: EntryPtr, depth: u16) -> Header {
         let sequence = (self.0 >> Header::SEQUENCE_SHIFT) + 1;
-        Header(sequence << Header::SEQUENCE_SHIFT | u64::from(depth) << Header::DEPTH_SHIFT | first.addr())
+        Header(sequence << Header::SEQUENCE_SHIFT | u64::from(depth) << Header::DEPTH_SHIFT | first.addr()) // raw-address: the header packs it
     }
 
     /// `to` in place of this header, if the list still has it.
@@ -137,7 +137,8 @@ pub extern "system" fn RtlInterlockedPopEntrySList(head: HeadPtr) -> EntryPtr {
             }
             continue;
         };
-        if h.change(head, h.with(EntryPtr::new(after), h.depth().wrapping_sub(1))) {
+        let after = EntryPtr::new(after); // raw-address: the assembly gives numbers
+        if h.change(head, h.with(after, h.depth().wrapping_sub(1))) {
             return entry;
         }
     }

@@ -410,7 +410,7 @@ fn set_directory(name: GuestSlice<u16>) -> Result<(), NtStatus> {
         Err(s) => (handle, Err(s)),
     };
     if !unused.is_null() {
-        stubs::NtClose(unused); // raw-address: the stub has numbers
+        stubs::NtClose(unused);
     }
     r
 }

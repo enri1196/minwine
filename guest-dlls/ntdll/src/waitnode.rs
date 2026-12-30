@@ -34,11 +34,16 @@ static NODES: First = First([const { AtomicU64::new(0) }; FIRST * NODE / 8]);
 /// for none; the lock of who gets which node.
 static BLOCKS: SpinLock<NodePtr> = SpinLock::new(GuestPtr::null());
 
+/// Where `node` has the link to the next one.
+pub(crate) fn next_word(node: NodePtr) -> GuestPtr<NodePtr> {
+    field!(node, WaitNode.next).cast()
+}
+
 /// Every node, with the further blocks from `block` on.
 fn all(block: NodePtr) -> impl Iterator<Item = NodePtr> {
-    let first = NodePtr::new(NODES.0.as_ptr() as u64);
+    let first = NodePtr::new(NODES.0.as_ptr() as u64); // raw-address: where the static is
     let some = |b: NodePtr| (!b.is_null()).then_some(b);
-    let blocks = core::iter::successors(some(block), move |&b| some(NodePtr::new(field!(b, WaitNode.next).load())));
+    let blocks = core::iter::successors(some(block), move |&b| some(next_word(b).load()));
     (0..FIRST).map(move |n| first.add(n)).chain(blocks.flat_map(|b| (1..MORE).map(move |n| b.add(n))))
 }
 
@@ -74,9 +79,9 @@ fn claim() -> NodePtr {
             }
         }
         let Ok(block) = VirtualRegion::commit((MORE * NODE) as u64) else { return NodePtr::null() };
-        let block = NodePtr::new(block.into_raw());
+        let block = NodePtr::new(block.into_raw()); // raw-address: `VirtualRegion` has numbers
         let mut blocks = BLOCKS.lock();
-        field!(block, WaitNode.next).store(blocks.addr());
+        next_word(block).store(*blocks);
         *blocks = block;
     }
 }

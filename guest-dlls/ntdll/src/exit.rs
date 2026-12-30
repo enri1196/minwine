@@ -131,7 +131,7 @@ pub(crate) fn take_locks() -> bool {
     // The section the guest sees names the owner (D791).
     let loader_owner = || match field!(peb(), Peb.loader_lock).read() {
         0 => 0,
-        section => critsec::owner(GuestPtr::new(nt_types::wide(section))),
+        section => critsec::owner(GuestPtr::new(nt_types::wide(section))), // raw-address: the PEB's layout has numbers
     };
     take(loader, loader_owner)
         && crate::process::peb_lock()

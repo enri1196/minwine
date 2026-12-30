@@ -31,23 +31,19 @@ pub(crate) fn init() -> bool {
     // The loader lock the guest sees (D791): the runtime's lock stays the
     // real one and writes its owner here at each change; nothing in
     // minwine enters this section.
-    let loader = loader.into_raw();
-    critsec::RtlInitializeCriticalSection(GuestPtr::new(loader));
-    field!(peb, Peb.loader_lock).write(nt_types::narrow(loader));
+    let loader = loader.into_ptr();
+    critsec::RtlInitializeCriticalSection(loader);
+    field!(peb, Peb.loader_lock).write(loader.arg());
     // The PEB's for the rest of the process.
-    let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
-    critsec::RtlInitializeCriticalSection(GuestPtr::new(lock));
-    field!(peb, Peb.fast_peb_lock).write(nt_types::narrow(lock));
+    let (lock, bitmaps) = (lock.into_ptr(), bitmaps.into_ptr::<RtlBitmap>());
+    critsec::RtlInitializeCriticalSection(lock);
+    field!(peb, Peb.fast_peb_lock).write(lock.arg());
     let (tls, expansion) = (bitmaps, bitmaps.add(1));
     let (tls_bits, expansion_bits) = (field!(peb, Peb.tls_bitmap_bits), field!(peb, Peb.tls_expansion_bitmap_bits));
-    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: Default::default(), buffer: nt_types::narrow(tls_bits.addr()) });
-    expansion.write(RtlBitmap {
-        size_of_bitmap: 1024,
-        _pad0: Default::default(),
-        buffer: nt_types::narrow(expansion_bits.addr()),
-    });
-    field!(peb, Peb.tls_bitmap).write(nt_types::narrow(tls.addr()));
-    field!(peb, Peb.tls_expansion_bitmap).write(nt_types::narrow(expansion.addr()));
+    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: Default::default(), buffer: tls_bits.arg() });
+    expansion.write(RtlBitmap { size_of_bitmap: 1024, _pad0: Default::default(), buffer: expansion_bits.arg() });
+    field!(peb, Peb.tls_bitmap).write(tls.arg());
+    field!(peb, Peb.tls_expansion_bitmap).write(expansion.arg());
     true
 }
 
@@ -59,7 +55,7 @@ const _: () = assert!(size_of::<TlsBitmaps>() == nt_types::pick(32, 16));
 
 /// The PEB lock, `None` before [`init`].
 pub(crate) fn peb_lock() -> Option<GuestPtr<RtlCriticalSection>> {
-    let lock = GuestPtr::new(nt_types::wide(field!(peb(), Peb.fast_peb_lock).read()));
+    let lock = GuestPtr::new(nt_types::wide(field!(peb(), Peb.fast_peb_lock).read())); // raw-address: the PEB's layout has numbers
     (!lock.is_null()).then_some(lock)
 }
 
@@ -131,7 +127,7 @@ pub extern "system" fn RtlExitUserProcess(status: NtStatus) -> ! {
 /// `BOOLEAN RtlDllShutdownInProgress(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
-    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(peb(), Peb.ldr).read()));
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(peb(), Peb.ldr).read())); // raw-address: the PEB's layout has numbers
     if ldr.is_null() { 0 } else { (field!(ldr, PebLdrData.shutdown_in_progress).read() != 0) as u8 }
 }
 
@@ -139,7 +135,7 @@ pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
 
 /// `KUSER_SHARED_DATA`.
 fn kusd() -> GuestPtr<KuserSharedData> {
-    GuestPtr::new(KUSER_SHARED_DATA)
+    GuestPtr::new(KUSER_SHARED_DATA) // raw-address: a fixed address (docs/abi.md)
 }
 
 static COOKIE: AtomicU64 = AtomicU64::new(0);
@@ -166,33 +162,36 @@ pub(crate) fn cookie() -> u32 {
     v
 }
 
+/// A pointer before or after its encoding, or any other number of the program's.
+pub(crate) type Word = Ptr; // raw-address: any number
+
 /// `PVOID RtlEncodePointer(PVOID Ptr)`: rotated by the cookie's low six
 /// bits after an XOR with it, as Windows encodes.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEncodePointer(ptr: Ptr) -> u64 {
+pub extern "system" fn RtlEncodePointer(ptr: Word) -> u64 {
     // In the pointer's width: 32-bit code's pointers rotate within 32 bits
     // (D1131).
-    let c = cookie() as Ptr;
-    nt_types::wide((ptr ^ c).rotate_right(c as u32 & (Ptr::BITS - 1)))
+    let c = cookie() as Word;
+    nt_types::wide((ptr ^ c).rotate_right(c as u32 & (Word::BITS - 1))) // raw-address: any value of the program's
 }
 
 /// `PVOID RtlDecodePointer(PVOID Ptr)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDecodePointer(ptr: Ptr) -> u64 {
-    let c = cookie() as Ptr;
-    nt_types::wide(ptr.rotate_left(c as u32 & (Ptr::BITS - 1)) ^ c)
+pub extern "system" fn RtlDecodePointer(ptr: Word) -> u64 {
+    let c = cookie() as Word;
+    nt_types::wide(ptr.rotate_left(c as u32 & (Word::BITS - 1)) ^ c) // raw-address: any value of the program's
 }
 
 /// `PVOID RtlEncodeSystemPointer(PVOID Ptr)`: XOR with
 /// `KUSER_SHARED_DATA.Cookie`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEncodeSystemPointer(ptr: Ptr) -> u64 {
-    nt_types::wide(ptr) ^ u64::from(field!(kusd(), KuserSharedData.cookie).read())
+pub extern "system" fn RtlEncodeSystemPointer(ptr: Word) -> u64 {
+    nt_types::wide(ptr) ^ u64::from(field!(kusd(), KuserSharedData.cookie).read()) // raw-address: any value of the program's
 }
 
 /// `PVOID RtlDecodeSystemPointer(PVOID Ptr)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDecodeSystemPointer(ptr: Ptr) -> u64 {
+pub extern "system" fn RtlDecodeSystemPointer(ptr: Word) -> u64 {
     RtlEncodeSystemPointer(ptr)
 }
 

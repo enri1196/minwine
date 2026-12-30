@@ -14,7 +14,7 @@ use crate::sync::SrwLock;
 use crate::text::{self, Text};
 
 /// `PVOID AtomTableHandle`.
-type TablePtr = GuestPtr<AtomTable<Ptr>>;
+type TablePtr = GuestPtr<AtomTable<Ptr>>; // raw-address: this width's layout
 
 /// `STATUS_INVALID_PARAMETER` for something else than an atom table.
 fn table_at(handle: TablePtr) -> Result<(u64, GuestPtr<SrwLock>), NtStatus> {
@@ -22,7 +22,7 @@ fn table_at(handle: TablePtr) -> Result<(u64, GuestPtr<SrwLock>), NtStatus> {
     if !table::is_table(&Guest, at) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    Ok((at, GuestPtr::new(table::lock::<Guest>(at))))
+    Ok((at, GuestPtr::new(table::lock::<Guest>(at)))) // raw-address: `rtl`'s atom tables have numbers
 }
 
 /// What the program names an atom with: a number below 0x10000, or a text.
@@ -38,7 +38,8 @@ impl Name {
 
     /// The name at `name`, copied with a terminator.
     fn of(name: GuestPtr<u16>) -> Result<Name, NtStatus> {
-        if let Ok(number) = u16::try_from(name.addr()) {
+        let low = u16::try_from(name.addr()); // raw-address: a low number is an atom
+        if let Ok(number) = low {
             return Ok(Name::Number(number));
         }
         let mut short = [0; Name::SHORT];
@@ -85,7 +86,7 @@ pub extern "system" fn RtlCreateAtomTable(buckets: u32, handle: GuestPtr<TablePt
     code(making(|m| match table::create(m, buckets) {
         0 => Err(NtStatus::NO_MEMORY),
         at => {
-            handle.write(TablePtr::new(at));
+            handle.write(TablePtr::new(at)); // raw-address: `rtl`'s atom tables have numbers
             Ok(())
         }
     }))

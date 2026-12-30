@@ -140,7 +140,7 @@ pub(crate) fn module_entry(module: HModule) -> Option<Entry> {
 pub(crate) fn entry_for<T>(address: GuestPtr<T>) -> Option<Entry> {
     find(|e| {
         let size = field!(e, LdrDataTableEntry.size_of_image).read_once();
-        address.addr().checked_sub(base_of(e).wide()).is_some_and(|offset| offset < u64::from(size))
+        address.addr().checked_sub(base_of(e).wide()).is_some_and(|offset| offset < u64::from(size)) // raw-address: an offset
     })
 }
 
@@ -295,7 +295,7 @@ pub(crate) fn headers(nt: GuestPtr<NtHeaders>) -> ImageHeaders<'static, GuestIma
 
 /// What is `rva` bytes into the image mapped at `module`.
 pub(crate) fn at<T>(module: HModule, rva: u32) -> GuestPtr<T> {
-    GuestPtr::new(module.wide() + u64::from(rva))
+    GuestPtr::new(module.wide() + u64::from(rva)) // raw-address: a module starts at its handle
 }
 
 /// The NT headers of the image at `base`, if they are there and they and the DOS header
@@ -305,7 +305,7 @@ pub(crate) fn at<T>(module: HModule, rva: u32) -> GuestPtr<T> {
 fn nt_headers(base: HModule, limit: Option<u64>) -> Option<GuestPtr<NtHeaders>> {
     /// Windows looks no further for them.
     const FURTHEST: u64 = 0x1000_0000;
-    let start = GuestPtr::<u8>::new(base.wide());
+    let start = at::<u8>(base, 0);
     let short = |bytes: u64| limit.is_some_and(|size| size < bytes);
     if base.is_null()
         || short(size_of::<ImageDosHeader>() as u64)
@@ -414,7 +414,7 @@ pub extern "system" fn RtlImageRvaToSection(
     _base: HModule,
     rva: u32,
 ) -> GuestPtr<ImageSectionHeader> {
-    sections(nt).find(|s| in_file(s, rva)).map_or(GuestPtr::null(), |s| GuestPtr::new(s.addr()))
+    sections(nt).find(|s| in_file(s, rva)).map_or(GuestPtr::null(), |s| GuestPtr::new(s.addr())) // raw-address: pe-core has numbers
 }
 
 /// `PVOID RtlAddressInSectionTable(PIMAGE_NT_HEADERS NtHeaders, PVOID
@@ -438,7 +438,7 @@ pub extern "system" fn RtlImageRvaToVa(
 ) -> GuestPtr<c_void> {
     let Some(s) = sections(nt).find(|s| in_file(s, rva)) else { return GuestPtr::null() };
     if !last.is_null() {
-        last.write(GuestPtr::new(s.addr()));
+        last.write(GuestPtr::new(s.addr())); // raw-address: as above
     }
     place(base, &s, rva)
 }
@@ -449,7 +449,7 @@ const TAGS: u64 = 3;
 
 /// Is `module` a file mapped flat (`LDR_IS_DATAFILE`)?
 pub(crate) fn is_flat(module: HModule) -> bool {
-    module.wide() & DATAFILE != 0
+    module.wide() & DATAFILE != 0 // raw-address: bits of the handle that are none of the address
 }
 
 /// Where a file mapped flat starts, and any other handle as it is.
@@ -463,7 +463,7 @@ pub(crate) fn untagged(module: HModule) -> HModule {
 }
 
 fn without(module: HModule, tags: u64) -> HModule {
-    HModule::from_wide(module.wide() & !tags)
+    HModule::from_wide(module.wide() & !tags) // raw-address: bits of the handle that are none of the address
 }
 
 /// `PVOID RtlImageDirectoryEntryToData(PVOID Base, BOOLEAN MappedAsImage,
@@ -530,7 +530,7 @@ pub extern "system" fn RtlFindExportedRoutineByName(base: HModule, name: GuestPt
     let (mut low, mut high) = (0, count);
     while low < high {
         let mid = (low + high) / 2;
-        let name = at::<u8>(image, names.get(mid)).addr();
+        let name = at::<u8>(image, names.get(mid)).addr(); // raw-address: read as bytes, by a number
         match ptr::bytes(name, ptr::strlen(name)).cmp(want) {
             core::cmp::Ordering::Less => low = mid + 1,
             core::cmp::Ordering::Greater => high = mid,

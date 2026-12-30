@@ -672,7 +672,7 @@ impl Memory for Tried {
             *word = v.unwrap_or(0).to_le_bytes();
             return v.is_some();
         }
-        ptr::try_copy(GuestPtr::new(buf.as_mut_ptr() as u64), from, buf.len())
+        ptr::try_copy(GuestPtr::new(buf.as_mut_ptr() as u64), from, buf.len()) // raw-address: a slice of this function's
     }
 
     fn write(&mut self, addr: u64, buf: &[u8]) -> bool {
@@ -866,7 +866,7 @@ pub(crate) fn search(
     if entry.unwind_data & 1 == 0 {
         return Some((at.addr(), entry)); // raw-address: rtl's, both.
     }
-    unwind::search_table(&Tried, at.addr(), 1, base, pc).ok()?
+    unwind::search_table(&Tried, at.addr(), 1, base, pc).ok()? // raw-address: `rtl` has numbers
 }
 
 // ------------------------------------------------------------ the walk
@@ -912,11 +912,11 @@ impl Env for Walk {
         call.dc.context_record = walk.addr(); // raw-address: rtl's structures have numbers.
         ptr::execute_handler(
             call.unwinding,
-            GuestPtr::new(call.record),
-            GuestPtr::new(call.frame),
+            GuestPtr::new(call.record), // raw-address: `rtl` has numbers
+            GuestPtr::new(call.frame),  // raw-address: `rtl` has numbers
             call.context.map_or(walk, GuestPtr::new),
             GuestPtr::of(call.dc),
-            FnPtr::new(call.handler),
+            FnPtr::new(call.handler), // raw-address: `rtl` has numbers
         )
     }
 }
@@ -976,8 +976,8 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
     if vectored::handled(e) {
         return true;
     }
-    match rtl::except::dispatch(&mut Walk::new(), record.addr(), context.addr()) {
-        // A number: rtl's.
+    let (r, c) = (record.addr(), context.addr()); // raw-address: `rtl` has numbers
+    match rtl::except::dispatch(&mut Walk::new(), r, c) {
         Ok(Dispatched::Continue) => {
             vectored::continued(e);
             true
@@ -1026,7 +1026,7 @@ pub(crate) fn load_failed(record: GuestPtr<ExceptionRecord>, context: GuestPtr<T
     let pc = field!(context, Context.rip);
     #[cfg(target_arch = "x86")]
     let pc = field!(context, Context32.eip);
-    let Some(failed) = ptr::failed_load(nt_types::wide(pc.read())) else { return false };
+    let Some(failed) = ptr::failed_load(nt_types::wide(pc.read())) else { return false }; // raw-address: a register
     let code = field!(record, ExceptionRecord.exception_code).read();
     let unreadable = [NtStatus::ACCESS_VIOLATION, NtStatus::IN_PAGE_ERROR].contains(&NtStatus(code));
     if unreadable {
@@ -1078,7 +1078,7 @@ pub(crate) fn log_unhandled(record: GuestPtr<ExceptionRecord>, context: GuestPtr
     let mut hex = [0u8; 18];
     text(&mut line, format_hex(&mut hex, r.exception_code.into(), 8));
     text(&mut line, b" at ");
-    text(&mut line, format_hex(&mut hex, nt_types::wide(r.exception_address), 1));
+    text(&mut line, format_hex(&mut hex, nt_types::wide(r.exception_address), 1)); // raw-address: printed
     if r.exception_code == NtStatus::ACCESS_VIOLATION.to_raw() && r.number_parameters >= 2 {
         text(
             &mut line,
@@ -1088,7 +1088,7 @@ pub(crate) fn log_unhandled(record: GuestPtr<ExceptionRecord>, context: GuestPtr
                 _ => b" executing ",
             },
         );
-        text(&mut line, format_hex(&mut hex, nt_types::wide(r.exception_information[1]), 1));
+        text(&mut line, format_hex(&mut hex, nt_types::wide(r.exception_information[1]), 1)); // raw-address: a parameter of the exception
     }
     stubs::minwine_log(&line[..n]);
     if !context.is_null() {
@@ -1136,7 +1136,7 @@ static EXIT_REPORTED: AtomicBool = AtomicBool::new(false);
 /// neither this report nor an unhandled exception's (D843) has run.
 #[cfg(not(target_arch = "x86"))]
 pub(crate) fn exit_stack_wanted(status: u32) -> bool {
-    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
+    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA); // raw-address: a fixed address (docs/abi.md)
     stackwalk::exit_report_wanted(field!(page, KuserSharedDataPage.minwine_flags).read(), status)
         && !EXIT_REPORTED.load(Ordering::Acquire)
         && !REPORTING.load(Ordering::Acquire)
@@ -1175,7 +1175,7 @@ static FILTER_REPORTED: AtomicBool = AtomicBool::new(false);
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_report_unhandled(pointers: GuestPtr<ExceptionPointers>) {
-    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
+    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA); // raw-address: a fixed address (docs/abi.md)
     if !stackwalk::filter_report_wanted(field!(page, KuserSharedDataPage.minwine_flags).read())
         || REPORTING.load(Ordering::Acquire)
         || FILTER_REPORTED.swap(true, Ordering::AcqRel)
@@ -1183,7 +1183,7 @@ pub extern "system" fn minwine_report_unhandled(pointers: GuestPtr<ExceptionPoin
         return;
     }
     // A number: rtl's.
-    report(|p| stackwalk::filter_report(p, pointers.addr(), &mut |line| stubs::minwine_log(line)));
+    report(|p| stackwalk::filter_report(p, pointers.addr(), &mut |line| stubs::minwine_log(line))); // raw-address: `rtl` has numbers
 }
 
 /// Does `process` name this process: its pseudo handle, or a handle whose
@@ -1412,7 +1412,7 @@ fn continue_for(c: &mut Context, record: GuestPtr<ExceptionRecord>) -> ! {
         let code = NtStatus(field!(record, ExceptionRecord.exception_code).read());
         let info = GuestSlice::from(field!(record, ExceptionRecord.exception_information)).get(0);
         if code == NtStatus::LONGJUMP {
-            apply_jump_buffer(c, &GuestPtr::<JumpBuffer>::new(info).read());
+            apply_jump_buffer(c, &GuestPtr::<JumpBuffer>::new(info).read()); // raw-address: a parameter of the exception
         } else if code == NtStatus::UNWIND_CONSOLIDATE {
             // In a frame that unwinds to the target (D168), not directly.
             c.rip = ptr::consolidate(c, record, FnPtr::new(info)).addr(); // raw-address: a register.
@@ -1536,7 +1536,7 @@ pub extern "system" fn longjmp(buf: GuestPtr<JumpBuffer>, value: i32) -> ! {
         };
         r.exception_information[0] = buf.addr(); // raw-address: the ABI's.
         // A number: the buffer has registers.
-        RtlUnwind(GuestPtr::new(j.frame), GuestPtr::new(j.rip), GuestPtr::of(&mut r), value);
+        RtlUnwind(GuestPtr::new(j.frame), GuestPtr::new(j.rip), GuestPtr::of(&mut r), value); // raw-address: the buffer has registers
     }
     let mut c = ptr::here();
     apply_jump_buffer(&mut c, &j);
@@ -1604,7 +1604,7 @@ pub extern "system" fn RtlLookupFunctionTable(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPcToFileHeader(pc: GuestPtr<Code>, base: GuestPtr<HModule>) -> HModule {
     // A number: the inverted table has numbers.
-    let b = image_entry(pc.addr()).map_or(HModule::NULL, |e| HModule::from_wide(e.image_base));
+    let b = image_entry(pc.addr()).map_or(HModule::NULL, |e| HModule::from_wide(e.image_base)); // raw-address: `rtl` has numbers
     base.write(b);
     b
 }
@@ -1646,7 +1646,7 @@ fn virtual_unwind(
 fn give_handler(u: &unwind::Unwound, data: GuestPtr<GuestPtr<c_void>>) -> FnPtr<FrameHandler> {
     let Some(handler) = u.handler else { return FnPtr::null() };
     data.write(GuestPtr::new(u.handler_data)); // raw-address: rtl's.
-    FnPtr::new(handler)
+    FnPtr::new(handler) // raw-address: `rtl` has numbers
 }
 
 /// `PEXCEPTION_ROUTINE RtlVirtualUnwind(ULONG HandlerType, ULONG64 ImageBase, ULONG64 ControlPc,
@@ -1736,17 +1736,17 @@ impl Memory for Scopes {
 #[cfg(not(target_arch = "x86"))]
 impl ScopeEnv for Scopes {
     fn call_filter(&mut self, filter: u64, record: u64, context: u64, frame: u64) -> i32 {
-        let mut e = ExceptionPointers { record: GuestPtr::new(record), context: GuestPtr::new(context) };
-        GuestFn::<ScopeFilter>::new(filter).call((GuestPtr::of(&mut e), GuestPtr::new(frame)))
+        let mut e = ExceptionPointers { record: GuestPtr::new(record), context: GuestPtr::new(context) }; // raw-address: `ScopeEnv` has numbers
+        GuestFn::<ScopeFilter>::new(filter).call((GuestPtr::of(&mut e), GuestPtr::new(frame))) // raw-address: `ScopeEnv` has numbers
     }
 
     fn call_termination(&mut self, handler: u64, frame: u64) {
-        GuestFn::<TerminationHandler>::new(handler).call((1, GuestPtr::new(frame)));
+        GuestFn::<TerminationHandler>::new(handler).call((1, GuestPtr::new(frame))); // raw-address: `ScopeEnv` has numbers
     }
 
     fn unwind(&mut self, frame: u64, target: u64, record: u64, retval: u64, context: u64, history: u64) {
-        let (frame, target) = (GuestPtr::new(frame), GuestPtr::new(target));
-        RtlUnwindEx(frame, target, GuestPtr::new(record), retval, GuestPtr::new(context), GuestPtr::new(history))
+        let (frame, target) = (GuestPtr::new(frame), GuestPtr::new(target)); // raw-address: `ScopeEnv` has numbers
+        RtlUnwindEx(frame, target, GuestPtr::new(record), retval, GuestPtr::new(context), GuestPtr::new(history)) // raw-address: `ScopeEnv` has numbers
     }
 }
 
@@ -2023,8 +2023,8 @@ pub extern "system" fn RtlInitializeContext(
     let mut c = Context {
         context_flags: Context::FULL | Context::SEGMENTS,
         rcx: parameter.addr(), // raw-address: registers.
-        rip: pc.addr(),
-        rsp: sp.addr(),
+        rip: pc.addr(),        // raw-address: a register
+        rsp: sp.addr(),        // raw-address: a register
         eflags: EFLAGS_FIXED,
         seg_cs: Context::USER_CS,
         seg_ss: Context::USER_SS,
@@ -2053,9 +2053,10 @@ fn walk_frames(c: &mut Context, mut skip: u32, out: &mut dyn FnMut(GuestPtr<Code
         if !up || c.rsp <= rsp || c.rsp > stack_base || !(GUEST_START..GUEST_END).contains(&c.rip) {
             return;
         }
+        let pc = GuestPtr::new(c.rip); // raw-address: a register
         if skip > 0 {
             skip -= 1;
-        } else if !out(GuestPtr::new(c.rip)) {
+        } else if !out(pc) {
             return;
         }
     }

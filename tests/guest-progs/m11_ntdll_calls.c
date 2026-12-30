@@ -278,7 +278,7 @@ static void waits(void) {
     ANSWERS("notify.apc-again", 0xC0, notify(NULL, &s));
     t = start(set_later, NULL);
     ANSWERS("notify.the-next", 0x10C, notify(e, &s)); STATUS_IS("notify.the-next.status", 0x10C);
-    check(ends(e, 0), "notify.the-next.event");
+    check(!ends(e, 0), "notify.the-next.event-not-set");
     ends(t, 5000);
     close(), open();
     F(NtAlertThread, HANDLE)(GetCurrentThread());

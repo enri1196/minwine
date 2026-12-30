@@ -112,7 +112,7 @@ pub extern "system" fn RtlInitializeExtendedContext2(
     if let Err(status) = check(flags) {
         return status;
     }
-    let context = GuestPtr::<Context>::new(buffer.addr().next_multiple_of(align_of::<Context>() as u64));
+    let context = GuestPtr::<Context>::new(buffer.addr().next_multiple_of(align_of::<Context>() as u64)); // raw-address: rounded up
     field!(context, Context.context_flags).write(flags);
     let e = context.add(1).cast::<ContextEx>();
     // Chunk by chunk, in this order; `KernelCet` is not written.
@@ -145,7 +145,7 @@ pub extern "system" fn RtlLocateLegacyContext(
         length.write(legacy.length);
     }
     // The chunk's offset is a signed number of bytes.
-    GuestPtr::new(context_ex.addr().wrapping_add_signed(legacy.offset.into()))
+    GuestPtr::new(context_ex.addr().wrapping_add_signed(legacy.offset.into())) // raw-address: a signed offset
 }
 
 /// `PVOID RtlLocateExtendedFeature2(PCONTEXT_EX ContextEx, ULONG FeatureId,

@@ -37,7 +37,7 @@ fn prefix_links() -> Links {
 }
 
 /// `PRTL_SPLAY_LINKS`.
-type SplayPtr = GuestPtr<SplayLinks<Ptr>>;
+type SplayPtr = GuestPtr<SplayLinks<Ptr>>; // raw-address: this width's layout
 
 /// `PRTL_SPLAY_LINKS RtlSplay(PRTL_SPLAY_LINKS Links)`: the new root.
 #[unsafe(no_mangle)]
@@ -83,15 +83,15 @@ pub extern "system" fn RtlRealPredecessor(node: SplayPtr) -> SplayPtr {
 }
 
 /// `PRTL_BALANCED_NODE`.
-type NodePtr = GuestPtr<BalancedNode<Ptr>>;
-type RbTreePtr = GuestPtr<RbTree<Ptr>>;
+type NodePtr = GuestPtr<BalancedNode<Ptr>>; // raw-address: this width's layout
+type RbTreePtr = GuestPtr<RbTree<Ptr>>; // raw-address: this width's layout
 
 /// `VOID RtlAvlInsertNodeEx(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`:
 /// what Windows leaves in the result register is no answer (run r1, D1400),
 /// of this function and the three below.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAvlInsertNodeEx(root: GuestPtr<NodePtr>, parent: NodePtr, right: u8, node: NodePtr) {
-    balanced::avl_insert_node(&mut balanced_links(), root.addr(), parent.addr(), right != 0, node.addr());
+    balanced::avl_insert_node(&mut balanced_links(), root.addr(), parent.addr(), right != 0, node.addr()); // raw-address: `rtl`'s trees have numbers
 }
 
 /// `VOID RtlAvlRemoveNode(PRTL_BALANCED_NODE *Root, PRTL_BALANCED_NODE Node)`
@@ -106,7 +106,7 @@ pub extern "system" fn RtlAvlRemoveNode(root: GuestPtr<NodePtr>, node: NodePtr) 
 /// `VOID RtlRbInsertNodeEx(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Parent, BOOLEAN Right, PRTL_BALANCED_NODE Node)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRbInsertNodeEx(tree: RbTreePtr, parent: NodePtr, right: u8, node: NodePtr) {
-    balanced::rb_insert_node(&mut balanced_links(), tree.addr(), parent.addr(), right != 0, node.addr());
+    balanced::rb_insert_node(&mut balanced_links(), tree.addr(), parent.addr(), right != 0, node.addr()); // raw-address: `rtl`'s trees have numbers
 }
 
 /// `VOID RtlRbRemoveNode(PRTL_RB_TREE Tree, PRTL_BALANCED_NODE Node)`
@@ -118,9 +118,9 @@ pub extern "system" fn RtlRbRemoveNode(tree: RbTreePtr, node: NodePtr) {
     balanced::rb_remove_node(&mut m, tree, node);
 }
 
-type PrefixTablePtr = GuestPtr<PrefixTable<Ptr>>;
-type PrefixPtr = GuestPtr<PrefixTableEntry<Ptr>>;
-type StringPtr = GuestPtr<AnsiString<Ptr>>;
+type PrefixTablePtr = GuestPtr<PrefixTable<Ptr>>; // raw-address: this width's layout
+type PrefixPtr = GuestPtr<PrefixTableEntry<Ptr>>; // raw-address: this width's layout
+type StringPtr = GuestPtr<AnsiString<Ptr>>; // raw-address: this width's layout
 
 /// `VOID PfxInitialize(PPREFIX_TABLE PrefixTable)`
 #[unsafe(no_mangle)]
@@ -150,8 +150,8 @@ pub extern "system" fn PfxFindPrefix(table: PrefixTablePtr, name: StringPtr) -> 
 
 /// A key or a value of the program's: ntdll never follows it.
 type Mapped = GuestPtr<c_void>;
-type MappingNode = Mapping<Ptr>;
-type Tree = RbTree<Ptr>;
+type MappingNode = Mapping<Ptr>; // raw-address: this width's layout
+type Tree = RbTree<Ptr>; // raw-address: this width's layout
 
 /// The process's pointer mapping: a tree of [`Mapping`]s, blocks of the process heap. Under its lock no
 /// memory is taken or given back, and nothing of the program's is touched (D1427).
@@ -160,7 +160,7 @@ static MAPPING: RwLock<Tree> = RwLock::new(RbTree { root: 0, min: 0 });
 /// Where the value of `key` is.
 fn mapped(tree: &Tree, key: Mapped) -> Option<GuestPtr<Mapped>> {
     match place(tree, key) {
-        Place::At(node) => Some(value_of(GuestPtr::new(node))),
+        Place::At(node) => Some(value_of(GuestPtr::new(node))), // raw-address: `rtl`'s trees have numbers
         Place::Below { .. } => None,
     }
 }
@@ -206,7 +206,7 @@ fn exchange(key: Mapped, value: Mapped, expected: Option<Mapped>) -> (NtStatus, 
         let mut tree = MAPPING.write();
         let (parent, right) = match place(&tree, key) {
             Place::At(node) => {
-                let slot = value_of(GuestPtr::new(node));
+                let slot = value_of(GuestPtr::new(node)); // raw-address: `rtl`'s trees have numbers
                 let was = slot.read();
                 if expected.is_none_or(|e| e == was) {
                     slot.write(value);
@@ -224,7 +224,7 @@ fn exchange(key: Mapped, value: Mapped, expected: Option<Mapped>) -> (NtStatus, 
             return (NtStatus::SUCCESS, expected.unwrap_or_default());
         }
         drop(tree);
-        new = HeapBlock::new_zeroed(balanced::mapping_len::<Ptr>());
+        new = HeapBlock::new_zeroed(balanced::mapping_len::<Ptr>()); // raw-address: `rtl`'s trees have numbers
         if new.is_none() {
             return (NtStatus::INSUFFICIENT_RESOURCES, Mapped::null());
         }
@@ -248,7 +248,7 @@ pub extern "system" fn RtlRemovePointerMapping(key: Mapped, value: GuestPtr<Mapp
 fn remove(key: Mapped) -> Option<Mapped> {
     let mut tree = MAPPING.write();
     let Place::At(node) = place(&tree, key) else { return None };
-    let was = value_of(GuestPtr::new(node)).read();
+    let was = value_of(GuestPtr::new(node)).read(); // raw-address: `rtl`'s trees have numbers
     let tree_ptr = GuestPtr::of(&mut *tree);
     balanced::rb_remove_node(&mut Guest, tree_ptr.addr(), node); // raw-address: `rtl`'s trees have numbers
     drop(tree);

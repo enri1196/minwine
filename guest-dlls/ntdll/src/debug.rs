@@ -28,7 +28,7 @@ use crate::vectored;
 /// Has the process a debugger?
 #[inline(always)]
 pub(crate) fn debugged() -> bool {
-    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
+    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA); // raw-address: a fixed address (docs/abi.md)
     field!(page, KuserSharedDataPage.minwine_flags).read() & KuserSharedDataPage::DEBUGGED != 0
 }
 
@@ -117,14 +117,17 @@ pub(crate) fn tell(code: u32, parameters: &[u64]) -> bool {
     raised(e.record, e.context, false) || vectored::handled(e)
 }
 
+/// A parameter of an exception.
+type Parameter = Ptr; // raw-address: any number of the program's
+
 /// `BOOL minwine_debug_string(DWORD Code, PULONG_PTR Parameters, DWORD
 /// Count)`: a private export (D1326) for kernelbase's `OutputDebugString`.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_debug_string(code: u32, parameters: GuestPtr<Ptr>, count: u32) -> u32 {
+pub extern "system" fn minwine_debug_string(code: u32, parameters: GuestPtr<Parameter>, count: u32) -> u32 {
     let mut p = [0u64; 4];
     let n = (count as usize).min(p.len());
     for (i, p) in p[..n].iter_mut().enumerate() {
-        *p = wide(parameters.add(i).read());
+        *p = wide(parameters.add(i).read()); // raw-address: the exception's parameters are numbers
     }
     tell(code, &p[..n]).into()
 }
@@ -237,7 +240,7 @@ fn convert(change: GuestPtr<WaitStateChange>, event: GuestPtr<DebugEvent>, unico
             size,
             GuestPtr::null(),
         );
-        wide(t.teb_base_address)
+        wide(t.teb_base_address) // raw-address: `rtl` has numbers
     };
     match rtl::debug::event_of(&w, unicode, local_base) {
         Some(e) => {

@@ -25,10 +25,13 @@ use crate::except::RtlRaiseStatus;
 use crate::ptr::{self, GuestPtr};
 use crate::sync;
 
+/// A pointer-sized field of a section that is a count, flags or a thread's id.
+type Word = Ptr; // raw-address: no field that a pointer is in
+
 /// `DebugInfo` of a section without debug information.
-const NO_DEBUG_INFO: Ptr = Ptr::MAX;
+const NO_DEBUG_INFO: Word = Word::MAX;
 /// The count in `SpinCount`; the bits above are flags.
-const SPIN_COUNT: Ptr = 0x00FF_FFFF;
+const SPIN_COUNT: Word = 0x00FF_FFFF;
 /// `RTL_CRITICAL_SECTION_FLAG_NO_DEBUG_INFO`, `_DYNAMIC_SPIN`, `_STATIC_INIT`,
 /// `_RESOURCE_TYPE`, `_FORCE_DEBUG_INFO`: what
 /// `RtlInitializeCriticalSectionEx` takes.
@@ -41,16 +44,16 @@ const FLAGS: u32 =
     FLAG_NO_DEBUG_INFO | FLAG_DYNAMIC_SPIN | FLAG_STATIC_INIT | FLAG_RESOURCE_TYPE | FLAG_FORCE_DEBUG_INFO;
 /// `SpinCount` of a section made without one: 2000, left to the system (native
 /// run A13).
-const SYSTEM_SPINS: Ptr = 2000 | FLAG_DYNAMIC_SPIN as Ptr;
+const SYSTEM_SPINS: Word = 2000 | FLAG_DYNAMIC_SPIN as Word;
 /// How long `Enter` spins on a section with [`SYSTEM_SPINS`] or none (D108).
-const DEFAULT_SPINS: Ptr = 256;
+const DEFAULT_SPINS: Word = 256;
 /// `LockSemaphore`: the low half counts the tokens `Leave` hands out, the
 /// high half the waiters asleep on them (halves of 32 bits on x64, of 16 on
 /// x86, where the word is 4 bytes: D1131).
-const TOKEN: Ptr = 1;
+const TOKEN: Word = 1;
 const SLEEPER_SHIFT: u32 = nt_types::pick(32, 16) as u32;
-const SLEEPER: Ptr = 1 << SLEEPER_SHIFT;
-const TOKENS: Ptr = SLEEPER - 1;
+const SLEEPER: Word = 1 << SLEEPER_SHIFT;
+const TOKENS: Word = SLEEPER - 1;
 
 /// Does spinning make sense (more than one processor)?
 fn multiprocessor() -> bool {
@@ -69,21 +72,21 @@ fn recursion_count(c: SectionPtr) -> GuestPtr<i32> {
 }
 
 /// The owner's thread id, 0 for none.
-fn owning_thread(c: SectionPtr) -> GuestPtr<Ptr> {
+fn owning_thread(c: SectionPtr) -> GuestPtr<Word> {
     field!(c, RtlCriticalSection.owning_thread).cast()
 }
 
-fn lock_semaphore(c: SectionPtr) -> GuestPtr<Ptr> {
+fn lock_semaphore(c: SectionPtr) -> GuestPtr<Word> {
     field!(c, RtlCriticalSection.lock_semaphore).cast()
 }
 
-fn spin_count(c: SectionPtr) -> GuestPtr<Ptr> {
+fn spin_count(c: SectionPtr) -> GuestPtr<Word> {
     field!(c, RtlCriticalSection.spin_count)
 }
 
 /// The thread that holds `c`, 0 for none.
 pub(crate) fn owner(c: SectionPtr) -> u64 {
-    nt_types::wide(owning_thread(c).load_relaxed())
+    nt_types::wide(owning_thread(c).load_relaxed()) // raw-address: a thread id
 }
 
 fn is_mine(c: SectionPtr) -> bool {
@@ -101,7 +104,7 @@ fn own_again(c: SectionPtr) {
     recursion_count(c).write(recursion_count(c).read() + 1);
 }
 
-fn reset(c: SectionPtr, debug_info: Ptr, spin: Ptr) -> NtStatus {
+fn reset(c: SectionPtr, debug_info: Word, spin: Word) -> NtStatus {
     field!(c, RtlCriticalSection.debug_info).write(debug_info);
     lock_count(c).write(-1);
     recursion_count(c).write(0);
@@ -111,8 +114,8 @@ fn reset(c: SectionPtr, debug_info: Ptr, spin: Ptr) -> NtStatus {
     NtStatus::SUCCESS
 }
 
-fn spins(count: u32) -> Ptr {
-    match count as Ptr & SPIN_COUNT {
+fn spins(count: u32) -> Word {
+    match count as Word & SPIN_COUNT {
         0 => SYSTEM_SPINS,
         n => n,
     }
@@ -138,10 +141,10 @@ pub extern "system" fn RtlInitializeCriticalSectionAndSpinCount(c: SectionPtr, s
 /// `RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeCriticalSectionEx(c: SectionPtr, spin: u32, flags: u32) -> NtStatus {
-    if flags & !(FLAGS | nt_types::wide(SPIN_COUNT) as u32) != 0 {
+    if flags & !(FLAGS | SPIN_COUNT as u32) != 0 {
         return NtStatus::INVALID_PARAMETER_3;
     }
-    if spin as Ptr & !SPIN_COUNT != 0 {
+    if spin as Word & !SPIN_COUNT != 0 {
         return NtStatus::INVALID_PARAMETER_2;
     }
     if flags & FLAG_STATIC_INIT != 0 {
@@ -149,7 +152,7 @@ pub extern "system" fn RtlInitializeCriticalSectionEx(c: SectionPtr, spin: u32, 
         return NtStatus::SUCCESS;
     }
     let kept = flags & (FLAG_NO_DEBUG_INFO | FLAG_DYNAMIC_SPIN | FLAG_RESOURCE_TYPE);
-    reset(c, NO_DEBUG_INFO, spins(spin) | kept as Ptr)
+    reset(c, NO_DEBUG_INFO, spins(spin) | kept as Word)
 }
 
 /// `NTSTATUS RtlDeleteCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`.
@@ -222,7 +225,7 @@ pub extern "system" fn RtlpWaitForCriticalSection(c: SectionPtr) -> NtStatus {
         // the whole word (with the sleepers as just counted) on x86.
         let seen = sem.fetch_add(SLEEPER).wrapping_add(SLEEPER);
         if seen & TOKENS == 0 {
-            sync::wait_changed(sem.cast::<u32>(), nt_types::wide(seen) as u32);
+            sync::wait_changed(sem.cast::<u32>(), nt_types::wide(seen) as u32); // raw-address: the word counts, it is no handle
         }
         sem.fetch_sub(SLEEPER);
     }
@@ -348,8 +351,8 @@ pub extern "system" fn RtlGetCriticalSectionRecursionCount(c: SectionPtr) -> u32
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetCriticalSectionSpinCount(c: SectionPtr, spin: u32) -> u32 {
     let old = spin_count(c).read();
-    spin_count(c).write(old & !SPIN_COUNT | spin as Ptr & SPIN_COUNT);
-    nt_types::wide(old & SPIN_COUNT) as u32
+    spin_count(c).write(old & !SPIN_COUNT | spin as Word & SPIN_COUNT);
+    nt_types::wide(old & SPIN_COUNT) as u32 // raw-address: a spin count and flags
 }
 
 /// `HANDLE RtlQueryCriticalSectionOwner(HANDLE EventHandle, BOOLEAN

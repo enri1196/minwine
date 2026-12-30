@@ -85,13 +85,16 @@ nt_types::abi_struct! {
 /// What an activation returns, for the deactivation; 0 is none (D315).
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 #[repr(transparent)]
-pub struct Cookie(Ptr);
+pub struct Cookie(Bits);
+
+/// What a cookie is made of.
+type Bits = Ptr; // raw-address: a cookie is a number
 
 impl Cookie {
     const NONE: Cookie = Cookie(0);
     /// The part that is the sequence. A cookie is a `ULONG_PTR`: in 32-bit code its high 16
     /// bits are the marker and 12 bits of the stack's id, its low 16 the sequence (D1153).
-    const SEQUENCE: Ptr = nt_types::pick(0xFFFF_FFFF, 0xFFFF) as Ptr;
+    const SEQUENCE: Bits = nt_types::pick(0xFFFF_FFFF, 0xFFFF) as Bits;
 }
 
 /// A frame on a stack, by address. A program can read and write it through
@@ -189,11 +192,14 @@ fn into_handle(o: Box<ActCtxObject, ProcessHeap>) -> Context {
 }
 
 /// The static object of the compiled context that `field` of the PEB names, if it is one.
+/// A pointer of the PEB, whose layout has numbers.
+type Field = GuestPtr<Ptr>; // raw-address: nt-types' layout
+
 /// Nothing frees or changes the PEB's contexts while the process runs (the
 /// view of `ptr::peb_activation_context`); `RtlCreateActivationContext`
 /// checks its own copy of the program's data instead.
-fn default_object(field: GuestPtr<Ptr>) -> Option<Box<ActCtxObject, ProcessHeap>> {
-    let at = nt_types::wide(field.read());
+fn default_object(field: Field) -> Option<Box<ActCtxObject, ProcessHeap>> {
+    let at = nt_types::wide(field.read()); // raw-address: the PEB's layout has numbers
     if at == 0 {
         return None;
     }
@@ -269,7 +275,7 @@ pub(crate) fn init() {
 struct ActCtx(Context);
 
 /// `INVALID_HANDLE_VALUE`.
-const INVALID: Context = Context::new(nt_types::wide(Ptr::MAX));
+const INVALID: Context = Context::new(nt_types::wide(Ptr::MAX)); // raw-address: INVALID_HANDLE_VALUE
 
 impl ActCtx {
     fn from_handle(h: Context) -> Option<ActCtx> {
@@ -352,7 +358,7 @@ impl ActCtxRef {
     /// The compiled context's bytes, for `ptr::held_blob`.
     pub(crate) fn blob_range(&self) -> GuestSlice<u8> {
         let at = field!(self.0, ActCtxObject.blob).read();
-        GuestSlice::new(GuestPtr::new(at), field!(self.0, ActCtxObject.len).read() as usize)
+        GuestSlice::new(GuestPtr::new(at), field!(self.0, ActCtxObject.len).read() as usize) // raw-address: the object's layout has numbers
     }
 
     /// The compiled context, borrowed for as long as the reference
@@ -410,7 +416,7 @@ impl Stack {
     /// An empty stack with `flags`, which [`free`](Stack::free) frees.
     fn new(flags: u32) -> Option<Stack> {
         let block = HeapBlock::new_zeroed(size_of::<ActivationContextStack>() as u64)?;
-        let s = Stack(GuestPtr::new(block.into_raw()));
+        let s = Stack(block.into_ptr());
         s.0.write(ActivationContextStack {
             flags,
             next_cookie_sequence_number: 1,
@@ -427,12 +433,12 @@ impl Stack {
 
     /// The top frame, if any.
     fn top(self) -> Option<FramePtr> {
-        FramePtr::new(self.active_field().read())
+        FramePtr::new(self.active_field().read()) // raw-address: `FramePtr`'s, no number
     }
 
     /// The frames from the top down, following `Previous`.
     fn frames(self) -> impl Iterator<Item = FramePtr> {
-        core::iter::successors(self.top(), |f| FramePtr::new(f.previous()))
+        core::iter::successors(self.top(), |f| FramePtr::new(f.previous())) // raw-address: `FramePtr`'s, no number
     }
 
     /// The context of the calling thread's top frame: `None` without a
@@ -442,10 +448,10 @@ impl Stack {
     }
 
     /// The high part of every cookie this stack issues.
-    fn cookie_high(self) -> Ptr {
-        let id = field!(self.0, ActivationContextStack.stack_id).read() as Ptr;
+    fn cookie_high(self) -> Bits {
+        let id = field!(self.0, ActivationContextStack.stack_id).read() as Bits;
         const LOW_BITS: u32 = Cookie::SEQUENCE.count_ones();
-        let high = nt_types::pick(0x1000_0000 | id as usize, 0x1000 | id as usize & 0xFFF) as Ptr;
+        let high = nt_types::pick(0x1000_0000 | id as usize, 0x1000 | id as usize & 0xFFF) as Bits;
         high << LOW_BITS
     }
 
@@ -457,9 +463,9 @@ impl Stack {
         let next = field!(self.0, ActivationContextStack.next_cookie_sequence_number);
         let sequence = next.read();
         next.write(sequence.wrapping_add(1));
-        let cookie = Cookie(self.cookie_high() | (sequence as Ptr & Cookie::SEQUENCE));
+        let cookie = Cookie(self.cookie_high() | (sequence as Bits & Cookie::SEQUENCE));
         // The frame is this function's alone until `link` publishes it.
-        *frame = Frame { frame: self.header(h, flags), cookie: nt_types::wide(cookie.0) };
+        *frame = Frame { frame: self.header(h, flags), cookie: nt_types::wide(cookie.0) }; // raw-address: a cookie is a number
         self.link(frame);
         Some(cookie)
     }
@@ -476,7 +482,7 @@ impl Stack {
 
     /// Put `frame` on top: the stack's until it is taken off.
     fn link(self, frame: Box<Frame, ProcessHeap>) -> FramePtr {
-        let f = GuestPtr::new(Box::into_raw_with_allocator(frame).0 as u64);
+        let f = GuestPtr::new(Box::into_raw_with_allocator(frame).0 as u64); // raw-address: a `Box`'s pointer
         self.active_field().write(f);
         FramePtr(f)
     }
@@ -518,7 +524,7 @@ impl Stack {
         // Issued by this stack and gone already: nothing to do.
         let sequence = cookie.0 & Cookie::SEQUENCE;
         let next = field!(s.0, ActivationContextStack.next_cookie_sequence_number).read();
-        if cookie.0 - sequence == s.cookie_high() && sequence != 0 && sequence < next as Ptr {
+        if cookie.0 - sequence == s.cookie_high() && sequence != 0 && sequence < next as Bits {
             return Ok(());
         }
         Err(NtStatus::INVALID_PARAMETER)
@@ -545,7 +551,7 @@ impl Stack {
     fn free(self) {
         let mut next = self.top();
         while let Some(f) = next {
-            next = FramePtr::new(f.previous());
+            next = FramePtr::new(f.previous()); // raw-address: `FramePtr`'s, no number
             drop(Stack::take(f));
         }
         drop(HeapBlock::from_raw(self.0.addr())); // raw-address: a block has a number
@@ -617,7 +623,7 @@ impl Drop for InitFrame {
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: u32, reserved: u64) -> u32 {
     type DllMain = extern "system" fn(base: HModule, reason: u32, reserved: GuestPtr<c_void>) -> u32;
-    let (entry, base, reserved) = (FnPtr::<DllMain>::new(entry), HModule::from_wide(base), GuestPtr::new(reserved));
+    let (entry, base, reserved) = (FnPtr::<DllMain>::new(entry), HModule::from_wide(base), GuestPtr::new(reserved)); // raw-address: the runtime's call has numbers
     // One that raises takes its frame along.
     ptr::keeping(InitFrame::push(), |_| entry.get().map_or(1, |entry| entry.call((base, reason, reserved)))).1
 }
@@ -672,7 +678,7 @@ pub extern "system" fn RtlCreateActivationContext(
     }
     status(copy_blob(data).and_then(|copy| {
         let len = copy.as_slice().len();
-        let o = new_object(copy.addr(), len, true, 0).ok_or(NtStatus::NO_MEMORY)?;
+        let o = new_object(copy.addr(), len, true, 0).ok_or(NtStatus::NO_MEMORY)?; // raw-address: `new_object` stores a number
         // The object owns the copy (`ActCtx::release`), and its first reference is the
         // caller's.
         let _ = copy.into_raw();
@@ -771,11 +777,11 @@ nt_types::abi_struct! {
     /// extra words. The frame's place is what the functions below return (run A35).
     #[repr(C)]
     pub struct CallerFrame {
-        size: nt_types::Ptr = 0 | 0,
+        size: nt_types::Ptr = 0 | 0, // raw-address: the size and reserved words
         format: u32 = 8 | 4,
         _pad: [u8; nt_types::pick(4, 0)] = 0xC | 8,
         frame: RtlActivationContextStackFrame = 0x10 | 8,
-        extra: [nt_types::Ptr; 4] = 0x28 | 0x14,
+        extra: [nt_types::Ptr; 4] = 0x28 | 0x14, // raw-address: the size and reserved words
     }
 }
 
@@ -1001,7 +1007,7 @@ fn basic(answer: Answer, handle: Context, add_ref: bool) -> usize {
     if let Some(info) = answer.room::<ActivationContextBasicInformation>(need) {
         // `dwFlags` and the padding zero (D689 §3).
         let write = |h: Context| {
-            info.write(ActivationContextBasicInformation { act_ctx: h.arg() as nt_types::SPtr, ..Default::default() })
+            info.write(ActivationContextBasicInformation { act_ctx: h.arg() as nt_types::SPtr, ..Default::default() }) // raw-address: the information has a number
         };
         match add_ref.then(|| ActCtxRef::new(handle)).flatten() {
             Some(own) => own.give(write),

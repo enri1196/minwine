@@ -24,18 +24,18 @@ use guest_common::handle::Handle;
 use guest_common::ptr::{FnPtr, GuestFn};
 use guest_common::sync::{no_kill_enter, no_kill_leave, no_stop_enter, no_stop_leave, stop_pending};
 use nt_types::abi::{ClientId, Peb, RtlCriticalSection, Teb, WaitNode};
-use nt_types::{NtStatus, Ptr, narrow, wide};
+use nt_types::{NtStatus, Ptr, wide};
 use rtl::heap::RecursiveLock;
 
 use crate::critsec::{RtlEnterCriticalSection, RtlLeaveCriticalSection};
 use crate::except::RtlRaiseStatus;
 use crate::ptr::{self, GuestPtr, GuestSlice, LoadSize, try_load};
 use crate::stubs;
-use crate::waitnode::{self, NodePtr};
+use crate::waitnode::{self, NodePtr, next_word};
 
 /// The calling thread's id (`TEB.ClientId.UniqueThread`).
 pub(crate) fn thread_id() -> u64 {
-    wide(field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read())
+    wide(field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read()) // raw-address: a thread id
 }
 
 /// Spin briefly, then give the processor away. Not through ntdll's own stub,
@@ -59,17 +59,17 @@ struct Key(u64);
 
 impl Key {
     fn of<T>(word: GuestPtr<T>) -> Key {
-        Key(word.addr())
+        Key(word.addr()) // raw-address: the table's key is a number
     }
 
     /// The bits above every address, bit 63 among them, tell the phases apart.
     fn phase(barrier: BarrierPtr, phase: u32) -> Key {
-        Key(barrier.addr() | (0x8000 | u64::from(phase)) << 48)
+        Key(barrier.addr() | (0x8000 | u64::from(phase)) << 48) // raw-address: the table's key is a number
     }
 
     /// What the wait is about, for the runtime.
-    fn address(self) -> Ptr {
-        narrow(self.0 & ((1 << 48) - 1))
+    fn address(self) -> GuestPtr<c_void> {
+        GuestPtr::new(self.0 & ((1 << 48) - 1)) // raw-address: the key packs it
     }
 
     /// Phases share a bucket: the hash is of the address's low bits.
@@ -129,11 +129,11 @@ pub(crate) fn discard_terminated_waiters() {
 // through field projections (D688 rule 1), each word with an atomic access.
 
 fn next_of(node: NodePtr) -> NodePtr {
-    NodePtr::new(field!(node, WaitNode.next).load())
+    next_word(node).load()
 }
 
-fn prev_of(node: NodePtr) -> NodePtr {
-    NodePtr::new(field!(node, WaitNode.prev).load())
+fn prev_word(node: NodePtr) -> GuestPtr<NodePtr> {
+    field!(node, WaitNode.prev).cast()
 }
 
 fn key_of(node: NodePtr) -> Key {
@@ -147,36 +147,36 @@ fn is_linked(node: NodePtr) -> bool {
 
 impl Waiters {
     fn first(&self) -> NodePtr {
-        NodePtr::new(self.0.head.load(Ordering::Relaxed))
+        NodePtr::new(self.0.head.load(Ordering::Relaxed)) // raw-address: the head is an atomic, a number
     }
 
     /// Append `node` to the list (FIFO).
     fn link(&mut self, node: NodePtr) {
         field!(node, WaitNode.linked).store(1);
-        field!(node, WaitNode.next).store(0);
+        next_word(node).store(NodePtr::null());
         let mut last = self.first();
         if last.is_null() {
-            field!(node, WaitNode.prev).store(0);
-            self.0.head.store(node.addr(), Ordering::Relaxed);
+            prev_word(node).store(NodePtr::null());
+            self.0.head.store(node.addr(), Ordering::Relaxed); // raw-address: the head is an atomic, a number
             return;
         }
         while !next_of(last).is_null() {
             last = next_of(last);
         }
-        field!(last, WaitNode.next).store(node.addr());
-        field!(node, WaitNode.prev).store(last.addr());
+        next_word(last).store(node);
+        prev_word(node).store(last);
     }
 
     /// Remove `node` from the list. From here on it is its thread's again.
     fn unlink(&mut self, node: NodePtr) {
-        let (next, prev) = (next_of(node), prev_of(node));
+        let (next, prev) = (next_of(node), prev_word(node).load());
         if prev.is_null() {
-            self.0.head.store(next.addr(), Ordering::Relaxed);
+            self.0.head.store(next.addr(), Ordering::Relaxed); // raw-address: the head is an atomic, a number
         } else {
-            field!(prev, WaitNode.next).store(next.addr());
+            next_word(prev).store(next);
         }
         if !next.is_null() {
-            field!(next, WaitNode.prev).store(prev.addr());
+            prev_word(next).store(prev);
         }
         field!(node, WaitNode.linked).store(0);
     }
@@ -273,7 +273,7 @@ impl Entry {
         if guest_common::fastsync::take_alert(thread_id() as u32) {
             return NtStatus::ALERTED;
         }
-        stubs::NtWaitForAlertByThreadId(GuestPtr::new(wide(self.key.address())), timeout) // raw-address: the key packs it
+        stubs::NtWaitForAlertByThreadId(self.key.address(), timeout)
     }
 
     /// Give the wait up. True if it was over already: a waker had taken the
@@ -355,7 +355,7 @@ impl Watched {
 pub extern "system" fn RtlWaitOnAddress(
     address: GuestPtr<u8>,
     compare: GuestPtr<u8>,
-    size: Ptr,
+    size: usize,
     timeout: GuestPtr<i64>,
 ) -> NtStatus {
     let Some(size) = LoadSize::new(size) else { return NtStatus::INVALID_PARAMETER };
@@ -573,19 +573,23 @@ pub(crate) fn unlock_recursive(lock: GuestPtr<RecursiveLock>) -> bool {
 
 /// `RTL_SRWLOCK`, in the program's memory: [`SrwState`] in a pointer.
 #[repr(transparent)]
-pub struct SrwLock(Ptr);
+pub struct SrwLock(Bits);
+
+/// The word of a lock, a condition variable or a run-once block: as wide as a
+/// pointer, with bits of its own.
+type Bits = Ptr; // raw-address: bits and counts
 
 /// What an SRW lock's word says: bit 0 held exclusively, bit 1 threads wait,
 /// the rest the number of shared holders (in units of 4). Not recursive, as on
 /// Windows. Readers wait while a writer waits, so writers are not starved.
 #[derive(Clone, Copy)]
-struct SrwState(Ptr);
+struct SrwState(Bits);
 
 impl SrwState {
     const FREE: SrwState = SrwState(0);
-    const LOCKED: Ptr = 1;
-    const WAITING: Ptr = 2;
-    const SHARED: Ptr = 4;
+    const LOCKED: Bits = 1;
+    const WAITING: Bits = 2;
+    const SHARED: Bits = 4;
 
     /// Does nobody hold it?
     fn is_free(self) -> bool {
@@ -625,7 +629,7 @@ impl SrwState {
 }
 
 /// The lock's word.
-fn state(l: GuestPtr<SrwLock>) -> GuestPtr<Ptr> {
+fn state(l: GuestPtr<SrwLock>) -> GuestPtr<Bits> {
     l.cast()
 }
 
@@ -740,7 +744,7 @@ mod own {
     use super::{GuestPtr, SrwLock};
 
     fn at(lock: u64) -> GuestPtr<SrwLock> {
-        GuestPtr::new(lock)
+        GuestPtr::new(lock) // raw-address: `rtl`'s locks have numbers
     }
 
     pub(super) fn enter(lock: u64) {
@@ -827,12 +831,12 @@ pub extern "system" fn RtlTryConvertSRWLockSharedToExclusiveOrRelease(l: GuestPt
 /// `RTL_CONDITION_VARIABLE`, in the program's memory: a count of its wakes. A
 /// sleeper waits for it to move.
 #[repr(transparent)]
-pub struct ConditionVariable(Ptr);
+pub struct ConditionVariable(Bits);
 
 /// `CONDITION_VARIABLE_LOCKMODE_SHARED`.
 const LOCKMODE_SHARED: u32 = 1;
 
-fn wakes(cv: GuestPtr<ConditionVariable>) -> GuestPtr<Ptr> {
+fn wakes(cv: GuestPtr<ConditionVariable>) -> GuestPtr<Bits> {
     cv.cast()
 }
 
@@ -904,7 +908,7 @@ pub extern "system" fn RtlWakeAllConditionVariable(cv: GuestPtr<ConditionVariabl
 
 /// `RTL_RUN_ONCE`, in the program's memory: a [`Once`] in a pointer.
 #[repr(transparent)]
-pub struct RunOnce(Ptr);
+pub struct RunOnce(Bits);
 
 /// The state in the low two bits of an `RTL_RUN_ONCE`; a completed one keeps
 /// its context in the rest.
@@ -922,16 +926,16 @@ impl Once {
     const CONTEXT: u64 = !3;
 
     fn load(once: GuestPtr<RunOnce>) -> Once {
-        let v = wide(once.cast::<Ptr>().load());
+        let v = wide(once.cast::<Bits>().load()); // raw-address: the lock's word: a pointer's size, but bits
         match v & 3 {
             0 => Once::New,
             1 => Once::Pending,
-            2 => Once::Done(GuestPtr::new(v & Once::CONTEXT)),
+            2 => Once::Done(GuestPtr::new(v & Once::CONTEXT)), // raw-address: the lock's word: a pointer's size, but bits
             _ => Once::AsyncPending,
         }
     }
 
-    fn word(self) -> Ptr {
+    fn word(self) -> Bits {
         match self {
             Once::New => 0,
             Once::Pending => 1,
@@ -942,12 +946,12 @@ impl Once {
 
     /// `to` in place of this state.
     fn change(self, once: GuestPtr<RunOnce>, to: Once) -> bool {
-        once.cast::<Ptr>().compare_exchange(self.word(), to.word())
+        once.cast::<Bits>().compare_exchange(self.word(), to.word())
     }
 
     /// The thread that initializes says how it went, and the others go on.
     fn settle(self, once: GuestPtr<RunOnce>) {
-        once.cast::<Ptr>().store(self.word());
+        once.cast::<Bits>().store(self.word());
         wake_word_all(once);
     }
 }
@@ -960,7 +964,7 @@ const RUN_ONCE_INIT_FAILED: u32 = 4;
 /// `VOID RtlRunOnceInitialize(PRTL_RUN_ONCE RunOnce)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRunOnceInitialize(once: GuestPtr<RunOnce>) {
-    once.cast::<Ptr>().store(Once::New.word());
+    once.cast::<Bits>().store(Once::New.word());
 }
 
 /// `NTSTATUS RtlRunOnceBeginInitialize(PRTL_RUN_ONCE RunOnce, ULONG Flags, PVOID *Context)`:
@@ -994,7 +998,7 @@ pub extern "system" fn RtlRunOnceBeginInitialize(
             }
             other if other != pending => return NtStatus::INVALID_PARAMETER_2,
             Once::AsyncPending => return NtStatus::PENDING,
-            other => wait_changed(once.cast::<Ptr>(), other.word()),
+            other => wait_changed(once.cast::<Bits>(), other.word()),
         }
     }
 }
@@ -1007,7 +1011,8 @@ pub extern "system" fn RtlRunOnceComplete(once: GuestPtr<RunOnce>, flags: u32, c
     if !matches!(flags, 0 | RUN_ONCE_ASYNC | RUN_ONCE_INIT_FAILED) {
         return NtStatus::INVALID_PARAMETER_2;
     }
-    if context.addr() & !Once::CONTEXT != 0 {
+    let low = context.addr() & !Once::CONTEXT; // raw-address: the word has two bits of its own
+    if low != 0 {
         return NtStatus::INVALID_PARAMETER_3;
     }
     match (Once::load(once), flags) {
@@ -1047,7 +1052,8 @@ pub extern "system" fn RtlRunOnceExecuteOnce(
         return status;
     }
     let mut made = GuestPtr::null();
-    if GuestFn::<RunOnceInit>::new(init.addr()).call((once, parameter, GuestPtr::of(&mut made))) == 0 {
+    let init = GuestFn::<RunOnceInit>::new(init.addr()); // raw-address: NULL is called, and faults
+    if init.call((once, parameter, GuestPtr::of(&mut made))) == 0 {
         RtlRunOnceComplete(once, RUN_ONCE_INIT_FAILED, GuestPtr::null());
         return NtStatus::UNSUCCESSFUL;
     }

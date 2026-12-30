@@ -22,8 +22,9 @@ use nt_types::abi::{
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{ExceptionRecord, disposition as disp};
 use nt_types::procinfo::InstrumentationCallback;
-use nt_types::{NtStatus, Ptr, RawCall, Sysno};
+use nt_types::{NtStatus, RawCall, Sysno};
 
+use crate::except::Code;
 use crate::except::ThreadContext;
 use crate::keynotify::Watch;
 use crate::ntbase::{checked, code, put};
@@ -41,14 +42,14 @@ pub(crate) trait Slot {
 impl Slot for Handle {
     #[inline(always)]
     fn slot(self) -> u64 {
-        self.wide()
+        self.wide() // raw-address: a slot of the gate is a number (docs/abi.md)
     }
 }
 
 impl Slot for HModule {
     #[inline(always)]
     fn slot(self) -> u64 {
-        self.wide()
+        self.wide() // raw-address: a slot of the gate is a number (docs/abi.md)
     }
 }
 
@@ -191,7 +192,7 @@ pub(crate) fn run_user_apcs() {
     let mut apc = UserApcRecord::default();
     while call(Sysno::MinwineNextUserApc, &[GuestPtr::of(&mut apc).slot()]) == NtStatus::SUCCESS {
         // A call into user code (D81): nothing here is held across it.
-        call_user_apc(apc.routine, apc.context, apc.argument1, apc.argument2);
+        call_user_apc(FnPtr::new(apc.routine), [apc.context, apc.argument1, apc.argument2]); // raw-address: the runtime's record has numbers
     }
 }
 
@@ -790,8 +791,8 @@ pub extern "system" fn LdrDisableThreadCalloutsForDll(handle: HModule) -> NtStat
 /// `NTSTATUS NtQuerySystemTime(PLARGE_INTEGER SystemTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQuerySystemTime(time: GuestPtr<i64>) -> NtStatus {
-    // raw-address: any place will do for Windows (native run A51), not for the gate.
-    if !time.addr().is_multiple_of(4) {
+    // Any place will do for Windows (native run A51), not for the gate.
+    if !time.slot().is_multiple_of(4) {
         return system_time_anywhere(time);
     }
     call(Sysno::NtQuerySystemTime, &[time.slot()])
@@ -2425,22 +2426,26 @@ extern "system" fn body_NtSetInformationProcess(
     let Some((mut own, callback)) = instrumentation_callback(info, length) else { return set(info) };
     let status = set(GuestPtr::of(&mut own).cast());
     if status == NtStatus::SUCCESS && crate::except::is_this_process(process) {
-        crate::icb::set(nt_types::wide(callback));
+        crate::icb::set(callback);
     }
     status
 }
 
+/// The information for `ProcessInstrumentationCallback`: the callback alone, or after the
+/// version and a word that is 0.
+type CallbackWords = [GuestPtr<Code>; 2];
+
 /// A copy of the information for the class, and the callback in it. None if the NT layer
 /// refuses such information.
-fn instrumentation_callback(info: GuestPtr<u8>, length: u32) -> Option<([Ptr; 2], Ptr)> {
+fn instrumentation_callback(info: GuestPtr<u8>, length: u32) -> Option<(CallbackWords, GuestPtr<Code>)> {
     let aligned = cfg!(target_arch = "x86") || info.slot().is_multiple_of(8);
     // 32-bit code gives the address alone, whatever the length (D1253).
-    if cfg!(target_arch = "x86") || length as usize == size_of::<Ptr>() {
-        let callback = aligned.then(|| ptr::try_read(info.cast::<Ptr>()))??;
-        return Some(([callback, 0], callback));
+    if cfg!(target_arch = "x86") || length as usize == size_of::<GuestPtr<Code>>() {
+        let callback = aligned.then(|| ptr::try_read(info.cast::<GuestPtr<Code>>()))??;
+        return Some(([callback, GuestPtr::null()], callback));
     }
     let long = aligned && length as usize == size_of::<InstrumentationCallback>();
-    let own = long.then(|| ptr::try_read(info.cast::<[Ptr; 2]>()))??;
+    let own = long.then(|| ptr::try_read(info.cast::<CallbackWords>()))??;
     Some((own, own[1]))
 }
 
@@ -3089,9 +3094,10 @@ fn notify(
     }
     *asynchronous = 1;
     crate::keynotify::wait(watch, event, io_status, |own_event, own_status| {
-        args[event_at] = own_event.slot();
-        // Behind the event, the APC and its context.
-        args[event_at + 3] = own_status.slot();
+        // The event, the APC, its context and the status block. The program's APC is not
+        // called for a synchronous one (native run A52).
+        let ours = [own_event.slot(), 0, 0, own_status.slot()];
+        args[event_at..event_at + 4].copy_from_slice(&ours);
         call(nr, args)
     })
     .unwrap_or_else(|status| status)
@@ -3189,7 +3195,7 @@ extern "system" fn body_NtNotifyChangeKey(
         size.slot(),
         asynchronous.slot(),
     ];
-    let watch = Watch { key, filter, tree: watch_tree != 0, second: false };
+    let watch = Watch { key, second: false };
     notify(Sysno::NtNotifyChangeKey, &mut args, 1, watch, event, io_status)
 }
 
@@ -3297,7 +3303,7 @@ extern "system" fn body_NtNotifyChangeMultipleKeys(
         size.slot(),
         asynchronous.slot(),
     ];
-    let watch = Watch { key, filter, tree: watch_tree != 0, second: count != 0 };
+    let watch = Watch { key, second: count != 0 };
     notify(Sysno::NtNotifyChangeMultipleKeys, &mut args, 3, watch, event, io_status)
 }
 

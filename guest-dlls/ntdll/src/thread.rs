@@ -144,7 +144,7 @@ pub extern "system" fn RtlExitUserThread(status: NtStatus) -> ! {
     // stay until after it (D783): a detach that sets a value, as a static
     // CRT's freeing its per-thread data does, finds the thread's array
     // instead of making a new one that no thread frees.
-    let fls = || GuestPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()));
+    let fls = || GuestPtr::new(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read())); // raw-address: the TEB's layout has numbers
     crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_RUN_CALLBACKS);
     stubs::LdrShutdownThread();
     crate::fls::RtlProcessFlsData(fls(), crate::fls::FLS_FREE);
@@ -228,13 +228,14 @@ fn create_from_context(
     #[cfg(not(target_arch = "x86"))]
     {
         let c = context.read();
-        if c.rip != ptr::rtl_user_thread_start() {
+        let begin = ptr::rtl_user_thread_start().addr(); // raw-address: a register's value
+        if c.rip != begin {
             return NtStatus::NOT_SUPPORTED;
         }
         if handle.is_null() {
             return NtStatus::ACCESS_VIOLATION;
         }
-        let (start, parameter) = (FnPtr::new(c.rcx), GuestPtr::new(c.rdx));
+        let (start, parameter) = (FnPtr::new(c.rcx), GuestPtr::new(c.rdx)); // raw-address: registers
         RtlCreateUserThread(process, GuestPtr::null(), suspended, 0, 0, 0, start, parameter, handle, client_id)
     }
 }
@@ -289,7 +290,7 @@ pub(crate) extern "system" fn raw_NtCreateWorkerFactory(
 /// here, so another process's handle fails as `NtCreateThreadEx` fails it.
 #[unsafe(no_mangle)]
 pub extern "system" fn DbgUiIssueRemoteBreakin(process: Handle) -> NtStatus {
-    let start = FnPtr::new(ptr::dbg_ui_remote_breakin());
+    let start = ptr::dbg_ui_remote_breakin();
     let nothing = GuestPtr::null();
     RtlCreateUserThread(process, nothing, 0, 0, 0, 0x1000, start, nothing, GuestPtr::null(), GuestPtr::null())
 }
@@ -326,10 +327,10 @@ pub extern "system" fn RtlCreateUserThread(
 ) -> NtStatus {
     let mut ids = ClientId::default();
     let mut list = PsAttributeList {
-        total_length: size_of::<PsAttributeList<1>>() as Ptr,
+        total_length: size_of::<PsAttributeList<1>>() as Ptr, // raw-address: a size, as wide as a pointer
         attributes: [PsAttribute {
             attribute: narrow(th::ATTRIBUTE_CLIENT_ID),
-            size: size_of::<ClientId>() as Ptr,
+            size: size_of::<ClientId>() as Ptr, // raw-address: a size, as wide as a pointer
             value: GuestPtr::of(&mut ids).arg(),
             return_length: 0,
         }],

@@ -57,14 +57,15 @@ fn print(prefix: Chars, component: u32, level: u32, format: Chars, args: Argumen
             n += 1;
         }
     }
-    n = match _vsnprintf(text.add(n).arg(), (BUFFER - n) as Ptr, format.arg(), args.arg()) {
+    let room = (BUFFER - n) as Ptr; // raw-address: a size, as wide as a pointer
+    n = match _vsnprintf(text.add(n).arg(), room, format.arg(), args.arg()) {
         cut if cut < 0 => {
             text.add(BUFFER - 1).write(b'\n');
             BUFFER
         }
         more => n + more as usize,
     };
-    crate::debug::tell(PRINT_EXCEPTION, &[n as u64 + 1, text.addr()]);
+    crate::debug::tell(PRINT_EXCEPTION, &[n as u64 + 1, text.addr()]); // raw-address: a parameter of the exception
     NtStatus::SUCCESS
 }
 

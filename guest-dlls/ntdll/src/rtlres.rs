@@ -18,10 +18,10 @@ use crate::sync::thread_id;
 const SEMAPHORE_ALL_ACCESS: u32 = 0x1F_0003;
 
 /// The program's `RTL_RESOURCE`.
-type RtlResource = Resource<Ptr>;
+type RtlResource = Resource<Ptr>; // raw-address: this width's layout
 type ResourcePtr = GuestPtr<RtlResource>;
 
-const _: () = assert!(size_of::<rtl::rw_resource::CriticalSection<Ptr>>() == size_of::<RtlCriticalSection>());
+const _: () = assert!(size_of::<rtl::rw_resource::CriticalSection<Ptr>>() == size_of::<RtlCriticalSection>()); // raw-address: this width's layout
 
 fn section(r: ResourcePtr) -> GuestPtr<RtlCriticalSection> {
     field!(r, RtlResource.critical_section).cast()
@@ -35,7 +35,7 @@ fn semaphores(r: ResourcePtr) -> [GuestPtr<Handle>; 2] {
 /// Run `f` in `r`'s critical section.
 fn locked<R>(r: ResourcePtr, f: impl FnOnce(&mut Guest, u64) -> R) -> R {
     let _entered = Entered::new(section(r));
-    f(&mut Guest, r.addr())
+    f(&mut Guest, r.addr()) // raw-address: `rtl` has numbers
 }
 
 fn wake(r: ResourcePtr, wake: Wake) {
@@ -71,7 +71,7 @@ fn finish(r: ResourcePtr, acquired: Acquired) -> bool {
 }
 
 fn clear(r: ResourcePtr) {
-    GuestSlice::new(r.cast::<u8>(), size_of::<Resource<Ptr>>()).fill(0);
+    GuestSlice::new(r.cast::<u8>(), size_of::<Resource<Ptr>>()).fill(0); // raw-address: this width's layout
 }
 
 /// `VOID RtlInitializeResource(PRTL_RESOURCE Resource)`: raises without

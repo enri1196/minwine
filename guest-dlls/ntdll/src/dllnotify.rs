@@ -37,7 +37,7 @@ type Notify = extern "system" fn(reason: u32, data: GuestPtr<NotificationData>, 
 /// What `LdrRegisterDllNotification` gives, for `LdrUnregisterDllNotification`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct NotifyCookie(Ptr);
+pub struct NotifyCookie(Ptr); // raw-address: a cookie is a number
 
 #[derive(Clone, Copy)]
 struct Notified {
@@ -82,7 +82,7 @@ pub extern "system" fn LdrRegisterDllNotification(
     };
     let Some(added) = NOTIFIED.add(Notified { function, context }) else { return NtStatus::NO_MEMORY };
     // At a bad place the function stays registered (run A35).
-    cookie.write(NotifyCookie(added as Ptr));
+    cookie.write(NotifyCookie(added as Ptr)); // raw-address: a cookie is a number
     NtStatus::SUCCESS
 }
 
@@ -93,7 +93,7 @@ pub extern "system" fn LdrRegisterDllNotification(
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrUnregisterDllNotification(cookie: NotifyCookie) -> NtStatus {
     let lock = LoaderLock::take();
-    let taken = NOTIFIED.take(|c, _| c as Ptr == cookie.0);
+    let taken = NOTIFIED.take(|c, _| c as Ptr == cookie.0); // raw-address: a cookie is a number
     drop(lock);
     if taken.is_some() { NtStatus::SUCCESS } else { NtStatus::DLL_NOT_FOUND }
 }
@@ -105,7 +105,7 @@ pub extern "system" fn LdrUnregisterDllNotification(cookie: NotifyCookie) -> NtS
 /// the unload trace, and its satellites go.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_dll_notification(base: HModule, reason: u32, _reserved: GuestPtr<c_void>) {
-    let start = GuestPtr::<u8>::new(base.wide());
+    let start = crate::image::at::<u8>(base, 0);
     if reason == UNLOADED {
         unloadtrace::record(base);
         module_goes(base);

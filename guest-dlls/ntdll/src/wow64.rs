@@ -5,7 +5,9 @@
 //! process has no redirection, and the calls fail with
 //! `STATUS_NOT_IMPLEMENTED` there.
 
-use nt_types::{NtStatus, Ptr};
+use nt_types::NtStatus;
+
+use crate::process::Word;
 
 /// `RtlWow64EnableFsRedirectionEx`'s slot: the TEB64's `TlsSlots[8]`.
 #[cfg(target_arch = "x86")]
@@ -24,8 +26,8 @@ fn redirection_slot() -> u64 {
 /// PVOID *OldFsRedirectionLevel)`: the first argument becomes the thread's
 /// flag (nonzero turns the redirection off); the old one goes to the second.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlWow64EnableFsRedirectionEx(disable: Ptr, old: Ptr) -> u32 {
-    let (disable, old) = (nt_types::wide(disable), nt_types::wide(old));
+pub extern "system" fn RtlWow64EnableFsRedirectionEx(disable: Word, old: Word) -> u32 {
+    let (disable, old) = (nt_types::wide(disable), nt_types::wide(old)); // raw-address: any value of the program's
     #[cfg(target_arch = "x86")]
     {
         if old == 0 {
