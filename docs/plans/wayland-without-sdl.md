@@ -304,12 +304,12 @@ a measurement.
 
 ## 10. Proposed decisions
 
-**Proposed, not recorded.** The next free number is D1646. Each would be recorded with its step, after the
-user agrees.
+The user called the plan sound on 2026-12-30. Each decision is recorded with the task that builds it: A is
+D1646, B is D1647 and C is D1648. D to H are not recorded yet.
 
 | | proposed decision | touches |
 |---|---|---|
-| A | minwine owns the Wayland connection, its windows and its input. SDL is used for gamepads only, and SDL's external windows are not used | supersedes D236; amends D217, D220, D228, D231, D337, D376, D432, D1031, D1032 |
+| A | minwine owns the Wayland connection, its windows and its input. SDL is used for gamepads only, and SDL's external windows are not used | amends D236 until SDL's windows are removed, then replaces it; amends D217, D220, D228, D231, D337, D376, D432, D1031, D1032 |
 | B | The new backend grows behind a setting. SDL is the default until step 8 and is removed in step 9. There is never an automatic fallback | amends D217 |
 | C | `wayland-protocols`, `xkbcommon-dl` and `xcursor` are dependencies, pinned exactly (agreed by the user, 2026-12-30) | amends D1032, D1035 |
 | D | Keymaps, repeat, dead keys and text come from libxkbcommon | amends D406, D407, D413, D419 |

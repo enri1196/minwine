@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T07 are done. Next: **T08**.
+- **Status:** T01 to T08 are done. Next: **T09**.
 
 ## How to use this list
 
@@ -42,7 +42,7 @@ Nothing changes for programs. Each task is checked with the existing cases and o
 
 | | task | done when |
 |---|---|---|
-| **T08** | **The second backend, empty.** A setting chooses it. It connects, lists the protocols and names what is missing. Every window command answers "not built yet". `m9-check` can run a case with it. Pads and sound work as before. Records **A, B, C**; adds `wayland-protocols`. | it connects under sway and reports the list; without the setting nothing changes |
+| **T08** **[DONE]** 5f7b7f77 | **The second backend, empty.** A setting chooses it. It connects, lists the protocols and names what is missing. Every window command answers "not built yet". `m9-check` can run a case with it. Pads and sound work as before. Records **A, B, C**; adds `wayland-protocols`. | it connects under sway and reports the list; without the setting nothing changes |
 | **T09** | **Monitors.** Position, size, scale, refresh rate, names, plugging in and out. | `Command::Displays` gives the same list as SDL under sway with one and two outputs, scaled and not |
 | **T10** | **The window's state machine.** Configure, acknowledge, resize, hide and show, as plain Rust without a compositor. | tests replay recorded sequences, among them those behind D1089, D1100, D1101 and D1105 |
 | **T11** | **The first window.** Create, show, hide, resize, close, title, app id and destroy, with GDI frames through today's `wl_shm` presenter. On gamescope each frame gets a new `wl_buffer` (T03). | `m9_gdi` and the window parts of `m9_window` pass on both |
