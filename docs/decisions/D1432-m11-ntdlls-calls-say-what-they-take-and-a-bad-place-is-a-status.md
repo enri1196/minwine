@@ -69,4 +69,6 @@
 
 Of the other 30 measures of system calls and loader calls in each width none moved by more than 6 %. In 64 bits 998 of the 1,046 exports have the same machine code as before. Slower are `RtlUnicodeStringToInteger`, `RtlIntegerToChar` and `NtAllocateLocallyUniqueId`, by 1 to 2 ns: their place is written guarded, which gives the status that Windows gives. `rtl`'s `digit`, which the two functions that read numbers use, no longer goes through `char`; its answers are the same for all 65,536 units.
 
+The links of the wait lists got types too. Contended locks with 4 threads and a condition variable with 2 were measured in 14 interleaved runs of 64-bit code. The old and the new DLL spread alike, 1.3 to 15.7 µs for the condition variable, with medians of 6.4 before and 5.9 now. So nothing is claimed for them.
+
 **Tests.** `m11_ntdll_calls`, `m11_ntdll_calls own` and their 32-bit forms. Windows ran the first in both widths (run A56) and passes all 160 checks. The DLL before fails 75 of them. `ntdll_rtl` has a `golden-line` (D1431): Wine writes the length that a number would need.
