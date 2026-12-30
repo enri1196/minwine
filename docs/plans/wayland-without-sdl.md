@@ -285,7 +285,7 @@ All numbers are taken before (step 1) and after (steps 7 and 8), with old and ne
 | Input delay | sway's virtual keyboard and pointer send at a known time; a guest program notes when `GetMessage` and raw input return it. Median and 99th percentile, idle and at full frame rate |
 | Idle cost | wakeups per second and CPU time of an idle window, with and without a pad |
 | Start | `startup-entry`, and the time to the first frame on screen |
-| Frames | `gdi-window-present`, and the frame times of `m11_d3d9_fullscreen` and God of War |
+| Frames | `gdi-window-present`, the even frames of `m10_gl_swap_interval`, and the frame times of God of War |
 | No regression | `peek-message-empty`, and every GUI conformance case on both backends |
 | Correct protocol use | `WAYLAND_DEBUG` streams of the same case on both, filed as in `docs/m11-evidence/shm-presenter/` |
 | Real desktops | one physical checklist on KDE, GNOME and COSMIC: resize, fullscreen on the second monitor, Alt+Tab, menus, layouts, input method, mouse look, clipboard both ways, pad hotplug |

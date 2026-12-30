@@ -1,0 +1,11 @@
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.21 ms a frame, 100 of 100 near it
+observe I-fast: 0.63 ms a frame
+observe I-again: 16.27 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.55 ms a frame
+observe I-again at 1: 16.24 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.23 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
