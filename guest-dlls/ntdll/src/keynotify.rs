@@ -144,7 +144,7 @@ fn forget_closed() {
 /// event and a status block.
 fn request(w: Watch, arm: impl FnOnce(Handle, GuestPtr<IoStatusBlock>) -> NtStatus) -> Result<Request, NtStatus> {
     forget_closed();
-    // Its filter stays, as a key's first filter does on Windows (native run A52). One that
+    // Its filter stays, as a key's first filter and tree do on Windows (native runs A52 and A53). One that
     // has completed says that there was a change.
     let one_key = |at| !w.second && field!(at, Block.second).read() == 0;
     if let Some(left) =
@@ -162,19 +162,16 @@ fn request(w: Watch, arm: impl FnOnce(Handle, GuestPtr<IoStatusBlock>) -> NtStat
     Ok(new)
 }
 
-/// Wait for a change on the watched key. `event` and `io_status` are the caller's.
+/// Wait for a change on the watched key. `io_status` is the caller's. An event that the
+/// caller gives is not looked at (native run A53).
 pub(crate) fn wait(
     w: Watch,
-    event: Handle,
     io_status: GuestPtr<IoStatusBlock>,
     arm: impl FnOnce(Handle, GuestPtr<IoStatusBlock>) -> NtStatus,
 ) -> Result<NtStatus, NtStatus> {
     let set = |mut v: IoStatusBlock| ptr::try_write(io_status, &mut v).then_some(()).ok_or(NtStatus::ACCESS_VIOLATION);
     // It can be written.
     set(ptr::try_read(io_status).ok_or(NtStatus::ACCESS_VIOLATION)?)?;
-    if !event.is_null() {
-        checked(stubs::NtResetEvent(event, GuestPtr::null()))?;
-    }
     let request = request(w, arm)?;
     set(IoStatusBlock { status: NtStatus::PENDING.to_raw() as Ptr, information: 0 })?; // raw-address: a status, as wide as a pointer
     let (mut request, status) = ptr::keeping(request, |r| {
@@ -194,11 +191,6 @@ pub(crate) fn wait(
     }
     let result = request.result();
     drop(request);
-    // The caller's event stays as it is (native run A52).
     set(result)?;
     Ok(NtStatus(result.status as u32))
-}
-
-fn checked(status: NtStatus) -> Result<(), NtStatus> {
-    if status.is_error() { Err(status) } else { Ok(()) }
 }

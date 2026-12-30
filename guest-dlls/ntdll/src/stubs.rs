@@ -3085,7 +3085,6 @@ fn notify(
     args: &mut [u64],
     event_at: usize,
     watch: Watch,
-    event: Handle,
     io_status: GuestPtr<IoStatusBlock>,
 ) -> NtStatus {
     let Some((asynchronous, _)) = args.split_last_mut() else { return NtStatus::INVALID_PARAMETER };
@@ -3093,7 +3092,7 @@ fn notify(
         return call(nr, args);
     }
     *asynchronous = 1;
-    crate::keynotify::wait(watch, event, io_status, |own_event, own_status| {
+    crate::keynotify::wait(watch, io_status, |own_event, own_status| {
         // The event, the APC, its context and the status block. The program's APC is not
         // called for a synchronous one (native run A52).
         let ours = [own_event.slot(), 0, 0, own_status.slot()];
@@ -3196,7 +3195,7 @@ extern "system" fn body_NtNotifyChangeKey(
         asynchronous.slot(),
     ];
     let watch = Watch { key, second: false };
-    notify(Sysno::NtNotifyChangeKey, &mut args, 1, watch, event, io_status)
+    notify(Sysno::NtNotifyChangeKey, &mut args, 1, watch, io_status)
 }
 
 /// `NTSTATUS NtNotifyChangeMultipleKeys(HANDLE MasterKeyHandle, ULONG Count,
@@ -3304,7 +3303,7 @@ extern "system" fn body_NtNotifyChangeMultipleKeys(
         asynchronous.slot(),
     ];
     let watch = Watch { key, second: count != 0 };
-    notify(Sysno::NtNotifyChangeMultipleKeys, &mut args, 3, watch, event, io_status)
+    notify(Sysno::NtNotifyChangeMultipleKeys, &mut args, 3, watch, io_status)
 }
 
 /// `NTSTATUS NtLoadKey(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES SourceFile)`

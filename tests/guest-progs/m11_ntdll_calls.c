@@ -5,7 +5,8 @@
 // M11, D1432: ntdll's integer texts and memory comparisons, the kernel calls that it
 // answers itself, the loader's calls and a synchronous NtNotifyChangeKey, when a place is
 // bad, a text ends with its page or an APC comes. Self-checking: native runs A51
-// (52766917395) and A52 show the answers (docs/m11-evidence/typed/A51, A52).
+// (52766917395), A52 (52775449568) and A53 (52778085951) show the answers, and A54 runs
+// this program (docs/m11-evidence/typed).
 //
 // Each part runs in a process of its own. `own`: what minwine answers where Windows reads
 // on behind the text or the memory.
@@ -256,7 +257,9 @@ static DWORD CALLBACK set_later(void *a) { return Sleep(300), set(), 0; }
 static void CALLBACK apc(ULONG_PTR a) { apcs++; }
 static void CALLBACK apc_raises(ULONG_PTR a) { RaiseException(0xE0000001, 0, 0, NULL); }
 static DWORD handles(void) { DWORD n = 0; GetProcessHandleCount(GetCurrentProcess(), &n); return n; }
-static LONG notify(HANDLE e, IOSB *b) { return F(NtNotifyChangeKey, HANDLE, HANDLE, P, P, P, ULONG, BOOLEAN, P, ULONG, BOOLEAN)(key, e, NULL, NULL, b, 4, 0, NULL, 0, FALSE); }
+static DWORD filter = 4;
+static P routine;
+static LONG notify(HANDLE e, IOSB *b) { return F(NtNotifyChangeKey, HANDLE, HANDLE, P, P, P, ULONG, BOOLEAN, P, ULONG, BOOLEAN)(key, e, routine, NULL, b, filter, 0, NULL, 0, FALSE); }
 static void open(void) { RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\minwine-calls", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &key, NULL); }
 static void close(void) { RegCloseKey(key), RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\minwine-calls"); }
 #define STATUS_IS(what, want) (SAY((LONG)s.Status == (want), "status %#lx", (DWORD)s.Status), check((LONG)s.Status == (want), what))
@@ -299,6 +302,51 @@ static void waits(void) {
     close();
 }
 
+static void child(void) {
+    HKEY k;
+    if (!RegCreateKeyExA(key, "k", 0, NULL, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, NULL, &k, NULL)) RegCloseKey(k), RegDeleteKeyA(key, "k");
+}
+static DWORD CALLBACK child_then_set(void *a) { return Sleep(300), child(), Sleep(500), set(), 0; }
+static void NTAPI done(P context, P b, ULONG reserved) { apcs += 100; }
+/// How long a call with the status 0x10C takes; -1 for another status.
+static LONG takes(HANDLE e) {
+    ULONGLONG from = GetTickCount64();
+    return notify(e, &s) == 0x10C ? (LONG)(GetTickCount64() - from) : -1;
+}
+#define TAKES(what, least, most, e) do { LONG ms = takes(e); SAY(ms >= least && ms < most, "%ld ms", ms), check(ms >= least && ms < most, what); } while (0)
+
+/// What of the call's arguments counts, and what a request that was left does to the next.
+static void rules(void) {
+    HANDLE e = event(TRUE), t;
+    open(), SetEvent(e), set();
+    t = start(set_later, NULL);
+    TAKES("rules.a-change", 200, 5000, e);
+    check(ends(e, 0), "rules.the-event-stays-set");
+    ends(t, 5000);
+    set();
+    TAKES("rules.a-change-came-before", 0, 200, NULL);
+    t = start(set_later, NULL);
+    TAKES("rules.no-event", 200, 5000, (HANDLE)0xDEAC);
+    ends(t, 5000), routine = (P)done, apcs = 0;
+    set();
+    TAKES("rules.with-an-apc", 0, 200, NULL);
+    SleepEx(100, TRUE), check(!apcs, "rules.the-apc-is-not-called");
+    routine = NULL;
+    set(), F(NtAlertThread, HANDLE)(GetCurrentThread());
+    ANSWERS("rules.an-alert-before-a-change", 0x101, notify(NULL, &s));
+    TAKES("rules.the-change-is-still-there", 0, 200, NULL);
+    QueueUserAPC(apc, GetCurrentThread(), 0);
+    ANSWERS("rules.left", 0xC0, notify(NULL, &s));
+    set();
+    TAKES("rules.left-a-change-since", 0, 200, NULL);
+    close(), open(), QueueUserAPC(apc, GetCurrentThread(), 0);
+    ANSWERS("rules.left-again", 0xC0, notify(NULL, &s));
+    filter = 1, t = start(child_then_set, NULL);
+    TAKES("rules.the-first-filter-stays", 600, 5000, NULL);
+    ends(t, 5000), filter = 4;
+    close();
+}
+
 /// The block's page goes away while the call waits.
 static IOSB *lost;
 static DWORD CALLBACK lose(void *a) {
@@ -331,6 +379,6 @@ static void own(void) {
 
 int main(int argc, char **argv) {
     static const Part parts[] = {{"chars", chars}, {"unicode", unicode}, {"memory", memory}, {"places", places}, {"loader", loader},
-                                 {"waits", waits}, {"lost", lost_block}, {"own", own, TRUE}};
+                                 {"waits", waits}, {"rules", rules}, {"lost", lost_block}, {"own", own, TRUE}};
     return run_parts(parts, sizeof parts / sizeof *parts, argc, argv);
 }

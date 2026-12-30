@@ -1,0 +1,49 @@
+event: a change later: answers 0x10c at the first change, 0 APCs, status 10c, event 102
+  event after all changes 102
+event: again: answers 0x10c at the first change, 0 APCs, status 10c, event 102
+  event after all changes 102
+event: a change came before: answers 0x10c at once, 0 APCs, status 10c, event 102
+  event after all changes 102
+event: set before, a change later: answers 0x10c at the first change, 0 APCs, status 10c, event 0
+  event after all changes 0
+event: set before, a change came before: answers 0x10c at once, 0 APCs, status 10c, event 0
+  event after all changes 0
+left: answers 0xc0 at once, 1 APCs, status 103, event 0
+  event after all changes 0
+event: an auto-reset one, set before: answers 0x10c at the first change, 0 APCs, status 10c, event 0
+  event after all changes 102
+event: a bad handle: answers 0x10c
+  part events does not end
+part events: exit code 0x1
+VALUE: answers 0x10c at the first change, 0 APCs, status 10c
+then NAME: a child, then a value: answers 0x10c at the second change, 0 APCs, status 10c
+then NAME: a value, then a child: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+VALUE left, then NAME: a child, then a value: answers 0x10c at the second change, 0 APCs, status 10c
+the one after it: a child, then a value: answers 0x10c at the second change, 0 APCs, status 10c
+no tree: answers 0x10c at the first change, 0 APCs, status 10c
+then the tree: a value below, then the key's: answers 0x10c at the second change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+no tree, left, then the tree: a value below, then the key's: answers 0x10c at the second change, 0 APCs, status 10c
+the one after it: a value below, then the key's: answers 0x10c at the second change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+the tree, left, then none: a value below, then the key's: answers 0x10c at the first change, 0 APCs, status 10c
+many, no second key: a change: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+many, no second key, left: the next: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+many, no second key, left: one key's: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+one key's, left: many, no second key: answers 0x10c at the first change, 0 APCs, status 10c
+a key of the machine: 0
+many, a second key: a change: answers 0x10c at the first change, 0 APCs, status 10c
+many, a second key: a change of the second: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+many, a second key, left: the next: answers 0x10c at the first change, 0 APCs, status 10c
+left: answers 0xc0 at once, 1 APCs, status 103
+many, a second key, left: one key's, a change of the second, then the key's: answers 0x10c at the second change, 0 APCs, status 10c
+an alert and an APC: answers 0x101 at once, 0 APCs, status 103
+  alert still there: 0, 1 APCs
+an alert and an APC after a change: answers 0x101 at once, 0 APCs, status 103
+  alert still there: 0, 1 APCs
+done failures=1
