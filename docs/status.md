@@ -3049,7 +3049,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - The C runtimes of ntdll, ucrtbase and msvcrt where memory ends (D1646), in both widths: what `printf` and its forms
   wrote before a pointer that cannot be read is in the buffer, or in the file; `scanf` answers a lone sign, `%%`, an open
   set and a text without an end as native run E5 shows for each DLL; `memcmp` touches nothing behind the first
-  difference. The 32-bit `memcmp` and `strlen` take about a fifth of the time for 64 bytes.
+  difference. The 32-bit `memcmp` and `strlen` take about a sixth of the time for 64 bytes.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
   threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and

@@ -259,7 +259,8 @@ fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Argum
     if format.is_null() {
         return EOF;
     }
-    let in_page = text.addr() % 0x1000 + (LOOKED_AT * size_of::<C>()) as u64 <= 0x1000;
+    let place = text.addr() % 0x1000; // raw-address: where in its page the text begins
+    let in_page = place + (LOOKED_AT * size_of::<C>()) as u64 <= 0x1000;
     let ahead = if len == ALL && !in_page { crtmem::length(text, LOOKED_AT) } else { LOOKED_AT };
     let len = if ahead < LOOKED_AT { ahead } else { len };
     let mut input = Input { format, format_end: Cell::new(ALL), text, len, args: slots(args) };

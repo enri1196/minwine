@@ -206,7 +206,8 @@ const LOOKED_AT: usize = 256;
 /// the start only, and found by the scan if it is further away (`usize::MAX`, D1646). Within one
 /// page no end can be missing.
 fn length_ahead<U: Unit>(text: GuestPtr<U>) -> usize {
-    if text.addr() % 0x1000 + (LOOKED_AT * size_of::<U>()) as u64 <= 0x1000 {
+    let place = text.addr() % 0x1000; // raw-address: where in its page the text begins
+    if place + (LOOKED_AT * size_of::<U>()) as u64 <= 0x1000 {
         return usize::MAX;
     }
     Some(length_within(text, LOOKED_AT)).filter(|&n| n < LOOKED_AT).unwrap_or(usize::MAX)
