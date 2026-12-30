@@ -173,6 +173,12 @@ impl Text {
                 if c == 0 && matches!(self.at, At::Address(_)) {
                     return Err(Wrong);
                 }
+                // One byte in every ANSI code page: what is behind it may not be
+                // there (native run E4).
+                if c < 0x80 {
+                    one(c);
+                    continue;
+                }
                 let mut bytes = [c as u8, 0, 0, 0];
                 let mut m = 1;
                 while m < 4
@@ -231,8 +237,9 @@ pub fn format<C: Unit, E: Env, R: Room<C>>(
             return Err(Stop::Wrong(w.count));
         }
     }
-    // The unit behind the last one is read all the same (run E3).
-    f.next(env);
+    // The unit behind the last one is read all the same (run E3), though nobody
+    // uses it: the compiler must not leave that out.
+    core::hint::black_box(f.next(env));
     Err(Stop::Full)
 }
 
@@ -953,6 +960,21 @@ mod tests {
         assert_eq!(into::<u8>(4, b"123456", &[]), (Err(Stop::Full), "1234".into()));
         // Exactly full is not too full.
         assert_eq!(into::<u8>(4, b"%d\0", &[1234]), (Ok(4), "1234".into()));
+    }
+
+    #[test]
+    fn a_byte_is_written_before_the_next_is_read() {
+        let mut mem = wide_bytes("%Z");
+        mem.resize(0x20, 0);
+        mem[0x10..0x12].copy_from_slice(&9u16.to_le_bytes());
+        mem[0x18..0x20].copy_from_slice(&0x120u64.to_le_bytes());
+        mem.extend(b"abcde");
+        let mut t = T::<false> { mem, args: [0x110].to_vec(), next: 0 };
+        let mut out = Collect::new();
+        // The sixth byte is not there, for which `T` panics.
+        let read = std::panic::AssertUnwindSafe(|| format::<u16, _, _>(0x100, &mut t, &mut out, false));
+        assert!(std::panic::catch_unwind(read).is_err());
+        assert_eq!(out.0, "abcde".chars().map(u32::from).collect::<Vec<_>>());
     }
 
     #[test]
