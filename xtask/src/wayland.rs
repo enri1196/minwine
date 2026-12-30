@@ -195,6 +195,69 @@ pub fn globals(socket: &Path, limit: Duration) -> Result<Vec<(String, u32)>> {
     Ok(out)
 }
 
+/// What minwine's own windows use of a compositor
+/// (`docs/plans/wayland-without-sdl.md`, section 4), and whether there is no
+/// window without it.
+const USED: [(&str, bool); 22] = [
+    ("wl_compositor", true),
+    ("wl_shm", true),
+    ("wl_seat", true),
+    ("wl_output", true),
+    ("xdg_wm_base", true),
+    ("wl_subcompositor", false),
+    ("wl_data_device_manager", false),
+    ("zxdg_decoration_manager_v1", false),
+    ("wp_viewporter", false),
+    ("wp_fractional_scale_manager_v1", false),
+    ("zxdg_output_manager_v1", false),
+    ("zwp_relative_pointer_manager_v1", false),
+    ("zwp_pointer_constraints_v1", false),
+    ("wp_pointer_warp_v1", false),
+    ("wp_cursor_shape_manager_v1", false),
+    ("zwp_text_input_manager_v3", false),
+    ("xdg_activation_v1", false),
+    ("zwp_idle_inhibit_manager_v1", false),
+    ("wp_alpha_modifier_v1", false),
+    ("xdg_toplevel_icon_manager_v1", false),
+    ("zwp_tablet_manager_v2", false),
+    ("wp_fifo_manager_v1", false),
+];
+
+/// The list of `globals`: what minwine uses first, then the rest.
+fn offer(globals: &[(String, u32)]) -> String {
+    let mut out = String::from("# used by minwine's own windows\n");
+    for (name, needed) in USED {
+        // A compositor lists one wl_output for each monitor.
+        let version = match globals.iter().filter(|(n, _)| n == name).map(|(_, v)| *v).max() {
+            Some(v) => v.to_string(),
+            None if needed => "MISSING, and needed".into(),
+            None => "missing".into(),
+        };
+        out.push_str(&format!("{name}\t{version}\n"));
+    }
+    out.push_str("# others\n");
+    for (name, version) in globals.iter().filter(|(n, _)| USED.iter().all(|(u, _)| u != n)) {
+        out.push_str(&format!("{name}\t{version}\n"));
+    }
+    out
+}
+
+/// `cargo xtask wayland-globals [--socket PATH]`: what a compositor offers,
+/// the session's own by default. It only reads.
+pub fn globals_command(socket: Option<String>) -> Result<()> {
+    let socket = match socket {
+        Some(s) => PathBuf::from(s),
+        None => {
+            let display =
+                std::env::var_os("WAYLAND_DISPLAY").ok_or("wayland-globals: no WAYLAND_DISPLAY; --socket?")?;
+            // An absolute WAYLAND_DISPLAY replaces the directory.
+            PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join(display)
+        }
+    };
+    print!("{}", offer(&globals(&socket, Duration::from_secs(10))?));
+    Ok(())
+}
+
 /// Wait until a toplevel for which `wanted` is true is listed, and return
 /// it; an error once `limit` passes, naming the windows seen.
 pub fn wait_window(socket: &Path, wanted: &dyn Fn(&Toplevel) -> bool, limit: Duration) -> Result<Toplevel> {
@@ -866,6 +929,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn an_offer_names_what_is_missing_and_what_is_not_used() {
+        let g = [("wl_output", 4), ("wl_output", 4), ("wl_shm", 2), ("zzz", 1)].map(|(n, v)| (n.to_string(), v));
+        let text = offer(&g);
+        assert!(text.contains("\nwl_shm\t2\n") && text.contains("\nwl_seat\tMISSING, and needed\n"), "{text}");
+        assert!(text.contains("\nwp_viewporter\tmissing\n") && text.ends_with("# others\nzzz\t1\n"), "{text}");
+        assert_eq!(text.matches("wl_output").count(), 1);
     }
 
     #[test]

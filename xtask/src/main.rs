@@ -187,6 +187,8 @@ Checks
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;
                                               refuses the caller's own WAYLAND_DISPLAY socket
+  wayland-globals [--socket PATH]             the protocols a compositor offers, and which of those minwine
+                                              uses are missing (the session's own compositor by default)
   private-sink --dir DIR [--seconds N]        D470's owned PipeWire instance for a game run (D815): DIR/env joins it,
                                               its default sink is recorded to DIR/sink.wav with DIR/stats.txt;
                                               stops when DIR/stop exists or after N s (600)
@@ -519,6 +521,10 @@ fn main() -> ExitCode {
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),
         "keys" => wayland::keys_command(&args),
+        "wayland-globals" => {
+            let socket = take_value(&mut args, "--socket");
+            no_more(&args).and_then(|()| wayland::globals_command(socket))
+        }
         "compat-tool" => compattool::run(&root, &args),
         "package" => package::run(&root, &args),
         "package-check" => package::check(&root, &args),

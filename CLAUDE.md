@@ -375,6 +375,7 @@ cargo xtask bench --check              # validate the M8a common-workload manife
 cargo xtask bench --smoke              # common Windows protocol smoke under minwine, not a comparison
 cargo xtask idle-window [--seconds N] [--samples N]   # wakeups and CPU time of an idle program, on a headless sway of its own
 cargo xtask input-delay [--samples N]  # from a key, button or mouse motion to the program's message, on a headless sway of its own
+cargo xtask wayland-globals [--socket PATH]   # the protocols a compositor offers, and those minwine misses
 cargo xtask bench-engines              # download and verify the pinned GE-Proton (D101)
 cargo xtask bench-publish [RUN_DIR]    # commit a clean run to the bench-results branch (no push)
 cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory, then the DLL set beside the binary, then prefix System32 (D1084)
