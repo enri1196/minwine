@@ -11823,3 +11823,7 @@ kernel32.dll CreateProcessAsUserW                    partial  tests=conformance:
 # that ntdll answers itself, system questions, the loader's calls and a synchronous NtNotifyChangeKey, with bad and unusual
 # arguments, APCs and alerts: conformance:m11_ntdll_calls, conformance:m11_ntdll_calls_own,
 # conformance:m11_wow64_ntdll_calls, conformance:m11_wow64_ntdll_calls_own.
+
+# ntdll's C runtime (D1436): ntdll's lines above stand. New cases over bad pointers, full buffers, texts that end with their
+# page and texts that another thread changes: conformance:m11_ntdll_crt_bounds, conformance:m11_ntdll_crt_bounds_own,
+# conformance:m11_wow64_ntdll_crt_bounds, conformance:m11_wow64_ntdll_crt_bounds_own.

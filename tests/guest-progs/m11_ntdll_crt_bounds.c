@@ -255,6 +255,8 @@ static void full(void) {
     ASK("full._snprintf.counted", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%Z", (&(STR){9, 9, n})), -1, 0, "abcd....");
     ASKW("full._snwprintf.counted", F("_snwprintf", int, P, size_t, P, ...)(wroom, 4, L"%wZ", (&(STR){18, 18, w})), -1, 0, L"abcd....");
     ASK("full._snprintf.format", F("_snprintf", int, P, size_t, P, ...)(room, 4, at_end("123456", 6)), -1, 0, "1234....");
+    ASK("full._snprintf.format-end", F("_snprintf", int, P, size_t, P, ...)(room, 4, at_end("12345", 5)), 0, RAISES, "1234....");
+    ASKW("full._snwprintf.format-end", F("_snwprintf", int, P, size_t, P, ...)(wroom, 4, at_end(L"12345", 10)), 0, RAISES, L"1234....");
     ASK("full._snprintf_s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "12345%s", none), -1, 0, "123\0....");
     ASKW("full._snwprintf_s", F("_snwprintf_s", int, P, size_t, size_t, P, ...)(wroom, 9, 3, L"12345%s", none), -1, 0, L"123\0....");
     ASK("full._snprintf_s.letter", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "12345%y", 1), -1, 0, "123\0....");
@@ -267,6 +269,9 @@ static void full(void) {
     ASK("before_bad._snprintf_s.count", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "123%s", none), 0, RAISES, "123.....");
     ASK("before_bad.sprintf_s", F("sprintf_s", int, P, size_t, P, ...)(room, 20, "ab%s", none), 0, RAISES, "ab......");
     ASKW("before_bad.swprintf_s", F("swprintf_s", int, P, size_t, P, ...)(wroom, 20, L"ab%s", none), 0, RAISES, L"ab......");
+    // A counted string is not measured, and each byte is written before the next is read.
+    ASK("before_bad.counted", F("_snprintf", int, P, size_t, P, ...)(room, 40, "%12Z", (&(STR){9, 9, n})), 0, RAISES, "   abcdefgh.....");
+    ASKW("before_bad.counted.wide", F("_snwprintf", int, P, size_t, P, ...)(wroom, 40, L"%Z", (&(STR){9, 9, n})), 0, RAISES, L"abcdefgh........");
     // A text is measured before its padding is written.
     ASK("before_bad.length", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%12s", n), 0, RAISES, "........");
     // What is wrong leaves what came before it, behind an emptied first unit in the `_s` functions.
