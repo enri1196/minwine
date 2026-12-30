@@ -2,7 +2,7 @@
 // cflags: -fms-extensions -Wno-format -Wno-incompatible-pointer-types-discards-qualifiers
 //
 // M11, D1436: ntdll's own C runtime keeps to the memory it was given. The first parts have
-// Windows' answers (native runs E1 and E2); the parts `own` change a text in another thread
+// Windows' answers (native runs E1, E2 and E3); the parts `own` change a text in another thread
 // during the call, which no `_s` function may answer with a write behind the size it got.
 #include "m11_ntdll_parts.h"
 
@@ -234,8 +234,79 @@ static void leftovers(void) {
     ASK("print._snprintf_s.size", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 8, 20, "abc"), 3, 0, "abc\0...\0....");
     ASKW("print._snwprintf_s", F("_snwprintf_s", int, P, size_t, size_t, P, ...)(wroom, 12, 8, L"abc"), 3, 0, L"abc\0....\0...");
     ASK("scan._snscanf_s", F("_snscanf_s", int, P, size_t, P, ...)("abc", (size_t)-1, "%s", room, 9), -1, 0, "....");
-    ASKW("scan._snwscanf_s", F("_snwscanf_s", int, P, size_t, P, ...)(L"abc", 0, L"%s", wroom, 9), 0, 0, L"....");
+    ASKW("scan._snwscanf_s.0", F("_snwscanf_s", int, P, size_t, P, ...)(L"abc", 0, L"%s", wroom, 9), 0, 0, L"....");
     ASK("scan._snscanf_s.0", F("_snscanf_s", int, P, size_t, P, ...)("abc", 0, "%s", room, 9), -1, 0, "....");
+}
+
+/// What is printed ends at the first unit that does not fit: no text behind it is read. Until then
+/// each unit is in the buffer before the next text is read.
+static void full(void) {
+    typedef struct { USHORT Length, Maximum; const void *Buffer; } STR;
+    static P none;
+    static char *n;
+    static WCHAR *w;
+    none = no_page(), n = at_end("abcdefgh", 8), w = at_end(L"abcdefgh", 16);
+    ASK("full._snprintf", F("_snprintf", int, P, size_t, P, ...)(room, 4, "12345%s", none), -1, 0, "1234....");
+    ASKW("full._snwprintf", F("_snwprintf", int, P, size_t, P, ...)(wroom, 4, L"12345%s", none), -1, 0, L"1234....");
+    ASK("full._snprintf.number", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%d%s", 12345, none), -1, 0, "1234....");
+    ASK("full._snprintf.text", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%s%s", "abcde", none), -1, 0, "abcd....");
+    ASK("full._snprintf.padding", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%-5c%s", 'x', none), -1, 0, "x   ....");
+    ASK("full._snprintf.nothing", F("_snprintf", int, P, size_t, P, ...)(room, 0, "1%s", none), -1, 0, "....");
+    ASK("full._snprintf.counted", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%Z", (&(STR){9, 9, n})), -1, 0, "abcd....");
+    ASKW("full._snwprintf.counted", F("_snwprintf", int, P, size_t, P, ...)(wroom, 4, L"%wZ", (&(STR){18, 18, w})), -1, 0, L"abcd....");
+    ASK("full._snprintf.format", F("_snprintf", int, P, size_t, P, ...)(room, 4, at_end("123456", 6)), -1, 0, "1234....");
+    ASK("full._snprintf_s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "12345%s", none), -1, 0, "123\0....");
+    ASKW("full._snwprintf_s", F("_snwprintf_s", int, P, size_t, size_t, P, ...)(wroom, 9, 3, L"12345%s", none), -1, 0, L"123\0....");
+    ASK("full._snprintf_s.letter", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "12345%y", 1), -1, 0, "123\0....");
+    // Not full yet: the text is read, and what came before it stays.
+    ASK("before_bad._snprintf", F("_snprintf", int, P, size_t, P, ...)(room, 4, "1234%s", none), 0, RAISES, "1234....");
+    ASK("before_bad._snprintf.40", F("_snprintf", int, P, size_t, P, ...)(room, 40, "ab%d%s", 7, none), 0, RAISES, "ab7.....");
+    ASKW("before_bad._snwprintf", F("_snwprintf", int, P, size_t, P, ...)(wroom, 40, L"ab%s", none), 0, RAISES, L"ab......");
+    ASK("before_bad.sprintf", F("sprintf", int, P, P, ...)(room, "ab%s", none), 0, RAISES, "ab......");
+    ASK("before_bad._snprintf_s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 5, (size_t)-1, "12345%s", none), 0, RAISES, "12345...");
+    ASK("before_bad._snprintf_s.count", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "123%s", none), 0, RAISES, "123.....");
+    ASK("before_bad.sprintf_s", F("sprintf_s", int, P, size_t, P, ...)(room, 20, "ab%s", none), 0, RAISES, "ab......");
+    ASKW("before_bad.swprintf_s", F("swprintf_s", int, P, size_t, P, ...)(wroom, 20, L"ab%s", none), 0, RAISES, L"ab......");
+    // A text is measured before its padding is written.
+    ASK("before_bad.length", F("_snprintf", int, P, size_t, P, ...)(room, 4, "%12s", n), 0, RAISES, "........");
+    // What is wrong leaves what came before it, behind an emptied first unit in the `_s` functions.
+    ASK("wrong.sprintf_s", F("sprintf_s", int, P, size_t, P, ...)(room, 6, "ab%ycd", 1), -1, 0, "\0b...\0..");
+    ASKW("wrong._snwprintf_s", F("_snwprintf_s", int, P, size_t, size_t, P, ...)(wroom, 6, (size_t)-1, L"ab%ycd", 1), -1, 0, L"\0b...\0..");
+    static const STR odd = {5, 6, L"abcde"}, wide = {10, 12, L"abcde"};
+    ASK("string.odd", F("_snprintf", int, P, size_t, P, ...)(room, 40, "12%8wZ34", &odd), -1, 0, "12\0.....");
+    ASKW("string.odd.wide", F("_snwprintf", int, P, size_t, P, ...)(wroom, 40, L"12%8wZ34", &odd), -1, 0, L"12\0.....");
+    ASK("string.odd._s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 9, 3, "12%wZ34", &odd), -1, 0, "\0002.\0....");
+    const void *strings[1] = {&odd};
+    ASK("string.odd.length", F("_vscprintf", int, P, P)("12%wZ34", strings), -1, 0, "........");
+    ASK("string.l", F("_snprintf", int, P, size_t, P, ...)(room, 40, "%lZ|", &wide), 11, 0, "a\0b\0c\0d\0e\0|\0....");
+    ASKW("string.l.wide", F("_snwprintf", int, P, size_t, P, ...)(wroom, 40, L"%lZ|", &wide), -1, 0, L"a\0......");
+    ASK("string.lw", F("_snprintf", int, P, size_t, P, ...)(room, 40, "%lwZ|", &wide), 6, 0, "abcde|\0.");
+}
+
+/// A page that can only be read, with `from` in it.
+static P read_only(const void *from, size_t n) {
+    DWORD old;
+    P p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memcpy(p, from, n), VirtualProtect(p, 4096, PAGE_READONLY, &old);
+    return p;
+}
+/// The answers of run E3 that are not about printing.
+static void others(void) {
+    int i = 0;
+    ASK("null.sscanf", F("sscanf", int, P, P, ...)(NULL, "%d", &i), 0, RAISES, "....");
+    ASK("null._snscanf_s", F("_snscanf_s", int, P, size_t, P, ...)(NULL, 5, "%d", &i), -1, 0, "....");
+    ASK("null._snwscanf_s", F("_snwscanf_s", int, P, size_t, P, ...)(NULL, 0, L"%d", &i), -1, 0, "....");
+    ASK("length._snscanf_s", F("_snscanf_s", int, P, size_t, P, ...)("ab c", 0x7fffffff, "%s", room, 9), 1, 0, "ab\0.....");
+    ASK("length._snscanf_s.over", F("_snscanf_s", int, P, size_t, P, ...)("ab c", 0x80000000u, "%s", room, 9), -1, 0, "........");
+    ASKW("length._snwscanf_s", F("_snwscanf_s", int, P, size_t, P, ...)(L"ab c", 0x3fffffff, L"%s", wroom, 9), 1, 0, L"ab\0.....");
+    ASKW("length._snwscanf_s.over", F("_snwscanf_s", int, P, size_t, P, ...)(L"ab c", 0x40000000, L"%s", wroom, 9), -1, 0, L"........");
+    ASK("print.sprintf_s", F("sprintf_s", int, P, size_t, P, ...)(room, 8, "abc"), 3, 0, "abc\0...\0....");
+    ASKW("print.swprintf_s", F("swprintf_s", int, P, size_t, P, ...)(wroom, 8, L"abc"), 3, 0, L"abc\0...\0....");
+    // A unit that stays as it is is not written.
+    ASK("unchanged._strlwr", (F("_strlwr", P, P)(read_only("a1", 3)), 0), 0, 0, "....");
+    ASK("unchanged._wcsupr", (F("_wcsupr", P, P)(read_only(L"A1", 6)), 0), 0, 0, "....");
+    ASK("unchanged._strupr_s", F("_strupr_s", int, P, size_t)(read_only("A1", 3), 3), 0, 0, "....");
+    ASK("unchanged._wcslwr_s", F("_wcslwr_s", int, P, size_t)(read_only(L"a1", 6), 3), 0, 0, "....");
 }
 
 // ------------------------------------------------------------ texts that end with their page
@@ -339,6 +410,8 @@ int main(int argc, char **argv) {
         {"nulls", nulls, FALSE},
         {"ends_of_pages", ends_of_pages, FALSE},
         {"leftovers", leftovers, FALSE},
+        {"full", full, FALSE},
+        {"others", others, FALSE},
         {"in_place", in_place, TRUE},
         {"copies", copies, TRUE},
         {"scans", scans, TRUE},

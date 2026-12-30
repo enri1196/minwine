@@ -7,14 +7,14 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 
-use crt::ntprintf::{self, End};
-use crt::printf::{Env, Out};
+use crt::ntprintf::{self, End, Room, Stop};
+use crt::printf::Env;
 use crt::scanf::{self, Config, EOF, Scan};
 use nt_types::Ptr;
 
 use crate::crtmem::{ALL, nul};
 use crate::message::Slots;
-use crate::ptr::{GuestPtr, GuestSlice, Text};
+use crate::ptr::{GuestPtr, Text};
 
 /// A `va_list`: where the first variable argument is.
 type Arguments = GuestPtr<c_void>;
@@ -24,32 +24,35 @@ fn slots(args: Arguments) -> Slots {
     Slots::new(args.addr()) // raw-address: message.rs reads the arguments by number
 }
 
-/// A caller's buffer of `room` units, or one of none that only counts.
+/// A caller's buffer of `room` units, or none when the units are only counted.
 struct Capped<C> {
-    buffer: GuestPtr<C>,
+    buffer: Option<GuestPtr<C>>,
     room: usize,
-    n: usize,
 }
 
-impl<C: Text> Out<C> for Capped<C> {
-    fn put(&mut self, s: &[C]) {
-        let fits = s.len().min(self.room.saturating_sub(self.n));
-        GuestSlice::new(self.buffer.add(self.n), fits).copy_from(&s[..fits]);
-        self.n += s.len();
+impl<C: Text> Room<C> for Capped<C> {
+    #[inline(always)]
+    fn put(&mut self, at: usize, c: C) -> bool {
+        match self.buffer {
+            Some(_) if at >= self.room => return false,
+            Some(buffer) => buffer.add(at).write(c),
+            None => {}
+        }
+        true
     }
 }
 
 impl<C: Text> Capped<C> {
-    /// The text of `format` into the buffer: how many units it has, or `None`
-    /// where a character that is no conversion ends a `strict` format.
-    fn print(&mut self, format: GuestPtr<C>, args: Arguments, strict: bool) -> Option<usize> {
+    /// The text of `format` into the buffer: how many units it has, or why it is
+    /// not whole.
+    fn print(&mut self, format: GuestPtr<C>, args: Arguments, strict: bool) -> Result<usize, Stop> {
         let format = format.addr(); // raw-address: the engine reads through `Slots`, by number
         ntprintf::format::<C, _, _>(format, &mut slots(args), self, strict)
     }
 
     fn finish(&self, end: End) -> i32 {
-        if let Some(at) = end.terminate {
-            self.buffer.add(at as usize).write(nul());
+        if let (Some(buffer), Some(at)) = (self.buffer, end.terminate) {
+            buffer.add(at).write(nul());
         }
         end.result
     }
@@ -63,13 +66,9 @@ fn bounded<C: Text>(buffer: GuestPtr<C>, count: usize, format: GuestPtr<C>, args
     if format.is_null() || (buffer.is_null() && count != 0) {
         return -1;
     }
-    let mut out = Capped { buffer, room: count, n: 0 };
-    let n = out.print(format, args, false).unwrap_or(0);
-    if count == 0 && n > 0 && !buffer.is_null() {
-        // More than a buffer takes, if there is one (native run E2).
-        return -1;
-    }
-    out.finish(ntprintf::end(count as u64, n))
+    let mut out = Capped { buffer: (!buffer.is_null()).then_some(buffer), room: count };
+    let how = out.print(format, args, false);
+    out.finish(ntprintf::end(count, how))
 }
 
 /// `_vscprintf`: the length alone.
@@ -80,34 +79,22 @@ fn length<C: Text>(format: GuestPtr<C>, args: Arguments) -> i32 {
 /// `_vsnprintf_s` (Learn, D984): see `crt::ntprintf::secure_end`. A NULL
 /// format, a NULL buffer with a size or a count, and a size of 0 are -1; a
 /// NULL buffer with neither is 0. A character that is no conversion, those of
-/// floating point and `n` among them, leaves an empty string and is -1; text
-/// that does not fit stays behind the emptied first unit, cut and terminated
-/// (run r1, D1400). With `ends`, the last unit that the text may have is a NUL
-/// even when the text is shorter (native run E2).
-fn bounded_s<C: Text>(
-    buffer: GuestPtr<C>,
-    size: usize,
-    count: usize,
-    format: GuestPtr<C>,
-    args: Arguments,
-    ends: bool,
-) -> i32 {
+/// floating point and `n` among them, leaves an empty string and is -1; what
+/// was written stays behind the emptied first unit (runs r1, D1400, and E3).
+/// The last unit that the text may have is a NUL even when the text is shorter
+/// (native run E2).
+fn bounded_s<C: Text>(buffer: GuestPtr<C>, size: usize, count: usize, format: GuestPtr<C>, args: Arguments) -> i32 {
     if buffer.is_null() && size == 0 && count == 0 && !format.is_null() {
         return 0;
     }
     if format.is_null() || buffer.is_null() || size == 0 {
         return -1;
     }
-    let room = ntprintf::secure_room(size as u64, count as u64) as usize;
-    let mut out = Capped { buffer, room, n: 0 };
-    let end = match out.print(format, args, true) {
-        Some(n) => ntprintf::secure_end(size as u64, count as u64, n),
-        None => End { terminate: Some(0), result: -1 },
-    };
-    if ends || out.n > room {
-        buffer.add(room).write(nul());
-    }
-    out.finish(end)
+    let room = ntprintf::secure_room(size, count);
+    let mut out = Capped { buffer: Some(buffer), room };
+    let how = out.print(format, args, true);
+    buffer.add(room - 1).write(nul());
+    out.finish(ntprintf::secure_end(size, count, how))
 }
 
 /// `int _vsnprintf(char *buffer, size_t count, const char *format, va_list
@@ -141,7 +128,7 @@ pub extern "C" fn _vsnprintf_s(
     format: GuestPtr<u8>,
     args: Arguments,
 ) -> i32 {
-    bounded_s(buffer, size, count, format, args, true)
+    bounded_s(buffer, size, count, format, args)
 }
 
 /// `int _vsnwprintf_s(wchar_t *buffer, size_t size, size_t count, const
@@ -154,7 +141,7 @@ pub extern "C" fn _vsnwprintf_s(
     format: GuestPtr<u16>,
     args: Arguments,
 ) -> i32 {
-    bounded_s(buffer, size, count, format, args, true)
+    bounded_s(buffer, size, count, format, args)
 }
 
 /// `int _vscprintf(const char *format, va_list args)`
@@ -186,7 +173,7 @@ pub extern "C" fn _vswprintf(buffer: GuestPtr<u16>, format: GuestPtr<u16>, args:
 /// `vsprintf_s`: text that does not fit empties the buffer and is -1; a
 /// NULL or empty buffer is -1.
 fn whole_s<C: Text>(buffer: GuestPtr<C>, size: usize, format: GuestPtr<C>, args: Arguments) -> i32 {
-    if buffer.is_null() { -1 } else { bounded_s(buffer, size, size, format, args, false) }
+    if buffer.is_null() { -1 } else { bounded_s(buffer, size, size, format, args) }
 }
 
 /// `int vsprintf_s(char *buffer, size_t size, const char *format, va_list
@@ -285,8 +272,7 @@ impl<C: Text> Scan for Input<C> {
 }
 
 /// A `sscanf` over at most `len` units of `text`; `EOF` for a NULL format. A
-/// NULL text faults as any bad pointer does (native run E2 has it of `sscanf_s`
-/// and `swscanf_s`; that the others do it is inferred).
+/// NULL text faults as any bad pointer does (native runs E2 and E3).
 fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Arguments, secure: bool) -> i32 {
     if format.is_null() {
         return EOF;
@@ -306,11 +292,13 @@ fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Argum
     if input.outgrown { result - 1 } else { result }
 }
 
-/// `_snscanf_s` and `_snwscanf_s`: a length that is no `int` is one of 0
-/// (native run E2 has it of `(size_t)-1`; the limit is inferred), and a text of
-/// no length is `EOF` to the narrow function alone.
+/// `_snscanf_s` and `_snwscanf_s`: a NULL text, and one whose bytes an `int`
+/// cannot count, are `EOF` (native run E3); a text of no length is `EOF` to the
+/// narrow function alone (E2).
 fn read_n<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Arguments) -> i32 {
-    let len = if i32::try_from(len).is_ok() { len } else { 0 };
+    if text.is_null() || len > i32::MAX as usize / size_of::<C>() {
+        return EOF;
+    }
     match read(text, len, format, args, true) {
         EOF if C::WIDE && len == 0 && !format.is_null() => 0,
         result => result,
