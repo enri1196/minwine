@@ -15,9 +15,12 @@ use crate::strings::us_units;
 
 // ------------------------------------------------------------ memory
 
-/// What is compared at once.
-type Step = [u64; 4];
-const STEP: usize = size_of::<Step>();
+/// What is compared at once, by SSE instructions where the compiler sees `==`.
+const STEP: usize = size_of::<u128>();
+
+fn step_at(p: GuestPtr<u8>) -> u128 {
+    u128::from_ne_bytes(p.cast::<[u8; STEP]>().read())
+}
 
 /// How many of `len` bytes pass, by the first unit of `U` that does not: `step` tests a
 /// [`Step`] at an offset and `unit` a `U`. `places` are where the bytes are. No read goes
@@ -52,7 +55,7 @@ fn passing<U>(
 /// the number of leading bytes that match.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCompareMemory(a: GuestPtr<u8>, b: GuestPtr<u8>, len: usize) -> usize {
-    let step = |at| a.add(at).cast::<Step>().read() == b.add(at).cast::<Step>().read();
+    let step = |at| step_at(a.add(at)) == step_at(b.add(at));
     passing::<u8>(len, &[a, b], step, |at| a.add(at).read() == b.add(at).read())
 }
 
@@ -60,7 +63,8 @@ pub extern "system" fn RtlCompareMemory(a: GuestPtr<u8>, b: GuestPtr<u8>, len: u
 /// number of leading bytes, in whole `ULONG`s, that match the pattern.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCompareMemoryUlong(from: GuestPtr<u8>, len: usize, pattern: u32) -> usize {
-    let step = |at| from.add(at).cast::<[u32; STEP / 4]>().read() == [pattern; STEP / 4];
+    let patterns = u128::from(pattern) * 0x1_0000_0001_0000_0001_0000_0001;
+    let step = |at| step_at(from.add(at)) == patterns;
     passing::<u32>(len / 4 * 4, &[from], step, |at| from.add(at).cast::<u32>().read() == pattern)
 }
 
@@ -91,7 +95,7 @@ pub extern "system" fn RtlZeroMemory(to: GuestPtr<u8>, len: usize) {
 /// `BOOLEAN RtlIsZeroMemory(PVOID Buffer, SIZE_T Length)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsZeroMemory(from: GuestPtr<u8>, len: usize) -> u8 {
-    let step = |at| from.add(at).cast::<Step>().read() == Step::default();
+    let step = |at| step_at(from.add(at)) == 0;
     (passing::<u8>(len, &[from], step, |at| from.add(at).read() == 0) == len).into()
 }
 
@@ -131,19 +135,21 @@ pub extern "system" fn RtlUnicodeStringToInteger(
     }
 }
 
-/// Write the digits of `value` to a `CHAR` buffer of `length` bytes, with a terminator if
+/// Write the digits of `value` to a `CHAR` buffer of `length` bytes, with a NUL if
 /// there is room. A negative length is that many places, which leading zeros fill, without
-/// a terminator. A bad buffer is a status (native run A51).
+/// a NUL. A bad buffer is a status (native run A51).
 fn to_chars(value: u64, base: u32, length: i32, out: GuestPtr<u8>) -> Result<(), NtStatus> {
-    let mut buf = [0u8; 64];
-    let digits = number::format(value, base, &mut buf)?;
+    // The digits go to the end of the 64 bytes, before the NUL.
+    let mut buf = [0u8; 65];
+    let Some(room) = buf.first_chunk_mut() else { return Err(NtStatus::INTERNAL_ERROR) };
+    let start = room.len() - number::format(value, base, room)?.len();
+    let (with_nul, digits) = (&buf[start..], &buf[start..64]);
     let left = (length.unsigned_abs() as usize).checked_sub(digits.len()).ok_or(NtStatus::BUFFER_OVERFLOW)?;
     if length < 0 {
         ptr::attempt(|| GuestSlice::new(out, left).fill(b'0')).ok_or(NtStatus::ACCESS_VIOLATION)?;
         return put_bytes(out.add(left), digits);
     }
-    put_bytes(out, digits)?;
-    if left != 0 { put(out.add(digits.len()), 0) } else { Ok(()) }
+    put_bytes(out, if left != 0 { with_nul } else { digits })
 }
 
 /// `NTSTATUS RtlIntegerToChar(ULONG Value, ULONG Base, LONG OutputLength, PCHAR String)`
@@ -290,7 +296,7 @@ extern "system" fn body_NtAllocateLocallyUniqueId(luid: GuestPtr<Luid>) -> NtSta
     }
     let low = NEXT_LUID.fetch_add(1, Ordering::Relaxed);
     let pid = field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_process).read();
-    code(put(luid, Luid { low_part: low, high_part: pid as u32 as i32 }))
+    code(put(luid.cast(), u64::from(low) | u64::from(pid as u32) << 32))
 }
 
 // ------------------------------------------------------------ MD5 (D971)

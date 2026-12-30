@@ -239,7 +239,16 @@ mod loads {
         fn minwine_load_2(from: GuestPtr<u8>, to: *mut u64) -> u32;
         fn minwine_load_4(from: GuestPtr<u8>, to: *mut u64) -> u32;
         fn minwine_load_8(from: GuestPtr<u8>, to: *mut u64) -> u32;
+        fn minwine_store_8(to: GuestPtr<u8>, v: u64) -> u32;
         fn minwine_load_failed();
+    }
+    #[cfg(not(target_arch = "x86"))]
+    unsafe extern "C" {
+        fn minwine_store_4(to: GuestPtr<u8>, v: u32) -> u32;
+    }
+    #[cfg(target_arch = "x86")]
+    unsafe extern "fastcall" {
+        fn minwine_store_4(to: GuestPtr<u8>, v: u32) -> u32;
     }
 
     /// The size of a value that one load reads.
@@ -327,7 +336,14 @@ mod loads {
 
     /// `v` to `p`; false if it cannot be written.
     pub(crate) fn try_write<T: Pod>(p: GuestPtr<T>, v: &mut T) -> bool {
-        try_copy(p.cast(), GuestPtr::of(v).cast(), size_of::<T>())
+        let from = GuestPtr::of(v);
+        // SAFETY: each function writes its size of bytes at `p`, which may be any address,
+        // and returns 1; or, if the write faults, returns 0. It uses no stack.
+        match size_of::<T>() {
+            4 => unsafe { minwine_store_4(p.cast(), from.cast::<u32>().read()) != 0 },
+            8 => unsafe { minwine_store_8(p.cast(), from.cast::<u64>().read()) != 0 },
+            n => try_copy(p.cast(), from.cast(), n),
+        }
     }
 
     /// Can the `T` at `p` be read? A `T` lies in two pages at most.
@@ -350,7 +366,7 @@ mod loads {
 core::arch::global_asm!(
     "    .text",
     "    .globl minwine_load_1, minwine_load_2, minwine_load_4, minwine_load_8, minwine_load_bytes",
-    "    .globl minwine_search_functions, minwine_load_failed",
+    "    .globl minwine_store_4, minwine_store_8, minwine_search_functions, minwine_load_failed",
     "    .p2align 4",
     "minwine_load_1:",
     "    movzx eax, byte ptr [rcx]",
@@ -371,6 +387,14 @@ core::arch::global_asm!(
     "minwine_load_8:",
     "    mov rax, [rcx]",
     "    mov [rdx], rax",
+    "    mov eax, 1",
+    "    ret",
+    "minwine_store_4:",
+    "    mov [rcx], edx",
+    "    mov eax, 1",
+    "    ret",
+    "minwine_store_8:",
+    "    mov [rcx], rdx",
     "    mov eax, 1",
     "    ret",
     // rcx to, rdx from, r8 bytes: the last piece overlaps the one before it.
@@ -473,6 +497,7 @@ core::arch::global_asm!(
 core::arch::global_asm!(
     "    .text",
     "    .globl _minwine_load_1, _minwine_load_2, _minwine_load_4, _minwine_load_8, _minwine_load_bytes, _minwine_load_failed",
+    "    .globl @minwine_store_4@8, _minwine_store_8",
     "    .p2align 4",
     "_minwine_load_1:",
     "    mov ecx, [esp + 4]",
@@ -497,6 +522,19 @@ core::arch::global_asm!(
     "    mov edx, [esp + 8]",
     "    movq xmm0, qword ptr [ecx]",
     "    movq qword ptr [edx], xmm0",
+    "    mov eax, 1",
+    "    ret",
+    // ecx to, edx the value.
+    "@minwine_store_4@8:",
+    "    mov [ecx], edx",
+    "    mov eax, 1",
+    "    ret",
+    "_minwine_store_8:",
+    "    mov ecx, [esp + 4]",
+    "    mov edx, [esp + 8]",
+    "    mov [ecx], edx",
+    "    mov edx, [esp + 12]",
+    "    mov [ecx + 4], edx",
     "    mov eax, 1",
     "    ret",
     "    .p2align 4",
