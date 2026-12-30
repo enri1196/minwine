@@ -613,7 +613,47 @@ static void full(void) {
     Q("swprintf 12%lZ34", I("swprintf", P, P, ...)(wbuf, L"12%lZ34", &wide));
 }
 
-static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans, left_open, full};
+/// What run E3 left open, and the same questions to the other two C runtimes.
+static void others(void) {
+    typedef struct { USHORT Length, Maximum; const void *Buffer; } STR;
+    P none = no_page();
+    char *n = at_end("abcdefgh", 8);
+    WCHAR *w = at_end(L"abcdefgh", 16);
+    NP(4, "%wZ", (&(STR){18, 18, w})); NP(4, "%Z", (&(STR){9, 9, n})); NP(40, "ab%Z", (&(STR){9, 9, n})); NP(40, "ab%wZ", (&(STR){18, 18, w})); NP(40, "ab%12wZ", (&(STR){18, 18, w}));
+    WP(40, "ab%Z", (&(STR){9, 9, n})); WP(40, "ab%12wZ", (&(STR){18, 18, w}));
+    NP(40, "%8wZ|", (&(STR){10, 12, L"ab\x100\x20AC" L"c"})); NP(40, "%8lZ|", (&(STR){5, 6, "abcde"})); NP(40, "%.3Z|", (&(STR){4, 4, NULL}));
+    NP(40, "%lZ%s", (&(STR){10, 12, L"abcde"}), none); WP(40, "%lZ%s", (&(STR){10, 12, L"abcde"}), none);
+    static const char *const names[] = {"ucrtbase.dll", "msvcrt.dll"};
+    for (int k = 0; k < 2; k++) {
+        const HMODULE m = LoadLibraryA(names[k]);
+        char what[80];
+#define G(name, ret, ...) ((ret(__cdecl *)(__VA_ARGS__))GetProcAddress(m, name))
+#define A(name, tag, ...) do { sprintf(what, "%s %s %s", names[k], name, tag); if (GetProcAddress(m, name)) Q(what, __VA_ARGS__); else say("%s: none", what), out(); } while (0)
+        P one[4] = {none, none, none, none}, number[4] = {(P)12345, none, none, none}, text[4] = {"abcde", none, none, none}, endless[4] = {n, none, none, none}, wendless[4] = {w, none, none, none};
+        A("_vsnprintf", "4 12345%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 4, "12345%s", one));
+        A("_vsnprintf", "4 1234%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 4, "1234%s", one));
+        A("_vsnprintf", "4 %d%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 4, "%d%s", number));
+        A("_vsnprintf", "4 %s%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 4, "%s%s", text));
+        A("_vsnprintf", "40 ab%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 40, "ab%s", one));
+        A("_vsnprintf", "4 %s without an end", G("_vsnprintf", int, P, size_t, P, P)(buf, 4, "%s", endless));
+        A("_vsnprintf", "0 1%s", G("_vsnprintf", int, P, size_t, P, P)(buf, 0, "1%s", one));
+        A("_vsnwprintf", "4 12345%s", G("_vsnwprintf", int, P, size_t, P, P)(wbuf, 4, L"12345%s", one));
+        A("_vsnwprintf", "40 ab%s", G("_vsnwprintf", int, P, size_t, P, P)(wbuf, 40, L"ab%s", one));
+        A("_vsnprintf_s", "9 3 12345%s", G("_vsnprintf_s", int, P, size_t, size_t, P, P)(buf, 9, 3, "12345%s", one));
+        A("_vsnprintf_s", "5 cut 12345%s", G("_vsnprintf_s", int, P, size_t, size_t, P, P)(buf, 5, (size_t)-1, "12345%s", one));
+#define C(tag, o, room, f, args) A("__stdio_common_vsprintf", tag, G("__stdio_common_vsprintf", int, unsigned __int64, P, size_t, P, P, P)(o, buf, room, f, NULL, args))
+#define D(tag, o, room, f, args) A("__stdio_common_vswprintf", tag, G("__stdio_common_vswprintf", int, unsigned __int64, P, size_t, P, P, P)(o, wbuf, room, f, NULL, args))
+        C("legacy 4 12345%s", 1, 4, "12345%s", one); C("legacy 4 1234%s", 1, 4, "1234%s", one); C("legacy 40 ab%s", 1, 40, "ab%s", one); C("legacy 4 %d%s", 1, 4, "%d%s", number); C("legacy 4 %s without an end", 1, 4, "%s", endless);
+        C("standard 4 12345%s", 2, 4, "12345%s", one); C("standard 40 ab%s", 2, 40, "ab%s", one); C("neither 4 12345%s", 0, 4, "12345%s", one);
+        D("legacy 4 12345%s", 1, 4, L"12345%s", one); D("legacy 40 ab%s", 1, 40, L"ab%s", one); D("standard 4 12345%s", 2, 4, L"12345%s", one); D("legacy 4 %s without an end", 1, 4, L"%s", wendless);
+        A("__stdio_common_vsnprintf_s", "9 3 12345%s", G("__stdio_common_vsnprintf_s", int, unsigned __int64, P, size_t, size_t, P, P, P)(0, buf, 9, 3, "12345%s", NULL, one));
+        A("__stdio_common_vsnprintf_s", "5 cut 12345%s", G("__stdio_common_vsnprintf_s", int, unsigned __int64, P, size_t, size_t, P, P, P)(0, buf, 5, (size_t)-1, "12345%s", NULL, one));
+#undef C
+#undef D
+    }
+}
+
+static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans, left_open, full, others};
 
 /// This program again, with `arguments`.
 static void part(const char *arguments) {
@@ -636,8 +676,8 @@ int main(int argc, char **argv) {
     }
     char arguments[40];
     const int first = argc > 1 ? atoi(argv[1]) : 0;
-    if (argc == 2) return parts[first % 8](), 0;
-    for (int i = 0; argc < 2 && i < 8; i++) sprintf(arguments, "%d", i), part(arguments);
+    if (argc == 2) return parts[first % 9](), 0;
+    for (int i = 0; argc < 2 && i < 9; i++) sprintf(arguments, "%d", i), part(arguments);
     for (int i = 0; argc < 2 && i < 6000; i += 500) sprintf(arguments, "%d 500", i), part(arguments);
     for (int i = first; argc > 2 && i < first + atoi(argv[2]); i++) random_call(i);
     if (argc < 2 || atoi(argv[2]) != 500) printf("end\n");
