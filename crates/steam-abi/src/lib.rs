@@ -967,10 +967,133 @@ pub mod helper {
         }
         i
     }
+
+    /// A process as a list of the system's processes has it: its id and its
+    /// creator's, 0 for none.
+    pub type Listed = (u32, u32);
+
+    /// The most processes a list has: a prefix's (D276), Idle and System.
+    pub const MOST_PROCESSES: usize = 1026;
+
+    /// A process of the game.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Member {
+        pub pid: u32,
+        /// The helper's handle to it; 0 once it has ended.
+        pub handle: u64,
+    }
+
+    /// The game's processes (D1638): the first one and all that descend from
+    /// it, whichever of them have ended. Each [`look`](Tree::look) takes a new
+    /// list of the system's processes.
+    ///
+    /// The caller marks who has ended before it takes that list: a process
+    /// that ended has started its last child by then, so the list has every
+    /// child whose creator the tree could otherwise lose.
+    #[derive(Debug)]
+    pub struct Tree {
+        own: u32,
+        members: [Member; MOST_PROCESSES],
+        count: usize,
+        /// The last list had processes that are not the game's.
+        strangers: bool,
+    }
+
+    impl Tree {
+        /// No process yet. `own` is the helper's id, `before` the processes
+        /// there are before the game's first.
+        pub fn new(own: u32, before: &[Listed]) -> Tree {
+            let strangers = before.iter().any(|&(pid, _)| pid != own && !is_system(pid));
+            Tree { own, members: [Member::default(); MOST_PROCESSES], count: 0, strangers }
+        }
+
+        /// `pid` is one of the game's.
+        pub fn add(&mut self, pid: u32, handle: u64) {
+            if let Some(m) = self.members.get_mut(self.count) {
+                *m = Member { pid, handle };
+                self.count += 1;
+            }
+        }
+
+        pub fn members_mut(&mut self) -> &mut [Member] {
+            &mut self.members[..self.count]
+        }
+
+        /// The handles of those that run.
+        pub fn running(&self) -> impl Iterator<Item = u64> {
+            self.members[..self.count].iter().map(|m| m.handle).filter(|&h| h != 0)
+        }
+
+        fn has(&self, pid: u32) -> bool {
+            self.members[..self.count].iter().any(|m| m.pid == pid)
+        }
+
+        /// Take in the game's new processes from `listed`, each with the handle
+        /// `open` gives, 0 for one that has ended already. Were there any? Then
+        /// one of them may have started another since.
+        ///
+        /// A process whose creator is in no list was started by one that began
+        /// and ended between two looks. It is the game's when no process here
+        /// or at the last look is a stranger, who could have started that one.
+        pub fn look(&mut self, listed: &[Listed], mut open: impl FnMut(u32) -> u64) -> bool {
+            let known = self.count;
+            loop {
+                let before = self.count;
+                for &(pid, creator) in listed {
+                    if self.is_candidate(pid) && self.has(creator) {
+                        self.add(pid, 0);
+                    }
+                }
+                if self.count == before {
+                    break;
+                }
+            }
+            let mut others = listed.iter().filter(|&&(pid, _)| self.is_candidate(pid)).peekable();
+            let any = others.peek().is_some();
+            if any && !self.strangers && others.all(|&(_, creator)| creator != 0 && creator != self.own) {
+                for &(pid, _) in listed {
+                    if self.is_candidate(pid) {
+                        self.add(pid, 0);
+                    }
+                }
+            } else {
+                self.strangers = any;
+            }
+            for m in &mut self.members[known..self.count] {
+                m.handle = open(m.pid);
+            }
+            let found = self.count > known;
+            // One that ended stays while it is listed, which the system may do
+            // for a while: else it would count as a stranger.
+            let mut kept = 0;
+            for i in 0..self.count {
+                let m = self.members[i];
+                if i >= known || m.handle != 0 || listed.iter().any(|l| l.0 == m.pid) {
+                    self.members[kept] = m;
+                    kept += 1;
+                }
+            }
+            self.count = kept;
+            found
+        }
+
+        fn is_candidate(&self, pid: u32) -> bool {
+            pid != self.own && !is_system(pid) && !self.has(pid)
+        }
+    }
+
+    /// Idle and System, which every list has.
+    fn is_system(pid: u32) -> bool {
+        pid == 0 || pid == 4
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use std::{vec, vec::Vec};
+
     use super::*;
 
     /// The versions described before D1182 added the older ones behind them: what
@@ -1058,6 +1181,115 @@ mod tests {
                 assert!(m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_))), "{}", m.name);
             }
         }
+    }
+
+    /// The helper's look at a system (D1638): what it is told of `ended`, the
+    /// list, and whether it goes on.
+    struct Game {
+        tree: helper::Tree,
+        opened: Vec<u32>,
+    }
+
+    /// The helper, and the game's first process.
+    const HELPER: (u32, u32) = (8, 0);
+    const FIRST: (u32, u32) = (16, 8);
+
+    impl Game {
+        fn new(before: &[helper::Listed]) -> Game {
+            let mut tree = helper::Tree::new(HELPER.0, before);
+            tree.add(FIRST.0, 1);
+            Game { tree, opened: Vec::new() }
+        }
+
+        /// Does the helper wait on?
+        fn look(&mut self, ended: &[u32], listed: &[helper::Listed]) -> bool {
+            for m in self.tree.members_mut() {
+                if ended.contains(&m.pid) {
+                    m.handle = 0;
+                }
+            }
+            let mut list = vec![(0, 0), (4, 0), HELPER];
+            list.extend(listed);
+            let opened = &mut self.opened;
+            let found = self.tree.look(&list, |pid| {
+                opened.push(pid);
+                u64::from(!ended.contains(&pid))
+            });
+            found || self.tree.running().next().is_some()
+        }
+    }
+
+    /// D1638: A starts B, B starts C; the last one's end ends the game.
+    #[test]
+    fn the_game_lasts_until_its_last_descendant_ends() {
+        let (b, c) = ((24, 16), (32, 24));
+        let mut g = Game::new(&[HELPER]);
+        assert!(g.look(&[], &[FIRST]));
+        assert!(g.look(&[], &[FIRST, b]));
+        assert!(g.look(&[16], &[b]), "A has ended");
+        assert!(g.look(&[24], &[c]), "B has ended, and C came with it");
+        assert!(g.look(&[], &[c]));
+        assert!(!g.look(&[32], &[]));
+        assert_eq!(g.opened, [24, 32], "each once");
+        assert!(!Game::new(&[HELPER]).look(&[16], &[]), "a game of one process ends with it");
+    }
+
+    /// D1638: several generations in one look, in any order of the list.
+    #[test]
+    fn descendants_are_found_through_one_that_ended() {
+        let mut g = Game::new(&[HELPER]);
+        // 40 is listed, but ended before it could be opened.
+        assert!(g.look(&[16, 40], &[(48, 40), (40, 24), (24, 16)]));
+        assert!(g.look(&[24], &[(48, 40)]));
+        assert!(!g.look(&[48], &[]));
+        // A look that finds only one that ended is not the last: it may have
+        // started another after the list was made.
+        let mut g = Game::new(&[HELPER]);
+        assert!(g.look(&[16, 24], &[(24, 16)]));
+        assert!(g.look(&[], &[(32, 24)]));
+        assert!(!g.look(&[32], &[]));
+    }
+
+    /// D1638: the system lists a process for a while after its end.
+    #[test]
+    fn an_ended_process_that_is_still_listed_is_no_stranger() {
+        let mut g = Game::new(&[HELPER]);
+        assert!(!g.look(&[16], &[FIRST]), "it does not keep the game alive");
+        let mut g = Game::new(&[HELPER]);
+        assert!(g.look(&[16], &[FIRST, (24, 16)]));
+        // 32 began and ended unseen.
+        assert!(g.look(&[24], &[FIRST, (24, 16), (40, 32)]), "40 is the game's");
+        assert!(!g.look(&[40], &[FIRST, (24, 16), (40, 32)]));
+        assert_eq!(g.opened, [24, 40]);
+    }
+
+    /// D1638: a creator that began and ended between two looks.
+    #[test]
+    fn a_process_of_an_unseen_creator_is_the_games_unless_a_stranger_is_there() {
+        let mut g = Game::new(&[HELPER]);
+        assert!(g.look(&[16], &[(32, 24), (40, 32)]));
+        assert_eq!(g.opened, [32, 40]);
+        assert!(!g.look(&[32, 40], &[]));
+        // Another program of the prefix, at this look or at the one before.
+        let other = (12, 0);
+        assert!(!Game::new(&[HELPER]).look(&[16], &[other, (32, 24)]));
+        assert!(!Game::new(&[HELPER, other]).look(&[16], &[(32, 24)]));
+    }
+
+    /// D1638: who is not of the game's tree does not keep it alive.
+    #[test]
+    fn a_process_outside_the_games_tree_does_not_keep_it() {
+        let others = [(12, 0), (20, 12)];
+        let mut g = Game::new(&[HELPER, others[0], others[1]]);
+        assert!(g.look(&[], &[FIRST, others[0], others[1], (24, 16)]));
+        assert!(g.look(&[16], &[others[1], (24, 16)]));
+        assert!(!g.look(&[24], &[others[1]]));
+        assert_eq!(g.opened, [24]);
+        // More than the tree has room for: none is taken twice, none panics.
+        let many: Vec<_> = (0..2000).map(|i| (100 + 4 * i, FIRST.0)).collect();
+        let mut g = Game::new(&[HELPER]);
+        assert!(g.look(&[], &many));
+        assert_eq!(g.opened.len(), helper::MOST_PROCESSES - 1);
     }
 
     /// D837: the helper hands the game everything after its own name.

@@ -40,6 +40,10 @@
 //! `m11_steam_install_script.exe` as Steam's install-script step runs Valve's
 //! program, and once as any other. It needs no Steam client.
 //!
+//! `cargo xtask steam-check --descendants` (D1638) runs
+//! `m11_steam_descendants.exe`, whose first process ends at once: those it
+//! started must still find a running client.
+//!
 //! The programs print relations only (never the Steam ID or the account),
 //! and so does this runner. It is a manual check: CI has no Steam.
 
@@ -299,6 +303,19 @@ const EXPECTED_INSTALL_SCRIPT: [&str; 8] = [
 const EXPECTED_NO_INSTALL_SCRIPT: [&str; 4] =
     ["cwd: exe-folder", "name: missing", "elsewhere: missing", "child-name: missing"];
 
+/// The lines a good `--descendants` run prints.
+const EXPECTED_DESCENDANTS: [&str; 9] = [
+    "second.client-pid: live",
+    "second.app-running: yes",
+    "second.steam-events: yes",
+    "second.steam-window: yes",
+    "third.steam-exe: 1",
+    "third.client-pid: live",
+    "third.app-running: yes",
+    "third.steam-events: yes",
+    "third.steam-window: yes",
+];
+
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -400,7 +417,7 @@ fn skip(why: &str) -> Result<()> {
 }
 
 /// `cargo xtask steam-check [--x86] [--bridge [--only <name>...]]`,
-/// `--x86 --steam-dll` or `--install-script`.
+/// `--x86 --steam-dll`, `--install-script` or `--descendants`.
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if matches!(args, [a] if a == "--install-script") {
         build(root)?;
@@ -414,7 +431,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         _ => (false, args),
     };
     let steam_dll = x86 && matches!(args, [a] if a == "--steam-dll");
-    let (bridge, only) = match if steam_dll { &[] } else { args } {
+    let descendants = !x86 && matches!(args, [a] if a == "--descendants");
+    let (bridge, only) = match if steam_dll || descendants { &[] } else { args } {
         [] => (false, None),
         [b] if b == "--bridge" => (true, None),
         [b, o, names @ ..] if b == "--bridge" && o == "--only" && !names.is_empty() => {
@@ -422,7 +440,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         }
         _ => {
             return Err(
-                "usage: steam-check [--x86] [--bridge [--only <name>...]] | --x86 --steam-dll | --install-script"
+                "usage: steam-check [--x86] [--bridge [--only <name>...]] | --x86 --steam-dll | --install-script | \
+                 --descendants"
                     .into(),
             );
         }
@@ -432,6 +451,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let ns = |p: &str| std::fs::read_link(p).ok();
     if ns("/proc/self/ns/net") != ns(&format!("/proc/{pid}/ns/net")) {
         return skip("the Steam client is in another network namespace");
+    }
+    if descendants {
+        build(root)?;
+        let (app, exe) = app_folder(root, "descendants", "m11_steam_descendants.exe")?;
+        return launch(root, &app, &exe, 480, &[], &[], &EXPECTED_DESCENDANTS);
     }
     if steam_dll {
         if !home.join(".steam/root/legacycompat/Steam.dll").is_file() {

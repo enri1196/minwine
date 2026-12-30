@@ -140,6 +140,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the events `Steam3Master_SharedMemLock` and `Global\Valve_SteamIPC_Class`,
   a hidden `vguiPopupWindow` window titled "Steam", and the game's
   `HKCU\Software\Valve\Steam\Apps\<appid>` with `Running` 1 (D900).
+  It holds them until the last process of the game has ended, so a game that
+  its launcher starts before it ends finds a running client too (D1638).
   `cargo xtask package` builds a test build for outside testers,
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D1028
+- **Amended by:** D1028, D1638
 - **Superseded by:** —
 
 **Decision.** While the user's Linux Steam client runs, minwine's guest

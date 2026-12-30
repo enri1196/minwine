@@ -86,7 +86,7 @@ API coverage
                                               headers in <dir>, for the test of the layout tables
   steam-gen [--check|--report]                the Steam bridge's tables from api/steam/interfaces.txt (D787); --report
                                               counts its slots per interface and why= class (D1038)
-  steam-check [--x86] [--bridge [--only <name>...] | --steam-dll] | --install-script
+  steam-check [--x86] [--bridge [--only <name>...] | --steam-dll] | --install-script | --descendants
                                               SteamAPI_Init as app 480 under minwine, with the user's Steam (D787);
                                               --x86: the 32-bit program and bridge (D1181); with --steam-dll it loads
                                               Valve's Steam.dll and calls its first exports (D1184);

@@ -11,7 +11,8 @@
 //!    [`op::CLIENT`]) whether the Linux client runs, and the client DLL's
 //!    Windows path.
 //! 2. When it runs, it writes `HKCU\Software\Valve\Steam\ActiveProcess`
-//!    (volatile): `pid` (its own process id: it lives as long as the game),
+//!    (volatile): `pid` (its own process id: it lives as long as the game, all
+//!    of its processes),
 //!    `SteamClientDll64` and `SteamClientDll`; and `InstallPath` of
 //!    `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`, and `SteamPath` and `SteamExe`
 //!    of `HKCU\Software\Valve\Steam` (D1028). Without a client it writes
@@ -25,11 +26,15 @@
 //!    The oldest games also get the client's folder in front of `PATH`, where
 //!    they look for Valve's `Steam.dll` (D1184).
 //! 4. It starts the rest of its command line as its child, with its own
-//!    environment, current directory and console, waits for it, clears
-//!    `pid` and the app's `Running`, and exits with the game's exit code.
+//!    environment, current directory and console, and waits until that
+//!    process and all that descend from it have ended (D1638): a launcher that
+//!    starts the game and ends leaves it a running client. Then it clears
+//!    `pid` and the app's `Running`, and exits with the first process's exit
+//!    code. When a program of the game runs a second `steam.exe`, that one
+//!    gives `pid` back to the first.
 //!
-//! The command-line rule lives in `steam_abi::helper`, where the host tests
-//! it.
+//! The command-line rule and the game's processes (`Tree`) live in
+//! `steam_abi::helper`, where the host tests them.
 
 #![no_std]
 #![no_main]
@@ -39,7 +44,7 @@ mod imports;
 
 use guest_common::ptr::GuestPtr;
 use guest_common::{log, ptr};
-use nt_types::abi::{Msg, ProcessInformation, StartupInfoW, WndClassExW};
+use nt_types::abi::{Msg, ProcessEntry32W, ProcessInformation, StartupInfoW, WndClassExW};
 use nt_types::{NtStatus, RawCall, Sysno};
 use steam_abi::{BLOCK_SIZE, BLOCK_SLOTS, CLIENT_DIR, CLIENT_DLL_32, EXTENSION_ID, HELPER_EXE, helper, op};
 
@@ -55,11 +60,20 @@ const REG_OPTION_VOLATILE: u32 = 1;
 const KEY_SET_VALUE: u32 = 0x2;
 const REG_SZ: u32 = 1;
 const REG_DWORD: u32 = 4;
-const INFINITE: u32 = u32::MAX;
 const WAIT_OBJECT_0: u32 = 0;
+const WAIT_TIMEOUT: u32 = 258;
+const WAIT_FAILED: u32 = u32::MAX;
+const MAXIMUM_WAIT_OBJECTS: usize = 64;
+const SYNCHRONIZE: u32 = 0x0010_0000;
+const TH32CS_SNAPPROCESS: u32 = 2;
+const RRF_RT_REG_DWORD: u32 = 0x10;
+const ERROR_INVALID_PARAMETER: u32 = 87;
 const WS_POPUP: u32 = 0x8000_0000;
 /// How long the game's start waits for the client's window (D900).
 const WINDOW_WAIT_MS: u32 = 5000;
+/// How long a new process of the game may go unseen (D1638). The end of a known
+/// one is seen at once.
+const LOOK_MS: u32 = 100;
 
 /// The program's entry: never returns.
 #[unsafe(no_mangle)]
@@ -77,6 +91,8 @@ fn run() -> u32 {
         log::log(&[b"steam.exe: no program to run after its name"]);
         return helper::EXIT_FAILED;
     }
+    // D1638: a program of the game may run this one again.
+    let earlier = client_pid().filter(|&pid| is_live(pid));
     let active = publish();
     // D900: only with a client, so that without one the game still finds no
     // Steam, as on Windows.
@@ -92,15 +108,44 @@ fn run() -> u32 {
         None
     };
     let code = launch(&mut cmd, start);
+    // The signs are another's when one runs that started before this one or
+    // took `pid` since.
+    let earlier = earlier.filter(|&pid| is_live(pid));
+    let mine = client_pid() == Some(imports::GetCurrentProcessId());
     if let Some(key) = app {
-        set_dword(key, helper::RUNNING, 0);
+        if mine && earlier.is_none() {
+            set_dword(key, helper::RUNNING, 0);
+        }
         imports::RegCloseKey(key);
     }
     if let Some(key) = active {
-        set_dword(key, helper::PID, 0);
+        if mine {
+            set_dword(key, helper::PID, earlier.unwrap_or(0));
+        }
         imports::RegCloseKey(key);
     }
     code
+}
+
+/// `ActiveProcess\pid`, if it is there and names a process.
+fn client_pid() -> Option<u32> {
+    let mut key = Wide::new(&[helper::ACTIVE_PROCESS_KEY]);
+    let mut name = Wide::new(&[helper::PID]);
+    let (mut pid, mut size) = (0u32, 4u32);
+    let (to, room) = (ptr::addr_of(&mut pid), ptr::addr_of(&mut size));
+    let r = imports::RegGetValueW(HKEY_CURRENT_USER, key.addr(), name.addr(), RRF_RT_REG_DWORD, 0, to, room);
+    (r == 0 && pid != 0).then_some(pid)
+}
+
+/// Does another process with the id `pid` run?
+fn is_live(pid: u32) -> bool {
+    let process = if pid == imports::GetCurrentProcessId() { 0 } else { imports::OpenProcess(SYNCHRONIZE, 0, pid) };
+    if process == 0 {
+        return false;
+    }
+    let live = imports::WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    imports::CloseHandle(process);
+    live
 }
 
 /// The process's command line into `out`, NUL-terminated: its length.
@@ -354,10 +399,14 @@ fn app_running(id: u32) -> Option<u64> {
     Some(key)
 }
 
-/// Step 4: run `cmd[start..]` and wait; its exit code.
+/// Step 4: run `cmd[start..]` and wait for it and its descendants; its own exit
+/// code.
 fn launch(cmd: &mut [u16; MAX_COMMAND_LINE], start: usize) -> u32 {
     let mut startup = StartupInfoW { cb: size_of::<StartupInfoW>() as u32, ..StartupInfoW::default() };
     let mut info = ProcessInformation::default();
+    let mut listed = [(0, 0); helper::MOST_PROCESSES];
+    let n = processes(&mut listed).unwrap_or(0);
+    let mut tree = helper::Tree::new(imports::GetCurrentProcessId(), &listed[..n]);
     // No handle inheritance: the game gets copies of this program's
     // standard handles and shares its console (D328's rule without
     // `bInheritHandles`).
@@ -365,18 +414,104 @@ fn launch(cmd: &mut [u16; MAX_COMMAND_LINE], start: usize) -> u32 {
     let ok = imports::CreateProcessW(0, line, 0, 0, 0, 0, 0, 0, ptr::addr_of(&mut startup), ptr::addr_of(&mut info));
     if ok == 0 {
         let mut b = [0; 10];
-        log::log(&[b"steam.exe: the game could not be started, error ", hex(imports::GetLastError(), &mut b)]);
+        let error = imports::GetLastError();
+        // What was asked for: a program of the game may have run this one with a
+        // link or a switch of the client's (D1638).
+        let mut asked = [0u8; MAX_TEXT];
+        let units = cmd[start..].iter().take_while(|&&u| u != 0);
+        let n = asked.iter_mut().zip(units).map(|(a, &u)| *a = u8::try_from(u).unwrap_or(b'?')).count();
+        log::log(&[b"steam.exe: the game could not be started, error ", hex(error, &mut b), b": ", &asked[..n]]);
         return helper::EXIT_FAILED;
     }
-    let (process, thread) = (info.process, info.thread);
-    imports::CloseHandle(thread);
+    imports::CloseHandle(info.thread);
+    tree.add(info.process_id, info.process);
+    follow(&mut tree, info.process_id, &mut listed)
+}
+
+/// Wait until no process of `tree` runs (D1638): the exit code of `first`.
+fn follow(tree: &mut helper::Tree, first: u32, listed: &mut [helper::Listed; helper::MOST_PROCESSES]) -> u32 {
     let mut code = helper::EXIT_FAILED;
-    if imports::WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0
-        || imports::GetExitCodeProcess(process, ptr::addr_of(&mut code)) == 0
-    {
-        log::log(&[b"steam.exe: the game's exit code is unknown"]);
-        code = helper::EXIT_FAILED;
+    let (mut failed, mut left) = (false, false);
+    loop {
+        // Who has ended, before the list is made (`Tree`).
+        for m in tree.members_mut().iter_mut().filter(|m| m.handle != 0) {
+            let waited = imports::WaitForSingleObject(m.handle, 0);
+            if waited == WAIT_TIMEOUT {
+                continue;
+            }
+            if m.pid == first
+                && (waited != WAIT_OBJECT_0 || imports::GetExitCodeProcess(m.handle, ptr::addr_of(&mut code)) == 0)
+            {
+                log::log(&[b"steam.exe: the game's exit code is unknown"]);
+                code = helper::EXIT_FAILED;
+            }
+            left |= m.pid == first;
+            imports::CloseHandle(m.handle);
+            m.handle = 0;
+        }
+        let n = processes(listed).unwrap_or_else(|| {
+            if !failed {
+                log::log(&[b"steam.exe: no list of processes; what the game starts from now on is not waited for"]);
+                failed = true;
+            }
+            0
+        });
+        let found = tree.look(&listed[..n], open);
+        let mut handles = [0u64; MAXIMUM_WAIT_OBJECTS];
+        let count = handles.iter_mut().zip(tree.running()).map(|(to, h)| *to = h).count() as u32;
+        if count == 0 && !found {
+            return code;
+        }
+        if left && count != 0 {
+            log::log(&[b"steam.exe: the game's first process has ended; its others go on (D1638)"]);
+            left = false;
+        }
+        if count == 0 || imports::WaitForMultipleObjects(count, ptr::addr_of(&mut handles), 0, LOOK_MS) == WAIT_FAILED {
+            imports::Sleep(LOOK_MS);
+        }
     }
-    imports::CloseHandle(process);
-    code
+}
+
+/// A handle to wait on `pid` with; 0 when it has ended.
+fn open(pid: u32) -> u64 {
+    let process = imports::OpenProcess(SYNCHRONIZE, 0, pid);
+    if process == 0 && imports::GetLastError() != ERROR_INVALID_PARAMETER {
+        let mut b = [0; 10];
+        log::log(&[
+            b"steam.exe: a process of the game cannot be waited for, error ",
+            hex(imports::GetLastError(), &mut b),
+        ]);
+    }
+    process
+}
+
+/// The system's processes into `out`: how many, or `None` without a list.
+fn processes(out: &mut [helper::Listed; helper::MOST_PROCESSES]) -> Option<usize> {
+    let snapshot = imports::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if snapshot == u64::MAX {
+        return None;
+    }
+    let mut entry = ProcessEntry32W {
+        size: size_of::<ProcessEntry32W>() as u32,
+        cnt_usage: 0,
+        process_id: 0,
+        _pad0: Default::default(),
+        default_heap_id: 0,
+        module_id: 0,
+        cnt_threads: 0,
+        parent_process_id: 0,
+        pri_class_base: 0,
+        flags: 0,
+        exe_file: [0; 260],
+        _pad1: Default::default(),
+    };
+    let mut n = 0;
+    let mut more = imports::Process32FirstW(snapshot, ptr::addr_of(&mut entry));
+    while more != 0 && n < out.len() {
+        out[n] = (entry.process_id, entry.parent_process_id);
+        n += 1;
+        more = imports::Process32NextW(snapshot, ptr::addr_of(&mut entry));
+    }
+    imports::CloseHandle(snapshot);
+    Some(n)
 }
