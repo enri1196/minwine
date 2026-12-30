@@ -1287,16 +1287,15 @@ mod tests {
     #[test]
     fn the_build_selects_the_group_then_the_rest() {
         let group = ["advapi32".to_string(), "bcrypt".to_string()];
-        assert_eq!(
-            selections(&group),
-            [
-                vec!["-p", "advapi32", "-p", "bcrypt"],
-                vec!["--workspace", "--exclude", "advapi32", "--exclude", "bcrypt"]
-            ]
-        );
+        // The 32-bit DLLs without a 64-bit build are never among them (D1637).
+        let mut rest = vec!["--workspace", "--exclude", "advapi32", "--exclude", "bcrypt"];
+        rest.extend(WOW64_ONLY.iter().flat_map(|dll| ["--exclude", dll]));
+        assert_eq!(selections(&group), [vec!["-p", "advapi32", "-p", "bcrypt"], rest]);
         // No group: one build of the whole workspace, never a bare `cargo
         // build` of the default members.
-        assert_eq!(selections(&[]), [vec!["--workspace"]]);
+        let all: Vec<&str> =
+            ["--workspace"].into_iter().chain(WOW64_ONLY.iter().flat_map(|dll| ["--exclude", dll])).collect();
+        assert_eq!(selections(&[]), [all]);
     }
 
     #[test]
