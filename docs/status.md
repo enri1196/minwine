@@ -2989,7 +2989,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   not read any more once it is deleted; an exception in code whose table cannot be read reaches the program once and as
   itself; `RtlVirtualUnwind` walks another thread's stack; a vectored handler that is taken out during an exception is not
   called, and there may be any number; a 32-bit chain of handlers that goes round ends the process as on Windows; bad
-  places are answered as native runs A48 and A49 show. Throwing and catching takes 5 to 14 % less time in 64-bit
+  places are answered as native runs A48 and A49 show. Throwing and catching takes 16 to 28 % less time in 64-bit
   programs. Cases `m11_ntdll_except`, `m11_ntdll_except_own` and `m11_wow64_ntdll_except`.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,

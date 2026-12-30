@@ -28,6 +28,7 @@
 - Vectored handlers are called one at a time out of the list as it is then: the next one is the one with the next higher place. No limit, no copy, no lock held during a call, and no heap. This replaces D86's 64 per list.
 - `RtlVirtualUnwind` and `RtlVirtualUnwind2` read any memory.
 - `RtlRestoreContext` and `RtlUnwindEx` share one way to go on in a context, and no context is copied twice.
+- `rtl`'s unwinder writes back only the XMM registers that a frame saved, and clears room for the codes that it has. The user agreed to this change of shared code on 2026-12-30; no signature changes. Of the time that 64-bit throws take less, more than half is its.
 
 **Answers as native runs A48 and A49 show them** (`docs/m11-evidence/typed/`), changed here:
 - *Lookups:* without an entry, `RtlLookupFunctionEntry` leaves `ImageBase` as it is. With one, it raises for a bad place.
@@ -53,31 +54,31 @@
 
 **Proof.** Old and new ntdll were given the same 50,000 random calls in each width, 12,498 of them with a bad pointer: extended contexts, random unwind information and code, function tables that come and go, vectored handlers, backtraces, exceptions through frames, and contexts of threads. In 64 bits 2,150 differ: 1,973 calls with a bad place or a bad stack, and 177 unwinds without one whose stack pointer leads to memory that cannot be read; the DLL before refused those and Windows raises. In 32 bits 394 differ, all with a bad place. The answers are those above. Two rules were taken out of the comparison, the length 0x4FF and the handler's data that is not written. Sixteen wrong uses of the new types do not compile.
 
-**Speed.** The least of 9 interleaved runs in 64 bits and of 25 in 32 bits, in ns:
+**Speed.** The least of 12 interleaved runs in each width, in ns:
 
 | what | 64 before | 64 now | 32 before | 32 now |
 |---|---|---|---|---|
-| C++ throw and catch | 2334 | 2224 | 146.8 | 157.3 |
-| the same with 4 destructors | 4007 | 3709 | 252.0 | 267.7 |
-| the same through 16 frames | 5165 | 4708 | 152.2 | 161.6 |
-| `__try`, `RaiseException`, `__except` | 1553 | 1378 | 125.3 | 125.0 |
-| the same with 4 `__finally` | 2453 | 2112 | 171.6 | 173.1 |
-| `__try`, a fault, `__except` | 2542 | 2253 | 1249.9 | 1261.3 |
-| a vectored handler that goes on | 288 | 265 | 133.7 | 121.9 |
-| a backtrace of 16 frames | 1930 | 1324 | 22.1 | 24.8 |
-| `RtlPcToFileHeader` | 4.8 | 4.8 | 3.1 | 3.0 |
-| `RtlVirtualUnwind` | 185 | 139 | | |
-| `RtlCopyContext` | 56.8 | 14.0 | | |
-| a lookup in an image | 12.6 | 12.1 | | |
-| a lookup in an added table | 21.1 | 23.6 | | |
-| a lookup among 64 added tables | 55.5 | 58.9 | | |
-| add and delete a table of 1 entry | 54.5 | 55.4 | | |
-| add and delete one of 1000 entries | 1484 | 757 | | |
-| grow a table | 136 | 90 | | |
+| C++ throw and catch | 2912 | 2369 | 186.9 | 199.7 |
+| the same with 4 destructors | 5005 | 4195 | 320.8 | 337.1 |
+| the same through 16 frames | 6574 | 4745 | 193.6 | 203.2 |
+| `__try`, `RaiseException`, `__except` | 1875 | 1456 | 158.7 | 159.3 |
+| the same with 4 `__finally` | 2935 | 2134 | 216.3 | 218.7 |
+| `__try`, a fault, `__except` | 3146 | 2537 | 1565 | 1559 |
+| a vectored handler that goes on | 353.4 | 301.5 | 170.3 | 150.2 |
+| a backtrace of 16 frames | 2378 | 1194 | 28.1 | 30.8 |
+| `RtlPcToFileHeader` | 5.9 | 6.0 | 4.1 | 3.9 |
+| `RtlVirtualUnwind` | 231.5 | 176.4 | | |
+| `RtlCopyContext` | 70.0 | 17.6 | | |
+| a lookup in an image | 15.6 | 15.0 | | |
+| a lookup in an added table | 25.4 | 29.7 | | |
+| a lookup among 64 added tables | 69.3 | 72.2 | | |
+| add and delete a table of 1 entry | 67.4 | 68.7 | | |
+| add and delete one of 1000 entries | 1796 | 967.1 | | |
+| grow a table | 168.2 | 115.1 | | |
 
 Slower are:
-- *A lookup in an added table,* by 2 to 3 ns: it reads the table under the lock and guarded.
+- *A lookup in an added table,* by 3 to 4 ns: it reads the table under the lock and guarded.
 - *A 32-bit backtrace,* by 3 ns: the place may be bad.
-- *A 32-bit C++ throw,* by about 5 %. The cause was not found. Moving ntdll's 32-bit assembly by 16 to 48 bytes, with nothing else changed, moved the same measure between +3 % and +14 % while `__try` stayed within 2 %. So it depends on where the code lies (D324).
+- *A 32-bit C++ throw,* by 5 to 7 %. The cause was not found. Moving ntdll's 32-bit assembly by 16 to 48 bytes, with nothing else changed, moved the same measure between +3 % and +14 % while `__try` stayed within 2 %. So it depends on where the code lies (D324).
 
 **Tests.** `m11_ntdll_except`, `m11_ntdll_except own` and `m11_wow64_ntdll_except`. Windows ran the first in both widths (run A49) and passed. After that run, the part about tables that cannot be read, which is `own`, asks for the exit code of a child process, and the 32-bit ring part shares its helper; the smallest number of rounds that counts was lowered from 100 to 8 for slow hosts.

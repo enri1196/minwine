@@ -303,8 +303,8 @@ impl Regs {
     }
 
     fn store(&self, c: &mut Context) {
-        for n in 0..16 {
-            c.set_reg(n, self.int[n]);
+        for (n, &v) in self.int.iter().enumerate() {
+            c.set_reg(n, v);
         }
         let mut left = self.xmm_found;
         while left != 0 {
