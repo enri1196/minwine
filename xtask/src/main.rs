@@ -13,6 +13,7 @@ mod ctype;
 mod cxxnames;
 mod decisions;
 mod defs;
+mod delay;
 mod deps;
 mod dxvk;
 mod faudio;
@@ -32,6 +33,7 @@ mod oracle;
 mod package;
 mod physical;
 mod privatesink;
+mod probe;
 mod rawaddr;
 mod serialport;
 mod steamcheck;
@@ -121,6 +123,8 @@ Builds
   bench --smoke                            validate ready common workloads under minwine, not a comparison
   idle-window [--seconds N] [--samples N]     wakeups and CPU time of an idle program without a window, with one
                                               and with a gamepad (10 s and 3 readings), on a headless sway
+  input-delay [--samples N]                   from a key, button or motion to the program's message, on a headless
+                                              sway (200 events of each kind)
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
@@ -446,6 +450,13 @@ fn main() -> ExitCode {
                 no_more(&args)?;
                 idle::run(&root, &idle::Options { seconds, samples })
             })
+        }
+        "input-delay" => {
+            let samples = match take_value(&mut args, "--samples") {
+                Some(v) => v.parse().map_err(|_| format!("--samples needs a number, not {v:?}")),
+                None => Ok(200),
+            };
+            no_more(&args).and(samples).and_then(|samples| delay::run(&root, samples))
         }
         "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
         "bench-publish" => match args.as_slice() {

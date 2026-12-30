@@ -6,20 +6,17 @@
 //! and an open gamepad (a virtual one, by D454's test script). Two readings
 //! of `/proc` give each thread's wakeups (voluntary context switches: it
 //! slept and was woken) and its time on a CPU in between. The three programs
-//! take turns, so a change of the host's speed reaches them all. The
-//! environment reaches minwine, so a setting under test is compared by
-//! running the command with and without it.
+//! take turns, so a change of the host's speed reaches them all.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::probe::Probe;
 use crate::threadcpu::{self, Delta};
 use crate::util::{self, Result};
-use crate::{bench, conformance, guest, m9check, sway};
+use crate::{bench, conformance};
 
 /// What the program has, by its argument, and whether it shows a window.
 const CASES: [(&str, bool); 3] = [("none", false), ("window", true), ("pad", true)];
@@ -91,99 +88,49 @@ fn report(readings: &BTreeMap<&str, Vec<Rates>>, o: &Options) -> String {
     s
 }
 
-/// A program under measurement; its process group ends with it.
-struct Program(Child);
-
-impl Drop for Program {
-    fn drop(&mut self) {
-        conformance::kill_exact(&conformance::group_members(self.0.id()));
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+fn measure(probe: &Probe, case: &str, window: bool, seconds: u32) -> Result<Rates> {
+    let out = probe.dir.join("stdout");
+    let stdout = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+    let pads = probe.dir.join("gamepads.txt");
+    util::write(&pads, PADS)?;
+    let env: &[(&str, &Path)] = if case == "pad" { &[("MINWINE_TEST_GAMEPADS", &pads)] } else { &[] };
+    let mut program = probe.launch(&[case], env, stdout.into())?;
+    let start = Instant::now();
+    while util::read(&out)? != "ready\n" {
+        let ended = program.0.try_wait().map_err(|e| e.to_string())?;
+        if ended.is_some() || start.elapsed() > READY {
+            let logs = probe.dir.display();
+            return Err(format!("idle-window: {case} did not become ready ({ended:?}); logs: {logs}"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-struct Run<'a> {
-    root: &'a Path,
-    minwine: PathBuf,
-    exe: PathBuf,
-    dir: PathBuf,
-    swaymsg: PathBuf,
-    compositor: &'a sway::Sway,
-}
-
-impl Run<'_> {
-    fn measure(&self, case: &str, window: bool, seconds: u32) -> Result<Rates> {
-        let work = self.dir.join("work");
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let file = |name: &str| std::fs::File::create(self.dir.join(name)).map_err(|e| e.to_string());
-        let mut cmd = Command::new(&self.minwine);
-        cmd.args(["run", "--prefix"]).arg(self.dir.join("prefix"));
-        cmd.arg("--system32").arg(self.root.join(guest::SYSTEM32)).arg("--work-dir").arg(&work);
-        cmd.arg(&self.exe).arg(case).current_dir(&work);
-        for k in sway::removed_vars() {
-            cmd.env_remove(k);
-        }
-        cmd.envs(self.compositor.client_env()).env_remove("MINWINE_TEST_GAMEPADS");
-        if case == "pad" {
-            let pads = self.dir.join("gamepads.txt");
-            util::write(&pads, PADS)?;
-            cmd.env("MINWINE_TEST_GAMEPADS", pads);
-        }
-        cmd.stdin(Stdio::null()).stdout(file("stdout")?).stderr(file("stderr")?).process_group(0);
-        let mut program = Program(cmd.spawn().map_err(|e| format!("{}: {e}", self.minwine.display()))?);
-        let start = Instant::now();
-        while util::read(&self.dir.join("stdout"))? != "ready\n" {
-            let ended = program.0.try_wait().map_err(|e| e.to_string())?;
-            if ended.is_some() || start.elapsed() > READY {
-                return Err(format!(
-                    "idle-window: {case} did not become ready ({ended:?}); logs: {}",
-                    self.dir.display()
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        std::thread::sleep(SETTLE);
-        // The compositor's word that there is a window, or none.
-        let tree = sway::swaymsg(&self.swaymsg, self.compositor, &["-t", "get_tree"])?;
-        if tree.contains(TITLE) != window {
-            return Err(format!("idle-window: {case}: the compositor shows a window: {}", !window));
-        }
-        let pids = conformance::group_members(program.0.id());
-        let (t0, before) = threadcpu::snapshot(&pids);
-        std::thread::sleep(Duration::from_secs(seconds.into()));
-        let (t1, after) = threadcpu::snapshot(&pids);
-        if let Some(status) = program.0.try_wait().map_err(|e| e.to_string())? {
-            return Err(format!("idle-window: {case} ended while it was measured ({status})"));
-        }
-        let (deltas, _) = threadcpu::window(&before, &after);
-        Ok(rates(&deltas, (t1 - t0).as_secs_f64()))
+    std::thread::sleep(SETTLE);
+    if probe.has_window(TITLE)? != window {
+        return Err(format!("idle-window: {case}: the compositor shows a window: {}", !window));
     }
+    let pids = conformance::group_members(program.0.id());
+    let (t0, before) = threadcpu::snapshot(&pids);
+    std::thread::sleep(Duration::from_secs(seconds.into()));
+    let (t1, after) = threadcpu::snapshot(&pids);
+    if let Some(status) = program.0.try_wait().map_err(|e| e.to_string())? {
+        return Err(format!("idle-window: {case} ended while it was measured ({status})"));
+    }
+    let (deltas, _) = threadcpu::window(&before, &after);
+    Ok(rates(&deltas, (t1 - t0).as_secs_f64()))
 }
 
 pub fn run(root: &Path, o: &Options) -> Result<()> {
     if o.seconds == 0 || o.samples == 0 {
         return Err("idle-window: --seconds and --samples need at least 1".into());
     }
-    let swaymsg = m9check::on_path("swaymsg").ok_or("idle-window: needs sway and swaymsg")?;
-    guest::build_dlls(root, true)?;
-    let exe = guest::build_progs(root, &["idle_window".into()])?.pop().ok_or("idle-window: no program")?;
-    let minwine = bench::build_cli(root)?;
-    let dir = bench::create_run_dir(&root.join("target/idle-window"))?;
-    util::write(&dir.join("metadata.txt"), &bench::metadata(root, &minwine, "idle-window")?)?;
-    let compositor = bench::Compositor::start(&dir, &sway::Options::default())?;
-    let sway = compositor.sway.as_ref().expect("started");
-    let run = Run { root, minwine, exe, dir: dir.clone(), swaymsg, compositor: sway };
+    let probe = Probe::new(root, "idle-window", "idle_window")?;
     let mut readings: BTreeMap<&str, Vec<Rates>> = BTreeMap::new();
     for _ in 0..o.samples {
         for (case, window) in CASES {
-            readings.entry(case).or_default().push(run.measure(case, window, o.seconds)?);
+            readings.entry(case).or_default().push(measure(&probe, case, window, o.seconds)?);
         }
     }
-    let text = report(&readings, o);
-    util::write(&dir.join("report.txt"), &text)?;
-    print!("{text}");
-    println!("idle-window: {}", dir.display());
-    Ok(())
+    probe.finish("idle-window", &report(&readings, o))
 }
 
 #[cfg(test)]

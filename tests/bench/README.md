@@ -229,3 +229,14 @@ time per second, by thread, without a window, with one, and with one and an open
 needs sway, and starts a headless one of its own. The report and `metadata.txt`
 land in `target/idle-window/<run>/`. The wakeups hardly depend on the machine; the
 CPU time does, so compare that on one machine only.
+
+## Input delay: `input-delay`
+
+```sh
+cargo xtask input-delay                # 200 keys, 200 buttons, 200 motions
+```
+
+The time from a virtual device's request to the program's message, for the
+window's messages and for WM_INPUT. It includes the compositor's part and a write
+through a pipe, so compare builds on one machine only. The report, every sample
+and `metadata.txt` land in `target/input-delay/<run>/`.
