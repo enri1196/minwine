@@ -15,7 +15,8 @@ use sdl3_sys::version::{SDL_GetRevision, SDL_GetVersion};
 use sdl3_sys::video::SDL_GetCurrentVideoDriver;
 
 use crate::window::{
-    DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_MOUSE, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
+    CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_MOUSE, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize,
+    WsiWindow,
 };
 
 /// The linked SDL version as `major.minor.micro`, decoded from `SDL_GetVersion`.
@@ -528,13 +529,13 @@ impl Owner {
 
     /// Make cursor object `key` current (M9 Task 26, D369), its SDL cursor
     /// made at its first use and kept: a system cursor of the desktop's
-    /// theme (`system`, an `SDL_SystemCursor` value), else a colour cursor
+    /// theme (`system`), else a colour cursor
     /// of `width` x `height` ARGB pixels (top-down, 0xAARRGGBB) with its hot
     /// spot. The cursor shows over the process's own surfaces only.
     pub fn set_cursor(
         &mut self,
         key: u64,
-        system: Option<i32>,
+        system: Option<CursorShape>,
         width: i32,
         height: i32,
         hot: (i32, i32),
@@ -546,7 +547,7 @@ impl Owner {
             None => {
                 let c = match system {
                     // SAFETY: a valid SDL_SystemCursor value; current owner.
-                    Some(s) => unsafe { m::SDL_CreateSystemCursor(m::SDL_SystemCursor(s)) },
+                    Some(s) => unsafe { m::SDL_CreateSystemCursor(system_cursor(s)) },
                     None => {
                         if width <= 0 || height <= 0 || argb.len() < (4 * width * height) as usize {
                             return Err("cursor image size".into());
@@ -1710,6 +1711,24 @@ fn source(which: sdl3_sys::mouse::SDL_MouseID) -> u8 {
         SOURCE_PEN
     } else {
         SOURCE_MOUSE
+    }
+}
+
+fn system_cursor(s: CursorShape) -> sdl3_sys::mouse::SDL_SystemCursor {
+    use sdl3_sys::mouse as m;
+    match s {
+        CursorShape::Arrow => m::SDL_SYSTEM_CURSOR_DEFAULT,
+        CursorShape::Text => m::SDL_SYSTEM_CURSOR_TEXT,
+        CursorShape::Wait => m::SDL_SYSTEM_CURSOR_WAIT,
+        CursorShape::Crosshair => m::SDL_SYSTEM_CURSOR_CROSSHAIR,
+        CursorShape::Progress => m::SDL_SYSTEM_CURSOR_PROGRESS,
+        CursorShape::ResizeNwse => m::SDL_SYSTEM_CURSOR_NWSE_RESIZE,
+        CursorShape::ResizeNesw => m::SDL_SYSTEM_CURSOR_NESW_RESIZE,
+        CursorShape::ResizeWe => m::SDL_SYSTEM_CURSOR_EW_RESIZE,
+        CursorShape::ResizeNs => m::SDL_SYSTEM_CURSOR_NS_RESIZE,
+        CursorShape::Move => m::SDL_SYSTEM_CURSOR_MOVE,
+        CursorShape::NotAllowed => m::SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+        CursorShape::Hand => m::SDL_SYSTEM_CURSOR_POINTER,
     }
 }
 

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 pub use sys::sdl::{ClipboardProvider, set_clipboard_provider};
 pub use sys::window::{
-    DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
+    CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,10 +89,10 @@ pub enum Command {
         id: u64,
     },
     /// Make cursor object `key` the cursor (D369): a system cursor
-    /// (`system`, an SDL_SystemCursor value) or an ARGB image.
+    /// (`system`) or an ARGB image.
     Cursor {
         key: u64,
-        system: Option<i32>,
+        system: Option<CursorShape>,
         width: i32,
         height: i32,
         hot: (i32, i32),

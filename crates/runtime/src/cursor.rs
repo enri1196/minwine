@@ -8,26 +8,24 @@ use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::cursors::{Image, Origin, from_planes, mono_stride};
 use nt_types::abi::{IconInfo, Point};
 use nt_types::window::{CaretRecord, cursor as sel};
-use platform::video::Command as Video;
+use platform::video::{Command as Video, CursorShape};
 
-/// The SDL system cursor of a system cursor id (D369); IDC_UPARROW and
+/// The desktop's shape of a system cursor id (D369); IDC_UPARROW and
 /// IDC_HELP have none and use their own images.
-fn sdl_system_cursor(id: u32) -> Option<i32> {
-    // SDL_SystemCursor: DEFAULT 0, TEXT 1, WAIT 2, CROSSHAIR 3, PROGRESS 4,
-    // NWSE 5, NESW 6, EW 7, NS 8, MOVE 9, NOT_ALLOWED 10, POINTER 11.
+fn shape_of(id: u32) -> Option<CursorShape> {
     Some(match id {
-        32512 => 0,
-        32513 => 1,
-        32514 => 2,
-        32515 => 3,
-        32650 => 4,
-        32642 => 5,
-        32643 => 6,
-        32644 => 7,
-        32645 => 8,
-        32646 => 9,
-        32648 => 10,
-        32649 => 11,
+        32512 => CursorShape::Arrow,
+        32513 => CursorShape::Text,
+        32514 => CursorShape::Wait,
+        32515 => CursorShape::Crosshair,
+        32650 => CursorShape::Progress,
+        32642 => CursorShape::ResizeNwse,
+        32643 => CursorShape::ResizeNesw,
+        32644 => CursorShape::ResizeWe,
+        32645 => CursorShape::ResizeNs,
+        32646 => CursorShape::Move,
+        32648 => CursorShape::NotAllowed,
+        32649 => CursorShape::Hand,
         _ => return None,
     })
 }
@@ -258,7 +256,7 @@ impl<H: Host> Runtime<H> {
             if c.native == Some(want) {
                 return;
             }
-            let system = c.system_id(c.current).and_then(sdl_system_cursor);
+            let system = c.system_id(c.current).and_then(shape_of);
             (c.current, show, want, system, c.get(c.current).ok().cloned())
         };
         let ok = if !show {

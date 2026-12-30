@@ -117,6 +117,27 @@ pub struct Mods {
     pub scroll: bool,
 }
 
+/// A cursor of the desktop's theme (D369).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorShape {
+    Arrow,
+    Text,
+    Wait,
+    Crosshair,
+    /// The arrow with a sign that something runs.
+    Progress,
+    /// Top left to bottom right.
+    ResizeNwse,
+    /// Top right to bottom left.
+    ResizeNesw,
+    ResizeWe,
+    ResizeNs,
+    Move,
+    NotAllowed,
+    /// The hand over a link.
+    Hand,
+}
+
 /// A window given to a Vulkan surface (D754): its Wayland objects, as
 /// addresses the host's driver takes, and its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
