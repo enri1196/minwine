@@ -17,11 +17,12 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
+use guest_common::handle::Handle;
+use nt_types::NtStatus;
 use nt_types::abi::{ClientId, ObjectAttributes, Peb};
 use nt_types::sync::thread as th;
-use nt_types::{Handle, NtStatus};
 
-use crate::ptr::{GuestPtr, addr_of, peb};
+use crate::ptr::{GuestPtr, peb};
 use crate::{critsec, heap, stubs, sync};
 
 /// Tries, about a millisecond apart, before an owner that is suspended, or
@@ -59,7 +60,7 @@ pub(crate) fn about_to_wait() {
 #[cold]
 #[inline(never)]
 fn end_process() {
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), ALONE.load(Ordering::Relaxed) as u32);
+    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS, NtStatus(ALONE.load(Ordering::Relaxed) as u32));
 }
 
 /// What became of a lock's owner.
@@ -70,21 +71,21 @@ enum Owner {
 }
 
 fn owner_state(tid: u64) -> Owner {
-    let mut h = 0u64;
+    let mut h = Handle::NULL;
     let mut oa = ObjectAttributes::new(0, 0);
     let mut cid = ClientId { unique_process: 0, unique_thread: nt_types::narrow(tid) };
     let s = stubs::NtOpenThread(
-        nt_types::narrow(addr_of(&mut h)),
+        GuestPtr::of(&mut h),
         th::QUERY_LIMITED_INFORMATION,
-        nt_types::narrow(addr_of(&mut oa)),
-        nt_types::narrow(addr_of(&mut cid)),
+        GuestPtr::of(&mut oa),
+        GuestPtr::of(&mut cid),
     );
-    if s == NtStatus::INVALID_CID.to_raw() {
+    if s == NtStatus::INVALID_CID {
         return Owner::Ended;
     }
     let ask = |class: u32| {
         let mut v = 0u32;
-        stubs::NtQueryInformationThread(nt_types::narrow(h), class, nt_types::narrow(addr_of(&mut v)), 4, 0);
+        stubs::NtQueryInformationThread(h, class, GuestPtr::of(&mut v).cast(), 4, GuestPtr::null());
         v != 0
     };
     let state = if ask(th::IS_TERMINATED) {
@@ -94,7 +95,7 @@ fn owner_state(tid: u64) -> Owner {
     } else {
         Owner::Runs
     };
-    stubs::NtClose(nt_types::narrow(h));
+    stubs::NtClose(h);
     state
 }
 
@@ -123,13 +124,9 @@ fn take(attempt: impl Fn() -> bool, owner: impl Fn() -> u64) -> bool {
 /// order. False if one of them will never be free.
 pub(crate) fn take_locks() -> bool {
     let loader = || {
-        let (mut cookie, mut disposition) = (0u64, 0u32);
-        let s = stubs::LdrLockLoaderLock(
-            TRY_ONLY,
-            nt_types::narrow(addr_of(&mut disposition)),
-            nt_types::narrow(addr_of(&mut cookie)),
-        );
-        s != 0 || disposition == ACQUIRED
+        let (mut cookie, mut disposition) = (0usize, 0u32);
+        let s = stubs::LdrLockLoaderLock(TRY_ONLY, GuestPtr::of(&mut disposition), GuestPtr::of(&mut cookie));
+        s != NtStatus::SUCCESS || disposition == ACQUIRED
     };
     // The section the guest sees names the owner (D791).
     let loader_owner = || match field!(peb(), Peb.loader_lock).read() {

@@ -9,17 +9,16 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::handle::HHeap;
+use guest_common::handle::{HHeap, Handle};
+use nt_types::NtStatus;
 use nt_types::abi::{Peb, RtlCriticalSection, RtlHeapWalkEntry, TebBlock};
 use nt_types::layout::PAGE_SIZE;
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
-use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
 
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::shared_list::SharedList;
 use crate::{stubs, sync};
-use nt_types::Ptr;
 
 /// The heaps that the program made, in their order. The process heap comes before
 /// them all and is not in it: the list's own memory comes from there.
@@ -174,37 +173,32 @@ impl Memory for Guest {
         ptr::copy(dst, src, len)
     }
     fn reserve(&mut self, size: u64) -> Option<u64> {
-        let (mut base, mut sz) = (0u64, size);
+        let (mut base, mut sz) = (GuestPtr::null(), size as usize);
         let s = stubs::NtAllocateVirtualMemory(
-            nt_types::narrow(Handle::CURRENT_PROCESS.0),
-            nt_types::narrow(addr_of(&mut base)),
+            Handle::CURRENT_PROCESS,
+            GuestPtr::of(&mut base),
             0,
-            nt_types::narrow(addr_of(&mut sz)),
+            GuestPtr::of(&mut sz),
             MEM_RESERVE,
             PAGE_READWRITE,
         );
-        (s == 0).then_some(base)
+        (s == NtStatus::SUCCESS).then_some(base.addr()) // raw-address: `Memory` has numbers
     }
     fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool {
-        let (mut base, mut sz) = (addr, size);
+        let (mut base, mut sz) = (GuestPtr::new(addr), size as usize); // raw-address: as above
         let s = stubs::NtAllocateVirtualMemory(
-            nt_types::narrow(Handle::CURRENT_PROCESS.0),
-            nt_types::narrow(addr_of(&mut base)),
+            Handle::CURRENT_PROCESS,
+            GuestPtr::of(&mut base),
             0,
-            nt_types::narrow(addr_of(&mut sz)),
+            GuestPtr::of(&mut sz),
             MEM_COMMIT,
             if execute { PAGE_EXECUTE_READWRITE } else { PAGE_READWRITE },
         );
-        s == 0
+        s == NtStatus::SUCCESS
     }
     fn release(&mut self, base: u64) {
-        let (mut b, mut sz) = (base, 0u64);
-        stubs::NtFreeVirtualMemory(
-            nt_types::narrow(Handle::CURRENT_PROCESS.0),
-            nt_types::narrow(addr_of(&mut b)),
-            nt_types::narrow(addr_of(&mut sz)),
-            MEM_RELEASE,
-        );
+        let (mut b, mut sz) = (GuestPtr::new(base), 0); // raw-address: as above
+        stubs::NtFreeVirtualMemory(Handle::CURRENT_PROCESS, GuestPtr::of(&mut b), GuestPtr::of(&mut sz), MEM_RELEASE);
     }
     fn highest(&self) -> u64 {
         usize::MAX as u64
@@ -299,7 +293,18 @@ fn own_free(h: u64, flags: u32, p: u64) {
 // ntdll.dll's ProcessHeap, SecretHeap and HeapBlock over its own heap, and
 // its VirtualRegion (D682 items 1 and 2).
 guest_common::process_heap!(own_alloc, own_free);
-guest_common::virtual_memory!(stubs::NtAllocateVirtualMemory, stubs::NtFreeVirtualMemory);
+guest_common::virtual_memory!(allocate_pages, free_pages);
+
+/// The macro's arguments are the slots of an import.
+fn allocate_pages(process: u64, base: u64, zero_bits: usize, size: u64, kind: u32, protect: u32) -> u32 {
+    let (base, size) = (GuestPtr::new(base), GuestPtr::new(size)); // raw-address: as above.
+    stubs::NtAllocateVirtualMemory(Handle::from_wide(process), base, zero_bits, size, kind, protect).to_raw()
+}
+
+fn free_pages(process: u64, base: u64, size: u64, kind: u32) -> u32 {
+    let (base, size) = (GuestPtr::new(base), GuestPtr::new(size)); // raw-address: as above.
+    stubs::NtFreeVirtualMemory(Handle::from_wide(process), base, size, kind).to_raw()
+}
 
 /// Give the program `block` at `out`. If it cannot be written there, the block is
 /// freed with the call's frame.
@@ -331,12 +336,11 @@ pub(crate) struct OwnedStack(GuestPtr<u8>);
 impl OwnedStack {
     /// `reserve` bytes, all committed but the lowest page (D795).
     pub(crate) fn new(reserve: usize, zero_bits: usize) -> Result<OwnedStack, NtStatus> {
-        let allocate = |mut at: GuestPtr<u8>, mut size: usize, kind: u32| {
-            let process = nt_types::narrow(Handle::CURRENT_PROCESS.0);
-            let (start, size) = (GuestPtr::of(&mut at).arg(), GuestPtr::of(&mut size).arg());
-            let zero_bits = zero_bits as Ptr;
-            match NtStatus(stubs::NtAllocateVirtualMemory(process, start, zero_bits, size, kind, PAGE_READWRITE)) {
-                NtStatus::SUCCESS => Ok(at),
+        let allocate = |at: GuestPtr<u8>, mut size: usize, kind: u32| {
+            let (process, mut at) = (Handle::CURRENT_PROCESS, at.cast());
+            let (start, size) = (GuestPtr::of(&mut at), GuestPtr::of(&mut size));
+            match stubs::NtAllocateVirtualMemory(process, start, zero_bits, size, kind, PAGE_READWRITE) {
+                NtStatus::SUCCESS => Ok(at.cast()),
                 status => Err(status),
             }
         };
@@ -358,11 +362,9 @@ impl Drop for OwnedStack {
 }
 
 /// Release the stack at `base`.
-pub(crate) fn free_stack(mut base: GuestPtr<u8>) -> NtStatus {
-    let mut size = 0usize;
-    let process = nt_types::narrow(Handle::CURRENT_PROCESS.0);
-    let (base, size) = (GuestPtr::of(&mut base).arg(), GuestPtr::of(&mut size).arg());
-    NtStatus(stubs::NtFreeVirtualMemory(process, base, size, MEM_RELEASE))
+pub(crate) fn free_stack(base: GuestPtr<u8>) -> NtStatus {
+    let (mut base, mut size) = (base.cast(), 0);
+    stubs::NtFreeVirtualMemory(Handle::CURRENT_PROCESS, GuestPtr::of(&mut base), GuestPtr::of(&mut size), MEM_RELEASE)
 }
 
 /// Is `p` a block of the process heap? Read only as far as it can be one.

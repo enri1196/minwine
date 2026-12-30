@@ -2,9 +2,12 @@
 //! (D1304): `ntioapi.h`'s
 //! prototypes over the gate.
 
-use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
+use guest_common::handle::Handle;
+use nt_types::abi::{IoStatusBlock, ObjectAttributes};
+use nt_types::{NtStatus, Sysno};
 
-use crate::stubs::call;
+use crate::ptr::GuestPtr;
+use crate::stubs::{Slot, call};
 
 /// `NTSTATUS NtQueryEaFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID Buffer, ULONG Length, BOOLEAN ReturnSingleEntry, PVOID EaList, ULONG
@@ -12,26 +15,26 @@ use crate::stubs::call;
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtQueryEaFile(
-    file: SPtr,
-    io_status: Ptr,
-    buffer: Ptr,
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
     single: u8,
-    names: Ptr,
+    names: GuestPtr<u8>,
     names_length: u32,
-    index: Ptr,
+    index: GuestPtr<u32>,
     restart: u8,
-) -> u32 {
+) -> NtStatus {
     let args = [
-        wide_s(file),
-        wide(io_status),
-        wide(buffer),
-        length.into(),
-        single.into(),
-        wide(names),
-        names_length.into(),
-        wide(index),
-        restart.into(),
+        file.slot(),
+        io_status.slot(),
+        buffer.slot(),
+        length.slot(),
+        single.slot(),
+        names.slot(),
+        names_length.slot(),
+        index.slot(),
+        restart.slot(),
     ];
     call(Sysno::NtQueryEaFile, &args)
 }
@@ -39,8 +42,13 @@ pub extern "system" fn NtQueryEaFile(
 /// `NTSTATUS NtSetEaFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID Buffer, ULONG Length)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetEaFile(file: SPtr, io_status: Ptr, buffer: Ptr, length: u32) -> u32 {
-    call(Sysno::NtSetEaFile, &[wide_s(file), wide(io_status), wide(buffer), length.into()])
+pub extern "system" fn NtSetEaFile(
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
+    length: u32,
+) -> NtStatus {
+    call(Sysno::NtSetEaFile, &[file.slot(), io_status.slot(), buffer.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtCreateMailslotFile(PHANDLE FileHandle, ACCESS_MASK
@@ -50,24 +58,24 @@ pub extern "system" fn NtSetEaFile(file: SPtr, io_status: Ptr, buffer: Ptr, leng
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtCreateMailslotFile(
-    file: Ptr,
+    file: GuestPtr<Handle>,
     access: u32,
-    oa: Ptr,
-    io_status: Ptr,
+    oa: GuestPtr<ObjectAttributes>,
+    io_status: GuestPtr<IoStatusBlock>,
     options: u32,
     quota: u32,
     max_message: u32,
-    timeout: Ptr,
-) -> u32 {
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     let args = [
-        wide(file),
-        access.into(),
-        wide(oa),
-        wide(io_status),
-        options.into(),
-        quota.into(),
-        max_message.into(),
-        wide(timeout),
+        file.slot(),
+        access.slot(),
+        oa.slot(),
+        io_status.slot(),
+        options.slot(),
+        quota.slot(),
+        max_message.slot(),
+        timeout.slot(),
     ];
     call(Sysno::NtCreateMailslotFile, &args)
 }
@@ -77,13 +85,13 @@ pub extern "system" fn NtCreateMailslotFile(
 /// FsInformationClass)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetVolumeInformationFile(
-    file: SPtr,
-    io_status: Ptr,
-    info: Ptr,
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
-) -> u32 {
-    let args = [wide_s(file), wide(io_status), wide(info), length.into(), class.into()];
+) -> NtStatus {
+    let args = [file.slot(), io_status.slot(), info.slot(), length.slot(), class.slot()];
     call(Sysno::NtSetVolumeInformationFile, &args)
 }
 
@@ -92,12 +100,12 @@ pub extern "system" fn NtSetVolumeInformationFile(
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_dos_devices(
     op: u32,
-    name: Ptr,
-    target: Ptr,
-    list: Ptr,
+    name: GuestPtr<u16>,
+    target: GuestPtr<u16>,
+    list: GuestPtr<u16>,
     length: u32,
-    needed: Ptr,
-) -> u32 {
-    let args = [op.into(), wide(name), wide(target), wide(list), length.into(), wide(needed)];
+    needed: GuestPtr<u32>,
+) -> NtStatus {
+    let args = [op.slot(), name.slot(), target.slot(), list.slot(), length.slot(), needed.slot()];
     call(Sysno::MinwineDosDevices, &args)
 }

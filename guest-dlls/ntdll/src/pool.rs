@@ -582,8 +582,8 @@ fn sleep(state: &GuestMutexGuard<PoolState>, p: PoolPtr) {
 fn take_priority(p: PoolPtr) {
     let mut priority = field!(p, Pool.priority).load();
     if priority != 0 {
-        let value = GuestPtr::of(&mut priority).arg();
-        stubs::NtSetInformationThread(Handle::CURRENT_THREAD.arg(), thread_class::BASE_PRIORITY, value, 4);
+        let value = GuestPtr::of(&mut priority).cast();
+        stubs::NtSetInformationThread(Handle::CURRENT_THREAD, thread_class::BASE_PRIORITY, value, 4);
     }
 }
 
@@ -889,26 +889,26 @@ fn run(o: ObjPtr, outcome: Outcome) {
     drop(activation);
     // An action that fails raises here, where no handler of the callback's is left
     // (native run A33; for a DLL it is inferred from the name of the status).
-    let succeeds = |status: u32, or: NtStatus| {
-        if NtStatus(status) != NtStatus::SUCCESS {
+    let succeeds = |status: NtStatus, or: NtStatus| {
+        if status != NtStatus::SUCCESS {
             crate::except::RtlRaiseStatus(or);
         }
     };
     let event = field!(i, CallbackInstance.event).read();
     if !event.is_null() {
-        succeeds(stubs::NtSetEvent(event.arg(), 0), STATUS_THREADPOOL_SET_EVENT_ON_COMPLETION_FAILED);
+        succeeds(stubs::NtSetEvent(event, GuestPtr::null()), STATUS_THREADPOOL_SET_EVENT_ON_COMPLETION_FAILED);
     }
     let semaphore = field!(i, CallbackInstance.semaphore).read();
     if !semaphore.is_null() {
         let count = field!(i, CallbackInstance.semaphore_count).read();
         succeeds(
-            stubs::NtReleaseSemaphore(semaphore.arg(), count, 0),
+            stubs::NtReleaseSemaphore(semaphore, count, GuestPtr::null()),
             STATUS_THREADPOOL_RELEASE_SEMAPHORE_ON_COMPLETION_FAILED,
         );
     }
     let mutex = field!(i, CallbackInstance.mutex).read();
     if !mutex.is_null() {
-        succeeds(stubs::NtReleaseMutant(mutex.arg(), 0), STATUS_THREADPOOL_RELEASE_MUTEX_ON_COMPLETION_FAILED);
+        succeeds(stubs::NtReleaseMutant(mutex, GuestPtr::null()), STATUS_THREADPOOL_RELEASE_MUTEX_ON_COMPLETION_FAILED);
     }
     let section = field!(i, CallbackInstance.critical_section).read();
     if !section.is_null() {
@@ -916,7 +916,7 @@ fn run(o: ObjPtr, outcome: Outcome) {
     }
     let dll = field!(i, CallbackInstance.dll).read();
     if !dll.is_null() {
-        succeeds(stubs::LdrUnloadDll(dll.arg()), STATUS_THREADPOOL_FREE_LIBRARY_ON_COMPLETION_FAILED);
+        succeeds(stubs::LdrUnloadDll(dll), STATUS_THREADPOOL_FREE_LIBRARY_ON_COMPLETION_FAILED);
     }
     let simple = kind == Kind::Simple;
     if simple {
@@ -1609,7 +1609,7 @@ fn slot(slots: &SlotGuard, i: usize) -> LockedPtr<'_, ObjPtr> {
 
 /// Tell wait thread `w` that its slots changed.
 fn wake(w: WaiterPtr) {
-    stubs::NtSetEvent(field!(w, Waiter.wake).load().arg(), 0);
+    stubs::NtSetEvent(field!(w, Waiter.wake).load(), GuestPtr::null());
 }
 
 /// Another wait thread, with nothing to wait for yet. It is the list's for the rest
@@ -1628,7 +1628,7 @@ fn new_waiter() -> Option<WaiterPtr> {
 
 fn new_wake_event() -> Option<OwnedHandle> {
     use nt_types::sync::event::ALL_ACCESS;
-    OwnedHandle::made(|out| stubs::NtCreateEvent(out, ALL_ACCESS, 0, 1, 0)).ok()
+    OwnedHandle::made(|out| stubs::NtCreateEvent(out, ALL_ACCESS, GuestPtr::null(), 1, 0)).ok()
 }
 
 /// The wait thread that `o` is armed in, and the lock of its slots.
@@ -1788,7 +1788,7 @@ fn end_wait(w: WaiterPtr, a: Armed, result: u32) {
 /// Is the object of `h` signaled now? As a wait for it that does not wait.
 fn test(h: Handle) -> NtStatus {
     let mut zero = 0i64;
-    NtStatus(stubs::NtWaitForSingleObject(h.arg(), 0, GuestPtr::of(&mut zero).arg()))
+    stubs::NtWaitForSingleObject(h, 0, GuestPtr::of(&mut zero))
 }
 
 /// How long a wait thread rests when its wait fails and no handle of it
@@ -1826,7 +1826,7 @@ fn drop_bad_handles(w: WaiterPtr, waits: &[Armed]) {
     }
     if !found {
         let mut rest = WAIT_RETRY;
-        stubs::NtDelayExecution(0, GuestPtr::of(&mut rest).arg());
+        stubs::NtDelayExecution(0, GuestPtr::of(&mut rest));
     }
 }
 
@@ -1862,16 +1862,16 @@ extern "system" fn wait_thread(w: GuestPtr<c_void>) -> NtStatus {
         }
         let mut left = time_until(next);
         let timeout = if next == NO_DEADLINE { GuestPtr::null() } else { GuestPtr::of(&mut left) };
-        let all = ptr::start_of(&handles).arg();
-        let s = stubs::NtWaitForMultipleObjects(1 + n as u32, all, 1, 0, timeout.arg());
-        let (index, result) = match s {
-            1..=63 => (s as usize, 0),
-            0x81..=0xBF => ((s - WAIT_ABANDONED) as usize, WAIT_ABANDONED),
+        let all = ptr::start_of(&handles);
+        let s = stubs::NtWaitForMultipleObjects(1 + n as u32, all, 1, 0, timeout);
+        let (index, result) = match s.to_raw() {
+            i @ 1..=63 => (i as usize, 0),
+            i @ 0x81..=0xBF => ((i - WAIT_ABANDONED) as usize, WAIT_ABANDONED),
             _ => (0, 0),
         };
         if (1..=n).contains(&index) {
             end_wait(w, waited[index - 1], result);
-        } else if NtStatus(s).is_error() {
+        } else if s.is_error() {
             drop_bad_handles(w, &waited[..n]);
         }
     }
@@ -1913,7 +1913,7 @@ fn is_waitable(h: Handle) -> bool {
     // Room for the names of all types, which follow.
     let mut info = [0u64; 32];
     let at = GuestPtr::of(&mut info);
-    let status = NtStatus(stubs::NtQueryObject(h.arg(), TYPE, at.arg(), size_of_val(&info) as u32, 0));
+    let status = stubs::NtQueryObject(h, TYPE, at.cast(), size_of_val(&info) as u32, GuestPtr::null());
     // `TypeName` is the first field in both widths.
     let name = at.cast::<UnicodeString>();
     let is = |refused: &&str| counted(name.read()).iter().eq(refused.encode_utf16());
@@ -2059,7 +2059,7 @@ fn io_port() -> Option<Handle> {
     use nt_types::sync::io_completion::ALL_ACCESS;
     let mut port = IO_PORT.load();
     if port.is_null() {
-        let new = OwnedHandle::made(|out| stubs::NtCreateIoCompletion(out, ALL_ACCESS, 0, 0)).ok()?;
+        let new = OwnedHandle::made(|out| stubs::NtCreateIoCompletion(out, ALL_ACCESS, GuestPtr::null(), 0)).ok()?;
         port = match IO_PORT.compare_exchange(Handle::NULL, new.get()) {
             Ok(()) => new.into_raw(),
             Err(other) => other,
@@ -2160,9 +2160,9 @@ extern "system" fn io_thread(_: GuestPtr<c_void>) -> NtStatus {
     loop {
         let (mut key, mut apc_context) = (0usize, GuestPtr::<c_void>::null());
         let mut iosb = IoStatusBlock::default();
-        let (key_at, context) = (GuestPtr::of(&mut key).arg(), GuestPtr::of(&mut apc_context).arg());
-        let port = IO_PORT.load().arg();
-        let status = NtStatus(stubs::NtRemoveIoCompletion(port, key_at, context, GuestPtr::of(&mut iosb).arg(), 0));
+        let (key_at, context) = (GuestPtr::of(&mut key).cast(), GuestPtr::of(&mut apc_context));
+        let port = IO_PORT.load();
+        let status = stubs::NtRemoveIoCompletion(port, key_at, context, GuestPtr::of(&mut iosb), GuestPtr::null());
         if status == NtStatus::ABANDONED_WAIT_0 || status.is_error() {
             // The port is closed.
             return NtStatus::SUCCESS;
@@ -2227,9 +2227,9 @@ pub extern "system" fn TpAllocIoCompletion(
     let key = list_io(object.object) as Ptr; // raw-address: the field is the program's own number
     let mut info = FileCompletionInformation { port: port.arg(), key };
     let mut iosb = IoStatusBlock::default();
-    let (iosb, size) = (GuestPtr::of(&mut iosb).arg(), size_of::<FileCompletionInformation>() as u32);
+    let (iosb, size) = (GuestPtr::of(&mut iosb), size_of::<FileCompletionInformation>() as u32);
     let class = nt_types::file::info_class::FILE_COMPLETION_INFORMATION;
-    let status = NtStatus(stubs::NtSetInformationFile(file.arg(), iosb, GuestPtr::of(&mut info).arg(), size, class));
+    let status = stubs::NtSetInformationFile(file, iosb, GuestPtr::of(&mut info).cast(), size, class);
     if status == NtStatus::SUCCESS { hand_out(out, object) } else { status }
 }
 

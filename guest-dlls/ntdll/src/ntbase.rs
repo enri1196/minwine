@@ -7,7 +7,7 @@
 
 /// Exports with logic in ntdll: each `fn Export raw_Export(arguments) body`
 /// is the export and, for a raw `syscall`, a private function with the same
-/// body, whose arguments are the registers and stack slots as they come. The
+/// arguments and body. The
 /// module gets `private`, which finds the second by the first's name.
 macro_rules! calls {
     ($($(#[$doc:meta])* fn $nt:ident $raw:ident($($arg:ident: $ty:ty),*) $body:block)*) => {
@@ -15,24 +15,24 @@ macro_rules! calls {
             $(#[$doc])*
             #[unsafe(no_mangle)]
             #[allow(clippy::too_many_arguments)]
-            pub extern "system" fn $nt($($arg: $ty),*) -> u32 {
+            pub extern "system" fn $nt($($arg: $ty),*) -> NtStatus {
                 #[allow(clippy::too_many_arguments)]
                 #[inline(always)]
-                fn body($($arg: $ty),*) -> u32 $body
+                fn body($($arg: $ty),*) -> NtStatus $body
                 body($($arg),*)
             }
 
             #[cfg(not(target_arch = "x86"))]
-            #[allow(non_snake_case, clippy::unnecessary_cast, clippy::too_many_arguments)]
+            #[allow(non_snake_case, clippy::too_many_arguments)]
             #[inline(never)]
-            extern "system" fn $raw($($arg: u64),*) -> u32 {
+            extern "system" fn $raw($($arg: $ty),*) -> NtStatus {
                 #[allow(clippy::too_many_arguments)]
                 #[inline(always)]
-                fn body($($arg: $ty),*) -> u32 $body
+                fn body($($arg: $ty),*) -> NtStatus $body
                 // Never folded into the export, whose bytes a program may
                 // patch.
                 core::hint::black_box(());
-                body($($arg as $ty),*)
+                body($($arg),*)
             }
         )*
 
@@ -49,32 +49,58 @@ macro_rules! calls {
 }
 use calls;
 
-use nt_types::{Handle, NtStatus, Sysno};
+use nt_types::NtStatus;
 
-use crate::ptr::addr_of;
+use crate::ptr::{self, GuestPtr, Pod};
 
-/// Copy `bytes` to the caller's `at`, which may be anything: a bad address is
-/// a status, as from the kernel (D1301).
-fn put(at: u64, bytes: &[u8]) -> Result<(), NtStatus> {
-    copy(Sysno::NtWriteVirtualMemory, at, bytes.as_ptr() as usize as u64, bytes.len())
+/// `v` to the caller's `at`, which may be anything: a bad address is a status, as from
+/// the kernel (D1301).
+fn put<T: Pod>(at: GuestPtr<T>, mut v: T) -> Result<(), NtStatus> {
+    found(ptr::try_write(at, &mut v))
 }
 
-/// Read `bytes` from the caller's `at`, likewise.
-fn take(at: u64, bytes: &mut [u8]) -> Result<(), NtStatus> {
-    copy(Sysno::NtReadVirtualMemory, at, bytes.as_mut_ptr() as usize as u64, bytes.len())
+/// The same for bytes.
+fn put_bytes(at: GuestPtr<u8>, bytes: &[u8]) -> Result<(), NtStatus> {
+    found(ptr::try_copy(at, ptr::start_of(bytes), bytes.len()))
 }
 
-fn copy(nr: Sysno, theirs: u64, ours: u64, n: usize) -> Result<(), NtStatus> {
-    let mut moved = 0u64;
-    match crate::stubs::call(nr, &[Handle::CURRENT_PROCESS.0, theirs, ours, n as u64, addr_of(&mut moved)]) {
-        0 if theirs != 0 => Ok(()),
-        _ => Err(NtStatus::ACCESS_VIOLATION),
-    }
+/// The `T` at the caller's `at`, likewise.
+fn take<T: Pod>(at: GuestPtr<T>) -> Result<T, NtStatus> {
+    ptr::try_read(at).ok_or(NtStatus::ACCESS_VIOLATION)
+}
+
+fn found(there: bool) -> Result<(), NtStatus> {
+    if there { Ok(()) } else { Err(NtStatus::ACCESS_VIOLATION) }
+}
+
+/// A status other than success as an error.
+pub(crate) fn checked(status: NtStatus) -> Result<(), NtStatus> {
+    if status == NtStatus::SUCCESS { Ok(()) } else { Err(status) }
 }
 
 /// What a call answers.
-pub(crate) fn code(r: Result<(), NtStatus>) -> u32 {
-    r.map_or_else(|s| s.0, |()| NtStatus::SUCCESS.0)
+pub(crate) fn code(r: Result<(), NtStatus>) -> NtStatus {
+    r.map_or_else(|s| s, |()| NtStatus::SUCCESS)
+}
+
+/// Structures that nothing here looks into (see `stubs::opaque`).
+macro_rules! opaque {
+    ($($(#[$doc:meta])* $name:ident)*) => { $(
+        $(#[$doc])*
+        pub enum $name {}
+    )* };
+}
+opaque! {
+    /// `TOKEN_GROUPS`.
+    TokenGroups
+    /// `TOKEN_SOURCE`.
+    TokenSource
+    /// `OBJECT_TYPE_LIST`.
+    ObjectTypeList
+    /// `JOB_SET_ARRAY`.
+    JobSetArray
+    /// `GROUP_AFFINITY`.
+    GroupAffinity
 }
 
 pub mod atom;

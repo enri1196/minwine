@@ -49,12 +49,12 @@ struct Notified {
 const UNLOADED: u32 = 2;
 
 /// The loader lock, taken by this thread.
-pub(crate) struct LoaderLock(Ptr);
+pub(crate) struct LoaderLock(usize);
 
 impl LoaderLock {
     pub(crate) fn take() -> LoaderLock {
         let mut cookie = 0;
-        stubs::LdrLockLoaderLock(0, 0, GuestPtr::of(&mut cookie).arg());
+        stubs::LdrLockLoaderLock(0, GuestPtr::null(), GuestPtr::of(&mut cookie));
         LoaderLock(cookie)
     }
 }

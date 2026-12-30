@@ -20,7 +20,7 @@ use crate::except::{ExceptionPointers, ThreadContext};
 use crate::ntbase::debugobj;
 use crate::ownhandle::OwnedHandle;
 use crate::ptr::{self, GuestPtr};
-use crate::stubs::{self, call};
+use crate::stubs::{self, Slot, call};
 use crate::vectored;
 
 // ------------------------------------------------------------ the debuggee
@@ -40,8 +40,7 @@ pub(crate) fn being_debugged() -> bool {
 /// thread goes on with `context` as it is now.
 #[cold]
 fn ask(record: GuestPtr<ExceptionRecord>, context: GuestPtr<ThreadContext>, flags: u32) -> bool {
-    // A number: a system call has numbers.
-    call(Sysno::MinwineDebugReport, &[record.addr(), context.addr(), flags.into()]) == NtStatus::DBG_CONTINUE.0
+    call(Sysno::MinwineDebugReport, &[record.slot(), context.slot(), flags.slot()]) == NtStatus::DBG_CONTINUE
 }
 
 /// A fault's first chance, before any handler.
@@ -144,7 +143,9 @@ pub extern "system" fn DbgUiConnectToDbg() -> NtStatus {
     if !slot().read().is_null() {
         return NtStatus::SUCCESS;
     }
-    match OwnedHandle::made(|out| debugobj::NtCreateDebugObject(out, dbg::ALL_ACCESS, 0, dbg::KILL_ON_CLOSE)) {
+    match OwnedHandle::made(|out| {
+        debugobj::NtCreateDebugObject(out, dbg::ALL_ACCESS, GuestPtr::null(), dbg::KILL_ON_CLOSE)
+    }) {
         // The thread's, until `thread_exits`.
         Ok(debug) => slot().write(debug.into_raw()),
         Err(status) => return status,
@@ -174,7 +175,7 @@ pub(crate) fn thread_exits() {
     let debug = slot().read();
     if !debug.is_null() {
         slot().write(Handle::NULL);
-        stubs::NtClose(debug.arg());
+        stubs::NtClose(debug);
     }
 }
 
@@ -182,26 +183,26 @@ pub(crate) fn thread_exits() {
 /// PLARGE_INTEGER Timeout)`: an alertable wait.
 #[unsafe(no_mangle)]
 pub extern "system" fn DbgUiWaitStateChange(change: GuestPtr<WaitStateChange>, timeout: GuestPtr<i64>) -> NtStatus {
-    NtStatus(debugobj::NtWaitForDebugEvent(slot().read().arg(), 1, timeout.arg(), change.arg()))
+    debugobj::NtWaitForDebugEvent(slot().read(), 1, timeout, change.cast())
 }
 
 /// `NTSTATUS DbgUiContinue(PCLIENT_ID AppClientId, NTSTATUS ContinueStatus)`
 #[unsafe(no_mangle)]
 pub extern "system" fn DbgUiContinue(client_id: GuestPtr<ClientId>, status: NtStatus) -> NtStatus {
-    NtStatus(debugobj::NtDebugContinue(slot().read().arg(), client_id.arg(), status.0))
+    debugobj::NtDebugContinue(slot().read(), client_id, status)
 }
 
 /// `NTSTATUS DbgUiStopDebugging(HANDLE Process)`
 #[unsafe(no_mangle)]
 pub extern "system" fn DbgUiStopDebugging(process: Handle) -> NtStatus {
-    NtStatus(debugobj::NtRemoveProcessDebug(process.arg(), slot().read().arg()))
+    debugobj::NtRemoveProcessDebug(process, slot().read())
 }
 
 /// `NTSTATUS DbgUiDebugActiveProcess(HANDLE Process)`: the calling thread
 /// debugs the process, which gets a thread that breaks.
 #[unsafe(no_mangle)]
 pub extern "system" fn DbgUiDebugActiveProcess(process: Handle) -> NtStatus {
-    let status = NtStatus(debugobj::NtDebugActiveProcess(process.arg(), slot().read().arg()));
+    let status = debugobj::NtDebugActiveProcess(process, slot().read());
     if !status.is_success() {
         return status;
     }
@@ -227,9 +228,15 @@ fn convert(change: GuestPtr<WaitStateChange>, event: GuestPtr<DebugEvent>, unico
     };
     let local_base = || {
         let mut t = ThreadBasicInformation::default();
-        let out = GuestPtr::of(&mut t).arg();
+        let out = GuestPtr::of(&mut t).cast();
         let size = size_of::<ThreadBasicInformation>() as u32;
-        stubs::NtQueryInformationThread(narrow(thread), THREAD_BASIC_INFORMATION, out, size, 0);
+        stubs::NtQueryInformationThread(
+            Handle::from_wide(thread),
+            THREAD_BASIC_INFORMATION,
+            out,
+            size,
+            GuestPtr::null(),
+        );
         wide(t.teb_base_address)
     };
     match rtl::debug::event_of(&w, unicode, local_base) {

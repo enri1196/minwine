@@ -5,11 +5,11 @@ use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 
 use guest_common::handle::{HModule, Handle};
 use guest_common::log::log;
+use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, UnicodeString};
 use nt_types::sync::SESSION_OBJECTS;
-use nt_types::{NtStatus, narrow};
 
-use crate::ptr::{self, GuestPtr, addr_of};
+use crate::ptr::{self, GuestPtr};
 use crate::secabi::Sid;
 use crate::strings::RtlCreateUnicodeString;
 use crate::{stubs, text};
@@ -167,14 +167,14 @@ pub extern "system" fn RtlReportSilentProcessExit(process: Handle, _status: NtSt
     };
     let at = ptr::start_of_mut(&mut image);
     let s = stubs::NtQueryInformationProcess(
-        narrow(process.wide()),
+        process,
         nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32,
-        at.arg(),
+        at.cast(),
         2 * image.len() as u32,
-        0,
+        GuestPtr::null(),
     );
-    if s != 0 {
-        return NtStatus(s);
+    if s != NtStatus::SUCCESS {
+        return s;
     }
     let option = b"GlobalFlag\0".map(u16::from);
     let mut flags = 0u32;
@@ -220,14 +220,14 @@ pub extern "system" fn RtlGetTokenNamedObjectPath(
     const TOKEN_TYPE: u32 = 8;
     let (mut kind, mut returned) = (0u32, 0u32);
     let s = stubs::NtQueryInformationToken(
-        narrow(token.wide()),
+        token,
         TOKEN_TYPE,
-        narrow(addr_of(&mut kind)),
+        GuestPtr::of(&mut kind).cast(),
         4,
-        narrow(addr_of(&mut returned)),
+        GuestPtr::of(&mut returned),
     );
-    if s != 0 {
-        return NtStatus(s);
+    if s != NtStatus::SUCCESS {
+        return s;
     }
     // The longest SID's text has 184 units.
     let mut path = [0u16; 0x100];

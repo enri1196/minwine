@@ -39,7 +39,7 @@ fn is_readable(text: Chars) -> bool {
 /// a text of its own.
 fn print(prefix: Chars, component: u32, level: u32, format: Chars, args: Arguments) -> NtStatus {
     let unfiltered = matches!(component, UNFILTERED | DEFAULT);
-    if !unfiltered && NtQueryDebugFilterState(component, level) != 1 {
+    if !unfiltered && NtQueryDebugFilterState(component, level) != NtStatus(1) {
         return NtStatus::SUCCESS;
     }
     if !format.is_null() && !is_readable(format) {

@@ -52,20 +52,20 @@ fn of_units(units: &[u16]) -> UnicodeString {
 }
 
 /// Open, or with `create` make, the key `name` under `root`: its handle goes to `out`.
-fn key_to(out: Ptr, root: Handle, mut name: UnicodeString, access: u32, create: bool) -> NtStatus {
+fn key_to(out: GuestPtr<Handle>, root: Handle, mut name: UnicodeString, access: u32, create: bool) -> NtStatus {
     let name = GuestPtr::of(&mut name).addr(); // raw-address: `ObjectAttributes` has numbers
     let mut attributes =
         ObjectAttributes { root_directory: root.arg(), ..ObjectAttributes::new(name, OBJ_CASE_INSENSITIVE) };
-    let attributes = GuestPtr::of(&mut attributes).arg();
-    NtStatus(if create {
-        stubs::NtCreateKey(out, access, attributes, 0, 0, 0, 0)
+    let attributes = GuestPtr::of(&mut attributes);
+    if create {
+        stubs::NtCreateKey(out, access, attributes, 0, GuestPtr::null(), 0, GuestPtr::null())
     } else {
         stubs::NtOpenKey(out, access, attributes)
-    })
+    }
 }
 
 fn key(root: Handle, name: UnicodeString, access: u32, create: bool) -> Result<OwnedHandle, NtStatus> {
-    OwnedHandle::made(|out| key_to(out, root, name, access, create).to_raw())
+    OwnedHandle::made(|out| key_to(out, root, name, access, create))
 }
 
 /// `base`, a `\` when both have text, and the text of `tail`.
@@ -125,7 +125,7 @@ fn place(relative: u32, path: PlacePath, access: u32, create: bool) -> Result<Ke
 fn delete(parent: Handle, name: GuestPtr<u16>) -> NtStatus {
     let mut name = counted(name);
     match key(parent, UnicodeString::default(), access::SET_VALUE, false) {
-        Ok(key) => NtStatus(stubs::NtDeleteValueKey(key.get().arg(), GuestPtr::of(&mut name).arg())),
+        Ok(key) => stubs::NtDeleteValueKey(key.get(), GuestPtr::of(&mut name)),
         Err(s) => s,
     }
 }
@@ -202,16 +202,16 @@ impl Registry for Asking<'_, '_> {
 
     fn query(&mut self, key: Handle, which: Which, info: At<FullInformation>, room: u32) -> (NtStatus, u32) {
         let mut need = 0u32;
-        let (key, out, info) = (key.arg(), GuestPtr::of(&mut need).arg(), from(info).arg());
+        let (out, info) = (GuestPtr::of(&mut need), from(info).cast());
         let s = match which {
             Which::Named(name) => {
                 let mut name = counted(from(name));
-                let name = GuestPtr::of(&mut name).arg();
+                let name = GuestPtr::of(&mut name);
                 stubs::NtQueryValueKey(key, name, value_class::FULL, info, room, out)
             }
             Which::At(i) => stubs::NtEnumerateValueKey(key, i, value_class::FULL, info, room, out),
         };
-        (NtStatus(s), need)
+        (s, need)
     }
 
     fn delete(&mut self, key: Handle, name: At<u16>) -> NtStatus {
@@ -320,7 +320,7 @@ pub extern "system" fn RtlWriteRegistryValue(
     };
     with_key(key, |key| {
         let mut name = counted(name);
-        NtStatus(stubs::NtSetValueKey(key.arg(), GuestPtr::of(&mut name).arg(), 0, kind, data.arg(), len))
+        stubs::NtSetValueKey(key, GuestPtr::of(&mut name), 0, kind, data, len)
     })
 }
 
@@ -352,9 +352,9 @@ pub extern "system" fn RtlCheckPortableOperatingSystem(out: GuestPtr<u8>) -> NtS
     // and data.
     let (mut value, mut need) = ([0u32; 4], 0u32);
     let size = size_of_val(&value) as u32;
-    let (info, name) = (ptr::start_of_mut(&mut value).arg(), GuestPtr::of(&mut name).arg());
-    let need = GuestPtr::of(&mut need).arg();
-    let s = NtStatus(stubs::NtQueryValueKey(key.handle.arg(), name, value_class::PARTIAL, info, size, need));
+    let (info, name) = (ptr::start_of_mut(&mut value).cast(), GuestPtr::of(&mut name));
+    let need = GuestPtr::of(&mut need);
+    let s = stubs::NtQueryValueKey(key.handle, name, value_class::PARTIAL, info, size, need);
     drop(key);
     if s == NtStatus::OBJECT_NAME_NOT_FOUND {
         return NtStatus::NOT_FOUND;
@@ -420,7 +420,7 @@ pub extern "system" fn RtlFormatCurrentUserKeyPath(out: GuestPtr<UnicodeString>)
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlOpenCurrentUser(access: u32, out: GuestPtr<Handle>) -> NtStatus {
     match user() {
-        Ok((user, n)) => key_to(out.arg(), Handle::NULL, of_units(&user[..n]), access, false),
+        Ok((user, n)) => key_to(out, Handle::NULL, of_units(&user[..n]), access, false),
         Err(s) => s,
     }
 }

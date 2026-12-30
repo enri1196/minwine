@@ -109,9 +109,9 @@ pub(crate) fn performance_counter() -> u64 {
     if let Some(c) = tsc_counter() {
         return c;
     }
-    let mut c = 0u64;
-    stubs::NtQueryPerformanceCounter(GuestPtr::of(&mut c).arg(), 0);
-    c
+    let mut c = 0i64;
+    stubs::NtQueryPerformanceCounter(GuestPtr::of(&mut c), GuestPtr::null());
+    c as u64
 }
 
 /// `BOOLEAN RtlQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter)`
@@ -120,7 +120,7 @@ pub extern "system" fn RtlQueryPerformanceCounter(counter: GuestPtr<u64>) -> u8 
     // A null or misaligned pointer gets NtQueryPerformanceCounter's answer,
     // as before D109.
     if counter.is_null() || !counter.addr().is_multiple_of(4) {
-        return (stubs::NtQueryPerformanceCounter(counter.arg(), 0) == 0) as u8;
+        return (stubs::NtQueryPerformanceCounter(counter.cast(), GuestPtr::null()) == NtStatus::SUCCESS) as u8;
     }
     counter.write(performance_counter());
     1
@@ -159,9 +159,9 @@ pub extern "system" fn NtGetTickCount() -> u32 {
 /// `LONGLONG RtlGetSystemTimePrecise(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetSystemTimePrecise() -> u64 {
-    let mut t = 0u64;
-    stubs::NtQuerySystemTime(GuestPtr::of(&mut t).arg());
-    t
+    let mut t = 0i64;
+    stubs::NtQuerySystemTime(GuestPtr::of(&mut t));
+    t as u64
 }
 
 /// `ULONGLONG RtlGetInterruptTimePrecise(PULONGLONG PerformanceCounter)`

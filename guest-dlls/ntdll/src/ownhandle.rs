@@ -1,6 +1,6 @@
 //! A kernel object's handle that ntdll owns (D1427).
 
-use nt_types::{NtStatus, Ptr};
+use nt_types::NtStatus;
 
 use guest_common::handle::Handle;
 
@@ -13,9 +13,9 @@ pub(crate) struct OwnedHandle(Handle);
 impl OwnedHandle {
     /// The handle that `make` puts at the address it is given, if it answers
     /// success.
-    pub(crate) fn made(make: impl FnOnce(Ptr) -> u32) -> Result<OwnedHandle, NtStatus> {
+    pub(crate) fn made(make: impl FnOnce(GuestPtr<Handle>) -> NtStatus) -> Result<OwnedHandle, NtStatus> {
         let mut handle = Handle::NULL;
-        match NtStatus(make(GuestPtr::of(&mut handle).arg())) {
+        match make(GuestPtr::of(&mut handle)) {
             NtStatus::SUCCESS => Ok(OwnedHandle(handle)),
             status => Err(status),
         }
@@ -34,6 +34,6 @@ impl OwnedHandle {
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
-        stubs::NtClose(self.0.arg());
+        stubs::NtClose(self.0);
     }
 }

@@ -32,7 +32,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::handle::{HModule, Handle};
 use nt_types::abi::{
-    BuffPtr, IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, MemoryBasicInformation,
+    BuffPtr, FileBasicInformation, IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo,
+    MemoryBasicInformation,
 };
 use nt_types::file::{access, options, share};
 use nt_types::memory::{MEM_COMMIT, PAGE_READONLY};
@@ -206,14 +207,14 @@ fn resource_directory(nt: GuestPtr<NtHeaders>) -> Result<(u64, u64), NtStatus> {
 fn extent(base: GuestPtr<u8>) -> Option<GuestSlice<u8>> {
     let mut info = MemoryBasicInformation::default();
     let status = stubs::NtQueryVirtualMemory(
-        Handle::CURRENT_PROCESS.arg(),
-        base.arg(),
+        Handle::CURRENT_PROCESS,
+        base.cast(),
         0,
-        GuestPtr::of(&mut info).arg(),
-        size_of::<MemoryBasicInformation>() as Ptr,
-        0,
+        GuestPtr::of(&mut info).cast(),
+        size_of::<MemoryBasicInformation>(),
+        GuestPtr::null(),
     );
-    (NtStatus(status) == NtStatus::SUCCESS && info.allocation_base == base.arg() && info.state == MEM_COMMIT)
+    (status == NtStatus::SUCCESS && info.allocation_base == base.arg() && info.state == MEM_COMMIT)
         .then(|| GuestSlice::new(base, info.region_size as usize))
 }
 
@@ -463,8 +464,8 @@ impl View {
             stubs::NtOpenFile(
                 out,
                 access::FILE_GENERIC_READ,
-                GuestPtr::of(&mut attributes).arg(),
-                GuestPtr::of(&mut iosb).arg(),
+                GuestPtr::of(&mut attributes),
+                GuestPtr::of(&mut iosb),
                 share::READ | share::DELETE,
                 options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
             )
@@ -478,23 +479,23 @@ impl View {
         const SEC_COMMIT: u32 = 0x0800_0000;
         const VIEW_UNMAP: u32 = 2;
         let section = OwnedHandle::made(|out| {
-            stubs::NtCreateSection(out, ACCESS, 0, 0, PAGE_READONLY, SEC_COMMIT, file.arg() as Ptr)
+            stubs::NtCreateSection(out, ACCESS, GuestPtr::null(), GuestPtr::null(), PAGE_READONLY, SEC_COMMIT, file)
         })?;
-        let (mut start, mut size) = (GuestPtr::<u8>::null(), 0usize);
+        let (mut start, mut size) = (GuestPtr::null(), 0usize);
         let status = stubs::NtMapViewOfSection(
-            section.get().arg() as Ptr,
-            Handle::CURRENT_PROCESS.arg(),
-            GuestPtr::of(&mut start).arg(),
+            section.get(),
+            Handle::CURRENT_PROCESS,
+            GuestPtr::of(&mut start),
             0,
             0,
-            0,
-            GuestPtr::of(&mut size).arg(),
+            GuestPtr::null(),
+            GuestPtr::of(&mut size),
             VIEW_UNMAP,
             0,
             PAGE_READONLY,
         );
-        match NtStatus(status) {
-            NtStatus::SUCCESS => Ok(View(GuestSlice::new(start, size))),
+        match status {
+            NtStatus::SUCCESS => Ok(View(GuestSlice::new(start.cast(), size))),
             status => Err(status),
         }
     }
@@ -512,7 +513,7 @@ impl View {
 
 impl Drop for View {
     fn drop(&mut self) {
-        stubs::NtUnmapViewOfSection(Handle::CURRENT_PROCESS.arg(), self.0.ptr().arg());
+        stubs::NtUnmapViewOfSection(Handle::CURRENT_PROCESS, self.0.ptr().cast());
     }
 }
 
@@ -1345,13 +1346,11 @@ pub extern "system" fn LdrFlushAlternateResourceModules() -> u8 {
 fn file_exists(path: GuestPtr<u16>) -> bool {
     let Ok(mut nt) = NtPath::of_dos(path) else { return false };
     let mut attributes = nt.attributes();
-    /// `FileAttributes` behind the four times of a `FILE_BASIC_INFORMATION`, and
     /// `FILE_ATTRIBUTE_DIRECTORY`.
-    const ATTRIBUTES: usize = 4;
-    const DIRECTORY: u64 = 0x10;
-    let mut info = [0u64; 5];
-    let status = stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes).arg(), GuestPtr::of(&mut info).arg());
-    NtStatus(status) == NtStatus::SUCCESS && info[ATTRIBUTES] & DIRECTORY == 0
+    const DIRECTORY: u32 = 0x10;
+    let mut info = FileBasicInformation::default();
+    let status = stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes), GuestPtr::of(&mut info));
+    status == NtStatus::SUCCESS && info.file_attributes & DIRECTORY == 0
 }
 
 /// Is the file at `path`, mapped flat, language neutral by its `RT_MUI`

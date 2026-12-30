@@ -4,7 +4,7 @@
 use guest_common::field;
 use guest_common::handle::Handle;
 use nt_types::abi::RtlCriticalSection;
-use nt_types::{NtStatus, Ptr, narrow};
+use nt_types::{NtStatus, Ptr};
 use rtl::rw_resource::{self as resource, Acquired, Resource, Wake};
 
 use crate::critsec::{Entered, RtlDeleteCriticalSection, RtlInitializeCriticalSection};
@@ -41,7 +41,7 @@ fn locked<R>(r: ResourcePtr, f: impl FnOnce(&mut Guest, u64) -> R) -> R {
 fn wake(r: ResourcePtr, wake: Wake) {
     for (semaphore, count) in semaphores(r).into_iter().zip([wake.shared, wake.exclusive]) {
         if count != 0 {
-            stubs::NtReleaseSemaphore(narrow(semaphore.read().wide()), count as i32, 0);
+            stubs::NtReleaseSemaphore(semaphore.read(), count as i32, GuestPtr::null());
         }
     }
 }
@@ -58,7 +58,7 @@ fn finish(r: ResourcePtr, acquired: Acquired) -> bool {
     };
     // The wake counted this thread, so nothing but the semaphore ends it.
     loop {
-        match NtStatus(stubs::NtWaitForSingleObject(narrow(semaphore.read().wide()), 0, 0)) {
+        match stubs::NtWaitForSingleObject(semaphore.read(), 0, GuestPtr::null()) {
             NtStatus::SUCCESS => break,
             status if status.is_success() => {}
             status => RtlRaiseStatus(status),
@@ -81,7 +81,7 @@ pub extern "system" fn RtlInitializeResource(r: ResourcePtr) {
     clear(r);
     RtlInitializeCriticalSection(section(r));
     for semaphore in semaphores(r) {
-        let status = NtStatus(stubs::NtCreateSemaphore(semaphore.arg(), SEMAPHORE_ALL_ACCESS, 0, 0, i32::MAX));
+        let status = stubs::NtCreateSemaphore(semaphore, SEMAPHORE_ALL_ACCESS, GuestPtr::null(), 0, i32::MAX);
         if !status.is_success() {
             RtlDeleteResource(r);
             RtlRaiseStatus(status);
@@ -96,7 +96,7 @@ pub extern "system" fn RtlDeleteResource(r: ResourcePtr) {
     for semaphore in semaphores(r) {
         let handle = semaphore.read();
         if !handle.is_null() {
-            stubs::NtClose(narrow(handle.wide()));
+            stubs::NtClose(handle);
         }
     }
     clear(r);

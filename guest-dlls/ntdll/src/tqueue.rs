@@ -160,7 +160,7 @@ impl Completion {
 /// Signal `event`, unless it is NULL.
 pub(crate) fn signal(event: Handle) {
     if !event.is_null() {
-        stubs::NtSetEvent(event.arg(), 0);
+        stubs::NtSetEvent(event, GuestPtr::null());
     }
 }
 

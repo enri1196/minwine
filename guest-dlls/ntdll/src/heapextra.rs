@@ -2,14 +2,14 @@
 //! what a heap holds. `rtl::heap`'s blocks have no user
 //! value or flags and no tags, and take no memory of the program's.
 
-use guest_common::handle::HHeap;
+use guest_common::handle::{HHeap, Handle};
 use nt_types::abi::RtlHeapUsage;
 use nt_types::memory::{PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READONLY, PAGE_READWRITE};
-use nt_types::{Handle, NtStatus, SPtr, narrow};
+use nt_types::{NtStatus, narrow};
 use rtl::heap::{Heap, Usage};
 
 use crate::heap::{Guest, RtlValidateHeap, cache_flush, heaps, held_heaps, locked};
-use crate::ptr::{FnPtr, GuestFn, GuestPtr, addr_of};
+use crate::ptr::{FnPtr, GuestFn, GuestPtr};
 use crate::stubs;
 
 /// `NTSTATUS RtlEnumProcessHeaps(PRTL_ENUM_HEAPS_ROUTINE EnumRoutine, PVOID
@@ -113,14 +113,15 @@ pub extern "system" fn RtlProtectHeap(h: HHeap, read_only: u8) {
         (false, false) => PAGE_READWRITE,
         (false, true) => PAGE_EXECUTE_READWRITE,
     };
-    heap.ranges(&Guest, |mut base, mut size| {
-        let mut old = 0u32;
+    heap.ranges(&Guest, |base, size| {
+        let mut base = GuestPtr::new(base); // raw-address: `Memory` has numbers
+        let (mut size, mut old) = (size as usize, 0u32);
         stubs::NtProtectVirtualMemory(
-            narrow(Handle::CURRENT_PROCESS.0) as SPtr,
-            narrow(addr_of(&mut base)),
-            narrow(addr_of(&mut size)),
+            Handle::CURRENT_PROCESS,
+            GuestPtr::of(&mut base),
+            GuestPtr::of(&mut size),
             protection,
-            narrow(addr_of(&mut old)),
+            GuestPtr::of(&mut old),
         );
     });
 }

@@ -1,29 +1,40 @@
 //! Reserve objects, sections made larger, sessions and activity references
 //! (D1301): phnt's prototypes over the gate.
 
-use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
+use guest_common::handle::Handle;
+use nt_types::abi::ObjectAttributes;
+use nt_types::{NtStatus, Sysno};
 
-use crate::stubs::call;
+use crate::ptr::GuestPtr;
+use crate::stubs::{Slot, call};
 
 /// `NTSTATUS NtAllocateReserveObject(PHANDLE MemoryReserveHandle,
 /// POBJECT_ATTRIBUTES ObjectAttributes, MEMORY_RESERVE_TYPE Type)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAllocateReserveObject(handle: Ptr, oa: Ptr, kind: u32) -> u32 {
-    call(Sysno::NtAllocateReserveObject, &[wide(handle), wide(oa), kind.into()])
+pub extern "system" fn NtAllocateReserveObject(
+    handle: GuestPtr<Handle>,
+    oa: GuestPtr<ObjectAttributes>,
+    kind: u32,
+) -> NtStatus {
+    call(Sysno::NtAllocateReserveObject, &[handle.slot(), oa.slot(), kind.slot()])
 }
 
 /// `NTSTATUS NtExtendSection(HANDLE SectionHandle, PLARGE_INTEGER
 /// NewSectionSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtExtendSection(section: SPtr, size: Ptr) -> u32 {
-    call(Sysno::NtExtendSection, &[wide_s(section), wide(size)])
+pub extern "system" fn NtExtendSection(section: Handle, size: GuestPtr<i64>) -> NtStatus {
+    call(Sysno::NtExtendSection, &[section.slot(), size.slot()])
 }
 
 /// `NTSTATUS NtOpenSession(PHANDLE SessionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenSession(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    call(Sysno::NtOpenSession, &[wide(handle), access.into(), wide(oa)])
+pub extern "system" fn NtOpenSession(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenSession, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtNotifyChangeSession(HANDLE SessionHandle, ULONG
@@ -33,24 +44,24 @@ pub extern "system" fn NtOpenSession(handle: Ptr, access: u32, oa: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeSession(
-    session: SPtr,
+    session: Handle,
     number: u32,
-    time: Ptr,
+    time: GuestPtr<i64>,
     event: u32,
     new: u32,
     previous: u32,
-    payload: Ptr,
+    payload: GuestPtr<u8>,
     payload_size: u32,
-) -> u32 {
+) -> NtStatus {
     let args = [
-        wide_s(session),
-        number.into(),
-        wide(time),
-        event.into(),
-        new.into(),
-        previous.into(),
-        wide(payload),
-        payload_size.into(),
+        session.slot(),
+        number.slot(),
+        time.slot(),
+        event.slot(),
+        new.slot(),
+        previous.slot(),
+        payload.slot(),
+        payload_size.slot(),
     ];
     call(Sysno::NtNotifyChangeSession, &args)
 }
@@ -59,6 +70,10 @@ pub extern "system" fn NtNotifyChangeSession(
 /// ActivityReferenceHandle, HANDLE ParentProcessHandle, PROCESS_ACTIVITY_TYPE
 /// ProcessActivityType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAcquireProcessActivityReference(handle: Ptr, process: SPtr, kind: u32) -> u32 {
-    call(Sysno::NtAcquireProcessActivityReference, &[wide(handle), wide_s(process), kind.into()])
+pub extern "system" fn NtAcquireProcessActivityReference(
+    handle: GuestPtr<Handle>,
+    process: Handle,
+    kind: u32,
+) -> NtStatus {
+    call(Sysno::NtAcquireProcessActivityReference, &[handle.slot(), process.slot(), kind.slot()])
 }

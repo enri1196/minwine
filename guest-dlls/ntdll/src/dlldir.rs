@@ -36,6 +36,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::abi::{BuffPtr, UnicodeString};
 use nt_types::{NtStatus, Sysno};
 
+use guest_common::handle::HModule;
 use guest_common::sync::SpinLock;
 use rtl::path::PathType;
 
@@ -44,7 +45,7 @@ use crate::path::{self, FullPath};
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::shared_list::SharedList;
 use crate::strings::set;
-use crate::stubs::call;
+use crate::stubs::{Slot, call};
 use crate::text::{self, Text, copied, counted, gathered};
 
 guest_common::handle_types! {
@@ -280,34 +281,41 @@ pub(crate) fn user_dirs<R>(mut each: impl FnMut(&[u16]) -> Result<Option<R>, NtS
 }
 
 /// `LdrLoadDll`: the search flags are resolved here, and a name without a
-/// path is tried in the user directories they ask for (D179, D908). The
-/// arguments are the gate call's.
-pub(crate) fn load(dll_path: u64, characteristics: u64, name: u64, handle: u64) -> u32 {
+/// path is tried in the user directories they ask for (D179, D908).
+pub(crate) fn load(
+    dll_path: GuestPtr<u16>,
+    characteristics: GuestPtr<u32>,
+    name: GuestPtr<UnicodeString>,
+    handle: GuestPtr<HModule>,
+) -> NtStatus {
     // An odd DllPath is search flags (LdrLoadDll's own form of them).
-    let given = if dll_path & 1 != 0 { dll_path as u32 & !1 } else { 0 };
-    let flags = if given == 0 && dll_path <= 1 { effective(0) } else { given };
-    let raw = |dll_path: u64, name: u64| call(Sysno::LdrLoadDll, &[dll_path, characteristics, name, handle]);
+    let number = dll_path.addr(); // raw-address: as above
+    let given = if number & 1 != 0 { number as u32 & !1 } else { 0 };
+    let flags = if given == 0 && number <= 1 { effective(0) } else { given };
+    let raw = |dll_path: u64, name: GuestPtr<UnicodeString>| {
+        call(Sysno::LdrLoadDll, &[dll_path, characteristics.slot(), name.slot(), handle.slot()])
+    };
     // A load by the standard order.
-    let standard = |name: u64| match search_path() {
-        Ok(Some(dirs)) => raw(ptr::start_of(&dirs).addr(), name),
+    let standard = |name: GuestPtr<UnicodeString>| match search_path() {
+        Ok(Some(dirs)) => raw(ptr::start_of(&dirs).slot(), name),
         Ok(None) => raw(0, name),
-        Err(s) => s.to_raw(),
+        Err(s) => s,
     };
     if flags & (search::USER_DIRS | search::DEFAULT_DIRS) != 0 {
         // What the DLL itself needs is found by the standard order.
-        match in_user_dirs(GuestPtr::new(name), |full| {
+        match in_user_dirs(name, |full| {
             let mut full = UnicodeString::terminated(BuffPtr::of(full), full.len() - 1);
-            NtStatus(standard(GuestPtr::of(&mut full).addr()))
+            standard(GuestPtr::of(&mut full))
         }) {
             Ok(false) => {}
-            Ok(true) => return NtStatus::SUCCESS.to_raw(),
-            Err(s) => return s.to_raw(),
+            Ok(true) => return NtStatus::SUCCESS,
+            Err(s) => return s,
         }
     }
     if flags != 0 {
         return raw(u64::from(flags) | 1, name);
     }
-    if dll_path != 0 { raw(dll_path, name) } else { standard(name) }
+    if number != 0 { raw(number, name) } else { standard(name) }
 }
 
 /// `load` the bare DLL name `name`, which it gets NUL-terminated, from the user

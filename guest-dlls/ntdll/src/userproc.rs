@@ -17,6 +17,7 @@ use nt_types::memory::PAGE_READONLY;
 use nt_types::{NtStatus, Ptr, narrow, pick};
 
 use crate::image::RtlImageNtHeader;
+use crate::ntbase::checked;
 use crate::ownhandle::OwnedHandle;
 use crate::ptr::{self, GuestPtr};
 use crate::{heap, stubs};
@@ -159,10 +160,6 @@ nt_types::abi_struct! {
 /// `RTL_USER_PROCESS_EXTENDED_PARAMETERS_VERSION`.
 const VERSION: u16 = 1;
 
-fn checked(status: u32) -> Result<(), NtStatus> {
-    if NtStatus(status) == NtStatus::SUCCESS { Ok(()) } else { Err(NtStatus(status)) }
-}
-
 /// What the image file of the NT path `path` is.
 fn image_information(mut path: UnicodeString) -> Result<SectionImageInformation, NtStatus> {
     /// `SECTION_QUERY`, and the information class.
@@ -170,8 +167,8 @@ fn image_information(mut path: UnicodeString) -> Result<SectionImageInformation,
     const SECTION_IMAGE_INFORMATION: u32 = 1;
     let name = GuestPtr::of(&mut path).addr(); // raw-address: nt-types' structure takes a number
     let mut attributes = ObjectAttributes::new(name, OBJ_CASE_INSENSITIVE);
-    let (attributes, mut iosb) = (GuestPtr::of(&mut attributes).arg(), IoStatusBlock::default());
-    let iosb = GuestPtr::of(&mut iosb).arg();
+    let (attributes, mut iosb) = (GuestPtr::of(&mut attributes), IoStatusBlock::default());
+    let iosb = GuestPtr::of(&mut iosb);
     let file = OwnedHandle::made(|out| {
         stubs::NtOpenFile(
             out,
@@ -182,11 +179,12 @@ fn image_information(mut path: UnicodeString) -> Result<SectionImageInformation,
             options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
         )
     })?;
-    let section =
-        OwnedHandle::made(|out| stubs::NtCreateSection(out, QUERY, 0, 0, PAGE_READONLY, SEC_IMAGE, file.get().arg()))?;
+    let section = OwnedHandle::made(|out| {
+        stubs::NtCreateSection(out, QUERY, GuestPtr::null(), GuestPtr::null(), PAGE_READONLY, SEC_IMAGE, file.get())
+    })?;
     let mut info = SectionImageInformation::default();
-    let (at, size) = (GuestPtr::of(&mut info).arg(), size_of::<SectionImageInformation>() as Ptr);
-    checked(stubs::NtQuerySection(section.get().arg(), SECTION_IMAGE_INFORMATION, at, size, 0))?;
+    let (at, size) = (GuestPtr::of(&mut info).cast(), size_of::<SectionImageInformation>());
+    checked(stubs::NtQuerySection(section.get(), SECTION_IMAGE_INFORMATION, at, size, GuestPtr::null()))?;
     Ok(info)
 }
 
@@ -209,7 +207,7 @@ struct NewProcess {
 
 impl Drop for NewProcess {
     fn drop(&mut self) {
-        stubs::NtTerminateProcess(self.process.get().arg(), NtStatus::ACCESS_VIOLATION.0);
+        stubs::NtTerminateProcess(self.process.get(), NtStatus::ACCESS_VIOLATION);
     }
 }
 
@@ -257,20 +255,20 @@ fn create(w: Wanted) -> Result<(), NtStatus> {
     const ACCESS: u32 = 0x0200_0000;
     let mut first = Err(NtStatus::UNSUCCESSFUL);
     let process = OwnedHandle::made(|process| {
-        let mut status = 0;
+        let mut status = NtStatus::SUCCESS;
         first = OwnedHandle::made(|thread| {
             status = stubs::NtCreateUserProcess(
                 process,
                 thread,
                 ACCESS,
                 ACCESS,
-                GuestPtr::of(&mut process_attributes).arg(),
-                GuestPtr::of(&mut thread_attributes).arg(),
+                GuestPtr::of(&mut process_attributes),
+                GuestPtr::of(&mut thread_attributes),
                 if w.inherit { user::PROCESS_INHERIT_HANDLES } else { 0 },
                 user::THREAD_SUSPENDED,
-                w.parameters.arg(),
-                GuestPtr::of(&mut info).arg(),
-                GuestPtr::of(&mut list).arg(),
+                w.parameters,
+                GuestPtr::of(&mut info).cast(),
+                GuestPtr::of(&mut list).cast(),
             );
             status
         });
@@ -299,16 +297,22 @@ fn supported(parent: Handle, port: Handle, token: Handle, job: Handle) -> Result
     const ACCOUNTING: u32 = 1;
     const TOKEN_TYPE: u32 = 8;
     let mut info = [0u64; 6];
-    let at = GuestPtr::of(&mut info).arg();
+    let at = GuestPtr::of(&mut info).cast();
     if !job.is_null() {
-        checked(stubs::NtQueryInformationJobObject(job.arg(), ACCOUNTING, at, size_of::<[u64; 6]>() as u32, 0))?;
+        checked(stubs::NtQueryInformationJobObject(
+            job,
+            ACCOUNTING,
+            at,
+            size_of::<[u64; 6]>() as u32,
+            GuestPtr::null(),
+        ))?;
     }
     if !token.is_null() {
         if (token.wide() as i64) < 0 {
             return Err(NtStatus::INVALID_HANDLE);
         }
         let mut size = 0u32;
-        checked(stubs::NtQueryInformationToken(token.arg(), TOKEN_TYPE, at, 4, GuestPtr::of(&mut size).arg()))?;
+        checked(stubs::NtQueryInformationToken(token, TOKEN_TYPE, at, 4, GuestPtr::of(&mut size)))?;
     }
     let own = parent.is_null() || parent == Handle::CURRENT_PROCESS;
     if own && [port, token, job] == [Handle::NULL; 3] { Ok(()) } else { Err(NtStatus::NOT_SUPPORTED) }

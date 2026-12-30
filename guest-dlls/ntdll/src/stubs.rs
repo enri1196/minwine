@@ -2,27 +2,130 @@
 //! and calls through the gate page; none issues a `syscall` instruction.
 //! The `Zw*` names are aliases of the `Nt*` ones (`exports.def`).
 //!
-//! Argument types follow the SDK's declarations (D1127): pointers are `Ptr`
-//! and handles `SPtr` (`u64` on x64, `u32` on i686), widened to `u64` at
-//! the top of each body (guest pointers are numbers, plan §4.3); `ULONG` is
-//! `u32`; `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s
-//! again, since the upper halves of their registers are undefined.
+//! Argument types follow the SDK's declarations (D1127, D1432): each says what
+//! the argument is, and [`Slot`] widens it to the 64 bits that a gate call
+//! takes (guest pointers are numbers there, plan §4.3). The decoder truncates
+//! `ULONG`s again, since the upper halves of their registers are undefined.
 
-use guest_common::field;
-use guest_common::handle::Handle;
-use guest_common::ptr::{addr_of, gate_call};
-use nt_types::abi::UserApcRecord;
+use core::ffi::c_void;
+
+use guest_common::handle::{HModule, Handle};
+use guest_common::ptr::gate_call;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::abi::FileIoCompletionInformation;
+#[cfg(target_arch = "x86")]
+use nt_types::abi::FileIoCompletionInformation32 as FileIoCompletionInformation;
+use nt_types::abi::{
+    AnsiString, ClientId, FileBasicInformation, FileNetworkOpenInformation, IoStatusBlock, KeyValueEntry,
+    ObjectAttributes, PsAttributeList, RtlUserProcessParameters, SecurityDescriptor, UnicodeString, UserApcRecord,
+};
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{ExceptionRecord, disposition as disp};
-use nt_types::{NtStatus, Ptr, RawCall, SPtr, Sysno};
+use nt_types::procinfo::InstrumentationCallback;
+use nt_types::{NtStatus, Ptr, RawCall, Sysno};
 
 use crate::except::ThreadContext;
-use crate::ptr::GuestPtr;
-use crate::ptr::call_user_apc;
-use crate::ptr::read_u32;
+use crate::keynotify::Watch;
+use crate::ptr::{self, FnPtr, GuestPtr, call_user_apc};
+use crate::secabi::{GenericMapping, PrivilegeSet, TokenPrivileges};
+use crate::thread::ThreadStart;
 
-pub(crate) fn call(nr: Sysno, args: &[u64]) -> u32 {
-    let status = gate_call(&RawCall::new(nr, args)).to_raw();
+/// An argument of a system call as its 64-bit slot holds it (D1127): a handle
+/// widens with its sign, an address and a number without, but for a signed
+/// number, of whose slot the decoder reads the low half.
+pub(crate) trait Slot {
+    fn slot(self) -> u64;
+}
+
+impl Slot for Handle {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        self.wide()
+    }
+}
+
+impl Slot for HModule {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        self.wide()
+    }
+}
+
+impl<T> Slot for GuestPtr<T> {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        self.addr() // raw-address: the gate takes numbers.
+    }
+}
+
+impl<F> Slot for FnPtr<F> {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        self.addr() // raw-address: the gate takes numbers.
+    }
+}
+
+impl Slot for NtStatus {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        self.to_raw().into()
+    }
+}
+
+macro_rules! slots {
+    ($($number:ty)*) => { $(
+        impl Slot for $number {
+            #[inline(always)]
+            fn slot(self) -> u64 {
+                self as u64
+            }
+        }
+    )* };
+}
+slots!(u8 u16 u32 usize);
+
+impl Slot for i32 {
+    #[inline(always)]
+    fn slot(self) -> u64 {
+        (self as u32).into()
+    }
+}
+
+/// `PIO_APC_ROUTINE(PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG
+/// Reserved)`.
+pub(crate) type IoApc = extern "system" fn(GuestPtr<c_void>, GuestPtr<IoStatusBlock>, u32);
+/// `PPS_APC_ROUTINE(PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)`.
+pub(crate) type UserApc = extern "system" fn(GuestPtr<c_void>, GuestPtr<c_void>, GuestPtr<c_void>);
+/// `PTIMER_APC_ROUTINE(PVOID TimerContext, ULONG TimerLowValue, LONG
+/// TimerHighValue)`.
+pub(crate) type TimerApc = extern "system" fn(GuestPtr<c_void>, u32, i32);
+
+/// `MEM_EXTENDED_PARAMETER`: a type in the first byte, and the value.
+pub type MemExtendedParameter = [u64; 2];
+
+/// Structures that only the kernel looks into, so ntdll has their names alone:
+/// where one lies is all that a stub passes on.
+macro_rules! opaque {
+    ($($(#[$doc:meta])* $name:ident)*) => { $(
+        $(#[$doc])*
+        pub enum $name {}
+    )* };
+}
+opaque! {
+    /// `MEMORY_RANGE_ENTRY`.
+    MemoryRangeEntry
+    /// `SECURITY_QUALITY_OF_SERVICE`.
+    SecurityQualityOfService
+    /// `T2_SET_PARAMETERS`.
+    T2SetParameters
+    /// `T2_CANCEL_PARAMETERS`.
+    T2CancelParameters
+    /// `PS_CREATE_INFO`.
+    PsCreateInfo
+}
+
+pub(crate) fn call(nr: Sysno, args: &[u64]) -> NtStatus {
+    let status = gate_call(&RawCall::new(nr, args));
     // Through the instrumentation callback, when one is set (D990).
     crate::icb::after_call(nr, status)
 }
@@ -85,7 +188,7 @@ const APC_FRAME_QUERY: u64 = 2;
 /// frame, until none is left (D249, D251, D252).
 pub(crate) fn run_user_apcs() {
     let mut apc = UserApcRecord::default();
-    while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
+    while call(Sysno::MinwineNextUserApc, &[GuestPtr::of(&mut apc).slot()]) == NtStatus::SUCCESS {
         // A call into user code (D81): nothing here is held across it.
         call_user_apc(apc.routine, apc.context, apc.argument1, apc.argument2);
     }
@@ -96,7 +199,7 @@ pub(crate) fn run_user_apcs() {
 /// not been unwound, so its queued APCs have not run.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the exception dispatcher, which is Windows-only
 pub(crate) fn user_apc_frame_active() -> bool {
-    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_QUERY]) == NtStatus::SUCCESS.to_raw()
+    call(Sysno::MinwineUserApcFrame, &[APC_FRAME_QUERY]) == NtStatus::SUCCESS
 }
 
 /// The handler of `minwine_call_user_apc`'s frame (D251): an unwind passes
@@ -131,8 +234,8 @@ pub(crate) fn leave_user_apc_frame() {
 
 /// An alertable wait or delay that returned `STATUS_USER_APC` calls the
 /// APCs before it returns (D245, D249).
-pub(crate) fn after_wait(status: u32) -> u32 {
-    if status == NtStatus::USER_APC.to_raw() {
+pub(crate) fn after_wait(status: NtStatus) -> NtStatus {
+    if status == NtStatus::USER_APC {
         deliver_user_apcs();
     }
     status
@@ -141,7 +244,7 @@ pub(crate) fn after_wait(status: u32) -> u32 {
 /// `NtGetContextThread`/`NtSetContextThread` on another thread (D792,
 /// D1106), and in 32-bit code on any (D1190): the broker answers.
 pub(crate) fn context_thread(nr: Sysno, thread: Handle, context: GuestPtr<ThreadContext>) -> NtStatus {
-    NtStatus(call(nr, &[thread.wide(), context.addr()]))
+    call(nr, &[thread.slot(), context.slot()])
 }
 
 /// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
@@ -160,15 +263,13 @@ pub(crate) fn minwine_log(msg: &[u8]) {
 /// exports and reads its code.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtRaiseHardError(
-    status: u32,
+    status: NtStatus,
     _count: u32,
     _mask: u32,
-    _params: Ptr,
+    _params: GuestPtr<usize>,
     _options: u32,
-    _response: Ptr,
-) -> u32 {
-    let _params = nt_types::wide(_params);
-    let _response = nt_types::wide(_response);
+    _response: GuestPtr<u32>,
+) -> NtStatus {
     body_NtRaiseHardError(status, _count, _mask, _params, _options, _response)
 }
 
@@ -178,13 +279,13 @@ pub extern "system" fn NtRaiseHardError(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtRaiseHardError(
-    status: u32,
+    status: NtStatus,
     _count: u32,
     _mask: u32,
-    _params: u64,
+    _params: GuestPtr<usize>,
     _options: u32,
-    _response: u64,
-) -> u32 {
+    _response: GuestPtr<u32>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtRaiseHardError(status, _count, _mask, _params, _options, _response)
@@ -194,27 +295,26 @@ pub(crate) extern "system" fn raw_NtRaiseHardError(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtRaiseHardError(
-    status: u32,
+    status: NtStatus,
     _count: u32,
     _mask: u32,
-    _params: u64,
+    _params: GuestPtr<usize>,
     _options: u32,
-    _response: u64,
-) -> u32 {
+    _response: GuestPtr<u32>,
+) -> NtStatus {
     let mut line = *b"NtRaiseHardError(0x00000000): no hard-error handler (D998); STATUS_NOT_IMPLEMENTED";
     for (i, d) in line[19..27].iter_mut().enumerate() {
-        *d = b"0123456789ABCDEF"[(status >> (28 - 4 * i) & 0xF) as usize];
+        *d = b"0123456789ABCDEF"[(status.to_raw() >> (28 - 4 * i) & 0xF) as usize];
     }
     minwine_log(&line);
-    NtStatus::NOT_IMPLEMENTED.to_raw()
+    NtStatus::NOT_IMPLEMENTED
 }
 
 /// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`.
 /// Ending this process with a non-zero status under `MINWINE_EXIT_STACK=1`
 /// logs the caller's stack first (D853); another process's end does not.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtTerminateProcess(process: SPtr, exit_status: u32) -> u32 {
-    let process = nt_types::wide_s(process);
+pub extern "system" fn NtTerminateProcess(process: Handle, exit_status: NtStatus) -> NtStatus {
     body_NtTerminateProcess(process, exit_status)
 }
 
@@ -223,7 +323,7 @@ pub extern "system" fn NtTerminateProcess(process: SPtr, exit_status: u32) -> u3
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
+pub(crate) extern "system" fn raw_NtTerminateProcess(process: Handle, exit_status: NtStatus) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtTerminateProcess(process, exit_status)
@@ -232,11 +332,11 @@ pub(crate) extern "system" fn raw_NtTerminateProcess(process: u64, exit_status: 
 /// The body `NtTerminateProcess` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
-    if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(Handle::from_wide(process)) {
-        crate::except::log_exit_stack(exit_status);
+extern "system" fn body_NtTerminateProcess(process: Handle, exit_status: NtStatus) -> NtStatus {
+    if crate::except::exit_stack_wanted(exit_status.to_raw()) && crate::except::is_this_process(process) {
+        crate::except::log_exit_stack(exit_status.to_raw());
     }
-    call(Sysno::NtTerminateProcess, &[process, exit_status as u64])
+    call(Sysno::NtTerminateProcess, &[process.slot(), exit_status.slot()])
 }
 
 /// `NTSTATUS NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
@@ -244,25 +344,27 @@ extern "system" fn body_NtTerminateProcess(process: u64, exit_status: u32) -> u3
 /// PLARGE_INTEGER ByteOffset, PULONG Key)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWriteFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    buffer: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
-    byte_offset: Ptr,
-    key: Ptr,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
-    let byte_offset = nt_types::wide(byte_offset);
-    let key = nt_types::wide(key);
-    let args = [file, event, apc_routine, apc_context, io_status, buffer, length as u64, byte_offset, key];
+    byte_offset: GuestPtr<i64>,
+    key: GuestPtr<u32>,
+) -> NtStatus {
+    let args = [
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        buffer.slot(),
+        length.slot(),
+        byte_offset.slot(),
+        key.slot(),
+    ];
     call(Sysno::NtWriteFile, &args)
 }
 
@@ -271,25 +373,27 @@ pub extern "system" fn NtWriteFile(
 /// PLARGE_INTEGER ByteOffset, PULONG Key)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtReadFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    buffer: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
-    byte_offset: Ptr,
-    key: Ptr,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
-    let byte_offset = nt_types::wide(byte_offset);
-    let key = nt_types::wide(key);
-    let args = [file, event, apc_routine, apc_context, io_status, buffer, length as u64, byte_offset, key];
+    byte_offset: GuestPtr<i64>,
+    key: GuestPtr<u32>,
+) -> NtStatus {
+    let args = [
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        buffer.slot(),
+        length.slot(),
+        byte_offset.slot(),
+        key.slot(),
+    ];
     call(Sysno::NtReadFile, &args)
 }
 
@@ -299,35 +403,30 @@ pub extern "system" fn NtReadFile(
 /// ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateFile(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    object_attributes: Ptr,
-    io_status: Ptr,
-    allocation_size: Ptr,
+    object_attributes: GuestPtr<ObjectAttributes>,
+    io_status: GuestPtr<IoStatusBlock>,
+    allocation_size: GuestPtr<i64>,
     file_attributes: u32,
     share_access: u32,
     disposition: u32,
     options: u32,
-    ea_buffer: Ptr,
+    ea_buffer: GuestPtr<u8>,
     ea_length: u32,
-) -> u32 {
-    let handle = nt_types::wide(handle);
-    let object_attributes = nt_types::wide(object_attributes);
-    let io_status = nt_types::wide(io_status);
-    let allocation_size = nt_types::wide(allocation_size);
-    let ea_buffer = nt_types::wide(ea_buffer);
+) -> NtStatus {
     let args = [
-        handle,
-        access as u64,
-        object_attributes,
-        io_status,
-        allocation_size,
-        file_attributes as u64,
-        share_access as u64,
-        disposition as u64,
-        options as u64,
-        ea_buffer,
-        ea_length as u64,
+        handle.slot(),
+        access.slot(),
+        object_attributes.slot(),
+        io_status.slot(),
+        allocation_size.slot(),
+        file_attributes.slot(),
+        share_access.slot(),
+        disposition.slot(),
+        options.slot(),
+        ea_buffer.slot(),
+        ea_length.slot(),
     ];
     call(Sysno::NtCreateFile, &args)
 }
@@ -337,64 +436,82 @@ pub extern "system" fn NtCreateFile(
 /// ULONG ShareAccess, ULONG OpenOptions)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtOpenFile(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    object_attributes: Ptr,
-    io_status: Ptr,
+    object_attributes: GuestPtr<ObjectAttributes>,
+    io_status: GuestPtr<IoStatusBlock>,
     share_access: u32,
     options: u32,
-) -> u32 {
-    let handle = nt_types::wide(handle);
-    let object_attributes = nt_types::wide(object_attributes);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtOpenFile, &[handle, access as u64, object_attributes, io_status, share_access as u64, options as u64])
+) -> NtStatus {
+    call(
+        Sysno::NtOpenFile,
+        &[
+            handle.slot(),
+            access.slot(),
+            object_attributes.slot(),
+            io_status.slot(),
+            share_access.slot(),
+            options.slot(),
+        ],
+    )
 }
 
 /// `NTSTATUS NtClose(HANDLE Handle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtClose(handle: SPtr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    call(Sysno::NtClose, &[handle])
+pub extern "system" fn NtClose(handle: Handle) -> NtStatus {
+    call(Sysno::NtClose, &[handle.slot()])
 }
 
 /// `NTSTATUS NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInformationFile(file: SPtr, io_status: Ptr, info: Ptr, length: u32, class: u32) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    let info = nt_types::wide(info);
-    call(Sysno::NtQueryInformationFile, &[file, io_status, info, length as u64, class as u64])
+pub extern "system" fn NtQueryInformationFile(
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
+    length: u32,
+    class: u32,
+) -> NtStatus {
+    call(Sysno::NtQueryInformationFile, &[file.slot(), io_status.slot(), info.slot(), length.slot(), class.slot()])
 }
 
 /// `NTSTATUS NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationFile(file: SPtr, io_status: Ptr, info: Ptr, length: u32, class: u32) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationFile, &[file, io_status, info, length as u64, class as u64])
+pub extern "system" fn NtSetInformationFile(
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
+    length: u32,
+    class: u32,
+) -> NtStatus {
+    call(Sysno::NtSetInformationFile, &[file.slot(), io_status.slot(), info.slot(), length.slot(), class.slot()])
 }
 
 /// `NTSTATUS NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLASS
 /// ProcessInformationClass, PVOID ProcessInformation, ULONG ProcessInformationLength,
 /// PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryInformationProcess, &[process, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryInformationProcess(
+    process: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryInformationProcess, &[process.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtQuerySystemInformation(SYSTEM_INFORMATION_CLASS SystemInformationClass,
 /// PVOID SystemInformation, ULONG SystemInformationLength, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySystemInformation(class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQuerySystemInformation, &[class as u64, info, length as u64, ret])
+pub extern "system" fn NtQuerySystemInformation(
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQuerySystemInformation, &[class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtQuerySystemInformationEx(SYSTEM_INFORMATION_CLASS SystemInformationClass,
@@ -403,34 +520,33 @@ pub extern "system" fn NtQuerySystemInformation(class: u32, info: Ptr, length: u
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQuerySystemInformationEx(
     class: u32,
-    input: Ptr,
+    input: GuestPtr<u8>,
     input_length: u32,
-    info: Ptr,
+    info: GuestPtr<u8>,
     length: u32,
-    ret: Ptr,
-) -> u32 {
-    let input = nt_types::wide(input);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQuerySystemInformationEx, &[class as u64, input, input_length as u64, info, length as u64, ret])
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(
+        Sysno::NtQuerySystemInformationEx,
+        &[class.slot(), input.slot(), input_length.slot(), info.slot(), length.slot(), ret.slot()],
+    )
 }
 
 /// `NTSTATUS NtAllocateVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// ULONG_PTR ZeroBits, PSIZE_T RegionSize, ULONG AllocationType, ULONG Protect)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAllocateVirtualMemory(
-    process: SPtr,
-    base: Ptr,
-    zero_bits: Ptr,
-    size: Ptr,
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    zero_bits: usize,
+    size: GuestPtr<usize>,
     allocation_type: u32,
     protect: u32,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let zero_bits = nt_types::wide(zero_bits);
-    let size = nt_types::wide(size);
-    call(Sysno::NtAllocateVirtualMemory, &[process, base, zero_bits, size, allocation_type as u64, protect as u64])
+) -> NtStatus {
+    call(
+        Sysno::NtAllocateVirtualMemory,
+        &[process.slot(), base.slot(), zero_bits.slot(), size.slot(), allocation_type.slot(), protect.slot()],
+    )
 }
 
 /// `NTSTATUS NtAllocateVirtualMemoryEx(HANDLE ProcessHandle, PVOID
@@ -439,18 +555,14 @@ pub extern "system" fn NtAllocateVirtualMemory(
 /// ExtendedParameterCount)` (D838)
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAllocateVirtualMemoryEx(
-    process: SPtr,
-    base: Ptr,
-    size: Ptr,
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
     allocation_type: u32,
     protect: u32,
-    parameters: Ptr,
+    parameters: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    let parameters = nt_types::wide(parameters);
+) -> NtStatus {
     body_NtAllocateVirtualMemoryEx(process, base, size, allocation_type, protect, parameters, count)
 }
 
@@ -460,14 +572,14 @@ pub extern "system" fn NtAllocateVirtualMemoryEx(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtAllocateVirtualMemoryEx(
-    process: u64,
-    base: u64,
-    size: u64,
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
     allocation_type: u32,
     protect: u32,
-    parameters: u64,
+    parameters: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtAllocateVirtualMemoryEx(process, base, size, allocation_type, protect, parameters, count)
@@ -477,39 +589,51 @@ pub(crate) extern "system" fn raw_NtAllocateVirtualMemoryEx(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtAllocateVirtualMemoryEx(
-    process: u64,
-    base: u64,
-    size: u64,
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
     allocation_type: u32,
     protect: u32,
-    parameters: u64,
+    parameters: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
+) -> NtStatus {
     call(
         Sysno::NtAllocateVirtualMemoryEx,
-        &[process, base, size, allocation_type as u64, protect as u64, parameters, count as u64],
+        &[
+            process.slot(),
+            base.slot(),
+            size.slot(),
+            allocation_type.slot(),
+            protect.slot(),
+            parameters.slot(),
+            count.slot(),
+        ],
     )
 }
 
 /// `NTSTATUS NtFreeVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, ULONG FreeType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFreeVirtualMemory(process: SPtr, base: Ptr, size: Ptr, free_type: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    call(Sysno::NtFreeVirtualMemory, &[process, base, size, free_type as u64])
+pub extern "system" fn NtFreeVirtualMemory(
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
+    free_type: u32,
+) -> NtStatus {
+    call(Sysno::NtFreeVirtualMemory, &[process.slot(), base.slot(), size.slot(), free_type.slot()])
 }
 
 /// `NTSTATUS NtProtectVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, ULONG NewProtect, PULONG OldProtect)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtProtectVirtualMemory(process: SPtr, base: Ptr, size: Ptr, new: u32, old: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    let old = nt_types::wide(old);
-    call(Sysno::NtProtectVirtualMemory, &[process, base, size, new as u64, old])
+pub extern "system" fn NtProtectVirtualMemory(
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
+    new: u32,
+    old: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtProtectVirtualMemory, &[process.slot(), base.slot(), size.slot(), new.slot(), old.slot()])
 }
 
 /// `NTSTATUS NtGetWriteWatch(HANDLE ProcessHandle, ULONG Flags, PVOID
@@ -517,31 +641,25 @@ pub extern "system" fn NtProtectVirtualMemory(process: SPtr, base: Ptr, size: Pt
 /// EntriesInUserAddressArray, PULONG Granularity)` (D730)
 #[unsafe(no_mangle)]
 pub extern "system" fn NtGetWriteWatch(
-    process: SPtr,
+    process: Handle,
     flags: u32,
-    base: Ptr,
-    size: Ptr,
-    addresses: Ptr,
-    count: Ptr,
-    granularity: Ptr,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    let addresses = nt_types::wide(addresses);
-    let count = nt_types::wide(count);
-    let granularity = nt_types::wide(granularity);
-    call(Sysno::NtGetWriteWatch, &[process, flags as u64, base, size, addresses, count, granularity])
+    base: GuestPtr<c_void>,
+    size: usize,
+    addresses: GuestPtr<GuestPtr<c_void>>,
+    count: GuestPtr<usize>,
+    granularity: GuestPtr<u32>,
+) -> NtStatus {
+    call(
+        Sysno::NtGetWriteWatch,
+        &[process.slot(), flags.slot(), base.slot(), size.slot(), addresses.slot(), count.slot(), granularity.slot()],
+    )
 }
 
 /// `NTSTATUS NtResetWriteWatch(HANDLE ProcessHandle, PVOID BaseAddress,
 /// SIZE_T RegionSize)` (D730)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtResetWriteWatch(process: SPtr, base: Ptr, size: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    call(Sysno::NtResetWriteWatch, &[process, base, size])
+pub extern "system" fn NtResetWriteWatch(process: Handle, base: GuestPtr<c_void>, size: usize) -> NtStatus {
+    call(Sysno::NtResetWriteWatch, &[process.slot(), base.slot(), size.slot()])
 }
 
 /// `NTSTATUS NtQueryVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
@@ -549,19 +667,17 @@ pub extern "system" fn NtResetWriteWatch(process: SPtr, base: Ptr, size: Ptr) ->
 /// SIZE_T MemoryInformationLength, PSIZE_T ReturnLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryVirtualMemory(
-    process: SPtr,
-    address: Ptr,
+    process: Handle,
+    address: GuestPtr<c_void>,
     class: u32,
-    info: Ptr,
-    length: Ptr,
-    ret: Ptr,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let address = nt_types::wide(address);
-    let info = nt_types::wide(info);
-    let length = nt_types::wide(length);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryVirtualMemory, &[process, address, class as u64, info, length, ret])
+    info: GuestPtr<u8>,
+    length: usize,
+    ret: GuestPtr<usize>,
+) -> NtStatus {
+    call(
+        Sysno::NtQueryVirtualMemory,
+        &[process.slot(), address.slot(), class.slot(), info.slot(), length.slot(), ret.slot()],
+    )
 }
 
 /// `NTSTATUS LdrLoadDll(PWSTR DllPath, PULONG DllCharacteristics,
@@ -569,106 +685,103 @@ pub extern "system" fn NtQueryVirtualMemory(
 /// runtime's loader (D46), with the search directories of
 /// [`crate::dlldir`] (D908, D1277).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrLoadDll(path: Ptr, characteristics: Ptr, name: Ptr, handle: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let characteristics = nt_types::wide(characteristics);
-    let name = nt_types::wide(name);
-    let handle = nt_types::wide(handle);
+pub extern "system" fn LdrLoadDll(
+    path: GuestPtr<u16>,
+    characteristics: GuestPtr<u32>,
+    name: GuestPtr<UnicodeString>,
+    handle: GuestPtr<HModule>,
+) -> NtStatus {
     crate::dlldir::load(path, characteristics, name, handle)
 }
 
 /// `NTSTATUS LdrGetDllHandle(PWSTR DllPath, PULONG DllCharacteristics,
 /// PUNICODE_STRING DllName, PVOID *DllHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllHandle(path: Ptr, characteristics: Ptr, name: Ptr, handle: Ptr) -> u32 {
-    let path = nt_types::wide(path);
-    let characteristics = nt_types::wide(characteristics);
-    let name = nt_types::wide(name);
-    let handle = nt_types::wide(handle);
-    call(Sysno::LdrGetDllHandle, &[path, characteristics, name, handle])
+pub extern "system" fn LdrGetDllHandle(
+    path: GuestPtr<u16>,
+    characteristics: GuestPtr<u32>,
+    name: GuestPtr<UnicodeString>,
+    handle: GuestPtr<HModule>,
+) -> NtStatus {
+    call(Sysno::LdrGetDllHandle, &[path.slot(), characteristics.slot(), name.slot(), handle.slot()])
 }
 
 /// `NTSTATUS LdrGetProcedureAddress(PVOID DllHandle, PANSI_STRING ProcedureName,
 /// ULONG ProcedureNumber, PVOID *ProcedureAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetProcedureAddress(module: Ptr, name: Ptr, ordinal: u32, address: Ptr) -> u32 {
-    let module = nt_types::wide(module);
-    let name = nt_types::wide(name);
-    let address = nt_types::wide(address);
-    call(Sysno::LdrGetProcedureAddress, &[module, name, ordinal as u64, address])
+pub extern "system" fn LdrGetProcedureAddress(
+    module: HModule,
+    name: GuestPtr<AnsiString>,
+    ordinal: u32,
+    address: GuestPtr<GuestPtr<c_void>>,
+) -> NtStatus {
+    call(Sysno::LdrGetProcedureAddress, &[module.slot(), name.slot(), ordinal.slot(), address.slot()])
 }
 
 // ------------------------------------------------------------ M4
 
 /// `NTSTATUS LdrUnloadDll(PVOID DllHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrUnloadDll(handle: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    call(Sysno::LdrUnloadDll, &[handle])
+pub extern "system" fn LdrUnloadDll(handle: HModule) -> NtStatus {
+    call(Sysno::LdrUnloadDll, &[handle.slot()])
 }
 
 /// `NTSTATUS LdrShutdownProcess(VOID)`: the `DLL_PROCESS_DETACH`
 /// notifications of process exit (`RtlExitUserProcess`).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrShutdownProcess() -> u32 {
+pub extern "system" fn LdrShutdownProcess() -> NtStatus {
     call(Sysno::LdrShutdownProcess, &[])
 }
 
 /// `NTSTATUS LdrAddRefDll(ULONG Flags, PVOID DllHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrAddRefDll(flags: u32, handle: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    call(Sysno::LdrAddRefDll, &[flags as u64, handle])
+pub extern "system" fn LdrAddRefDll(flags: u32, handle: HModule) -> NtStatus {
+    call(Sysno::LdrAddRefDll, &[flags.slot(), handle.slot()])
 }
 
 /// `NTSTATUS LdrDisableThreadCalloutsForDll(PVOID DllHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrDisableThreadCalloutsForDll(handle: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    call(Sysno::LdrDisableThreadCalloutsForDll, &[handle])
+pub extern "system" fn LdrDisableThreadCalloutsForDll(handle: HModule) -> NtStatus {
+    call(Sysno::LdrDisableThreadCalloutsForDll, &[handle.slot()])
 }
 
 /// `NTSTATUS NtQuerySystemTime(PLARGE_INTEGER SystemTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySystemTime(time: Ptr) -> u32 {
-    let time = nt_types::wide(time);
-    call(Sysno::NtQuerySystemTime, &[time])
+pub extern "system" fn NtQuerySystemTime(time: GuestPtr<i64>) -> NtStatus {
+    call(Sysno::NtQuerySystemTime, &[time.slot()])
 }
 
 /// `NTSTATUS NtQueryPerformanceCounter(PLARGE_INTEGER PerformanceCounter,
 /// PLARGE_INTEGER PerformanceFrequency)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryPerformanceCounter(counter: Ptr, frequency: Ptr) -> u32 {
-    let counter = nt_types::wide(counter);
-    let frequency = nt_types::wide(frequency);
-    call(Sysno::NtQueryPerformanceCounter, &[counter, frequency])
+pub extern "system" fn NtQueryPerformanceCounter(counter: GuestPtr<i64>, frequency: GuestPtr<i64>) -> NtStatus {
+    call(Sysno::NtQueryPerformanceCounter, &[counter.slot(), frequency.slot()])
 }
 
 /// `NTSTATUS NtFlushInstructionCache(HANDLE ProcessHandle, PVOID BaseAddress, SIZE_T Length)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushInstructionCache(process: SPtr, base: Ptr, length: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let length = nt_types::wide(length);
-    call(Sysno::NtFlushInstructionCache, &[process, base, length])
+pub extern "system" fn NtFlushInstructionCache(process: Handle, base: GuestPtr<c_void>, length: usize) -> NtStatus {
+    call(Sysno::NtFlushInstructionCache, &[process.slot(), base.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtQueryAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 /// PFILE_BASIC_INFORMATION FileInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryAttributesFile(object_attributes: Ptr, info: Ptr) -> u32 {
-    let object_attributes = nt_types::wide(object_attributes);
-    let info = nt_types::wide(info);
-    call(Sysno::NtQueryAttributesFile, &[object_attributes, info])
+pub extern "system" fn NtQueryAttributesFile(
+    object_attributes: GuestPtr<ObjectAttributes>,
+    info: GuestPtr<FileBasicInformation>,
+) -> NtStatus {
+    call(Sysno::NtQueryAttributesFile, &[object_attributes.slot(), info.slot()])
 }
 
 /// `NTSTATUS NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 /// PFILE_NETWORK_OPEN_INFORMATION FileInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryFullAttributesFile(object_attributes: Ptr, info: Ptr) -> u32 {
-    let object_attributes = nt_types::wide(object_attributes);
-    let info = nt_types::wide(info);
-    call(Sysno::NtQueryFullAttributesFile, &[object_attributes, info])
+pub extern "system" fn NtQueryFullAttributesFile(
+    object_attributes: GuestPtr<ObjectAttributes>,
+    info: GuestPtr<FileNetworkOpenInformation>,
+) -> NtStatus {
+    call(Sysno::NtQueryFullAttributesFile, &[object_attributes.slot(), info.slot()])
 }
 
 /// `NTSTATUS NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
@@ -677,37 +790,30 @@ pub extern "system" fn NtQueryFullAttributesFile(object_attributes: Ptr, info: P
 /// PUNICODE_STRING FileName, BOOLEAN RestartScan)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDirectoryFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    info: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
     single_entry: u8,
-    file_name: Ptr,
+    file_name: GuestPtr<UnicodeString>,
     restart_scan: u8,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let info = nt_types::wide(info);
-    let file_name = nt_types::wide(file_name);
+) -> NtStatus {
     let args = [
-        file,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        info,
-        length as u64,
-        class as u64,
-        single_entry as u64,
-        file_name,
-        restart_scan as u64,
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        info.slot(),
+        length.slot(),
+        class.slot(),
+        single_entry.slot(),
+        file_name.slot(),
+        restart_scan.slot(),
     ];
     call(Sysno::NtQueryDirectoryFile, &args)
 }
@@ -717,24 +823,17 @@ pub extern "system" fn NtQueryDirectoryFile(
 /// FILE_INFORMATION_CLASS FileInformationClass, ULONG QueryFlags, PUNICODE_STRING FileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDirectoryFileEx(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    info: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
     flags: u32,
-    file_name: Ptr,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let info = nt_types::wide(info);
-    let file_name = nt_types::wide(file_name);
+    file_name: GuestPtr<UnicodeString>,
+) -> NtStatus {
     body_NtQueryDirectoryFileEx(file, event, apc_routine, apc_context, io_status, info, length, class, flags, file_name)
 }
 
@@ -744,17 +843,17 @@ pub extern "system" fn NtQueryDirectoryFileEx(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtQueryDirectoryFileEx(
-    file: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
-    info: u64,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
     flags: u32,
-    file_name: u64,
-) -> u32 {
+    file_name: GuestPtr<UnicodeString>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtQueryDirectoryFileEx(file, event, apc_routine, apc_context, io_status, info, length, class, flags, file_name)
@@ -764,83 +863,91 @@ pub(crate) extern "system" fn raw_NtQueryDirectoryFileEx(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtQueryDirectoryFileEx(
-    file: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
-    info: u64,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
     flags: u32,
-    file_name: u64,
-) -> u32 {
-    let args =
-        [file, event, apc_routine, apc_context, io_status, info, length as u64, class as u64, flags as u64, file_name];
+    file_name: GuestPtr<UnicodeString>,
+) -> NtStatus {
+    let args = [
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        info.slot(),
+        length.slot(),
+        class.slot(),
+        flags.slot(),
+        file_name.slot(),
+    ];
     call(Sysno::NtQueryDirectoryFileEx, &args)
 }
 
 /// `NTSTATUS NtDeleteFile(POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtDeleteFile(object_attributes: Ptr) -> u32 {
-    let object_attributes = nt_types::wide(object_attributes);
-    call(Sysno::NtDeleteFile, &[object_attributes])
+pub extern "system" fn NtDeleteFile(object_attributes: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtDeleteFile, &[object_attributes.slot()])
 }
 
 /// `NTSTATUS NtFlushBuffersFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushBuffersFile(file: SPtr, io_status: Ptr) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtFlushBuffersFile, &[file, io_status])
+pub extern "system" fn NtFlushBuffersFile(file: Handle, io_status: GuestPtr<IoStatusBlock>) -> NtStatus {
+    call(Sysno::NtFlushBuffersFile, &[file.slot(), io_status.slot()])
 }
 
 /// `NTSTATUS NtCancelIoFileEx(HANDLE FileHandle, PIO_STATUS_BLOCK IoRequestToCancel,
 /// PIO_STATUS_BLOCK IoStatusBlock)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCancelIoFileEx(file: SPtr, request: Ptr, io_status: Ptr) -> u32 {
-    let file = nt_types::wide_s(file);
-    let request = nt_types::wide(request);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtCancelIoFileEx, &[file, request, io_status])
+pub extern "system" fn NtCancelIoFileEx(
+    file: Handle,
+    request: GuestPtr<IoStatusBlock>,
+    io_status: GuestPtr<IoStatusBlock>,
+) -> NtStatus {
+    call(Sysno::NtCancelIoFileEx, &[file.slot(), request.slot(), io_status.slot()])
 }
 
 /// `NTSTATUS NtCancelIoFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock)`
 /// (D261): the calling thread's requests on the file.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCancelIoFile(file: SPtr, io_status: Ptr) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtCancelIoFile, &[file, io_status])
+pub extern "system" fn NtCancelIoFile(file: Handle, io_status: GuestPtr<IoStatusBlock>) -> NtStatus {
+    call(Sysno::NtCancelIoFile, &[file.slot(), io_status.slot()])
 }
 
 /// `NTSTATUS NtCancelSynchronousIoFile(HANDLE ThreadHandle,
 /// PIO_STATUS_BLOCK IoRequestToCancel, PIO_STATUS_BLOCK IoStatusBlock)`
 /// (D362): the synchronous request the thread waits in.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCancelSynchronousIoFile(thread: SPtr, request: Ptr, io_status: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let request = nt_types::wide(request);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtCancelSynchronousIoFile, &[thread, request, io_status])
+pub extern "system" fn NtCancelSynchronousIoFile(
+    thread: Handle,
+    request: GuestPtr<IoStatusBlock>,
+    io_status: GuestPtr<IoStatusBlock>,
+) -> NtStatus {
+    call(Sysno::NtCancelSynchronousIoFile, &[thread.slot(), request.slot(), io_status.slot()])
 }
 
 /// `NTSTATUS NtOpenProcessToken(HANDLE ProcessHandle, ACCESS_MASK
 /// DesiredAccess, PHANDLE TokenHandle)` (D543): a read-only token.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let token = nt_types::wide(token);
-    call(Sysno::NtOpenProcessToken, &[process, access as u64, token])
+pub extern "system" fn NtOpenProcessToken(process: Handle, access: u32, token: GuestPtr<Handle>) -> NtStatus {
+    call(Sysno::NtOpenProcessToken, &[process.slot(), access.slot(), token.slot()])
 }
 
 /// `NTSTATUS NtOpenProcessTokenEx(HANDLE ProcessHandle, ACCESS_MASK
 /// DesiredAccess, ULONG HandleAttributes, PHANDLE TokenHandle)` (D543).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenProcessTokenEx(process: SPtr, access: u32, attributes: u32, token: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let token = nt_types::wide(token);
-    call(Sysno::NtOpenProcessTokenEx, &[process, access as u64, attributes as u64, token])
+pub extern "system" fn NtOpenProcessTokenEx(
+    process: Handle,
+    access: u32,
+    attributes: u32,
+    token: GuestPtr<Handle>,
+) -> NtStatus {
+    call(Sysno::NtOpenProcessTokenEx, &[process.slot(), access.slot(), attributes.slot(), token.slot()])
 }
 
 /// `NTSTATUS NtQueryInformationToken(HANDLE TokenHandle,
@@ -848,11 +955,14 @@ pub extern "system" fn NtOpenProcessTokenEx(process: SPtr, access: u32, attribut
 /// ULONG TokenInformationLength, PULONG ReturnLength)` (D543):
 /// `TokenIntegrityLevel` only.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let token = nt_types::wide_s(token);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryInformationToken, &[token, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryInformationToken(
+    token: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryInformationToken, &[token.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtAdjustPrivilegesToken(HANDLE TokenHandle, BOOLEAN
@@ -861,18 +971,17 @@ pub extern "system" fn NtQueryInformationToken(token: SPtr, class: u32, info: Pt
 /// process's own token's privileges.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAdjustPrivilegesToken(
-    token: SPtr,
+    token: Handle,
     disable_all: u8,
-    new_state: Ptr,
+    new_state: GuestPtr<TokenPrivileges>,
     length: u32,
-    previous: Ptr,
-    ret: Ptr,
-) -> u32 {
-    let token = nt_types::wide_s(token);
-    let new_state = nt_types::wide(new_state);
-    let previous = nt_types::wide(previous);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtAdjustPrivilegesToken, &[token, u64::from(disable_all), new_state, u64::from(length), previous, ret])
+    previous: GuestPtr<TokenPrivileges>,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(
+        Sysno::NtAdjustPrivilegesToken,
+        &[token.slot(), disable_all.slot(), new_state.slot(), length.slot(), previous.slot(), ret.slot()],
+    )
 }
 
 /// `NTSTATUS NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION
@@ -880,85 +989,94 @@ pub extern "system" fn NtAdjustPrivilegesToken(
 /// Length, PULONG LengthNeeded)` (D844): a key's, a file's or a
 /// directory's descriptor, self-relative.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySecurityObject(handle: SPtr, info: u32, sd: Ptr, length: u32, needed: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let sd = nt_types::wide(sd);
-    let needed = nt_types::wide(needed);
-    call(Sysno::NtQuerySecurityObject, &[handle, u64::from(info), sd, u64::from(length), needed])
+pub extern "system" fn NtQuerySecurityObject(
+    handle: Handle,
+    info: u32,
+    sd: GuestPtr<SecurityDescriptor>,
+    length: u32,
+    needed: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQuerySecurityObject, &[handle.slot(), info.slot(), sd.slot(), length.slot(), needed.slot()])
 }
 
 /// `NTSTATUS NtSetSecurityObject(HANDLE Handle, SECURITY_INFORMATION
 /// SecurityInformation, PSECURITY_DESCRIPTOR SecurityDescriptor)` (D844).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetSecurityObject(handle: SPtr, info: u32, sd: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let sd = nt_types::wide(sd);
-    call(Sysno::NtSetSecurityObject, &[handle, u64::from(info), sd])
+pub extern "system" fn NtSetSecurityObject(handle: Handle, info: u32, sd: GuestPtr<SecurityDescriptor>) -> NtStatus {
+    call(Sysno::NtSetSecurityObject, &[handle.slot(), info.slot(), sd.slot()])
 }
 
 /// `NTSTATUS NtCreateJobObject(PHANDLE JobHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)` (D798).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateJobObject(job: Ptr, access: u32, attributes: Ptr) -> u32 {
-    let job = nt_types::wide(job);
-    let attributes = nt_types::wide(attributes);
-    call(Sysno::NtCreateJobObject, &[job, u64::from(access), attributes])
+pub extern "system" fn NtCreateJobObject(
+    job: GuestPtr<Handle>,
+    access: u32,
+    attributes: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtCreateJobObject, &[job.slot(), access.slot(), attributes.slot()])
 }
 
 /// `NTSTATUS NtOpenJobObject(PHANDLE JobHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)` (D798).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenJobObject(job: Ptr, access: u32, attributes: Ptr) -> u32 {
-    let job = nt_types::wide(job);
-    let attributes = nt_types::wide(attributes);
-    call(Sysno::NtOpenJobObject, &[job, u64::from(access), attributes])
+pub extern "system" fn NtOpenJobObject(
+    job: GuestPtr<Handle>,
+    access: u32,
+    attributes: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenJobObject, &[job.slot(), access.slot(), attributes.slot()])
 }
 
 /// `NTSTATUS NtAssignProcessToJobObject(HANDLE JobHandle, HANDLE
 /// ProcessHandle)` (D798).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAssignProcessToJobObject(job: SPtr, process: SPtr) -> u32 {
-    let job = nt_types::wide_s(job);
-    let process = nt_types::wide_s(process);
-    call(Sysno::NtAssignProcessToJobObject, &[job, process])
+pub extern "system" fn NtAssignProcessToJobObject(job: Handle, process: Handle) -> NtStatus {
+    call(Sysno::NtAssignProcessToJobObject, &[job.slot(), process.slot()])
 }
 
 /// `NTSTATUS NtIsProcessInJob(HANDLE ProcessHandle, HANDLE JobHandle)`
 /// (D907): `STATUS_PROCESS_IN_JOB` or `STATUS_PROCESS_NOT_IN_JOB`.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtIsProcessInJob(process: SPtr, job: SPtr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let job = nt_types::wide_s(job);
-    call(Sysno::NtIsProcessInJob, &[process, job])
+pub extern "system" fn NtIsProcessInJob(process: Handle, job: Handle) -> NtStatus {
+    call(Sysno::NtIsProcessInJob, &[process.slot(), job.slot()])
 }
 
 /// `NTSTATUS NtOpenThreadToken(HANDLE ThreadHandle, ACCESS_MASK
 /// DesiredAccess, BOOLEAN OpenAsSelf, PHANDLE TokenHandle)` (D909).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenThreadToken(thread: SPtr, access: u32, as_self: u8, token: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let token = nt_types::wide(token);
-    call(Sysno::NtOpenThreadToken, &[thread, access as u64, as_self as u64, token])
+pub extern "system" fn NtOpenThreadToken(
+    thread: Handle,
+    access: u32,
+    as_self: u8,
+    token: GuestPtr<Handle>,
+) -> NtStatus {
+    call(Sysno::NtOpenThreadToken, &[thread.slot(), access.slot(), as_self.slot(), token.slot()])
 }
 
 /// `NTSTATUS NtOpenThreadTokenEx(HANDLE ThreadHandle, ACCESS_MASK
 /// DesiredAccess, BOOLEAN OpenAsSelf, ULONG HandleAttributes, PHANDLE
 /// TokenHandle)` (D909).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenThreadTokenEx(thread: SPtr, access: u32, as_self: u8, attributes: u32, token: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let token = nt_types::wide(token);
-    call(Sysno::NtOpenThreadTokenEx, &[thread, access as u64, as_self as u64, attributes as u64, token])
+pub extern "system" fn NtOpenThreadTokenEx(
+    thread: Handle,
+    access: u32,
+    as_self: u8,
+    attributes: u32,
+    token: GuestPtr<Handle>,
+) -> NtStatus {
+    call(Sysno::NtOpenThreadTokenEx, &[thread.slot(), access.slot(), as_self.slot(), attributes.slot(), token.slot()])
 }
 
 /// `NTSTATUS NtImpersonateThread(HANDLE ServerThreadHandle, HANDLE
 /// ClientThreadHandle, PSECURITY_QUALITY_OF_SERVICE SecurityQos)` (D909).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtImpersonateThread(server: SPtr, client: SPtr, qos: Ptr) -> u32 {
-    let server = nt_types::wide_s(server);
-    let client = nt_types::wide_s(client);
-    let qos = nt_types::wide(qos);
-    call(Sysno::NtImpersonateThread, &[server, client, qos])
+pub extern "system" fn NtImpersonateThread(
+    server: Handle,
+    client: Handle,
+    qos: GuestPtr<SecurityQualityOfService>,
+) -> NtStatus {
+    call(Sysno::NtImpersonateThread, &[server.slot(), client.slot(), qos.slot()])
 }
 
 /// `NTSTATUS NtAccessCheck(PSECURITY_DESCRIPTOR SecurityDescriptor, HANDLE
@@ -968,23 +1086,25 @@ pub extern "system" fn NtImpersonateThread(server: SPtr, client: SPtr, qos: Ptr)
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtAccessCheck(
-    sd: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    token: Handle,
     desired: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    privileges_length: Ptr,
-    granted: Ptr,
-    status: Ptr,
-) -> u32 {
-    let sd = nt_types::wide(sd);
-    let token = nt_types::wide_s(token);
-    let mapping = nt_types::wide(mapping);
-    let privileges = nt_types::wide(privileges);
-    let privileges_length = nt_types::wide(privileges_length);
-    let granted = nt_types::wide(granted);
-    let status = nt_types::wide(status);
-    let args = [sd, token, desired as u64, mapping, privileges, privileges_length, granted, status];
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    privileges_length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    status: GuestPtr<NtStatus>,
+) -> NtStatus {
+    let args = [
+        sd.slot(),
+        token.slot(),
+        desired.slot(),
+        mapping.slot(),
+        privileges.slot(),
+        privileges_length.slot(),
+        granted.slot(),
+        status.slot(),
+    ];
     call(Sysno::NtAccessCheck, &args)
 }
 
@@ -992,10 +1112,8 @@ pub extern "system" fn NtAccessCheck(
 /// JOBOBJECTINFOCLASS JobObjectInformationClass, PVOID
 /// JobObjectInformation, ULONG JobObjectInformationLength)` (D798).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let job = nt_types::wide_s(job);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationJobObject, &[job, u64::from(class), info, u64::from(length)])
+pub extern "system" fn NtSetInformationJobObject(job: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetInformationJobObject, &[job.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtQueryInformationJobObject(HANDLE JobHandle,
@@ -1003,11 +1121,14 @@ pub extern "system" fn NtSetInformationJobObject(job: SPtr, class: u32, info: Pt
 /// JobObjectInformation, ULONG JobObjectInformationLength, PULONG
 /// ReturnLength)` (D798).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let job = nt_types::wide_s(job);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryInformationJobObject, &[job, u64::from(class), info, u64::from(length), ret])
+pub extern "system" fn NtQueryInformationJobObject(
+    job: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryInformationJobObject, &[job.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtCreateNamedPipeFile(PHANDLE FileHandle, ULONG DesiredAccess,
@@ -1018,10 +1139,10 @@ pub extern "system" fn NtQueryInformationJobObject(job: SPtr, class: u32, info: 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtCreateNamedPipeFile(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    object_attributes: Ptr,
-    io_status: Ptr,
+    object_attributes: GuestPtr<ObjectAttributes>,
+    io_status: GuestPtr<IoStatusBlock>,
     share_access: u32,
     disposition: u32,
     options: u32,
@@ -1031,27 +1152,23 @@ pub extern "system" fn NtCreateNamedPipeFile(
     max_instances: u32,
     inbound_quota: u32,
     outbound_quota: u32,
-    default_timeout: Ptr,
-) -> u32 {
-    let handle = nt_types::wide(handle);
-    let object_attributes = nt_types::wide(object_attributes);
-    let io_status = nt_types::wide(io_status);
-    let default_timeout = nt_types::wide(default_timeout);
+    default_timeout: GuestPtr<i64>,
+) -> NtStatus {
     let args = [
-        handle,
-        access as u64,
-        object_attributes,
-        io_status,
-        share_access as u64,
-        disposition as u64,
-        options as u64,
-        pipe_type as u64,
-        read_mode as u64,
-        completion_mode as u64,
-        max_instances as u64,
-        inbound_quota as u64,
-        outbound_quota as u64,
-        default_timeout,
+        handle.slot(),
+        access.slot(),
+        object_attributes.slot(),
+        io_status.slot(),
+        share_access.slot(),
+        disposition.slot(),
+        options.slot(),
+        pipe_type.slot(),
+        read_mode.slot(),
+        completion_mode.slot(),
+        max_instances.slot(),
+        inbound_quota.slot(),
+        outbound_quota.slot(),
+        default_timeout.slot(),
     ];
     call(Sysno::NtCreateNamedPipeFile, &args)
 }
@@ -1063,35 +1180,28 @@ pub extern "system" fn NtCreateNamedPipeFile(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtFsControlFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     code: u32,
-    input: Ptr,
+    input: GuestPtr<u8>,
     input_length: u32,
-    output: Ptr,
+    output: GuestPtr<u8>,
     output_length: u32,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let input = nt_types::wide(input);
-    let output = nt_types::wide(output);
+) -> NtStatus {
     let args = [
-        file,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        code as u64,
-        input,
-        input_length as u64,
-        output,
-        output_length as u64,
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        code.slot(),
+        input.slot(),
+        input_length.slot(),
+        output.slot(),
+        output_length.slot(),
     ];
     call(Sysno::NtFsControlFile, &args)
 }
@@ -1105,35 +1215,28 @@ pub extern "system" fn NtFsControlFile(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtDeviceIoControlFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     code: u32,
-    input: Ptr,
+    input: GuestPtr<u8>,
     input_length: u32,
-    output: Ptr,
+    output: GuestPtr<u8>,
     output_length: u32,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let input = nt_types::wide(input);
-    let output = nt_types::wide(output);
+) -> NtStatus {
     let args = [
-        file,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        code as u64,
-        input,
-        input_length as u64,
-        output,
-        output_length as u64,
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        code.slot(),
+        input.slot(),
+        input_length.slot(),
+        output.slot(),
+        output_length.slot(),
     ];
     call(Sysno::NtDeviceIoControlFile, &args)
 }
@@ -1144,22 +1247,16 @@ pub extern "system" fn NtDeviceIoControlFile(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeDirectoryFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    buffer: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
     filter: u32,
     watch_tree: u8,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
+) -> NtStatus {
     body_NtNotifyChangeDirectoryFile(
         file,
         event,
@@ -1179,16 +1276,16 @@ pub extern "system" fn NtNotifyChangeDirectoryFile(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtNotifyChangeDirectoryFile(
-    file: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
-    buffer: u64,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
     filter: u32,
     watch_tree: u8,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtNotifyChangeDirectoryFile(
@@ -1208,18 +1305,27 @@ pub(crate) extern "system" fn raw_NtNotifyChangeDirectoryFile(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtNotifyChangeDirectoryFile(
-    file: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
-    buffer: u64,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
     filter: u32,
     watch_tree: u8,
-) -> u32 {
-    let args =
-        [file, event, apc_routine, apc_context, io_status, buffer, length as u64, filter as u64, watch_tree as u64];
+) -> NtStatus {
+    let args = [
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        buffer.slot(),
+        length.slot(),
+        filter.slot(),
+        watch_tree.slot(),
+    ];
     call(Sysno::NtNotifyChangeDirectoryFile, &args)
 }
 
@@ -1228,34 +1334,28 @@ extern "system" fn body_NtNotifyChangeDirectoryFile(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeDirectoryFileEx(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    buffer: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    buffer: GuestPtr<u8>,
     length: u32,
     filter: u32,
     watch_tree: u8,
     class: u32,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
+) -> NtStatus {
     let args = [
-        file,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        buffer,
-        length as u64,
-        filter as u64,
-        watch_tree as u64,
-        class as u64,
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        buffer.slot(),
+        length.slot(),
+        filter.slot(),
+        watch_tree.slot(),
+        class.slot(),
     ];
     call(Sysno::NtNotifyChangeDirectoryFileEx, &args)
 }
@@ -1263,61 +1363,67 @@ pub extern "system" fn NtNotifyChangeDirectoryFileEx(
 /// `NTSTATUS NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, ULONG NumberOfConcurrentThreads)` (D267)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateIoCompletion(handle: Ptr, access: u32, oa: Ptr, count: u32) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateIoCompletion, &[handle, access as u64, oa, count as u64])
+pub extern "system" fn NtCreateIoCompletion(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    count: u32,
+) -> NtStatus {
+    call(Sysno::NtCreateIoCompletion, &[handle.slot(), access.slot(), oa.slot(), count.slot()])
 }
 
 /// `NTSTATUS NtOpenIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenIoCompletion(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenIoCompletion, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenIoCompletion(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenIoCompletion, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtSetIoCompletion(HANDLE IoCompletionHandle, PVOID KeyContext, PVOID ApcContext,
 /// NTSTATUS IoStatus, ULONG_PTR IoStatusInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetIoCompletion(port: SPtr, key: Ptr, context: Ptr, status: u32, information: Ptr) -> u32 {
-    let port = nt_types::wide_s(port);
-    let key = nt_types::wide(key);
-    let context = nt_types::wide(context);
-    let information = nt_types::wide(information);
-    call(Sysno::NtSetIoCompletion, &[port, key, context, status as u64, information])
+pub extern "system" fn NtSetIoCompletion(
+    port: Handle,
+    key: GuestPtr<c_void>,
+    context: GuestPtr<c_void>,
+    status: NtStatus,
+    information: usize,
+) -> NtStatus {
+    call(Sysno::NtSetIoCompletion, &[port.slot(), key.slot(), context.slot(), status.slot(), information.slot()])
 }
 
 /// `NTSTATUS NtSetIoCompletionEx(HANDLE IoCompletionHandle, HANDLE IoCompletionPacketHandle,
 /// PVOID KeyContext, PVOID ApcContext, NTSTATUS IoStatus, ULONG_PTR IoStatusInformation)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetIoCompletionEx(
-    port: SPtr,
-    reserve: SPtr,
-    key: Ptr,
-    context: Ptr,
-    status: u32,
-    information: Ptr,
-) -> u32 {
-    let port = nt_types::wide_s(port);
-    let reserve = nt_types::wide_s(reserve);
-    let key = nt_types::wide(key);
-    let context = nt_types::wide(context);
-    let information = nt_types::wide(information);
-    call(Sysno::NtSetIoCompletionEx, &[port, reserve, key, context, status as u64, information])
+    port: Handle,
+    reserve: Handle,
+    key: GuestPtr<c_void>,
+    context: GuestPtr<c_void>,
+    status: NtStatus,
+    information: usize,
+) -> NtStatus {
+    call(
+        Sysno::NtSetIoCompletionEx,
+        &[port.slot(), reserve.slot(), key.slot(), context.slot(), status.slot(), information.slot()],
+    )
 }
 
 /// `NTSTATUS NtRemoveIoCompletion(HANDLE IoCompletionHandle, PVOID *KeyContext,
 /// PVOID *ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtRemoveIoCompletion(port: SPtr, key: Ptr, context: Ptr, io_status: Ptr, timeout: Ptr) -> u32 {
-    let port = nt_types::wide_s(port);
-    let key = nt_types::wide(key);
-    let context = nt_types::wide(context);
-    let io_status = nt_types::wide(io_status);
-    let timeout = nt_types::wide(timeout);
-    call(Sysno::NtRemoveIoCompletion, &[port, key, context, io_status, timeout])
+pub extern "system" fn NtRemoveIoCompletion(
+    port: Handle,
+    key: GuestPtr<GuestPtr<c_void>>,
+    context: GuestPtr<GuestPtr<c_void>>,
+    io_status: GuestPtr<IoStatusBlock>,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
+    call(Sysno::NtRemoveIoCompletion, &[port.slot(), key.slot(), context.slot(), io_status.slot(), timeout.slot()])
 }
 
 /// `NTSTATUS NtRemoveIoCompletionEx(HANDLE IoCompletionHandle,
@@ -1326,17 +1432,13 @@ pub extern "system" fn NtRemoveIoCompletion(port: SPtr, key: Ptr, context: Ptr, 
 /// alertable removal that returns `STATUS_USER_APC` calls the APCs first.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtRemoveIoCompletionEx(
-    port: SPtr,
-    entries: Ptr,
+    port: Handle,
+    entries: GuestPtr<FileIoCompletionInformation>,
     count: u32,
-    removed: Ptr,
-    timeout: Ptr,
+    removed: GuestPtr<u32>,
+    timeout: GuestPtr<i64>,
     alertable: u8,
-) -> u32 {
-    let port = nt_types::wide_s(port);
-    let entries = nt_types::wide(entries);
-    let removed = nt_types::wide(removed);
-    let timeout = nt_types::wide(timeout);
+) -> NtStatus {
     body_NtRemoveIoCompletionEx(port, entries, count, removed, timeout, alertable)
 }
 
@@ -1346,13 +1448,13 @@ pub extern "system" fn NtRemoveIoCompletionEx(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtRemoveIoCompletionEx(
-    port: u64,
-    entries: u64,
+    port: Handle,
+    entries: GuestPtr<FileIoCompletionInformation>,
     count: u32,
-    removed: u64,
-    timeout: u64,
+    removed: GuestPtr<u32>,
+    timeout: GuestPtr<i64>,
     alertable: u8,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtRemoveIoCompletionEx(port, entries, count, removed, timeout, alertable)
@@ -1362,40 +1464,46 @@ pub(crate) extern "system" fn raw_NtRemoveIoCompletionEx(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtRemoveIoCompletionEx(
-    port: u64,
-    entries: u64,
+    port: Handle,
+    entries: GuestPtr<FileIoCompletionInformation>,
     count: u32,
-    removed: u64,
-    timeout: u64,
+    removed: GuestPtr<u32>,
+    timeout: GuestPtr<i64>,
     alertable: u8,
-) -> u32 {
-    after_wait(call(Sysno::NtRemoveIoCompletionEx, &[port, entries, count as u64, removed, timeout, alertable as u64]))
+) -> NtStatus {
+    after_wait(call(
+        Sysno::NtRemoveIoCompletionEx,
+        &[port.slot(), entries.slot(), count.slot(), removed.slot(), timeout.slot(), alertable.slot()],
+    ))
 }
 
 /// `NTSTATUS NtQueryIoCompletion(HANDLE IoCompletionHandle,
 /// IO_COMPLETION_INFORMATION_CLASS Class, PVOID Information, ULONG Length, PULONG ResultLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryIoCompletion(port: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let port = nt_types::wide_s(port);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryIoCompletion, &[port, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryIoCompletion(
+    port: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryIoCompletion, &[port.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryVolumeInformationFile(
-    file: SPtr,
-    io_status: Ptr,
-    info: Ptr,
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    info: GuestPtr<u8>,
     length: u32,
     class: u32,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    let info = nt_types::wide(info);
-    call(Sysno::NtQueryVolumeInformationFile, &[file, io_status, info, length as u64, class as u64])
+) -> NtStatus {
+    call(
+        Sysno::NtQueryVolumeInformationFile,
+        &[file.slot(), io_status.slot(), info.slot(), length.slot(), class.slot()],
+    )
 }
 
 /// `NTSTATUS NtDuplicateObject(HANDLE SourceProcessHandle, HANDLE SourceHandle,
@@ -1403,39 +1511,44 @@ pub extern "system" fn NtQueryVolumeInformationFile(
 /// ULONG HandleAttributes, ULONG Options)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtDuplicateObject(
-    source_process: SPtr,
-    source: SPtr,
-    target_process: SPtr,
-    target: Ptr,
+    source_process: Handle,
+    source: Handle,
+    target_process: Handle,
+    target: GuestPtr<Handle>,
     access: u32,
     attributes: u32,
     options: u32,
-) -> u32 {
-    let source_process = nt_types::wide_s(source_process);
-    let source = nt_types::wide_s(source);
-    let target_process = nt_types::wide_s(target_process);
-    let target = nt_types::wide(target);
-    let args = [source_process, source, target_process, target, access as u64, attributes as u64, options as u64];
+) -> NtStatus {
+    let args = [
+        source_process.slot(),
+        source.slot(),
+        target_process.slot(),
+        target.slot(),
+        access.slot(),
+        attributes.slot(),
+        options.slot(),
+    ];
     call(Sysno::NtDuplicateObject, &args)
 }
 
 /// `NTSTATUS NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectInformationClass,
 /// PVOID ObjectInformation, ULONG ObjectInformationLength, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryObject(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryObject, &[handle, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryObject(
+    handle: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryObject, &[handle.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtSetInformationObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectInformationClass,
 /// PVOID ObjectInformation, ULONG ObjectInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationObject(handle: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationObject, &[handle, class as u64, info, length as u64])
+pub extern "system" fn NtSetInformationObject(handle: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetInformationObject, &[handle.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtLockFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine,
@@ -1443,35 +1556,28 @@ pub extern "system" fn NtSetInformationObject(handle: SPtr, class: u32, info: Pt
 /// PLARGE_INTEGER Length, ULONG Key, BOOLEAN FailImmediately, BOOLEAN ExclusiveLock)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtLockFile(
-    file: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
-    offset: Ptr,
-    length: Ptr,
+    file: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
+    offset: GuestPtr<i64>,
+    length: GuestPtr<i64>,
     key: u32,
     fail_immediately: u8,
     exclusive: u8,
-) -> u32 {
-    let file = nt_types::wide_s(file);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let offset = nt_types::wide(offset);
-    let length = nt_types::wide(length);
+) -> NtStatus {
     let args = [
-        file,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        offset,
-        length,
-        key as u64,
-        fail_immediately as u64,
-        exclusive as u64,
+        file.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        offset.slot(),
+        length.slot(),
+        key.slot(),
+        fail_immediately.slot(),
+        exclusive.slot(),
     ];
     call(Sysno::NtLockFile, &args)
 }
@@ -1479,12 +1585,14 @@ pub extern "system" fn NtLockFile(
 /// `NTSTATUS NtUnlockFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
 /// PLARGE_INTEGER ByteOffset, PLARGE_INTEGER Length, ULONG Key)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtUnlockFile(file: SPtr, io_status: Ptr, offset: Ptr, length: Ptr, key: u32) -> u32 {
-    let file = nt_types::wide_s(file);
-    let io_status = nt_types::wide(io_status);
-    let offset = nt_types::wide(offset);
-    let length = nt_types::wide(length);
-    call(Sysno::NtUnlockFile, &[file, io_status, offset, length, key as u64])
+pub extern "system" fn NtUnlockFile(
+    file: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+    offset: GuestPtr<i64>,
+    length: GuestPtr<i64>,
+    key: u32,
+) -> NtStatus {
+    call(Sysno::NtUnlockFile, &[file.slot(), io_status.slot(), offset.slot(), length.slot(), key.slot()])
 }
 
 // ------------------------------------------------------------ M6: sync objects
@@ -1492,158 +1600,165 @@ pub extern "system" fn NtUnlockFile(file: SPtr, io_status: Ptr, offset: Ptr, len
 /// `NTSTATUS NtCreateEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, EVENT_TYPE EventType, BOOLEAN InitialState)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateEvent(handle: Ptr, access: u32, oa: Ptr, event_type: u32, initial: u8) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateEvent, &[handle, access as u64, oa, event_type as u64, initial as u64])
+pub extern "system" fn NtCreateEvent(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    event_type: u32,
+    initial: u8,
+) -> NtStatus {
+    call(Sysno::NtCreateEvent, &[handle.slot(), access.slot(), oa.slot(), event_type.slot(), initial.slot()])
 }
 
 /// `NTSTATUS NtOpenEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenEvent(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenEvent, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenEvent(handle: GuestPtr<Handle>, access: u32, oa: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtOpenEvent, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtSetEvent(HANDLE EventHandle, PLONG PreviousState)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetEvent(handle: SPtr, previous: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtSetEvent, &[handle, previous])
+pub extern "system" fn NtSetEvent(handle: Handle, previous: GuestPtr<i32>) -> NtStatus {
+    call(Sysno::NtSetEvent, &[handle.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtResetEvent(HANDLE EventHandle, PLONG PreviousState)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtResetEvent(handle: SPtr, previous: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtResetEvent, &[handle, previous])
+pub extern "system" fn NtResetEvent(handle: Handle, previous: GuestPtr<i32>) -> NtStatus {
+    call(Sysno::NtResetEvent, &[handle.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtClearEvent(HANDLE EventHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtClearEvent(handle: SPtr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    call(Sysno::NtClearEvent, &[handle])
+pub extern "system" fn NtClearEvent(handle: Handle) -> NtStatus {
+    call(Sysno::NtClearEvent, &[handle.slot()])
 }
 
 /// `NTSTATUS NtPulseEvent(HANDLE EventHandle, PLONG PreviousState)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtPulseEvent(handle: SPtr, previous: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtPulseEvent, &[handle, previous])
+pub extern "system" fn NtPulseEvent(handle: Handle, previous: GuestPtr<i32>) -> NtStatus {
+    call(Sysno::NtPulseEvent, &[handle.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtQueryEvent(HANDLE EventHandle, EVENT_INFORMATION_CLASS EventInformationClass,
 /// PVOID EventInformation, ULONG EventInformationLength, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryEvent(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryEvent, &[handle, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryEvent(
+    handle: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryEvent, &[handle.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtSetEventBoostPriority(HANDLE EventHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetEventBoostPriority(handle: SPtr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    call(Sysno::NtSetEventBoostPriority, &[handle])
+pub extern "system" fn NtSetEventBoostPriority(handle: Handle) -> NtStatus {
+    call(Sysno::NtSetEventBoostPriority, &[handle.slot()])
 }
 
 /// `NTSTATUS NtCreateMutant(PHANDLE MutantHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, BOOLEAN InitialOwner)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateMutant(handle: Ptr, access: u32, oa: Ptr, owner: u8) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateMutant, &[handle, access as u64, oa, owner as u64])
+pub extern "system" fn NtCreateMutant(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    owner: u8,
+) -> NtStatus {
+    call(Sysno::NtCreateMutant, &[handle.slot(), access.slot(), oa.slot(), owner.slot()])
 }
 
 /// `NTSTATUS NtOpenMutant(PHANDLE MutantHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenMutant(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenMutant, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenMutant(handle: GuestPtr<Handle>, access: u32, oa: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtOpenMutant, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtReleaseMutant(HANDLE MutantHandle, PLONG PreviousCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtReleaseMutant(handle: SPtr, previous: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtReleaseMutant, &[handle, previous])
+pub extern "system" fn NtReleaseMutant(handle: Handle, previous: GuestPtr<i32>) -> NtStatus {
+    call(Sysno::NtReleaseMutant, &[handle.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtQueryMutant(HANDLE MutantHandle, MUTANT_INFORMATION_CLASS MutantInformationClass,
 /// PVOID MutantInformation, ULONG MutantInformationLength, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryMutant(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryMutant, &[handle, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryMutant(
+    handle: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryMutant, &[handle.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtCreateSemaphore(PHANDLE SemaphoreHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, LONG InitialCount, LONG MaximumCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateSemaphore(handle: Ptr, access: u32, oa: Ptr, initial: i32, maximum: i32) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateSemaphore, &[handle, access as u64, oa, initial as u32 as u64, maximum as u32 as u64])
+pub extern "system" fn NtCreateSemaphore(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    initial: i32,
+    maximum: i32,
+) -> NtStatus {
+    call(Sysno::NtCreateSemaphore, &[handle.slot(), access.slot(), oa.slot(), initial.slot(), maximum.slot()])
 }
 
 /// `NTSTATUS NtOpenSemaphore(PHANDLE SemaphoreHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenSemaphore(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenSemaphore, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenSemaphore(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenSemaphore, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtReleaseSemaphore(HANDLE SemaphoreHandle, LONG ReleaseCount, PLONG PreviousCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtReleaseSemaphore(handle: SPtr, count: i32, previous: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtReleaseSemaphore, &[handle, count as u32 as u64, previous])
+pub extern "system" fn NtReleaseSemaphore(handle: Handle, count: i32, previous: GuestPtr<i32>) -> NtStatus {
+    call(Sysno::NtReleaseSemaphore, &[handle.slot(), count.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtQuerySemaphore(HANDLE SemaphoreHandle, SEMAPHORE_INFORMATION_CLASS
 /// SemaphoreInformationClass, PVOID SemaphoreInformation, ULONG SemaphoreInformationLength,
 /// PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySemaphore(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQuerySemaphore, &[handle, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQuerySemaphore(
+    handle: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQuerySemaphore, &[handle.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtCreateTimer(PHANDLE TimerHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, TIMER_TYPE TimerType)` (D253)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateTimer(handle: Ptr, access: u32, oa: Ptr, timer_type: u32) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateTimer, &[handle, access as u64, oa, timer_type as u64])
+pub extern "system" fn NtCreateTimer(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    timer_type: u32,
+) -> NtStatus {
+    call(Sysno::NtCreateTimer, &[handle.slot(), access.slot(), oa.slot(), timer_type.slot()])
 }
 
 /// `NTSTATUS NtOpenTimer(PHANDLE TimerHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)` (D253)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenTimer(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenTimer, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenTimer(handle: GuestPtr<Handle>, access: u32, oa: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtOpenTimer, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtSetTimer(HANDLE TimerHandle, PLARGE_INTEGER DueTime,
@@ -1652,98 +1767,97 @@ pub extern "system" fn NtOpenTimer(handle: Ptr, access: u32, oa: Ptr) -> u32 {
 /// scheduler fires it; the routine runs as a user APC of this thread.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetTimer(
-    handle: SPtr,
-    due: Ptr,
-    routine: Ptr,
-    context: Ptr,
+    handle: Handle,
+    due: GuestPtr<i64>,
+    routine: FnPtr<TimerApc>,
+    context: GuestPtr<c_void>,
     resume: u8,
     period: i32,
-    previous: Ptr,
-) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let due = nt_types::wide(due);
-    let routine = nt_types::wide(routine);
-    let context = nt_types::wide(context);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtSetTimer, &[handle, due, routine, context, resume as u64, period as u32 as u64, previous])
+    previous: GuestPtr<u8>,
+) -> NtStatus {
+    call(
+        Sysno::NtSetTimer,
+        &[handle.slot(), due.slot(), routine.slot(), context.slot(), resume.slot(), period.slot(), previous.slot()],
+    )
 }
 
 /// `NTSTATUS NtCancelTimer(HANDLE TimerHandle, PBOOLEAN CurrentState)` (D253)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCancelTimer(handle: SPtr, current: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let current = nt_types::wide(current);
-    call(Sysno::NtCancelTimer, &[handle, current])
+pub extern "system" fn NtCancelTimer(handle: Handle, current: GuestPtr<u8>) -> NtStatus {
+    call(Sysno::NtCancelTimer, &[handle.slot(), current.slot()])
 }
 
 /// `NTSTATUS NtQueryTimer(HANDLE TimerHandle, TIMER_INFORMATION_CLASS
 /// TimerInformationClass, PVOID TimerInformation, ULONG
 /// TimerInformationLength, PULONG ReturnLength)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryTimer(handle: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryTimer, &[handle, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryTimer(
+    handle: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryTimer, &[handle.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtSetTimerEx(HANDLE TimerHandle, TIMER_SET_INFORMATION_CLASS
 /// TimerSetInformationClass, PVOID TimerSetInformation, ULONG
 /// TimerSetInformationLength)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetTimerEx(handle: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetTimerEx, &[handle, class as u64, info, length as u64])
+pub extern "system" fn NtSetTimerEx(handle: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetTimerEx, &[handle.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtQueryTimerResolution(PULONG MaximumTime, PULONG MinimumTime,
 /// PULONG CurrentTime)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryTimerResolution(minimum: Ptr, maximum: Ptr, current: Ptr) -> u32 {
-    let minimum = nt_types::wide(minimum);
-    let maximum = nt_types::wide(maximum);
-    let current = nt_types::wide(current);
-    call(Sysno::NtQueryTimerResolution, &[minimum, maximum, current])
+pub extern "system" fn NtQueryTimerResolution(
+    minimum: GuestPtr<u32>,
+    maximum: GuestPtr<u32>,
+    current: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryTimerResolution, &[minimum.slot(), maximum.slot(), current.slot()])
 }
 
 /// `NTSTATUS NtSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResolution,
 /// PULONG ActualTime)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetTimerResolution(desired: u32, set: u8, current: Ptr) -> u32 {
-    let current = nt_types::wide(current);
-    call(Sysno::NtSetTimerResolution, &[desired as u64, set as u64, current])
+pub extern "system" fn NtSetTimerResolution(desired: u32, set: u8, current: GuestPtr<u32>) -> NtStatus {
+    call(Sysno::NtSetTimerResolution, &[desired.slot(), set.slot(), current.slot()])
 }
 
 /// `NTSTATUS NtCreateTimer2(PHANDLE TimerHandle, PVOID Reserved1,
 /// POBJECT_ATTRIBUTES ObjectAttributes, ULONG Attributes, ACCESS_MASK
 /// DesiredAccess)` (D345; the order native timer probe run r1 confirmed)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateTimer2(handle: Ptr, reserved: Ptr, oa: Ptr, attributes: u32, access: u32) -> u32 {
-    let handle = nt_types::wide(handle);
-    let reserved = nt_types::wide(reserved);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateTimer2, &[handle, reserved, oa, attributes as u64, access as u64])
+pub extern "system" fn NtCreateTimer2(
+    handle: GuestPtr<Handle>,
+    reserved: GuestPtr<c_void>,
+    oa: GuestPtr<ObjectAttributes>,
+    attributes: u32,
+    access: u32,
+) -> NtStatus {
+    call(Sysno::NtCreateTimer2, &[handle.slot(), reserved.slot(), oa.slot(), attributes.slot(), access.slot()])
 }
 
 /// `NTSTATUS NtSetTimer2(HANDLE TimerHandle, PLARGE_INTEGER DueTime,
 /// PLARGE_INTEGER Period, PT2_SET_PARAMETERS Parameters)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetTimer2(handle: SPtr, due: Ptr, period: Ptr, params: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let due = nt_types::wide(due);
-    let period = nt_types::wide(period);
-    let params = nt_types::wide(params);
-    call(Sysno::NtSetTimer2, &[handle, due, period, params])
+pub extern "system" fn NtSetTimer2(
+    handle: Handle,
+    due: GuestPtr<i64>,
+    period: GuestPtr<i64>,
+    params: GuestPtr<T2SetParameters>,
+) -> NtStatus {
+    call(Sysno::NtSetTimer2, &[handle.slot(), due.slot(), period.slot(), params.slot()])
 }
 
 /// `NTSTATUS NtCancelTimer2(HANDLE TimerHandle, PT2_CANCEL_PARAMETERS
 /// Parameters)` (D345)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCancelTimer2(handle: SPtr, params: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let params = nt_types::wide(params);
-    call(Sysno::NtCancelTimer2, &[handle, params])
+pub extern "system" fn NtCancelTimer2(handle: Handle, params: GuestPtr<T2CancelParameters>) -> NtStatus {
+    call(Sysno::NtCancelTimer2, &[handle.slot(), params.slot()])
 }
 
 /// `NTSTATUS NtQueueApcThreadEx(HANDLE ThreadHandle, HANDLE
@@ -1751,42 +1865,40 @@ pub extern "system" fn NtCancelTimer2(handle: SPtr, params: Ptr) -> u32 {
 /// PVOID ApcArgument2, PVOID ApcArgument3)` (D349): a NULL reserve handle
 /// queues as `NtQueueApcThread`; a special user APC is not supported.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueueApcThreadEx(thread: SPtr, reserve: SPtr, routine: Ptr, a1: Ptr, a2: Ptr, a3: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let reserve = nt_types::wide_s(reserve);
-    let routine = nt_types::wide(routine);
-    let a1 = nt_types::wide(a1);
-    let a2 = nt_types::wide(a2);
-    let a3 = nt_types::wide(a3);
-    call(Sysno::NtQueueApcThreadEx, &[thread, reserve, routine, a1, a2, a3])
+pub extern "system" fn NtQueueApcThreadEx(
+    thread: Handle,
+    reserve: Handle,
+    routine: FnPtr<UserApc>,
+    a1: GuestPtr<c_void>,
+    a2: GuestPtr<c_void>,
+    a3: GuestPtr<c_void>,
+) -> NtStatus {
+    call(Sysno::NtQueueApcThreadEx, &[thread.slot(), reserve.slot(), routine.slot(), a1.slot(), a2.slot(), a3.slot()])
 }
 
 /// `NTSTATUS NtAlertResumeThread(HANDLE ThreadHandle, PULONG
 /// PreviousSuspendCount)` (D349)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAlertResumeThread(thread: SPtr, previous: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtAlertResumeThread, &[thread, previous])
+pub extern "system" fn NtAlertResumeThread(thread: Handle, previous: GuestPtr<u32>) -> NtStatus {
+    call(Sysno::NtAlertResumeThread, &[thread.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtQueueApcThread(HANDLE ThreadHandle, PPS_APC_ROUTINE ApcRoutine,
 /// PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)` (D245)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueueApcThread(thread: SPtr, routine: Ptr, a1: Ptr, a2: Ptr, a3: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let routine = nt_types::wide(routine);
-    let a1 = nt_types::wide(a1);
-    let a2 = nt_types::wide(a2);
-    let a3 = nt_types::wide(a3);
-    call(Sysno::NtQueueApcThread, &[thread, routine, a1, a2, a3])
+pub extern "system" fn NtQueueApcThread(
+    thread: Handle,
+    routine: FnPtr<UserApc>,
+    a1: GuestPtr<c_void>,
+    a2: GuestPtr<c_void>,
+    a3: GuestPtr<c_void>,
+) -> NtStatus {
+    call(Sysno::NtQueueApcThread, &[thread.slot(), routine.slot(), a1.slot(), a2.slot(), a3.slot()])
 }
 
 /// `NTSTATUS NtWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtWaitForSingleObject(handle: SPtr, alertable: u8, timeout: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let timeout = nt_types::wide(timeout);
+pub extern "system" fn NtWaitForSingleObject(handle: Handle, alertable: u8, timeout: GuestPtr<i64>) -> NtStatus {
     body_NtWaitForSingleObject(handle, alertable, timeout)
 }
 
@@ -1795,7 +1907,11 @@ pub extern "system" fn NtWaitForSingleObject(handle: SPtr, alertable: u8, timeou
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtWaitForSingleObject(
+    handle: Handle,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtWaitForSingleObject(handle, alertable, timeout)
@@ -1804,8 +1920,8 @@ pub(crate) extern "system" fn raw_NtWaitForSingleObject(handle: u64, alertable: 
 /// The body `NtWaitForSingleObject` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
-    after_wait(call(Sysno::NtWaitForSingleObject, &[handle, alertable as u64, timeout]))
+extern "system" fn body_NtWaitForSingleObject(handle: Handle, alertable: u8, timeout: GuestPtr<i64>) -> NtStatus {
+    after_wait(call(Sysno::NtWaitForSingleObject, &[handle.slot(), alertable.slot(), timeout.slot()]))
 }
 
 /// `NTSTATUS NtWaitForMultipleObjects(ULONG Count, HANDLE Handles[], WAIT_TYPE WaitType,
@@ -1813,13 +1929,11 @@ extern "system" fn body_NtWaitForSingleObject(handle: u64, alertable: u8, timeou
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForMultipleObjects(
     count: u32,
-    handles: Ptr,
+    handles: GuestPtr<Handle>,
     wait_type: u32,
     alertable: u8,
-    timeout: Ptr,
-) -> u32 {
-    let handles = nt_types::wide(handles);
-    let timeout = nt_types::wide(timeout);
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     body_NtWaitForMultipleObjects(count, handles, wait_type, alertable, timeout)
 }
 
@@ -1830,11 +1944,11 @@ pub extern "system" fn NtWaitForMultipleObjects(
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtWaitForMultipleObjects(
     count: u32,
-    handles: u64,
+    handles: GuestPtr<Handle>,
     wait_type: u32,
     alertable: u8,
-    timeout: u64,
-) -> u32 {
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtWaitForMultipleObjects(count, handles, wait_type, alertable, timeout)
@@ -1845,22 +1959,24 @@ pub(crate) extern "system" fn raw_NtWaitForMultipleObjects(
 #[inline(always)]
 extern "system" fn body_NtWaitForMultipleObjects(
     count: u32,
-    handles: u64,
+    handles: GuestPtr<Handle>,
     wait_type: u32,
     alertable: u8,
-    timeout: u64,
-) -> u32 {
-    let args = [count as u64, handles, wait_type as u64, alertable as u64, timeout];
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
+    let args = [count.slot(), handles.slot(), wait_type.slot(), alertable.slot(), timeout.slot()];
     after_wait(call(Sysno::NtWaitForMultipleObjects, &args))
 }
 
 /// `NTSTATUS NtSignalAndWaitForSingleObject(HANDLE SignalHandle, HANDLE WaitHandle,
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSignalAndWaitForSingleObject(signal: SPtr, wait: SPtr, alertable: u8, timeout: Ptr) -> u32 {
-    let signal = nt_types::wide_s(signal);
-    let wait = nt_types::wide_s(wait);
-    let timeout = nt_types::wide(timeout);
+pub extern "system" fn NtSignalAndWaitForSingleObject(
+    signal: Handle,
+    wait: Handle,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     body_NtSignalAndWaitForSingleObject(signal, wait, alertable, timeout)
 }
 
@@ -1870,11 +1986,11 @@ pub extern "system" fn NtSignalAndWaitForSingleObject(signal: SPtr, wait: SPtr, 
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtSignalAndWaitForSingleObject(
-    signal: u64,
-    wait: u64,
+    signal: Handle,
+    wait: Handle,
     alertable: u8,
-    timeout: u64,
-) -> u32 {
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtSignalAndWaitForSingleObject(signal, wait, alertable, timeout)
@@ -1883,8 +1999,16 @@ pub(crate) extern "system" fn raw_NtSignalAndWaitForSingleObject(
 /// The body `NtSignalAndWaitForSingleObject` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32 {
-    after_wait(call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout]))
+extern "system" fn body_NtSignalAndWaitForSingleObject(
+    signal: Handle,
+    wait: Handle,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
+    after_wait(call(
+        Sysno::NtSignalAndWaitForSingleObject,
+        &[signal.slot(), wait.slot(), alertable.slot(), timeout.slot()],
+    ))
 }
 
 // ------------------------------------------------------------ M11: keyed events (D978)
@@ -1892,28 +2016,35 @@ extern "system" fn body_NtSignalAndWaitForSingleObject(signal: u64, wait: u64, a
 /// `NTSTATUS NtCreateKeyedEvent(PHANDLE KeyedEventHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCreateKeyedEvent(handle: Ptr, access: u32, oa: Ptr, flags: u32) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtCreateKeyedEvent, &[handle, access as u64, oa, flags as u64])
+pub extern "system" fn NtCreateKeyedEvent(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    flags: u32,
+) -> NtStatus {
+    call(Sysno::NtCreateKeyedEvent, &[handle.slot(), access.slot(), oa.slot(), flags.slot()])
 }
 
 /// `NTSTATUS NtOpenKeyedEvent(PHANDLE KeyedEventHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenKeyedEvent(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenKeyedEvent, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenKeyedEvent(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenKeyedEvent, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtWaitForKeyedEvent(HANDLE KeyedEventHandle, PVOID Key,
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtWaitForKeyedEvent(handle: SPtr, key: Ptr, alertable: u8, timeout: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let key = nt_types::wide(key);
-    let timeout = nt_types::wide(timeout);
+pub extern "system" fn NtWaitForKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     body_NtWaitForKeyedEvent(handle, key, alertable, timeout)
 }
 
@@ -1922,7 +2053,12 @@ pub extern "system" fn NtWaitForKeyedEvent(handle: SPtr, key: Ptr, alertable: u8
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtWaitForKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtWaitForKeyedEvent(handle, key, alertable, timeout)
@@ -1931,17 +2067,24 @@ pub(crate) extern "system" fn raw_NtWaitForKeyedEvent(handle: u64, key: u64, ale
 /// The body `NtWaitForKeyedEvent` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
-    after_wait(call(Sysno::NtWaitForKeyedEvent, &[handle, key, alertable as u64, timeout]))
+extern "system" fn body_NtWaitForKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
+    after_wait(call(Sysno::NtWaitForKeyedEvent, &[handle.slot(), key.slot(), alertable.slot(), timeout.slot()]))
 }
 
 /// `NTSTATUS NtReleaseKeyedEvent(HANDLE KeyedEventHandle, PVOID Key,
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtReleaseKeyedEvent(handle: SPtr, key: Ptr, alertable: u8, timeout: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let key = nt_types::wide(key);
-    let timeout = nt_types::wide(timeout);
+pub extern "system" fn NtReleaseKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     body_NtReleaseKeyedEvent(handle, key, alertable, timeout)
 }
 
@@ -1950,7 +2093,12 @@ pub extern "system" fn NtReleaseKeyedEvent(handle: SPtr, key: Ptr, alertable: u8
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtReleaseKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtReleaseKeyedEvent(handle, key, alertable, timeout)
@@ -1959,8 +2107,13 @@ pub(crate) extern "system" fn raw_NtReleaseKeyedEvent(handle: u64, key: u64, ale
 /// The body `NtReleaseKeyedEvent` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
-    after_wait(call(Sysno::NtReleaseKeyedEvent, &[handle, key, alertable as u64, timeout]))
+extern "system" fn body_NtReleaseKeyedEvent(
+    handle: Handle,
+    key: GuestPtr<c_void>,
+    alertable: u8,
+    timeout: GuestPtr<i64>,
+) -> NtStatus {
+    after_wait(call(Sysno::NtReleaseKeyedEvent, &[handle.slot(), key.slot(), alertable.slot(), timeout.slot()]))
 }
 
 // ------------------------------------------- M11: \KnownDlls (D984)
@@ -1968,10 +2121,12 @@ extern "system" fn body_NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8
 /// `NTSTATUS NtOpenDirectoryObject(PHANDLE DirectoryHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenDirectoryObject(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenDirectoryObject, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenDirectoryObject(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenDirectoryObject, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtQueryDirectoryObject(HANDLE DirectoryHandle, PVOID Buffer,
@@ -1979,18 +2134,14 @@ pub extern "system" fn NtOpenDirectoryObject(handle: Ptr, access: u32, oa: Ptr) 
 /// Context, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDirectoryObject(
-    handle: SPtr,
-    buffer: Ptr,
+    handle: Handle,
+    buffer: GuestPtr<u8>,
     length: u32,
     single: u8,
     restart: u8,
-    context: Ptr,
-    return_length: Ptr,
-) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let buffer = nt_types::wide(buffer);
-    let context = nt_types::wide(context);
-    let return_length = nt_types::wide(return_length);
+    context: GuestPtr<u32>,
+    return_length: GuestPtr<u32>,
+) -> NtStatus {
     body_NtQueryDirectoryObject(handle, buffer, length, single, restart, context, return_length)
 }
 
@@ -2000,14 +2151,14 @@ pub extern "system" fn NtQueryDirectoryObject(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtQueryDirectoryObject(
-    handle: u64,
-    buffer: u64,
+    handle: Handle,
+    buffer: GuestPtr<u8>,
     length: u32,
     single: u8,
     restart: u8,
-    context: u64,
-    return_length: u64,
-) -> u32 {
+    context: GuestPtr<u32>,
+    return_length: GuestPtr<u32>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtQueryDirectoryObject(handle, buffer, length, single, restart, context, return_length)
@@ -2017,37 +2168,48 @@ pub(crate) extern "system" fn raw_NtQueryDirectoryObject(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtQueryDirectoryObject(
-    handle: u64,
-    buffer: u64,
+    handle: Handle,
+    buffer: GuestPtr<u8>,
     length: u32,
     single: u8,
     restart: u8,
-    context: u64,
-    return_length: u64,
-) -> u32 {
+    context: GuestPtr<u32>,
+    return_length: GuestPtr<u32>,
+) -> NtStatus {
     call(
         Sysno::NtQueryDirectoryObject,
-        &[handle, buffer, length as u64, single as u64, restart as u64, context, return_length],
+        &[
+            handle.slot(),
+            buffer.slot(),
+            length.slot(),
+            single.slot(),
+            restart.slot(),
+            context.slot(),
+            return_length.slot(),
+        ],
     )
 }
 
 /// `NTSTATUS NtOpenSymbolicLinkObject(PHANDLE LinkHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenSymbolicLinkObject(handle: Ptr, access: u32, oa: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    call(Sysno::NtOpenSymbolicLinkObject, &[handle, access as u64, oa])
+pub extern "system" fn NtOpenSymbolicLinkObject(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenSymbolicLinkObject, &[handle.slot(), access.slot(), oa.slot()])
 }
 
 /// `NTSTATUS NtQuerySymbolicLinkObject(HANDLE LinkHandle, PUNICODE_STRING
 /// LinkTarget, PULONG ReturnedLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySymbolicLinkObject(handle: SPtr, target: Ptr, return_length: Ptr) -> u32 {
-    let handle = nt_types::wide_s(handle);
-    let target = nt_types::wide(target);
-    let return_length = nt_types::wide(return_length);
-    call(Sysno::NtQuerySymbolicLinkObject, &[handle, target, return_length])
+pub extern "system" fn NtQuerySymbolicLinkObject(
+    handle: Handle,
+    target: GuestPtr<UnicodeString>,
+    return_length: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQuerySymbolicLinkObject, &[handle.slot(), target.slot(), return_length.slot()])
 }
 
 // ------------------------------------------------------------ M6: threads
@@ -2058,93 +2220,87 @@ pub extern "system" fn NtQuerySymbolicLinkObject(handle: SPtr, target: Ptr, retu
 /// SIZE_T MaximumStackSize, PPS_ATTRIBUTE_LIST AttributeList)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateThreadEx(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    oa: Ptr,
-    process: SPtr,
-    start: Ptr,
-    argument: Ptr,
+    oa: GuestPtr<ObjectAttributes>,
+    process: Handle,
+    start: FnPtr<ThreadStart>,
+    argument: GuestPtr<c_void>,
     flags: u32,
-    zero_bits: Ptr,
-    stack_size: Ptr,
-    max_stack_size: Ptr,
-    attributes: Ptr,
-) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    let process = nt_types::wide_s(process);
-    let start = nt_types::wide(start);
-    let argument = nt_types::wide(argument);
-    let zero_bits = nt_types::wide(zero_bits);
-    let stack_size = nt_types::wide(stack_size);
-    let max_stack_size = nt_types::wide(max_stack_size);
-    let attributes = nt_types::wide(attributes);
+    zero_bits: usize,
+    stack_size: usize,
+    max_stack_size: usize,
+    attributes: GuestPtr<PsAttributeList<1>>,
+) -> NtStatus {
     let args = [
-        handle,
-        access as u64,
-        oa,
-        process,
-        start,
-        argument,
-        flags as u64,
-        zero_bits,
-        stack_size,
-        max_stack_size,
-        attributes,
+        handle.slot(),
+        access.slot(),
+        oa.slot(),
+        process.slot(),
+        start.slot(),
+        argument.slot(),
+        flags.slot(),
+        zero_bits.slot(),
+        stack_size.slot(),
+        max_stack_size.slot(),
+        attributes.slot(),
     ];
     call(Sysno::NtCreateThreadEx, &args)
 }
 
 /// `NTSTATUS NtTerminateThread(HANDLE ThreadHandle, NTSTATUS ExitStatus)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtTerminateThread(thread: SPtr, exit_status: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    call(Sysno::NtTerminateThread, &[thread, exit_status as u64])
+pub extern "system" fn NtTerminateThread(thread: Handle, exit_status: NtStatus) -> NtStatus {
+    call(Sysno::NtTerminateThread, &[thread.slot(), exit_status.slot()])
 }
 
 /// `NTSTATUS NtResumeThread(HANDLE ThreadHandle, PULONG PreviousSuspendCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtResumeThread(thread: SPtr, previous: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtResumeThread, &[thread, previous])
+pub extern "system" fn NtResumeThread(thread: Handle, previous: GuestPtr<u32>) -> NtStatus {
+    call(Sysno::NtResumeThread, &[thread.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtSuspendThread(HANDLE ThreadHandle, PULONG PreviousSuspendCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSuspendThread(thread: SPtr, previous: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let previous = nt_types::wide(previous);
-    call(Sysno::NtSuspendThread, &[thread, previous])
+pub extern "system" fn NtSuspendThread(thread: Handle, previous: GuestPtr<u32>) -> NtStatus {
+    call(Sysno::NtSuspendThread, &[thread.slot(), previous.slot()])
 }
 
 /// `NTSTATUS NtOpenThread(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, PCLIENT_ID ClientId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenThread(handle: Ptr, access: u32, oa: Ptr, client_id: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    let client_id = nt_types::wide(client_id);
-    call(Sysno::NtOpenThread, &[handle, access as u64, oa, client_id])
+pub extern "system" fn NtOpenThread(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    client_id: GuestPtr<ClientId>,
+) -> NtStatus {
+    call(Sysno::NtOpenThread, &[handle.slot(), access.slot(), oa.slot(), client_id.slot()])
 }
 
 /// `NTSTATUS NtOpenProcess(PHANDLE ProcessHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, PCLIENT_ID ClientId)` (D278)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenProcess(handle: Ptr, access: u32, oa: Ptr, client_id: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let oa = nt_types::wide(oa);
-    let client_id = nt_types::wide(client_id);
-    call(Sysno::NtOpenProcess, &[handle, access as u64, oa, client_id])
+pub extern "system" fn NtOpenProcess(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    oa: GuestPtr<ObjectAttributes>,
+    client_id: GuestPtr<ClientId>,
+) -> NtStatus {
+    call(Sysno::NtOpenProcess, &[handle.slot(), access.slot(), oa.slot(), client_id.slot()])
 }
 
 /// `NTSTATUS NtGetNextProcess(HANDLE ProcessHandle, ACCESS_MASK DesiredAccess,
 /// ULONG HandleAttributes, ULONG Flags, PHANDLE NewProcessHandle)` (D278)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtGetNextProcess(process: SPtr, access: u32, attributes: u32, flags: u32, out: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let out = nt_types::wide(out);
-    call(Sysno::NtGetNextProcess, &[process, access as u64, attributes as u64, flags as u64, out])
+pub extern "system" fn NtGetNextProcess(
+    process: Handle,
+    access: u32,
+    attributes: u32,
+    flags: u32,
+    out: GuestPtr<Handle>,
+) -> NtStatus {
+    call(Sysno::NtGetNextProcess, &[process.slot(), access.slot(), attributes.slot(), flags.slot(), out.slot()])
 }
 
 /// `NTSTATUS NtGetNextThread(HANDLE ProcessHandle, HANDLE ThreadHandle,
@@ -2152,17 +2308,17 @@ pub extern "system" fn NtGetNextProcess(process: SPtr, access: u32, attributes: 
 /// NewThreadHandle)` (D989)
 #[unsafe(no_mangle)]
 pub extern "system" fn NtGetNextThread(
-    process: SPtr,
-    thread: SPtr,
+    process: Handle,
+    thread: Handle,
     access: u32,
     attributes: u32,
     flags: u32,
-    out: Ptr,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let thread = nt_types::wide_s(thread);
-    let out = nt_types::wide(out);
-    call(Sysno::NtGetNextThread, &[process, thread, access as u64, attributes as u64, flags as u64, out])
+    out: GuestPtr<Handle>,
+) -> NtStatus {
+    call(
+        Sysno::NtGetNextThread,
+        &[process.slot(), thread.slot(), access.slot(), attributes.slot(), flags.slot(), out.slot()],
+    )
 }
 
 /// `NTSTATUS NtSetInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLASS
@@ -2172,9 +2328,12 @@ pub extern "system" fn NtGetNextThread(
 /// installed here (icb.rs): the address alone, or the third member of the
 /// 16-byte form (4 and 12 bytes in 32-bit code, D1192).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let info = nt_types::wide(info);
+pub extern "system" fn NtSetInformationProcess(
+    process: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+) -> NtStatus {
     body_NtSetInformationProcess(process, class, info, length)
 }
 
@@ -2183,7 +2342,12 @@ pub extern "system" fn NtSetInformationProcess(process: SPtr, class: u32, info: 
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
+pub(crate) extern "system" fn raw_NtSetInformationProcess(
+    process: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtSetInformationProcess(process, class, info, length)
@@ -2192,30 +2356,53 @@ pub(crate) extern "system" fn raw_NtSetInformationProcess(process: u64, class: u
 /// The body `NtSetInformationProcess` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
-    let s = call(Sysno::NtSetInformationProcess, &[process, class as u64, info, length as u64]);
-    if s == 0 && class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
-        use nt_types::procinfo::InstrumentationCallback;
-        let long = GuestPtr::<InstrumentationCallback>::new(info);
-        // 32-bit code gives the address alone, whatever the length (D1253).
-        let is_long = cfg!(not(target_arch = "x86")) && length as usize == size_of::<InstrumentationCallback>();
-        let callback = if is_long { field!(long, InstrumentationCallback.callback) } else { long.cast::<Ptr>() };
-        crate::icb::set(nt_types::wide(callback.read()));
+extern "system" fn body_NtSetInformationProcess(
+    process: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+) -> NtStatus {
+    let set = |info: GuestPtr<u8>| {
+        call(Sysno::NtSetInformationProcess, &[process.slot(), class.slot(), info.slot(), length.slot()])
+    };
+    if class != nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
+        return set(info);
     }
-    s
+    // It is read once: what the NT layer checks is what is installed.
+    let Some((mut own, callback)) = instrumentation_callback(info, length) else { return set(info) };
+    let status = set(GuestPtr::of(&mut own).cast());
+    if status == NtStatus::SUCCESS && crate::except::is_this_process(process) {
+        crate::icb::set(nt_types::wide(callback));
+    }
+    status
+}
+
+/// A copy of the information for the class, and the callback in it. None if the NT layer
+/// refuses such information.
+fn instrumentation_callback(info: GuestPtr<u8>, length: u32) -> Option<([Ptr; 2], Ptr)> {
+    let aligned = cfg!(target_arch = "x86") || info.slot().is_multiple_of(8);
+    // 32-bit code gives the address alone, whatever the length (D1253).
+    if cfg!(target_arch = "x86") || length as usize == size_of::<Ptr>() {
+        let callback = aligned.then(|| ptr::try_read(info.cast::<Ptr>()))??;
+        return Some(([callback, 0], callback));
+    }
+    let long = aligned && length as usize == size_of::<InstrumentationCallback>();
+    let own = long.then(|| ptr::try_read(info.cast::<[Ptr; 2]>()))??;
+    Some((own, own[1]))
 }
 
 /// `NTSTATUS NtReadVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
 /// PVOID Buffer, SIZE_T NumberOfBytesToRead, PSIZE_T NumberOfBytesRead)`
 /// (D988)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtReadVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let buffer = nt_types::wide(buffer);
-    let size = nt_types::wide(size);
-    let read = nt_types::wide(read);
-    call(Sysno::NtReadVirtualMemory, &[process, base, buffer, size, read])
+pub extern "system" fn NtReadVirtualMemory(
+    process: Handle,
+    base: GuestPtr<c_void>,
+    buffer: GuestPtr<u8>,
+    size: usize,
+    read: GuestPtr<usize>,
+) -> NtStatus {
+    call(Sysno::NtReadVirtualMemory, &[process.slot(), base.slot(), buffer.slot(), size.slot(), read.slot()])
 }
 
 /// `NTSTATUS NtCreateUserProcess(PHANDLE ProcessHandle, PHANDLE
@@ -2227,25 +2414,18 @@ pub extern "system" fn NtReadVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtCreateUserProcess(
-    process: Ptr,
-    thread: Ptr,
+    process: GuestPtr<Handle>,
+    thread: GuestPtr<Handle>,
     process_access: u32,
     thread_access: u32,
-    process_oa: Ptr,
-    thread_oa: Ptr,
+    process_oa: GuestPtr<ObjectAttributes>,
+    thread_oa: GuestPtr<ObjectAttributes>,
     process_flags: u32,
     thread_flags: u32,
-    parameters: Ptr,
-    create_info: Ptr,
-    attributes: Ptr,
-) -> u32 {
-    let process = nt_types::wide(process);
-    let thread = nt_types::wide(thread);
-    let process_oa = nt_types::wide(process_oa);
-    let thread_oa = nt_types::wide(thread_oa);
-    let parameters = nt_types::wide(parameters);
-    let create_info = nt_types::wide(create_info);
-    let attributes = nt_types::wide(attributes);
+    parameters: GuestPtr<RtlUserProcessParameters>,
+    create_info: GuestPtr<PsCreateInfo>,
+    attributes: GuestPtr<PsAttributeList<1>>,
+) -> NtStatus {
     body_NtCreateUserProcess(
         process,
         thread,
@@ -2267,18 +2447,18 @@ pub extern "system" fn NtCreateUserProcess(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtCreateUserProcess(
-    process: u64,
-    thread: u64,
+    process: GuestPtr<Handle>,
+    thread: GuestPtr<Handle>,
     process_access: u32,
     thread_access: u32,
-    process_oa: u64,
-    thread_oa: u64,
+    process_oa: GuestPtr<ObjectAttributes>,
+    thread_oa: GuestPtr<ObjectAttributes>,
     process_flags: u32,
     thread_flags: u32,
-    parameters: u64,
-    create_info: u64,
-    attributes: u64,
-) -> u32 {
+    parameters: GuestPtr<RtlUserProcessParameters>,
+    create_info: GuestPtr<PsCreateInfo>,
+    attributes: GuestPtr<PsAttributeList<1>>,
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtCreateUserProcess(
@@ -2300,32 +2480,32 @@ pub(crate) extern "system" fn raw_NtCreateUserProcess(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtCreateUserProcess(
-    process: u64,
-    thread: u64,
+    process: GuestPtr<Handle>,
+    thread: GuestPtr<Handle>,
     process_access: u32,
     thread_access: u32,
-    process_oa: u64,
-    thread_oa: u64,
+    process_oa: GuestPtr<ObjectAttributes>,
+    thread_oa: GuestPtr<ObjectAttributes>,
     process_flags: u32,
     thread_flags: u32,
-    parameters: u64,
-    create_info: u64,
-    attributes: u64,
-) -> u32 {
+    parameters: GuestPtr<RtlUserProcessParameters>,
+    create_info: GuestPtr<PsCreateInfo>,
+    attributes: GuestPtr<PsAttributeList<1>>,
+) -> NtStatus {
     call(
         Sysno::NtCreateUserProcess,
         &[
-            process,
-            thread,
-            process_access as u64,
-            thread_access as u64,
-            process_oa,
-            thread_oa,
-            process_flags as u64,
-            thread_flags as u64,
-            parameters,
-            create_info,
-            attributes,
+            process.slot(),
+            thread.slot(),
+            process_access.slot(),
+            thread_access.slot(),
+            process_oa.slot(),
+            thread_oa.slot(),
+            process_flags.slot(),
+            thread_flags.slot(),
+            parameters.slot(),
+            create_info.slot(),
+            attributes.slot(),
         ],
     )
 }
@@ -2334,26 +2514,26 @@ extern "system" fn body_NtCreateUserProcess(
 /// ThreadInformationClass, PVOID ThreadInformation, ULONG ThreadInformationLength,
 /// PULONG ReturnLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let info = nt_types::wide(info);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQueryInformationThread, &[thread, class as u64, info, length as u64, ret])
+pub extern "system" fn NtQueryInformationThread(
+    thread: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryInformationThread, &[thread.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtSetInformationThread(HANDLE ThreadHandle, THREADINFOCLASS
 /// ThreadInformationClass, PVOID ThreadInformation, ULONG ThreadInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationThread(thread: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationThread, &[thread, class as u64, info, length as u64])
+pub extern "system" fn NtSetInformationThread(thread: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetInformationThread, &[thread.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtDelayExecution(alertable: u8, interval: Ptr) -> u32 {
-    let interval = nt_types::wide(interval);
+pub extern "system" fn NtDelayExecution(alertable: u8, interval: GuestPtr<i64>) -> NtStatus {
     body_NtDelayExecution(alertable, interval)
 }
 
@@ -2362,7 +2542,7 @@ pub extern "system" fn NtDelayExecution(alertable: u8, interval: Ptr) -> u32 {
 #[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
-pub(crate) extern "system" fn raw_NtDelayExecution(alertable: u8, interval: u64) -> u32 {
+pub(crate) extern "system" fn raw_NtDelayExecution(alertable: u8, interval: GuestPtr<i64>) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtDelayExecution(alertable, interval)
@@ -2371,16 +2551,16 @@ pub(crate) extern "system" fn raw_NtDelayExecution(alertable: u8, interval: u64)
 /// The body `NtDelayExecution` and its raw entry share.
 #[allow(non_snake_case)]
 #[inline(always)]
-extern "system" fn body_NtDelayExecution(alertable: u8, interval: u64) -> u32 {
-    after_wait(call(Sysno::NtDelayExecution, &[alertable as u64, interval]))
+extern "system" fn body_NtDelayExecution(alertable: u8, interval: GuestPtr<i64>) -> NtStatus {
+    after_wait(call(Sysno::NtDelayExecution, &[alertable.slot(), interval.slot()]))
 }
 
 /// `NTSTATUS NtTestAlert(VOID)` (D246): with no alert pending, the queued
 /// APCs run here and the call returns `STATUS_SUCCESS` (D248, D249).
 #[unsafe(no_mangle)]
-pub extern "system" fn NtTestAlert() -> u32 {
+pub extern "system" fn NtTestAlert() -> NtStatus {
     let status = call(Sysno::NtTestAlert, &[]);
-    if status == NtStatus::SUCCESS.to_raw() {
+    if status == NtStatus::SUCCESS {
         deliver_user_apcs();
     }
     status
@@ -2388,58 +2568,51 @@ pub extern "system" fn NtTestAlert() -> u32 {
 
 /// `NTSTATUS NtAlertThread(HANDLE ThreadHandle)` (D246)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAlertThread(thread: SPtr) -> u32 {
-    let thread = nt_types::wide_s(thread);
-    call(Sysno::NtAlertThread, &[thread])
+pub extern "system" fn NtAlertThread(thread: Handle) -> NtStatus {
+    call(Sysno::NtAlertThread, &[thread.slot()])
 }
 
 /// `NTSTATUS NtYieldExecution(VOID)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtYieldExecution() -> u32 {
+pub extern "system" fn NtYieldExecution() -> NtStatus {
     call(Sysno::NtYieldExecution, &[])
 }
 
 /// `NTSTATUS NtFlushProcessWriteBuffers(VOID)` (D832): a write barrier
 /// across the process's threads.
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushProcessWriteBuffers() -> u32 {
+pub extern "system" fn NtFlushProcessWriteBuffers() -> NtStatus {
     call(Sysno::NtFlushProcessWriteBuffers, &[])
 }
 
 /// `NTSTATUS NtWaitForAlertByThreadId(PVOID Address, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtWaitForAlertByThreadId(address: Ptr, timeout: Ptr) -> u32 {
-    let address = nt_types::wide(address);
-    let timeout = nt_types::wide(timeout);
-    call(Sysno::NtWaitForAlertByThreadId, &[address, timeout])
+pub extern "system" fn NtWaitForAlertByThreadId(address: GuestPtr<c_void>, timeout: GuestPtr<i64>) -> NtStatus {
+    call(Sysno::NtWaitForAlertByThreadId, &[address.slot(), timeout.slot()])
 }
 
 /// `NTSTATUS NtAlertThreadByThreadId(HANDLE ThreadId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtAlertThreadByThreadId(thread_id: SPtr) -> u32 {
-    let thread_id = nt_types::wide_s(thread_id);
-    call(Sysno::NtAlertThreadByThreadId, &[thread_id])
+pub extern "system" fn NtAlertThreadByThreadId(thread_id: Handle) -> NtStatus {
+    call(Sysno::NtAlertThreadByThreadId, &[thread_id.slot()])
 }
 
 /// `NTSTATUS LdrShutdownThread(VOID)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrShutdownThread() -> u32 {
+pub extern "system" fn LdrShutdownThread() -> NtStatus {
     call(Sysno::LdrShutdownThread, &[])
 }
 
 /// `NTSTATUS LdrLockLoaderLock(ULONG Flags, PULONG Disposition, PULONG_PTR Cookie)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrLockLoaderLock(flags: u32, disposition: Ptr, cookie: Ptr) -> u32 {
-    let disposition = nt_types::wide(disposition);
-    let cookie = nt_types::wide(cookie);
-    call(Sysno::LdrLockLoaderLock, &[flags as u64, disposition, cookie])
+pub extern "system" fn LdrLockLoaderLock(flags: u32, disposition: GuestPtr<u32>, cookie: GuestPtr<usize>) -> NtStatus {
+    call(Sysno::LdrLockLoaderLock, &[flags.slot(), disposition.slot(), cookie.slot()])
 }
 
 /// `NTSTATUS LdrUnlockLoaderLock(ULONG Flags, ULONG_PTR Cookie)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32 {
-    let cookie = nt_types::wide(cookie);
-    call(Sysno::LdrUnlockLoaderLock, &[flags as u64, cookie])
+pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: usize) -> NtStatus {
+    call(Sysno::LdrUnlockLoaderLock, &[flags.slot(), cookie.slot()])
 }
 
 // M8b: file sections and views (D170).
@@ -2449,19 +2622,23 @@ pub extern "system" fn LdrUnlockLoaderLock(flags: u32, cookie: Ptr) -> u32 {
 /// ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateSection(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    attributes: Ptr,
-    max_size: Ptr,
+    attributes: GuestPtr<ObjectAttributes>,
+    max_size: GuestPtr<i64>,
     protection: u32,
     allocation: u32,
-    file: SPtr,
-) -> u32 {
-    let handle = nt_types::wide(handle);
-    let attributes = nt_types::wide(attributes);
-    let max_size = nt_types::wide(max_size);
-    let file = nt_types::wide_s(file);
-    let args = [handle, access as u64, attributes, max_size, protection as u64, allocation as u64, file];
+    file: Handle,
+) -> NtStatus {
+    let args = [
+        handle.slot(),
+        access.slot(),
+        attributes.slot(),
+        max_size.slot(),
+        protection.slot(),
+        allocation.slot(),
+        file.slot(),
+    ];
     call(Sysno::NtCreateSection, &args)
 }
 
@@ -2473,21 +2650,16 @@ pub extern "system" fn NtCreateSection(
 /// `NtCreateSection`; with any, `STATUS_NOT_SUPPORTED`.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateSectionEx(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    attributes: Ptr,
-    max_size: Ptr,
+    attributes: GuestPtr<ObjectAttributes>,
+    max_size: GuestPtr<i64>,
     protection: u32,
     allocation: u32,
-    file: SPtr,
-    _extended: Ptr,
+    file: Handle,
+    _extended: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
-    let _extended = nt_types::wide(_extended);
-    let handle = nt_types::wide(handle);
-    let attributes = nt_types::wide(attributes);
-    let max_size = nt_types::wide(max_size);
-    let file = nt_types::wide_s(file);
+) -> NtStatus {
     body_NtCreateSectionEx(handle, access, attributes, max_size, protection, allocation, file, _extended, count)
 }
 
@@ -2497,16 +2669,16 @@ pub extern "system" fn NtCreateSectionEx(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtCreateSectionEx(
-    handle: u64,
+    handle: GuestPtr<Handle>,
     access: u32,
-    attributes: u64,
-    max_size: u64,
+    attributes: GuestPtr<ObjectAttributes>,
+    max_size: GuestPtr<i64>,
     protection: u32,
     allocation: u32,
-    file: u64,
-    _extended: u64,
+    file: Handle,
+    _extended: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtCreateSectionEx(handle, access, attributes, max_size, protection, allocation, file, _extended, count)
@@ -2516,37 +2688,40 @@ pub(crate) extern "system" fn raw_NtCreateSectionEx(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtCreateSectionEx(
-    handle: u64,
+    handle: GuestPtr<Handle>,
     access: u32,
-    attributes: u64,
-    max_size: u64,
+    attributes: GuestPtr<ObjectAttributes>,
+    max_size: GuestPtr<i64>,
     protection: u32,
     allocation: u32,
-    file: u64,
-    _extended: u64,
+    file: Handle,
+    _extended: GuestPtr<MemExtendedParameter>,
     count: u32,
-) -> u32 {
+) -> NtStatus {
     if count != 0 {
-        return NtStatus::NOT_SUPPORTED.to_raw();
+        return NtStatus::NOT_SUPPORTED;
     }
-    NtCreateSection(
-        nt_types::narrow(handle),
-        access,
-        nt_types::narrow(attributes),
-        nt_types::narrow(max_size),
-        protection,
-        allocation,
-        nt_types::narrow(file),
-    )
+    let args = [
+        handle.slot(),
+        access.slot(),
+        attributes.slot(),
+        max_size.slot(),
+        protection.slot(),
+        allocation.slot(),
+        file.slot(),
+    ];
+    call(Sysno::NtCreateSection, &args)
 }
 
 /// `NTSTATUS NtOpenSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenSection(handle: Ptr, access: u32, attributes: Ptr) -> u32 {
-    let handle = nt_types::wide(handle);
-    let attributes = nt_types::wide(attributes);
-    call(Sysno::NtOpenSection, &[handle, access as u64, attributes])
+pub extern "system" fn NtOpenSection(
+    handle: GuestPtr<Handle>,
+    access: u32,
+    attributes: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenSection, &[handle.slot(), access.slot(), attributes.slot()])
 }
 
 /// `NTSTATUS NtMapViewOfSection(HANDLE SectionHandle, HANDLE ProcessHandle,
@@ -2555,35 +2730,28 @@ pub extern "system" fn NtOpenSection(handle: Ptr, access: u32, attributes: Ptr) 
 /// ULONG AllocationType, ULONG Win32Protect)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtMapViewOfSection(
-    section: SPtr,
-    process: SPtr,
-    base: Ptr,
-    zero_bits: Ptr,
-    commit_size: Ptr,
-    offset: Ptr,
-    size: Ptr,
+    section: Handle,
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    zero_bits: usize,
+    commit_size: usize,
+    offset: GuestPtr<i64>,
+    size: GuestPtr<usize>,
     inherit: u32,
     allocation_type: u32,
     protect: u32,
-) -> u32 {
-    let section = nt_types::wide_s(section);
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let zero_bits = nt_types::wide(zero_bits);
-    let commit_size = nt_types::wide(commit_size);
-    let offset = nt_types::wide(offset);
-    let size = nt_types::wide(size);
+) -> NtStatus {
     let args = [
-        section,
-        process,
-        base,
-        zero_bits,
-        commit_size,
-        offset,
-        size,
-        inherit as u64,
-        allocation_type as u64,
-        protect as u64,
+        section.slot(),
+        process.slot(),
+        base.slot(),
+        zero_bits.slot(),
+        commit_size.slot(),
+        offset.slot(),
+        size.slot(),
+        inherit.slot(),
+        allocation_type.slot(),
+        protect.slot(),
     ];
     call(Sysno::NtMapViewOfSection, &args)
 }
@@ -2592,31 +2760,32 @@ pub extern "system" fn NtMapViewOfSection(
 /// SectionInformationClass, PVOID SectionInformation, SIZE_T
 /// SectionInformationLength, PSIZE_T ReturnLength)` (D445)
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQuerySection(section: SPtr, class: u32, info: Ptr, length: Ptr, ret: Ptr) -> u32 {
-    let section = nt_types::wide_s(section);
-    let info = nt_types::wide(info);
-    let length = nt_types::wide(length);
-    let ret = nt_types::wide(ret);
-    call(Sysno::NtQuerySection, &[section, class as u64, info, length, ret])
+pub extern "system" fn NtQuerySection(
+    section: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: usize,
+    ret: GuestPtr<usize>,
+) -> NtStatus {
+    call(Sysno::NtQuerySection, &[section.slot(), class.slot(), info.slot(), length.slot(), ret.slot()])
 }
 
 /// `NTSTATUS NtUnmapViewOfSection(HANDLE ProcessHandle, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtUnmapViewOfSection(process: SPtr, base: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    call(Sysno::NtUnmapViewOfSection, &[process, base])
+pub extern "system" fn NtUnmapViewOfSection(process: Handle, base: GuestPtr<c_void>) -> NtStatus {
+    call(Sysno::NtUnmapViewOfSection, &[process.slot(), base.slot()])
 }
 
 /// `NTSTATUS NtFlushVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, PIO_STATUS_BLOCK IoStatusBlock)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushVirtualMemory(process: SPtr, base: Ptr, size: Ptr, io_status: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    let io_status = nt_types::wide(io_status);
-    call(Sysno::NtFlushVirtualMemory, &[process, base, size, io_status])
+pub extern "system" fn NtFlushVirtualMemory(
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
+    io_status: GuestPtr<IoStatusBlock>,
+) -> NtStatus {
+    call(Sysno::NtFlushVirtualMemory, &[process.slot(), base.slot(), size.slot(), io_status.slot()])
 }
 
 // M9 Task 19: the registry calls (D305 to D308).
@@ -2626,19 +2795,23 @@ pub extern "system" fn NtFlushVirtualMemory(process: SPtr, base: Ptr, size: Ptr,
 /// ULONG CreateOptions, PULONG Disposition)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateKey(
-    key: Ptr,
+    key: GuestPtr<Handle>,
     access: u32,
-    attributes: Ptr,
+    attributes: GuestPtr<ObjectAttributes>,
     title_index: u32,
-    class: Ptr,
+    class: GuestPtr<UnicodeString>,
     options: u32,
-    disposition: Ptr,
-) -> u32 {
-    let key = nt_types::wide(key);
-    let attributes = nt_types::wide(attributes);
-    let class = nt_types::wide(class);
-    let disposition = nt_types::wide(disposition);
-    let args = [key, access as u64, attributes, title_index as u64, class, options as u64, disposition];
+    disposition: GuestPtr<u32>,
+) -> NtStatus {
+    let args = [
+        key.slot(),
+        access.slot(),
+        attributes.slot(),
+        title_index.slot(),
+        class.slot(),
+        options.slot(),
+        disposition.slot(),
+    ];
     call(Sysno::NtCreateKey, &args)
 }
 
@@ -2647,73 +2820,92 @@ pub extern "system" fn NtCreateKey(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtCreateKeyTransacted(
-    key: Ptr,
+    key: GuestPtr<Handle>,
     access: u32,
-    attributes: Ptr,
+    attributes: GuestPtr<ObjectAttributes>,
     title_index: u32,
-    class: Ptr,
+    class: GuestPtr<UnicodeString>,
     options: u32,
-    transaction: SPtr,
-    disposition: Ptr,
-) -> u32 {
-    let key = nt_types::wide(key);
-    let attributes = nt_types::wide(attributes);
-    let class = nt_types::wide(class);
-    let transaction = nt_types::wide_s(transaction);
-    let disposition = nt_types::wide(disposition);
-    let args = [key, access as u64, attributes, title_index as u64, class, options as u64, transaction, disposition];
+    transaction: Handle,
+    disposition: GuestPtr<u32>,
+) -> NtStatus {
+    let args = [
+        key.slot(),
+        access.slot(),
+        attributes.slot(),
+        title_index.slot(),
+        class.slot(),
+        options.slot(),
+        transaction.slot(),
+        disposition.slot(),
+    ];
     call(Sysno::NtCreateKeyTransacted, &args)
 }
 
 /// `NTSTATUS NtOpenKey(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenKey(key: Ptr, access: u32, attributes: Ptr) -> u32 {
-    let key = nt_types::wide(key);
-    let attributes = nt_types::wide(attributes);
-    call(Sysno::NtOpenKey, &[key, access as u64, attributes])
+pub extern "system" fn NtOpenKey(
+    key: GuestPtr<Handle>,
+    access: u32,
+    attributes: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtOpenKey, &[key.slot(), access.slot(), attributes.slot()])
 }
 
 /// `NTSTATUS NtOpenKeyEx(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, ULONG OpenOptions)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtOpenKeyEx(key: Ptr, access: u32, attributes: Ptr, options: u32) -> u32 {
-    let key = nt_types::wide(key);
-    let attributes = nt_types::wide(attributes);
-    call(Sysno::NtOpenKeyEx, &[key, access as u64, attributes, options as u64])
+pub extern "system" fn NtOpenKeyEx(
+    key: GuestPtr<Handle>,
+    access: u32,
+    attributes: GuestPtr<ObjectAttributes>,
+    options: u32,
+) -> NtStatus {
+    call(Sysno::NtOpenKeyEx, &[key.slot(), access.slot(), attributes.slot(), options.slot()])
 }
 
 /// `NTSTATUS NtQueryKey(HANDLE KeyHandle, KEY_INFORMATION_CLASS KeyInformationClass,
 /// PVOID KeyInformation, ULONG Length, PULONG ResultLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryKey(key: SPtr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let info = nt_types::wide(info);
-    let result = nt_types::wide(result);
-    call(Sysno::NtQueryKey, &[key, class as u64, info, length as u64, result])
+pub extern "system" fn NtQueryKey(
+    key: Handle,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    result: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryKey, &[key.slot(), class.slot(), info.slot(), length.slot(), result.slot()])
 }
 
 /// `NTSTATUS NtEnumerateKey(HANDLE KeyHandle, ULONG Index,
 /// KEY_INFORMATION_CLASS KeyInformationClass, PVOID KeyInformation, ULONG Length,
 /// PULONG ResultLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtEnumerateKey(key: SPtr, index: u32, class: u32, info: Ptr, length: u32, result: Ptr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let info = nt_types::wide(info);
-    let result = nt_types::wide(result);
-    call(Sysno::NtEnumerateKey, &[key, index as u64, class as u64, info, length as u64, result])
+pub extern "system" fn NtEnumerateKey(
+    key: Handle,
+    index: u32,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    result: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtEnumerateKey, &[key.slot(), index.slot(), class.slot(), info.slot(), length.slot(), result.slot()])
 }
 
 /// `NTSTATUS NtQueryValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName,
 /// KEY_VALUE_INFORMATION_CLASS KeyValueInformationClass, PVOID KeyValueInformation,
 /// ULONG Length, PULONG ResultLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: Ptr, length: u32, result: Ptr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let name = nt_types::wide(name);
-    let info = nt_types::wide(info);
-    let result = nt_types::wide(result);
-    call(Sysno::NtQueryValueKey, &[key, name, class as u64, info, length as u64, result])
+pub extern "system" fn NtQueryValueKey(
+    key: Handle,
+    name: GuestPtr<UnicodeString>,
+    class: u32,
+    info: GuestPtr<u8>,
+    length: u32,
+    result: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryValueKey, &[key.slot(), name.slot(), class.slot(), info.slot(), length.slot(), result.slot()])
 }
 
 /// `NTSTATUS NtEnumerateValueKey(HANDLE KeyHandle, ULONG Index,
@@ -2721,123 +2913,105 @@ pub extern "system" fn NtQueryValueKey(key: SPtr, name: Ptr, class: u32, info: P
 /// ULONG Length, PULONG ResultLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtEnumerateValueKey(
-    key: SPtr,
+    key: Handle,
     index: u32,
     class: u32,
-    info: Ptr,
+    info: GuestPtr<u8>,
     length: u32,
-    result: Ptr,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let info = nt_types::wide(info);
-    let result = nt_types::wide(result);
-    call(Sysno::NtEnumerateValueKey, &[key, index as u64, class as u64, info, length as u64, result])
+    result: GuestPtr<u32>,
+) -> NtStatus {
+    call(
+        Sysno::NtEnumerateValueKey,
+        &[key.slot(), index.slot(), class.slot(), info.slot(), length.slot(), result.slot()],
+    )
 }
 
 /// `NTSTATUS NtSetValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName,
 /// ULONG TitleIndex, ULONG Type, PVOID Data, ULONG DataSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetValueKey(key: SPtr, name: Ptr, title_index: u32, ty: u32, data: Ptr, size: u32) -> u32 {
-    let key = nt_types::wide_s(key);
-    let name = nt_types::wide(name);
-    let data = nt_types::wide(data);
-    call(Sysno::NtSetValueKey, &[key, name, title_index as u64, ty as u64, data, size as u64])
+pub extern "system" fn NtSetValueKey(
+    key: Handle,
+    name: GuestPtr<UnicodeString>,
+    title_index: u32,
+    ty: u32,
+    data: GuestPtr<u8>,
+    size: u32,
+) -> NtStatus {
+    call(Sysno::NtSetValueKey, &[key.slot(), name.slot(), title_index.slot(), ty.slot(), data.slot(), size.slot()])
 }
 
 /// `NTSTATUS NtDeleteKey(HANDLE KeyHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtDeleteKey(key: SPtr) -> u32 {
-    let key = nt_types::wide_s(key);
-    call(Sysno::NtDeleteKey, &[key])
+pub extern "system" fn NtDeleteKey(key: Handle) -> NtStatus {
+    call(Sysno::NtDeleteKey, &[key.slot()])
 }
 
 /// `NTSTATUS NtDeleteValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtDeleteValueKey(key: SPtr, name: Ptr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let name = nt_types::wide(name);
-    call(Sysno::NtDeleteValueKey, &[key, name])
+pub extern "system" fn NtDeleteValueKey(key: Handle, name: GuestPtr<UnicodeString>) -> NtStatus {
+    call(Sysno::NtDeleteValueKey, &[key.slot(), name.slot()])
 }
 
 /// `NTSTATUS NtFlushKey(HANDLE KeyHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtFlushKey(key: SPtr) -> u32 {
-    let key = nt_types::wide_s(key);
-    call(Sysno::NtFlushKey, &[key])
+pub extern "system" fn NtFlushKey(key: Handle) -> NtStatus {
+    call(Sysno::NtFlushKey, &[key.slot()])
 }
 
 /// `NTSTATUS NtRenameKey(HANDLE KeyHandle, PUNICODE_STRING NewName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtRenameKey(key: SPtr, name: Ptr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let name = nt_types::wide(name);
-    call(Sysno::NtRenameKey, &[key, name])
+pub extern "system" fn NtRenameKey(key: Handle, name: GuestPtr<UnicodeString>) -> NtStatus {
+    call(Sysno::NtRenameKey, &[key.slot(), name.slot()])
 }
 
 /// `NTSTATUS NtSetInformationKey(HANDLE KeyHandle,
 /// KEY_SET_INFORMATION_CLASS KeySetInformationClass, PVOID KeySetInformation,
 /// ULONG KeySetInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationKey(key: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    let key = nt_types::wide_s(key);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationKey, &[key, class as u64, info, length as u64])
+pub extern "system" fn NtSetInformationKey(key: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetInformationKey, &[key.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtQueryMultipleValueKey(HANDLE KeyHandle, PKEY_VALUE_ENTRY ValueEntries,
 /// ULONG EntryCount, PVOID ValueBuffer, PULONG BufferLength, PULONG RequiredBufferLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryMultipleValueKey(
-    key: SPtr,
-    entries: Ptr,
+    key: Handle,
+    entries: GuestPtr<KeyValueEntry>,
     count: u32,
-    buffer: Ptr,
-    length: Ptr,
-    required: Ptr,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let entries = nt_types::wide(entries);
-    let buffer = nt_types::wide(buffer);
-    let length = nt_types::wide(length);
-    let required = nt_types::wide(required);
-    call(Sysno::NtQueryMultipleValueKey, &[key, entries, count as u64, buffer, length, required])
+    buffer: GuestPtr<u8>,
+    length: GuestPtr<u32>,
+    required: GuestPtr<u32>,
+) -> NtStatus {
+    call(
+        Sysno::NtQueryMultipleValueKey,
+        &[key.slot(), entries.slot(), count.slot(), buffer.slot(), length.slot(), required.slot()],
+    )
 }
 
-/// A synchronous notify request waits in ntdll (D306): it is armed as an
-/// asynchronous one with the caller's event or a private one, then waited
-/// for alertably. A request a queued change completed at once returns
-/// `STATUS_NOTIFY_ENUM_DIR` (r4 `notify-nt-sync-queued`).
-fn notify_sync(nr: Sysno, mut args: [u64; 12], argc: usize, event_at: usize, io_status: u64) -> u32 {
-    let async_at = argc - 1;
-    if args[async_at] as u8 != 0 {
-        return call(nr, &args[..argc]);
+/// `NtNotifyChangeKey` and `NtNotifyChangeMultipleKeys` (D306), whose arguments have the
+/// event at `event_at` and end with `Asynchronous`. The gateway completes an asynchronous
+/// one; for a synchronous one the caller waits here ([`crate::keynotify`]).
+fn notify(
+    nr: Sysno,
+    args: &mut [u64],
+    event_at: usize,
+    watch: Watch,
+    event: Handle,
+    io_status: GuestPtr<IoStatusBlock>,
+) -> NtStatus {
+    let Some((asynchronous, _)) = args.split_last_mut() else { return NtStatus::INVALID_PARAMETER };
+    if *asynchronous as u8 != 0 {
+        return call(nr, args);
     }
-    // A HANDLE: 4 bytes in the i686 build (D1127).
-    let mut private: SPtr = 0;
-    let event = if args[event_at] != 0 {
-        args[event_at]
-    } else {
-        // NotificationEvent, not signalled.
-        if NtCreateEvent(nt_types::narrow(addr_of(&mut private)), 0x1F_0003, 0, 0, 0) != 0 {
-            return NtStatus::INSUFFICIENT_RESOURCES.to_raw();
-        }
-        nt_types::wide_s(private)
-    };
-    args[event_at] = event;
-    args[async_at] = 1;
-    let mut status = call(nr, &args[..argc]);
-    if status == NtStatus::SUCCESS.to_raw() {
-        status = NtStatus::NOTIFY_ENUM_DIR.to_raw();
-    } else if status == NtStatus::PENDING.to_raw() {
-        status = NtWaitForSingleObject(nt_types::narrow(event), 1, 0);
-        if status == NtStatus::SUCCESS.to_raw() && io_status != 0 {
-            status = read_u32(io_status);
-        }
-    }
-    if private != 0 {
-        NtClose(private);
-    }
-    status
+    *asynchronous = 1;
+    crate::keynotify::wait(watch, event, io_status, |own_event, own_status| {
+        args[event_at] = own_event.slot();
+        // Behind the event, the APC and its context.
+        args[event_at + 3] = own_status.slot();
+        call(nr, args)
+    })
+    .unwrap_or_else(|status| status)
 }
 
 /// `NTSTATUS NtNotifyChangeKey(HANDLE KeyHandle, HANDLE Event,
@@ -2847,23 +3021,17 @@ fn notify_sync(nr: Sysno, mut args: [u64; 12], argc: usize, event_at: usize, io_
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeKey(
-    key: SPtr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
+    key: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: Ptr,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
+) -> NtStatus {
     body_NtNotifyChangeKey(
         key,
         event,
@@ -2884,17 +3052,17 @@ pub extern "system" fn NtNotifyChangeKey(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtNotifyChangeKey(
-    key: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
+    key: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: u64,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtNotifyChangeKey(
@@ -2915,32 +3083,31 @@ pub(crate) extern "system" fn raw_NtNotifyChangeKey(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtNotifyChangeKey(
-    key: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
+    key: Handle,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: u64,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
-    let args = [
-        key,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        filter as u64,
-        watch_tree as u64,
-        buffer,
-        size as u64,
-        asynchronous as u64,
-        0,
-        0,
+) -> NtStatus {
+    let mut args = [
+        key.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        filter.slot(),
+        watch_tree.slot(),
+        buffer.slot(),
+        size.slot(),
+        asynchronous.slot(),
     ];
-    notify_sync(Sysno::NtNotifyChangeKey, args, 10, 1, io_status)
+    let watch = Watch { key, filter, tree: watch_tree != 0, second: false };
+    notify(Sysno::NtNotifyChangeKey, &mut args, 1, watch, event, io_status)
 }
 
 /// `NTSTATUS NtNotifyChangeMultipleKeys(HANDLE MasterKeyHandle, ULONG Count,
@@ -2950,26 +3117,19 @@ extern "system" fn body_NtNotifyChangeKey(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeMultipleKeys(
-    key: SPtr,
+    key: Handle,
     count: u32,
-    subordinate: Ptr,
-    event: SPtr,
-    apc_routine: Ptr,
-    apc_context: Ptr,
-    io_status: Ptr,
+    subordinate: GuestPtr<ObjectAttributes>,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: Ptr,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
-    let key = nt_types::wide_s(key);
-    let subordinate = nt_types::wide(subordinate);
-    let event = nt_types::wide_s(event);
-    let apc_routine = nt_types::wide(apc_routine);
-    let apc_context = nt_types::wide(apc_context);
-    let io_status = nt_types::wide(io_status);
-    let buffer = nt_types::wide(buffer);
+) -> NtStatus {
     body_NtNotifyChangeMultipleKeys(
         key,
         count,
@@ -2992,19 +3152,19 @@ pub extern "system" fn NtNotifyChangeMultipleKeys(
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtNotifyChangeMultipleKeys(
-    key: u64,
+    key: Handle,
     count: u32,
-    subordinate: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
+    subordinate: GuestPtr<ObjectAttributes>,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: u64,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
+) -> NtStatus {
     // A barrier, so this copy is not merged with the export (D1011).
     core::hint::black_box(());
     body_NtNotifyChangeMultipleKeys(
@@ -3027,42 +3187,41 @@ pub(crate) extern "system" fn raw_NtNotifyChangeMultipleKeys(
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtNotifyChangeMultipleKeys(
-    key: u64,
+    key: Handle,
     count: u32,
-    subordinate: u64,
-    event: u64,
-    apc_routine: u64,
-    apc_context: u64,
-    io_status: u64,
+    subordinate: GuestPtr<ObjectAttributes>,
+    event: Handle,
+    apc_routine: FnPtr<IoApc>,
+    apc_context: GuestPtr<c_void>,
+    io_status: GuestPtr<IoStatusBlock>,
     filter: u32,
     watch_tree: u8,
-    buffer: u64,
+    buffer: GuestPtr<u8>,
     size: u32,
     asynchronous: u8,
-) -> u32 {
-    let args = [
-        key,
-        count as u64,
-        subordinate,
-        event,
-        apc_routine,
-        apc_context,
-        io_status,
-        filter as u64,
-        watch_tree as u64,
-        buffer,
-        size as u64,
-        asynchronous as u64,
+) -> NtStatus {
+    let mut args = [
+        key.slot(),
+        count.slot(),
+        subordinate.slot(),
+        event.slot(),
+        apc_routine.slot(),
+        apc_context.slot(),
+        io_status.slot(),
+        filter.slot(),
+        watch_tree.slot(),
+        buffer.slot(),
+        size.slot(),
+        asynchronous.slot(),
     ];
-    notify_sync(Sysno::NtNotifyChangeMultipleKeys, args, 12, 3, io_status)
+    let watch = Watch { key, filter, tree: watch_tree != 0, second: count != 0 };
+    notify(Sysno::NtNotifyChangeMultipleKeys, &mut args, 3, watch, event, io_status)
 }
 
 /// `NTSTATUS NtLoadKey(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES SourceFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtLoadKey(target: Ptr, file: Ptr) -> u32 {
-    let target = nt_types::wide(target);
-    let file = nt_types::wide(file);
-    call(Sysno::NtLoadKey, &[target, file])
+pub extern "system" fn NtLoadKey(target: GuestPtr<ObjectAttributes>, file: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtLoadKey, &[target.slot(), file.slot()])
 }
 
 /// `NTSTATUS NtLoadKeyEx(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES SourceFile,
@@ -3071,104 +3230,97 @@ pub extern "system" fn NtLoadKey(target: Ptr, file: Ptr) -> u32 {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtLoadKeyEx(
-    target: Ptr,
-    file: Ptr,
+    target: GuestPtr<ObjectAttributes>,
+    file: GuestPtr<ObjectAttributes>,
     flags: u32,
-    trust_class: SPtr,
-    event: SPtr,
+    trust_class: Handle,
+    event: Handle,
     access: u32,
-    root: Ptr,
-    io_status: Ptr,
-) -> u32 {
-    let target = nt_types::wide(target);
-    let file = nt_types::wide(file);
-    let trust_class = nt_types::wide_s(trust_class);
-    let event = nt_types::wide_s(event);
-    let root = nt_types::wide(root);
-    let io_status = nt_types::wide(io_status);
-    let args = [target, file, flags as u64, trust_class, event, access as u64, root, io_status];
+    root: GuestPtr<Handle>,
+    io_status: GuestPtr<IoStatusBlock>,
+) -> NtStatus {
+    let args = [
+        target.slot(),
+        file.slot(),
+        flags.slot(),
+        trust_class.slot(),
+        event.slot(),
+        access.slot(),
+        root.slot(),
+        io_status.slot(),
+    ];
     call(Sysno::NtLoadKeyEx, &args)
 }
 
 /// `NTSTATUS NtUnloadKey(POBJECT_ATTRIBUTES TargetKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtUnloadKey(target: Ptr) -> u32 {
-    let target = nt_types::wide(target);
-    call(Sysno::NtUnloadKey, &[target])
+pub extern "system" fn NtUnloadKey(target: GuestPtr<ObjectAttributes>) -> NtStatus {
+    call(Sysno::NtUnloadKey, &[target.slot()])
 }
 
 /// `NTSTATUS NtUnloadKeyEx(POBJECT_ATTRIBUTES TargetKey, HANDLE Event)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtUnloadKeyEx(target: Ptr, event: SPtr) -> u32 {
-    let target = nt_types::wide(target);
-    let event = nt_types::wide_s(event);
-    call(Sysno::NtUnloadKeyEx, &[target, event])
+pub extern "system" fn NtUnloadKeyEx(target: GuestPtr<ObjectAttributes>, event: Handle) -> NtStatus {
+    call(Sysno::NtUnloadKeyEx, &[target.slot(), event.slot()])
 }
 
 /// `NTSTATUS NtSaveKey(HANDLE KeyHandle, HANDLE FileHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSaveKey(key: SPtr, file: SPtr) -> u32 {
-    let key = nt_types::wide_s(key);
-    let file = nt_types::wide_s(file);
-    call(Sysno::NtSaveKey, &[key, file])
+pub extern "system" fn NtSaveKey(key: Handle, file: Handle) -> NtStatus {
+    call(Sysno::NtSaveKey, &[key.slot(), file.slot()])
 }
 
 /// `NTSTATUS NtSaveKeyEx(HANDLE KeyHandle, HANDLE FileHandle, ULONG Format)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSaveKeyEx(key: SPtr, file: SPtr, format: u32) -> u32 {
-    let key = nt_types::wide_s(key);
-    let file = nt_types::wide_s(file);
-    call(Sysno::NtSaveKeyEx, &[key, file, format as u64])
+pub extern "system" fn NtSaveKeyEx(key: Handle, file: Handle, format: u32) -> NtStatus {
+    call(Sysno::NtSaveKeyEx, &[key.slot(), file.slot(), format.slot()])
 }
 
 /// `NTSTATUS NtRestoreKey(HANDLE KeyHandle, HANDLE FileHandle, ULONG Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtRestoreKey(key: SPtr, file: SPtr, flags: u32) -> u32 {
-    let key = nt_types::wide_s(key);
-    let file = nt_types::wide_s(file);
-    call(Sysno::NtRestoreKey, &[key, file, flags as u64])
+pub extern "system" fn NtRestoreKey(key: Handle, file: Handle, flags: u32) -> NtStatus {
+    call(Sysno::NtRestoreKey, &[key.slot(), file.slot(), flags.slot()])
 }
 
 /// `NTSTATUS NtReplaceKey(POBJECT_ATTRIBUTES NewFile, HANDLE TargetHandle,
 /// POBJECT_ATTRIBUTES OldFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtReplaceKey(new_file: Ptr, key: SPtr, old_file: Ptr) -> u32 {
-    let new_file = nt_types::wide(new_file);
-    let key = nt_types::wide_s(key);
-    let old_file = nt_types::wide(old_file);
-    call(Sysno::NtReplaceKey, &[new_file, key, old_file])
+pub extern "system" fn NtReplaceKey(
+    new_file: GuestPtr<ObjectAttributes>,
+    key: Handle,
+    old_file: GuestPtr<ObjectAttributes>,
+) -> NtStatus {
+    call(Sysno::NtReplaceKey, &[new_file.slot(), key.slot(), old_file.slot()])
 }
 
 /// `NTSTATUS NtCompactKeys(ULONG Count, HANDLE KeyArray[])`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCompactKeys(count: u32, keys: Ptr) -> u32 {
-    let keys = nt_types::wide(keys);
-    call(Sysno::NtCompactKeys, &[count as u64, keys])
+pub extern "system" fn NtCompactKeys(count: u32, keys: GuestPtr<Handle>) -> NtStatus {
+    call(Sysno::NtCompactKeys, &[count.slot(), keys.slot()])
 }
 
 /// `NTSTATUS NtCompressKey(HANDLE Key)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCompressKey(key: SPtr) -> u32 {
-    let key = nt_types::wide_s(key);
-    call(Sysno::NtCompressKey, &[key])
+pub extern "system" fn NtCompressKey(key: Handle) -> NtStatus {
+    call(Sysno::NtCompressKey, &[key.slot()])
 }
 
 /// `NTSTATUS NtQueryOpenSubKeys(POBJECT_ATTRIBUTES TargetKey, PULONG HandleCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryOpenSubKeys(target: Ptr, count: Ptr) -> u32 {
-    let target = nt_types::wide(target);
-    let count = nt_types::wide(count);
-    call(Sysno::NtQueryOpenSubKeys, &[target, count])
+pub extern "system" fn NtQueryOpenSubKeys(target: GuestPtr<ObjectAttributes>, count: GuestPtr<u32>) -> NtStatus {
+    call(Sysno::NtQueryOpenSubKeys, &[target.slot(), count.slot()])
 }
 
 /// `NTSTATUS NtQueryOpenSubKeysEx(POBJECT_ATTRIBUTES TargetKey, ULONG BufferLength,
 /// PVOID Buffer, PULONG RequiredSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtQueryOpenSubKeysEx(target: Ptr, length: u32, buffer: Ptr, required: Ptr) -> u32 {
-    let target = nt_types::wide(target);
-    let buffer = nt_types::wide(buffer);
-    let required = nt_types::wide(required);
-    call(Sysno::NtQueryOpenSubKeysEx, &[target, length as u64, buffer, required])
+pub extern "system" fn NtQueryOpenSubKeysEx(
+    target: GuestPtr<ObjectAttributes>,
+    length: u32,
+    buffer: GuestPtr<u8>,
+    required: GuestPtr<u32>,
+) -> NtStatus {
+    call(Sysno::NtQueryOpenSubKeysEx, &[target.slot(), length.slot(), buffer.slot(), required.slot()])
 }
 
 // ------------------------------------------------------------ M11 (D1111, D1113)
@@ -3176,33 +3328,38 @@ pub extern "system" fn NtQueryOpenSubKeysEx(target: Ptr, length: u32, buffer: Pt
 /// `NTSTATUS NtWriteVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
 /// PVOID Buffer, SIZE_T NumberOfBytesToWrite, PSIZE_T NumberOfBytesWritten)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtWriteVirtualMemory(process: SPtr, base: Ptr, buffer: Ptr, size: Ptr, written: Ptr) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let buffer = nt_types::wide(buffer);
-    let size = nt_types::wide(size);
-    let written = nt_types::wide(written);
-    call(Sysno::NtWriteVirtualMemory, &[process, base, buffer, size, written])
+pub extern "system" fn NtWriteVirtualMemory(
+    process: Handle,
+    base: GuestPtr<c_void>,
+    buffer: GuestPtr<u8>,
+    size: usize,
+    written: GuestPtr<usize>,
+) -> NtStatus {
+    call(Sysno::NtWriteVirtualMemory, &[process.slot(), base.slot(), buffer.slot(), size.slot(), written.slot()])
 }
 
 /// `NTSTATUS NtLockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, ULONG MapType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtLockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    call(Sysno::NtLockVirtualMemory, &[process, base, size, map as u64])
+pub extern "system" fn NtLockVirtualMemory(
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
+    map: u32,
+) -> NtStatus {
+    call(Sysno::NtLockVirtualMemory, &[process.slot(), base.slot(), size.slot(), map.slot()])
 }
 
 /// `NTSTATUS NtUnlockVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, ULONG MapType)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr, map: u32) -> u32 {
-    let process = nt_types::wide_s(process);
-    let base = nt_types::wide(base);
-    let size = nt_types::wide(size);
-    call(Sysno::NtUnlockVirtualMemory, &[process, base, size, map as u64])
+pub extern "system" fn NtUnlockVirtualMemory(
+    process: Handle,
+    base: GuestPtr<GuestPtr<c_void>>,
+    size: GuestPtr<usize>,
+    map: u32,
+) -> NtStatus {
+    call(Sysno::NtUnlockVirtualMemory, &[process.slot(), base.slot(), size.slot(), map.slot()])
 }
 
 /// `NTSTATUS NtSetInformationVirtualMemory(HANDLE ProcessHandle,
@@ -3211,23 +3368,21 @@ pub extern "system" fn NtUnlockVirtualMemory(process: SPtr, base: Ptr, size: Ptr
 /// VmInformation, ULONG VmInformationLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetInformationVirtualMemory(
-    process: SPtr,
+    process: Handle,
     class: u32,
-    count: Ptr,
-    ranges: Ptr,
-    info: Ptr,
+    count: usize,
+    ranges: GuestPtr<MemoryRangeEntry>,
+    info: GuestPtr<u8>,
     length: u32,
-) -> u32 {
-    let process = nt_types::wide_s(process);
-    let count = nt_types::wide(count);
-    let ranges = nt_types::wide(ranges);
-    let info = nt_types::wide(info);
-    call(Sysno::NtSetInformationVirtualMemory, &[process, class as u64, count, ranges, info, length as u64])
+) -> NtStatus {
+    call(
+        Sysno::NtSetInformationVirtualMemory,
+        &[process.slot(), class.slot(), count.slot(), ranges.slot(), info.slot(), length.slot()],
+    )
 }
 
 /// `NTSTATUS NtTerminateJobObject(HANDLE JobHandle, NTSTATUS ExitStatus)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtTerminateJobObject(job: SPtr, status: u32) -> u32 {
-    let job = nt_types::wide_s(job);
-    call(Sysno::NtTerminateJobObject, &[job, status as u64])
+pub extern "system" fn NtTerminateJobObject(job: Handle, status: NtStatus) -> NtStatus {
+    call(Sysno::NtTerminateJobObject, &[job.slot(), status.slot()])
 }

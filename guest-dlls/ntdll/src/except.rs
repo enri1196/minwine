@@ -70,7 +70,7 @@ pub use crate::except32::*;
 
 #[cfg(not(target_arch = "x86"))]
 use crate::functable;
-use crate::ptr::{self, FnPtr, GuestPtr, addr_of};
+use crate::ptr::{self, FnPtr, GuestPtr};
 #[cfg(not(target_arch = "x86"))]
 use crate::ptr::{GuestFn, GuestSlice};
 #[cfg(not(target_arch = "x86"))]
@@ -756,10 +756,18 @@ const MAX_VIEW_REGIONS: usize = 1024;
 /// `NtQueryVirtualMemory(MemoryBasicInformation)` of `addr`.
 #[cfg(not(target_arch = "x86"))]
 fn region(addr: u64) -> Option<MemoryBasicInformation> {
+    let addr = GuestPtr::new(addr); // raw-address: a place in the code
     let mut mbi = MemoryBasicInformation::default();
-    let len = size_of::<MemoryBasicInformation>() as u64;
-    let s = stubs::NtQueryVirtualMemory(Handle::CURRENT_PROCESS.arg(), addr, 0, addr_of(&mut mbi), len, 0);
-    (s == 0).then_some(mbi)
+    let len = size_of::<MemoryBasicInformation>();
+    let s = stubs::NtQueryVirtualMemory(
+        Handle::CURRENT_PROCESS,
+        addr,
+        0,
+        GuestPtr::of(&mut mbi).cast(),
+        len,
+        GuestPtr::null(),
+    );
+    (s == NtStatus::SUCCESS).then_some(mbi)
 }
 
 /// A committed region whose pages may be read.
@@ -1034,7 +1042,7 @@ pub(crate) fn second_chance(record: GuestPtr<ExceptionRecord>, context: GuestPtr
         let _ = NtContinue(context, 0);
     }
     log_unhandled(record, context);
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.arg(), exit_code(record));
+    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS, NtStatus(exit_code(record)));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
@@ -1189,9 +1197,9 @@ pub(crate) fn is_this_process(process: Handle) -> bool {
     }
     let mut pbi = ProcessBasicInformation::default();
     let size = size_of::<ProcessBasicInformation>() as u32;
-    let s = stubs::NtQueryInformationProcess(process.arg(), 0, nt_types::narrow(addr_of(&mut pbi)), size, 0);
+    let s = stubs::NtQueryInformationProcess(process, 0, GuestPtr::of(&mut pbi).cast(), size, GuestPtr::null());
     let own = field!(ptr::this_teb(), Teb.client_id).read().unique_process;
-    s == NtStatus::SUCCESS.to_raw() && pbi.unique_process_id == own
+    s == NtStatus::SUCCESS && pbi.unique_process_id == own
 }
 
 /// `0x` and `v` in upper-case hex, at least `min` digits.
@@ -1896,9 +1904,15 @@ fn is_current_thread(thread: Handle) -> Result<bool, NtStatus> {
     }
     let mut info = ThreadBasicInformation::default();
     let size = size_of::<ThreadBasicInformation>() as u32;
-    let s = stubs::NtQueryInformationThread(thread.arg(), th::BASIC_INFORMATION, addr_of(&mut info), size, 0);
-    if s != 0 {
-        return Err(NtStatus(s));
+    let s = stubs::NtQueryInformationThread(
+        thread,
+        th::BASIC_INFORMATION,
+        GuestPtr::of(&mut info).cast(),
+        size,
+        GuestPtr::null(),
+    );
+    if s != NtStatus::SUCCESS {
+        return Err(s);
     }
     let me = field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read();
     Ok(info.client_id.unique_thread == me)

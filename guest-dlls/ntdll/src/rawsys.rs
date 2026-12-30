@@ -22,16 +22,16 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::handle::HModule;
+use guest_common::handle::{HModule, Handle};
 use nt_types::abi::{BuffPtr, Context, ExceptionRecord, UnicodeString, disposition};
 use nt_types::syscall::SYSCALLS;
-use nt_types::{Handle, NtStatus, RawCall, Sysno};
+use nt_types::{NtStatus, RawCall, Sysno};
 use pe_core::image::{IMAGE_DIRECTORY_ENTRY_EXPORT, ImageExportDirectory};
 
 use rtl::except::DispatcherContext;
 
 use crate::except::{self, ExceptionPointers, StackFrame};
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
 // minwine_raw_syscall: entered from the SIGSYS handler, not called. It
 // writes nothing below the caller's RSP (D977): the service runs on the
@@ -478,7 +478,7 @@ static LOGGED_HIGH: AtomicU32 = AtomicU32::new(0);
 const WIN32K_TABLE: u32 = 0x1000;
 
 /// `STATUS_FATAL_USER_CALLBACK_EXCEPTION`.
-const FATAL_USER_CALLBACK_EXCEPTION: u32 = 0xC000_041D;
+const FATAL_USER_CALLBACK_EXCEPTION: NtStatus = NtStatus(0xC000_041D);
 
 /// A raw `syscall` number with no `Zw*` export: one log line per number,
 /// then `STATUS_INVALID_SYSTEM_SERVICE`, as Windows returns for a number
@@ -517,8 +517,9 @@ extern "system" fn raw_syscall_unknown(nr: u32) -> u32 {
 fn user32_loaded() -> bool {
     let name = b"user32.dll".map(u16::from);
     let mut us = UnicodeString::counted(BuffPtr::of(&name), name.len());
-    let mut h = 0u64;
-    crate::stubs::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut h)) == 0 && h != 0
+    let mut h = HModule::NULL;
+    let (name, out) = (GuestPtr::of(&mut us), GuestPtr::of(&mut h));
+    crate::stubs::LdrGetDllHandle(GuestPtr::null(), GuestPtr::null(), name, out) == NtStatus::SUCCESS && !h.is_null()
 }
 
 /// The handler of `minwine_raw_syscall_callback`'s frame: an exception
@@ -547,6 +548,6 @@ extern "system" fn raw_syscall_callback_handler(
 /// The end of a user callback that cannot run (D977).
 #[cfg_attr(not(windows), allow(dead_code))]
 extern "system" fn raw_syscall_callback_end() -> ! {
-    crate::stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, FATAL_USER_CALLBACK_EXCEPTION);
+    crate::stubs::NtTerminateProcess(Handle::CURRENT_PROCESS, FATAL_USER_CALLBACK_EXCEPTION);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }

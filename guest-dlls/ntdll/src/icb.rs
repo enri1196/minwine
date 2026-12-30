@@ -30,9 +30,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(not(target_arch = "x86"))]
 use guest_common::field;
-use nt_types::Sysno;
 #[cfg(not(target_arch = "x86"))]
 use nt_types::abi::TebBlock;
+use nt_types::{NtStatus, Sysno};
 
 use crate::ptr;
 #[cfg(not(target_arch = "x86"))]
@@ -51,13 +51,13 @@ pub(crate) fn set(callback: u64) {
 /// loader or private one), unless the call serves a raw `syscall`, whose own
 /// exit runs it.
 #[inline]
-pub(crate) fn after_call(nr: Sysno, status: u32) -> u32 {
+pub(crate) fn after_call(nr: Sysno, status: NtStatus) -> NtStatus {
     let callback = CALLBACK.load(Ordering::Acquire);
     if callback == 0 { status } else { through(nr, status, callback) }
 }
 
 #[cold]
-fn through(nr: Sysno, status: u32, callback: u64) -> u32 {
+fn through(nr: Sysno, status: NtStatus, callback: u64) -> NtStatus {
     if !nr.desc().name.starts_with("Nt") {
         return status;
     }
@@ -65,7 +65,7 @@ fn through(nr: Sysno, status: u32, callback: u64) -> u32 {
     if field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.raw_syscall_resume).read() != 0 {
         return status;
     }
-    ptr::instrumentation_return(status, callback)
+    NtStatus(ptr::instrumentation_return(status.to_raw(), callback))
 }
 
 // minwine_instrumentation_return(Status, Callback): return `Status` through

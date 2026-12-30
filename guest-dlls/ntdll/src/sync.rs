@@ -20,6 +20,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::atomic::Word;
 use guest_common::field;
+use guest_common::handle::Handle;
 use guest_common::ptr::{FnPtr, GuestFn};
 use guest_common::sync::{no_kill_enter, no_kill_leave, no_stop_enter, no_stop_leave, stop_pending};
 use nt_types::abi::{ClientId, Peb, RtlCriticalSection, Teb, WaitNode};
@@ -272,7 +273,7 @@ impl Entry {
         if guest_common::fastsync::take_alert(thread_id() as u32) {
             return NtStatus::ALERTED;
         }
-        NtStatus(stubs::NtWaitForAlertByThreadId(self.key.address(), timeout.arg()))
+        stubs::NtWaitForAlertByThreadId(GuestPtr::new(wide(self.key.address())), timeout) // raw-address: the key packs it
     }
 
     /// Give the wait up. True if it was over already: a waker had taken the
@@ -392,7 +393,7 @@ pub(crate) fn wait_changed<T: Waited>(word: GuestPtr<T>, seen: T) {
 }
 
 fn alert(tid: u64) {
-    stubs::NtAlertThreadByThreadId(narrow(tid));
+    stubs::NtAlertThreadByThreadId(Handle::from_wide(tid));
 }
 
 /// `RtlWakeAddressSingle`'s path: one waiter, its id kept in a register.
@@ -525,7 +526,7 @@ pub(crate) fn pause(tries: &mut u32) {
         stubs::NtYieldExecution();
     } else {
         let mut ms = -10_000i64;
-        stubs::NtDelayExecution(0, GuestPtr::of(&mut ms).arg());
+        stubs::NtDelayExecution(0, GuestPtr::of(&mut ms));
     }
 }
 

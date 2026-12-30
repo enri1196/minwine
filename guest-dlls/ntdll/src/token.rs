@@ -42,21 +42,21 @@ const MEDIUM: u32 = 0x2000;
 /// `SeSecurityPrivilege`.
 pub(crate) const SECURITY: u32 = 8;
 
-fn check(s: u32) -> Result<(), NtStatus> {
-    if NtStatus(s).is_success() { Ok(()) } else { Err(NtStatus(s)) }
+fn check(s: NtStatus) -> Result<(), NtStatus> {
+    if s.is_success() { Ok(()) } else { Err(s) }
 }
 
 /// What a call answers in a block of a size that is not known: `ask(block, size,
 /// need)` until its answer fits.
-fn sized(ask: impl Fn(GuestPtr<u8>, u32, GuestPtr<u32>) -> u32) -> Result<HeapBlock, NtStatus> {
+fn sized(ask: impl Fn(GuestPtr<u8>, u32, GuestPtr<u32>) -> NtStatus) -> Result<HeapBlock, NtStatus> {
     let mut size = 128;
     loop {
         let block = HeapBlock::new_zeroed(size.into()).ok_or(NtStatus::NO_MEMORY)?;
         let mut need = 0;
-        match NtStatus(ask(block.start(), size, GuestPtr::of(&mut need))) {
+        match ask(block.start(), size, GuestPtr::of(&mut need)) {
             // It can grow between two calls.
             NtStatus::BUFFER_TOO_SMALL if need > size => size = need,
-            s => return check(s.0).map(|()| block),
+            s => return check(s).map(|()| block),
         }
     }
 }
@@ -74,13 +74,12 @@ impl Token {
 
     /// The process's own token.
     pub(crate) fn process(access: u32) -> Result<Token, NtStatus> {
-        OwnedHandle::made(|out| stubs::NtOpenProcessToken(Handle::CURRENT_PROCESS.arg(), access, out)).map(Token::owned)
+        OwnedHandle::made(|out| stubs::NtOpenProcessToken(Handle::CURRENT_PROCESS, access, out)).map(Token::owned)
     }
 
     /// The calling thread's own token.
     fn thread(access: u32) -> Result<Token, NtStatus> {
-        OwnedHandle::made(|out| stubs::NtOpenThreadToken(Handle::CURRENT_THREAD.arg(), access, 0, out))
-            .map(Token::owned)
+        OwnedHandle::made(|out| stubs::NtOpenThreadToken(Handle::CURRENT_THREAD, access, 0, out)).map(Token::owned)
     }
 
     /// The token in effect: the thread's, or the process's without one.
@@ -112,9 +111,7 @@ impl Token {
 
     /// The information of `class`.
     fn query(&self, class: u32) -> Result<HeapBlock, NtStatus> {
-        sized(|block, size, need| {
-            stubs::NtQueryInformationToken(self.handle.arg(), class, block.arg(), size, need.arg())
-        })
+        sized(|block, size, need| stubs::NtQueryInformationToken(self.handle, class, block, size, need))
     }
 
     /// A class whose answer is a number.
@@ -174,8 +171,8 @@ impl Token {
     ) -> Result<NtStatus, NtStatus> {
         let (mut need, len) = (0u32, privileges_size(n));
         let need = GuestPtr::of(&mut need);
-        let s = stubs::NtAdjustPrivilegesToken(self.handle.arg(), 0, state.arg(), len, previous.arg(), need.arg());
-        check(s).map(|()| NtStatus(s))
+        let s = stubs::NtAdjustPrivilegesToken(self.handle, 0, state, len, previous, need);
+        check(s).map(|()| s)
     }
 
     /// Give the `n` privileges of `new` their attributes there. One that the token
@@ -202,7 +199,7 @@ impl Token {
         let mut set = PrivilegeSet { count: 1, control: 0, first: privilege_with(privilege, 0) };
         let mut yes = 0u8;
         let (set, out) = (GuestPtr::of(&mut set), GuestPtr::of(&mut yes));
-        check(crate::ntbase::token::NtPrivilegeCheck(self.handle.arg(), set.arg(), out.arg()))?;
+        check(crate::ntbase::token::NtPrivilegeCheck(self.handle, set, out))?;
         Ok(yes != 0)
     }
 
@@ -399,8 +396,8 @@ pub extern "system" fn RtlImpersonateSelf(level: u32) -> NtStatus {
     // SECURITY_QUALITY_OF_SERVICE: Length, ImpersonationLevel,
     // ContextTrackingMode and EffectiveOnly.
     let mut qos: [u32; 3] = [12, level, 0];
-    let thread = Handle::CURRENT_THREAD.arg();
-    NtStatus(stubs::NtImpersonateThread(thread, thread, GuestPtr::of(&mut qos).arg()))
+    let thread = Handle::CURRENT_THREAD;
+    stubs::NtImpersonateThread(thread, thread, GuestPtr::of(&mut qos).cast())
 }
 
 /// The same, and a handle to the thread's new token with `access` besides
@@ -418,10 +415,10 @@ pub extern "system" fn RtlImpersonateSelfEx(level: u32, access: u32, token: Gues
     /// The thread's own identity again.
     fn revert() {
         let mut none = Handle::NULL;
-        let (at, size) = (GuestPtr::of(&mut none).arg(), size_of::<Handle>() as u32);
-        stubs::NtSetInformationThread(Handle::CURRENT_THREAD.arg(), THREAD_TOKEN, at, size);
+        let (at, size) = (GuestPtr::of(&mut none).cast(), size_of::<Handle>() as u32);
+        stubs::NtSetInformationThread(Handle::CURRENT_THREAD, THREAD_TOKEN, at, size);
     }
-    let thread = Handle::CURRENT_THREAD.arg();
+    let thread = Handle::CURRENT_THREAD;
     match OwnedHandle::made(|out| stubs::NtOpenThreadToken(thread, access | IMPERSONATE, 1, out)) {
         Err(s) => {
             revert();
@@ -490,9 +487,8 @@ pub extern "system" fn RtlCheckSandboxedToken(token: Handle, sandboxed: GuestPtr
 
 /// The level of the mandatory label of the object `handle`; `None` without a label.
 fn object_level(handle: Handle) -> Result<Option<u32>, NtStatus> {
-    let label = sized(|block, size, need| {
-        stubs::NtQuerySecurityObject(handle.arg(), descriptor::LABEL, block.arg(), size, need.arg())
-    });
+    let label =
+        sized(|block, size, need| stubs::NtQuerySecurityObject(handle, descriptor::LABEL, block.cast(), size, need));
     let label = match label {
         Err(NtStatus::OBJECT_TYPE_MISMATCH) => return Ok(None),
         label => SdCopy::read(label?.start())?,

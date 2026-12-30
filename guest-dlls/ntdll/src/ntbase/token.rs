@@ -1,16 +1,20 @@
 //! The token calls of D1300: `ntseapi.h`'s prototypes over the gate.
 
-use nt_types::{Ptr, SPtr, Sysno};
+use guest_common::handle::Handle;
+use nt_types::abi::{ObjectAttributes, SecurityDescriptor};
+use nt_types::{NtStatus, Sysno};
 
-use super::put;
-use crate::stubs::call;
+use super::{ObjectTypeList, TokenGroups, put};
+use crate::ptr::GuestPtr;
+use crate::secabi::{GenericMapping, PrivilegeSet, Sid, TokenPrivileges};
+use crate::stubs::{Slot, call};
 
 /// `status`, the answer of a call that stores a new token's handle at `new`: in
 /// a 32-bit program one that fails stores 0 there (run 52106714478, D1417).
-fn made(new: Ptr, status: u32) -> u32 {
-    if cfg!(target_pointer_width = "32") && status != 0 {
+fn made(new: GuestPtr<Handle>, status: NtStatus) -> NtStatus {
+    if cfg!(target_pointer_width = "32") && status != NtStatus::SUCCESS {
         // A bad address is what the call has failed for.
-        let _ = put(nt_types::wide(new), &0u32.to_le_bytes());
+        let _ = put(new, Handle::NULL);
     }
     status
 }
@@ -20,21 +24,14 @@ fn made(new: Ptr, status: u32) -> u32 {
 /// TOKEN_TYPE Type, PHANDLE NewTokenHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtDuplicateToken(
-    token: SPtr,
+    token: Handle,
     access: u32,
-    attributes: Ptr,
+    attributes: GuestPtr<ObjectAttributes>,
     effective_only: u8,
     kind: u32,
-    new: Ptr,
-) -> u32 {
-    let args = [
-        nt_types::wide_s(token),
-        access.into(),
-        nt_types::wide(attributes),
-        effective_only.into(),
-        kind.into(),
-        nt_types::wide(new),
-    ];
+    new: GuestPtr<Handle>,
+) -> NtStatus {
+    let args = [token.slot(), access.slot(), attributes.slot(), effective_only.slot(), kind.slot(), new.slot()];
     made(new, call(Sysno::NtDuplicateToken, &args))
 }
 
@@ -42,8 +39,8 @@ pub extern "system" fn NtDuplicateToken(
 /// TOKEN_INFORMATION_CLASS TokenInformationClass, PVOID TokenInformation,
 /// ULONG TokenInformationLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSetInformationToken(token: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
-    call(Sysno::NtSetInformationToken, &[nt_types::wide_s(token), class.into(), nt_types::wide(info), length.into()])
+pub extern "system" fn NtSetInformationToken(token: Handle, class: u32, info: GuestPtr<u8>, length: u32) -> NtStatus {
+    call(Sysno::NtSetInformationToken, &[token.slot(), class.slot(), info.slot(), length.slot()])
 }
 
 /// `NTSTATUS NtFilterToken(HANDLE ExistingTokenHandle, ULONG Flags,
@@ -51,21 +48,14 @@ pub extern "system" fn NtSetInformationToken(token: SPtr, class: u32, info: Ptr,
 /// PTOKEN_GROUPS RestrictedSids, PHANDLE NewTokenHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtFilterToken(
-    token: SPtr,
+    token: Handle,
     flags: u32,
-    disable: Ptr,
-    delete: Ptr,
-    restrict: Ptr,
-    new: Ptr,
-) -> u32 {
-    let args = [
-        nt_types::wide_s(token),
-        flags.into(),
-        nt_types::wide(disable),
-        nt_types::wide(delete),
-        nt_types::wide(restrict),
-        nt_types::wide(new),
-    ];
+    disable: GuestPtr<TokenGroups>,
+    delete: GuestPtr<TokenPrivileges>,
+    restrict: GuestPtr<TokenGroups>,
+    new: GuestPtr<Handle>,
+) -> NtStatus {
+    let args = [token.slot(), flags.slot(), disable.slot(), delete.slot(), restrict.slot(), new.slot()];
     made(new, call(Sysno::NtFilterToken, &args))
 }
 
@@ -74,31 +64,24 @@ pub extern "system" fn NtFilterToken(
 /// PULONG ReturnLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAdjustGroupsToken(
-    token: SPtr,
+    token: Handle,
     reset: u8,
-    new: Ptr,
+    new: GuestPtr<TokenGroups>,
     length: u32,
-    previous: Ptr,
-    need: Ptr,
-) -> u32 {
+    previous: GuestPtr<TokenGroups>,
+    need: GuestPtr<u32>,
+) -> NtStatus {
     call(
         Sysno::NtAdjustGroupsToken,
-        &[
-            nt_types::wide_s(token),
-            reset.into(),
-            nt_types::wide(new),
-            length.into(),
-            nt_types::wide(previous),
-            nt_types::wide(need),
-        ],
+        &[token.slot(), reset.slot(), new.slot(), length.slot(), previous.slot(), need.slot()],
     )
 }
 
 /// `NTSTATUS NtPrivilegeCheck(HANDLE ClientToken, PPRIVILEGE_SET
 /// RequiredPrivileges, PBOOLEAN Result)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtPrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u32 {
-    call(Sysno::NtPrivilegeCheck, &[nt_types::wide_s(token), nt_types::wide(set), nt_types::wide(result)])
+pub extern "system" fn NtPrivilegeCheck(token: Handle, set: GuestPtr<PrivilegeSet>, result: GuestPtr<u8>) -> NtStatus {
+    call(Sysno::NtPrivilegeCheck, &[token.slot(), set.slot(), result.slot()])
 }
 
 /// `NTSTATUS NtAccessCheckByType(PSECURITY_DESCRIPTOR SecurityDescriptor,
@@ -109,32 +92,32 @@ pub extern "system" fn NtPrivilegeCheck(token: SPtr, set: Ptr, result: Ptr) -> u
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtAccessCheckByType(
-    sd: Ptr,
-    principal: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    principal: GuestPtr<Sid>,
+    token: Handle,
     desired: u32,
-    types: Ptr,
+    types: GuestPtr<ObjectTypeList>,
     count: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    privileges_length: Ptr,
-    granted: Ptr,
-    status: Ptr,
-) -> u32 {
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    privileges_length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    status: GuestPtr<NtStatus>,
+) -> NtStatus {
     call(
         Sysno::NtAccessCheckByType,
         &[
-            nt_types::wide(sd),
-            nt_types::wide(principal),
-            nt_types::wide_s(token),
-            desired.into(),
-            nt_types::wide(types),
-            count.into(),
-            nt_types::wide(mapping),
-            nt_types::wide(privileges),
-            nt_types::wide(privileges_length),
-            nt_types::wide(granted),
-            nt_types::wide(status),
+            sd.slot(),
+            principal.slot(),
+            token.slot(),
+            desired.slot(),
+            types.slot(),
+            count.slot(),
+            mapping.slot(),
+            privileges.slot(),
+            privileges_length.slot(),
+            granted.slot(),
+            status.slot(),
         ],
     )
 }
@@ -144,32 +127,32 @@ pub extern "system" fn NtAccessCheckByType(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtAccessCheckByTypeResultList(
-    sd: Ptr,
-    principal: Ptr,
-    token: SPtr,
+    sd: GuestPtr<SecurityDescriptor>,
+    principal: GuestPtr<Sid>,
+    token: Handle,
     desired: u32,
-    types: Ptr,
+    types: GuestPtr<ObjectTypeList>,
     count: u32,
-    mapping: Ptr,
-    privileges: Ptr,
-    privileges_length: Ptr,
-    granted: Ptr,
-    status: Ptr,
-) -> u32 {
+    mapping: GuestPtr<GenericMapping>,
+    privileges: GuestPtr<PrivilegeSet>,
+    privileges_length: GuestPtr<u32>,
+    granted: GuestPtr<u32>,
+    status: GuestPtr<NtStatus>,
+) -> NtStatus {
     call(
         Sysno::NtAccessCheckByTypeResultList,
         &[
-            nt_types::wide(sd),
-            nt_types::wide(principal),
-            nt_types::wide_s(token),
-            desired.into(),
-            nt_types::wide(types),
-            count.into(),
-            nt_types::wide(mapping),
-            nt_types::wide(privileges),
-            nt_types::wide(privileges_length),
-            nt_types::wide(granted),
-            nt_types::wide(status),
+            sd.slot(),
+            principal.slot(),
+            token.slot(),
+            desired.slot(),
+            types.slot(),
+            count.slot(),
+            mapping.slot(),
+            privileges.slot(),
+            privileges_length.slot(),
+            granted.slot(),
+            status.slot(),
         ],
     )
 }
@@ -177,12 +160,12 @@ pub extern "system" fn NtAccessCheckByTypeResultList(
 /// `NTSTATUS NtCompareTokens(HANDLE FirstTokenHandle, HANDLE
 /// SecondTokenHandle, PBOOLEAN Equal)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtCompareTokens(first: SPtr, second: SPtr, equal: Ptr) -> u32 {
-    call(Sysno::NtCompareTokens, &[nt_types::wide_s(first), nt_types::wide_s(second), nt_types::wide(equal)])
+pub extern "system" fn NtCompareTokens(first: Handle, second: Handle, equal: GuestPtr<u8>) -> NtStatus {
+    call(Sysno::NtCompareTokens, &[first.slot(), second.slot(), equal.slot()])
 }
 
 /// `NTSTATUS NtImpersonateAnonymousToken(HANDLE ThreadHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtImpersonateAnonymousToken(thread: SPtr) -> u32 {
-    call(Sysno::NtImpersonateAnonymousToken, &[nt_types::wide_s(thread)])
+pub extern "system" fn NtImpersonateAnonymousToken(thread: Handle) -> NtStatus {
+    call(Sysno::NtImpersonateAnonymousToken, &[thread.slot()])
 }

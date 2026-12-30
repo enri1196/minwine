@@ -6,9 +6,9 @@ use core::ffi::c_void;
 
 use guest_common::field;
 use guest_common::handle::{HModule, Handle};
+use nt_types::NtStatus;
 use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock, LdrDataTableEntry, ObjectAttributes, UnicodeString};
 use nt_types::file::OBJ_CASE_INSENSITIVE;
-use nt_types::{NtStatus, Ptr};
 
 use crate::image::{
     ModuleRef, RtlImageDirectoryEntryToData, RtlImageNtHeader, RtlImageRvaToVa, base_of, entry_for, find,
@@ -38,7 +38,7 @@ pub extern "system" fn LdrGetProcedureAddressEx(
     address: GuestPtr<GuestPtr<c_void>>,
     _flags: u32,
 ) -> NtStatus {
-    NtStatus(stubs::LdrGetProcedureAddress(module.arg(), name.arg(), ordinal, address.arg()))
+    stubs::LdrGetProcedureAddress(module, name, ordinal, address)
 }
 
 /// `NTSTATUS LdrGetProcedureAddressForCaller(PVOID DllHandle, PCANSI_STRING
@@ -187,7 +187,7 @@ pub extern "system" fn LdrGetKnownDllSectionHandle(
     };
     let mut path = UnicodeString::counted(BuffPtr::of(&path), path.len());
     let mut attributes = ObjectAttributes::new(GuestPtr::of(&mut path).addr(), OBJ_CASE_INSENSITIVE); // raw-address: `ObjectAttributes::new` has a number
-    NtStatus(stubs::NtOpenSection(section.arg(), ACCESS, GuestPtr::of(&mut attributes).arg()))
+    stubs::NtOpenSection(section, ACCESS, GuestPtr::of(&mut attributes))
 }
 
 // ------------------------------------------------------------ callouts
@@ -200,9 +200,9 @@ pub extern "system" fn RtlIsThreadWithinLoaderCallout() -> u8 {
     /// `LDR_LOCK_LOADER_LOCK_FLAG_TRY_ONLY`, `_DISPOSITION_LOCK_ACQUIRED`.
     const TRY_ONLY: u32 = 2;
     const ACQUIRED: u32 = 1;
-    let (mut disposition, mut cookie) = (0u32, 0 as Ptr);
-    let (out, own) = (GuestPtr::of(&mut disposition).arg(), GuestPtr::of(&mut cookie).arg());
-    let status = NtStatus(stubs::LdrLockLoaderLock(TRY_ONLY, out, own));
+    let (mut disposition, mut cookie) = (0u32, 0usize);
+    let (out, own) = (GuestPtr::of(&mut disposition), GuestPtr::of(&mut cookie));
+    let status = stubs::LdrLockLoaderLock(TRY_ONLY, out, own);
     if status != NtStatus::SUCCESS || disposition != ACQUIRED {
         return 0;
     }
@@ -350,8 +350,8 @@ fn file_size(file: Handle) -> Option<u64> {
     const STANDARD: u32 = 5;
     let (mut iosb, mut standard) = (IoStatusBlock::default(), [0u64; 3]);
     let size = size_of_val(&standard) as u32;
-    let (iosb, out) = (GuestPtr::of(&mut iosb).arg(), GuestPtr::of(&mut standard).arg());
-    let done = NtStatus(stubs::NtQueryInformationFile(file.arg() as Ptr, iosb, out, size, STANDARD));
+    let (iosb, out) = (GuestPtr::of(&mut iosb), GuestPtr::of(&mut standard).cast());
+    let done = stubs::NtQueryInformationFile(file, iosb, out, size, STANDARD);
     (done == NtStatus::SUCCESS).then_some(standard[1])
 }
 
@@ -438,11 +438,11 @@ fn verify_ex(file: Handle, info: GuestPtr<VerifyImageInfo>) -> Result<(), NtStat
 /// The section of `file` that the caller wants.
 fn section_of(file: Handle, section: GuestPtr<SectionInfo>) -> Result<OwnedHandle, NtStatus> {
     let access = field!(section, SectionInfo.access).read();
-    let attributes = field!(section, SectionInfo.attributes).read().arg();
+    let attributes = field!(section, SectionInfo.attributes).read();
     let protection = field!(section, SectionInfo.protection).read();
     let allocation = field!(section, SectionInfo.allocation).read();
     OwnedHandle::made(|out| {
-        stubs::NtCreateSection(out, access, attributes, 0, protection, allocation, file.arg() as Ptr)
+        stubs::NtCreateSection(out, access, attributes, GuestPtr::null(), protection, allocation, file)
     })
 }
 

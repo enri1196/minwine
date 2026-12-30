@@ -3,12 +3,13 @@
 
 use core::cell::Cell;
 
-use nt_types::{Handle, NtStatus, SPtr, narrow};
+use guest_common::handle::Handle;
+use nt_types::NtStatus;
 use rtl::mem::{Heap, Pages, list};
 
 use crate::copies::{Things, none, push};
 use crate::heap::{HeapBlock, VirtualRegion};
-use crate::ptr::{self, Building, GuestPtr, addr_of};
+use crate::ptr::{self, Building, GuestPtr};
 use crate::stubs;
 use crate::sync::{RtlAcquireSRWLockExclusive, RtlReleaseSRWLockExclusive, SrwLock};
 
@@ -101,11 +102,14 @@ fn pages(len: u64) -> Option<VirtualRegion> {
 fn pin(at: u64, len: u64, on: bool) -> NtStatus {
     /// `MAP_PROCESS`: this process's working set.
     const MAP_PROCESS: u32 = 1;
-    let process: SPtr = narrow(Handle::CURRENT_PROCESS.0);
-    let (mut base, mut size) = (at, len);
-    let (base_at, size_at) = (narrow(addr_of(&mut base)), narrow(addr_of(&mut size)));
-    let call = if on { stubs::NtLockVirtualMemory } else { stubs::NtUnlockVirtualMemory };
-    NtStatus(call(process, base_at, size_at, MAP_PROCESS))
+    let mut base = GuestPtr::new(at); // raw-address: `rtl` has numbers
+    let mut size = len as usize;
+    let (base, size) = (GuestPtr::of(&mut base), GuestPtr::of(&mut size));
+    if on {
+        stubs::NtLockVirtualMemory(Handle::CURRENT_PROCESS, base, size, MAP_PROCESS)
+    } else {
+        stubs::NtUnlockVirtualMemory(Handle::CURRENT_PROCESS, base, size, MAP_PROCESS)
+    }
 }
 
 // ------------------------------------------------------- memory of a call that may fault

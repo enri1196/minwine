@@ -8,7 +8,9 @@
 
 use guest_common::field;
 use guest_common::handle::Handle;
-use nt_types::abi::{BuffPtr, Curdir, IoStatusBlock, ObjectAttributes, RtlUserProcessParameters, UnicodeString};
+use nt_types::abi::{
+    BuffPtr, Curdir, FileBasicInformation, IoStatusBlock, ObjectAttributes, RtlUserProcessParameters, UnicodeString,
+};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
 use nt_types::{NtStatus, pick};
 use rtl::path::{self, PathError, PathType};
@@ -408,7 +410,7 @@ fn set_directory(name: GuestSlice<u16>) -> Result<(), NtStatus> {
         Err(s) => (handle, Err(s)),
     };
     if !unused.is_null() {
-        stubs::NtClose(nt_types::narrow(unused.wide())); // raw-address: the stub has numbers
+        stubs::NtClose(unused); // raw-address: the stub has numbers
     }
     r
 }
@@ -419,14 +421,14 @@ fn open_directory(dos: &[u16]) -> Result<Handle, NtStatus> {
     let mut attributes = nt.attributes();
     let (mut handle, mut iosb) = (Handle::NULL, IoStatusBlock::default());
     let s = stubs::NtOpenFile(
-        GuestPtr::of(&mut handle).arg(),
+        GuestPtr::of(&mut handle),
         access::FILE_TRAVERSE | access::SYNCHRONIZE,
-        GuestPtr::of(&mut attributes).arg(),
-        GuestPtr::of(&mut iosb).arg(),
+        GuestPtr::of(&mut attributes),
+        GuestPtr::of(&mut iosb),
         share::READ | share::WRITE,
         options::FILE_DIRECTORY_FILE | options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_OPEN_FOR_BACKUP_INTENT,
     );
-    match NtStatus(s) {
+    match s {
         NtStatus::SUCCESS => Ok(handle),
         s => Err(s),
     }
@@ -447,10 +449,10 @@ pub(crate) fn exists(name: &[u16]) -> bool {
 pub(crate) fn is_there(name: &[u16]) -> Result<(), NtStatus> {
     let (mut nt, _) = NtPath::new(name)?;
     let mut attributes = nt.attributes();
-    // A `FILE_BASIC_INFORMATION`, which is not looked at.
-    let mut basic = [0u64; 5];
-    let s = stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes).arg(), GuestPtr::of(&mut basic).arg());
-    if s == 0 { Ok(()) } else { Err(NtStatus(s)) }
+    // Not looked at.
+    let mut basic = FileBasicInformation::default();
+    let s = stubs::NtQueryAttributesFile(GuestPtr::of(&mut attributes), GuestPtr::of(&mut basic));
+    if s == NtStatus::SUCCESS { Ok(()) } else { Err(s) }
 }
 
 /// `BOOLEAN RtlIsNameInExpression(PUNICODE_STRING Expression, PUNICODE_STRING Name,

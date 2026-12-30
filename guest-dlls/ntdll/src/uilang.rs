@@ -180,9 +180,9 @@ const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 fn open(p: &mut Path) -> Option<Handle> {
     let mut name = unicode(&p.units, p.len);
     let mut oa = ObjectAttributes::new(addr_of(&mut name), OBJ_CASE_INSENSITIVE);
-    let mut h = 0u64;
-    let s = stubs::NtOpenKey(nt_types::narrow(addr_of(&mut h)), KEY_READ, nt_types::narrow(addr_of(&mut oa)));
-    (s == 0).then_some(Handle::from_wide(h))
+    let mut h = Handle::NULL;
+    let s = stubs::NtOpenKey(GuestPtr::of(&mut h), KEY_READ, GuestPtr::of(&mut oa));
+    (s == NtStatus::SUCCESS).then_some(h)
 }
 
 /// The first string of value `name` of the key at `p` (REG_SZ or
@@ -199,16 +199,16 @@ fn first_language(p: &mut Path, name: &str, form: Form) -> Option<u16> {
     let mut answer = ValueAnswer { info: KeyValuePartialInformation::default(), data: [0; 122] };
     let mut got = 0u32;
     let s = stubs::NtQueryValueKey(
-        nt_types::narrow(h.wide()),
-        nt_types::narrow(addr_of(&mut us)),
+        h,
+        GuestPtr::of(&mut us),
         value_class::PARTIAL,
-        nt_types::narrow(addr_of(&mut answer)),
+        GuestPtr::of(&mut answer).cast(),
         size_of::<ValueAnswer>() as u32,
-        nt_types::narrow(addr_of(&mut got)),
+        GuestPtr::of(&mut got),
     );
-    stubs::NtClose(nt_types::narrow(h.wide()));
+    stubs::NtClose(h);
     // REG_SZ or REG_MULTI_SZ.
-    if s != 0 || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
+    if s != NtStatus::SUCCESS || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
         return None;
     }
     let units = (answer.info.data_length as usize / 2).min(answer.data.len());
@@ -246,14 +246,8 @@ fn user_root() -> Option<Path> {
         let mut answer = KeyAnswer { info: KeyBasicInformation::default(), name: [0; 152] };
         let mut got = 0u32;
         let (class, len) = (key_class::BASIC, size_of::<KeyAnswer>() as u32);
-        if stubs::NtEnumerateKey(
-            nt_types::narrow(h.wide()),
-            i,
-            class,
-            nt_types::narrow(addr_of(&mut answer)),
-            len,
-            nt_types::narrow(addr_of(&mut got)),
-        ) != 0
+        if stubs::NtEnumerateKey(h, i, class, GuestPtr::of(&mut answer).cast(), len, GuestPtr::of(&mut got))
+            != NtStatus::SUCCESS
         {
             break;
         }
@@ -271,7 +265,7 @@ fn user_root() -> Option<Path> {
             break;
         }
     }
-    stubs::NtClose(nt_types::narrow(h.wide()));
+    stubs::NtClose(h);
     found
 }
 

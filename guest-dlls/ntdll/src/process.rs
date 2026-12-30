@@ -5,15 +5,16 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
+use guest_common::handle::Handle;
+use nt_types::NtStatus;
 use nt_types::abi::PebLdrData;
 use nt_types::abi::{KuserSharedData, OsVersionInfoExW, Peb, ProcessorNumber, RtlBitmap, RtlCriticalSection, Teb};
 use nt_types::layout::KUSER_SHARED_DATA;
-use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb};
+use crate::ptr::{self, GuestPtr, GuestSlice, peb};
 use crate::stubs;
 use nt_types::Ptr;
 
@@ -108,7 +109,7 @@ pub extern "system" fn RtlExitUserProcess(status: NtStatus) -> ! {
         crate::except::log_exit_stack(status.0);
     }
     // Of `NtTerminateProcess`, NULL is every thread but the caller's.
-    let terminate = |process: Handle| stubs::NtTerminateProcess(nt_types::narrow(process.0), status.0);
+    let terminate = |process: Handle| stubs::NtTerminateProcess(process, status);
     if !crate::exit::take_locks() {
         terminate(Handle::NULL);
         terminate(Handle::CURRENT_PROCESS);
@@ -152,13 +153,13 @@ pub(crate) fn cookie() -> u32 {
     }
     let mut v = 0u32;
     let s = stubs::NtQueryInformationProcess(
-        nt_types::narrow(Handle::CURRENT_PROCESS.0),
+        Handle::CURRENT_PROCESS,
         nt_types::memory::PROCESS_COOKIE,
-        nt_types::narrow(addr_of(&mut v)),
+        GuestPtr::of(&mut v).cast(),
         4,
-        0,
+        GuestPtr::null(),
     );
-    if s != 0 {
+    if s != NtStatus::SUCCESS {
         v = 0;
     }
     COOKIE.store(v as u64 | 1 << 32, Ordering::Relaxed);
@@ -365,5 +366,5 @@ pub extern "system" fn RtlGetNativeSystemInformation(
     length: u32,
     ret: GuestPtr<u32>,
 ) -> NtStatus {
-    NtStatus(stubs::NtQuerySystemInformation(class, info.arg(), length, ret.arg()))
+    stubs::NtQuerySystemInformation(class, info, length, ret)
 }

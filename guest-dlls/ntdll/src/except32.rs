@@ -35,7 +35,7 @@ use nt_types::{NtStatus, Sysno};
 use crate::except::{
     Code, ExceptionPointers, REPORTING, load_failed, outermost, raise_nested, readable, second_chance, unwinding,
 };
-use crate::ptr::{self, FnPtr, GuestPtr, addr_of};
+use crate::ptr::{self, FnPtr, GuestPtr};
 use crate::{debug, stubs, vectored};
 
 /// `EXCEPTION_EXIT_UNWIND`.
@@ -910,8 +910,9 @@ fn thread_context(nr: Sysno, thread: Handle, context: GuestPtr<Context32>) -> Nt
     let mut info = nt_types::abi::ThreadBasicInformation::default();
     let size = size_of_val(&info) as u32;
     let class = nt_types::sync::thread::BASIC_INFORMATION;
-    let of_handle = stubs::NtQueryInformationThread(thread.arg(), class, nt_types::narrow(addr_of(&mut info)), size, 0);
-    if of_handle == NtStatus::INVALID_HANDLE.to_raw() { NtStatus::INVALID_HANDLE } else { s }
+    let of_handle =
+        stubs::NtQueryInformationThread(thread, class, GuestPtr::of(&mut info).cast(), size, GuestPtr::null());
+    if of_handle == NtStatus::INVALID_HANDLE { NtStatus::INVALID_HANDLE } else { s }
 }
 
 // ------------------------------------------------------------ unwinding

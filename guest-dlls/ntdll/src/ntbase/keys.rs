@@ -2,10 +2,18 @@
 //! unloaded with flags, and keys opened in a transaction. No transaction can
 //! exist (D307).
 
-use nt_types::{NtStatus, Ptr, SPtr, Sysno, wide};
+use core::ffi::c_void;
+
+use guest_common::handle::Handle;
+use nt_types::NtStatus;
+use nt_types::abi::ObjectAttributes;
 
 use super::{code, take};
-use crate::stubs::call;
+use crate::ptr::GuestPtr;
+use crate::stubs;
+
+/// `CM_EXTENDED_PARAMETER`: a type in the first byte, and the value.
+type ExtendedParameter = [u64; 2];
 
 /// `CM_EXTENDED_PARAMETER_TYPE`: the parameters `NtLoadKey3` knows.
 const TRUST_CLASS_KEY: u64 = 1;
@@ -16,17 +24,14 @@ const FORCE_UNLOAD: u32 = 1;
 
 /// The status of an open in a transaction: no handle is one's, and NULL is a bad
 /// handle too (run 52106714478, D1417).
-const NO_TRANSACTION: u32 = NtStatus::INVALID_HANDLE.0;
+const NO_TRANSACTION: NtStatus = NtStatus::INVALID_HANDLE;
 
 /// The trust class key and the event of `count` `CM_EXTENDED_PARAMETER`s at
-/// `at`: a type in the first byte, then the value 8 bytes in. One of another
-/// type, or given twice, is `STATUS_INVALID_PARAMETER_4` (phnt).
-fn parameters(at: u64, count: u32) -> Result<(u64, u64), NtStatus> {
+/// `at`. One of another type, or given twice, is `STATUS_INVALID_PARAMETER_4` (phnt).
+fn parameters(at: GuestPtr<ExtendedParameter>, count: u32) -> Result<(Handle, Handle), NtStatus> {
     let mut found = [None; 4];
-    for i in 0..u64::from(count) {
-        let mut p = [0u8; 16];
-        take(at.wrapping_add(16 * i), &mut p)?;
-        let [head, value] = [0, 8].map(|o| p[o..].first_chunk().map_or(0, |b| u64::from_le_bytes(*b)));
+    for i in 0..count as usize {
+        let [head, value] = take(at.add(i))?;
         let slot = found
             .get_mut(head as usize)
             .filter(|s| (TRUST_CLASS_KEY..=FILE_ACCESS_TOKEN).contains(&head) && s.is_none());
@@ -37,63 +42,63 @@ fn parameters(at: u64, count: u32) -> Result<(u64, u64), NtStatus> {
     if found[FILE_ACCESS_TOKEN as usize].is_some() {
         return Err(NtStatus::NOT_SUPPORTED);
     }
-    Ok((found[TRUST_CLASS_KEY as usize].unwrap_or(0), found[EVENT as usize].unwrap_or(0)))
+    let handle = |kind: u64| found[kind as usize].map_or(Handle::NULL, Handle::from_wide);
+    Ok((handle(TRUST_CLASS_KEY), handle(EVENT)))
 }
 
 super::calls! {
     /// `NTSTATUS NtOpenKeyTransacted(PHANDLE KeyHandle, ACCESS_MASK
     /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE
     /// TransactionHandle)`
-    fn NtOpenKeyTransacted raw_NtOpenKeyTransacted(_key: Ptr, _access: u32, _attributes: Ptr, _transaction: SPtr) {
+    fn NtOpenKeyTransacted raw_NtOpenKeyTransacted(_key: GuestPtr<Handle>, _access: u32, _attributes: GuestPtr<ObjectAttributes>, _transaction: Handle) {
         NO_TRANSACTION
     }
     /// `NTSTATUS NtOpenKeyTransactedEx(PHANDLE KeyHandle, ACCESS_MASK
     /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG OpenOptions,
     /// HANDLE TransactionHandle)`
     fn NtOpenKeyTransactedEx raw_NtOpenKeyTransactedEx(
-        _key: Ptr, _access: u32, _attributes: Ptr, _options: u32, _transaction: SPtr
+        _key: GuestPtr<Handle>, _access: u32, _attributes: GuestPtr<ObjectAttributes>, _options: u32, _transaction: Handle
     ) {
         NO_TRANSACTION
     }
     /// `NTSTATUS NtLoadKey2(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES
     /// SourceFile, ULONG Flags)`: `NtLoadKeyEx` with neither a trust class key,
     /// an event nor a root handle.
-    fn NtLoadKey2 raw_NtLoadKey2(target: Ptr, file: Ptr, flags: u32) {
-        call(Sysno::NtLoadKeyEx, &[wide(target), wide(file), flags.into(), 0, 0, 0, 0, 0])
+    fn NtLoadKey2 raw_NtLoadKey2(target: GuestPtr<ObjectAttributes>, file: GuestPtr<ObjectAttributes>, flags: u32) {
+        stubs::NtLoadKeyEx(target, file, flags, Handle::NULL, Handle::NULL, 0, GuestPtr::null(), GuestPtr::null())
     }
     /// `NTSTATUS NtLoadKey3(POBJECT_ATTRIBUTES TargetKey, POBJECT_ATTRIBUTES
     /// SourceFile, ULONG Flags, PCM_EXTENDED_PARAMETER ExtendedParameters,
     /// ULONG ExtendedParameterCount, ACCESS_MASK DesiredAccess, PHANDLE
     /// RootHandle, PVOID Reserved)`
     fn NtLoadKey3 raw_NtLoadKey3(
-        target: Ptr, file: Ptr, flags: u32, list: Ptr, count: u32, access: u32, root: Ptr, reserved: Ptr
+        target: GuestPtr<ObjectAttributes>, file: GuestPtr<ObjectAttributes>, flags: u32, list: GuestPtr<ExtendedParameter>, count: u32, access: u32, root: GuestPtr<Handle>, reserved: GuestPtr<c_void>
     ) {
-        if reserved != 0 {
-            return NtStatus::INVALID_PARAMETER_8.0;
+        if !reserved.is_null() {
+            return NtStatus::INVALID_PARAMETER_8;
         }
-        match parameters(wide(list), count) {
-            Err(s) => s.0,
-            Ok((trust, event)) => call(
-                Sysno::NtLoadKeyEx,
-                &[wide(target), wide(file), flags.into(), trust, event, access.into(), wide(root), 0],
-            ),
+        match parameters(list, count) {
+            Err(s) => s,
+            Ok((trust, event)) => {
+                stubs::NtLoadKeyEx(target, file, flags, trust, event, access, root, GuestPtr::null())
+            }
         }
     }
     /// `NTSTATUS NtUnloadKey2(POBJECT_ATTRIBUTES TargetKey, ULONG Flags)`.
     /// `REG_FORCE_UNLOAD` unloads a hive nobody has open; the forcing itself is
     /// not done (`STATUS_NOT_SUPPORTED`).
-    fn NtUnloadKey2 raw_NtUnloadKey2(target: Ptr, flags: u32) {
+    fn NtUnloadKey2 raw_NtUnloadKey2(target: GuestPtr<ObjectAttributes>, flags: u32) {
         if flags & !FORCE_UNLOAD != 0 {
-            return NtStatus::INVALID_PARAMETER.0;
+            return NtStatus::INVALID_PARAMETER;
         }
-        match call(Sysno::NtUnloadKey, &[wide(target)]) {
-            s if s == NtStatus::CANNOT_DELETE.0 && flags == FORCE_UNLOAD => NtStatus::NOT_SUPPORTED.0,
+        match stubs::NtUnloadKey(target) {
+            NtStatus::CANNOT_DELETE if flags == FORCE_UNLOAD => NtStatus::NOT_SUPPORTED,
             s => s,
         }
     }
     /// `NTSTATUS NtLockRegistryKey(HANDLE KeyHandle)`: the hive's pages kept in
     /// memory, for a holder of `SeLockMemoryPrivilege` (inferred).
-    fn NtLockRegistryKey raw_NtLockRegistryKey(_key: SPtr) {
+    fn NtLockRegistryKey raw_NtLockRegistryKey(_key: Handle) {
         code(Err(NtStatus::PRIVILEGE_NOT_HELD))
     }
 }

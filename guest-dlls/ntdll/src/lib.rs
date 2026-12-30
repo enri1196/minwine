@@ -90,6 +90,7 @@ pub mod heapextra;
 pub mod icb;
 pub mod image;
 pub mod isolation;
+mod keynotify;
 pub mod math;
 mod mem;
 pub mod message;

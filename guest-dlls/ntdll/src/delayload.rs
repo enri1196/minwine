@@ -47,18 +47,18 @@ type Slot = GuestPtr<GuestPtr<c_void>>;
 /// The protection of the page of `slot`.
 fn protection(slot: Slot) -> Option<u32> {
     let mut info = MemoryBasicInformation::default();
-    let (process, out) = (Handle::CURRENT_PROCESS.arg(), GuestPtr::of(&mut info).arg());
-    let size = size_of::<MemoryBasicInformation>() as Ptr;
-    let status = stubs::NtQueryVirtualMemory(process, slot.arg(), 0, out, size, 0);
-    (NtStatus(status) == NtStatus::SUCCESS).then_some(info.protect)
+    let (process, out) = (Handle::CURRENT_PROCESS, GuestPtr::of(&mut info).cast());
+    let size = size_of::<MemoryBasicInformation>();
+    let status = stubs::NtQueryVirtualMemory(process, slot.cast(), 0, out, size, GuestPtr::null());
+    (status == NtStatus::SUCCESS).then_some(info.protect)
 }
 
 /// Give the page of `slot` the protection `new`: did it have another, and has it this now?
 fn protect(slot: Slot, new: u32) -> bool {
-    let (mut base, mut size, mut old) = (slot, size_of::<Ptr>(), 0u32);
-    let (base, size) = (GuestPtr::of(&mut base).arg(), GuestPtr::of(&mut size).arg());
-    let process = Handle::CURRENT_PROCESS.arg();
-    NtStatus(stubs::NtProtectVirtualMemory(process, base, size, new, GuestPtr::of(&mut old).arg())) == NtStatus::SUCCESS
+    let (mut base, mut size, mut old) = (slot.cast(), size_of::<Ptr>(), 0u32);
+    let (base, size) = (GuestPtr::of(&mut base), GuestPtr::of(&mut size));
+    let process = Handle::CURRENT_PROCESS;
+    stubs::NtProtectVirtualMemory(process, base, size, new, GuestPtr::of(&mut old)) == NtStatus::SUCCESS
 }
 
 /// Run `write` on the pointer at `slot`, making its page read-write
@@ -105,12 +105,12 @@ impl Env for Guest {
         }
         let mut us = UnicodeString::terminated(BuffPtr::of(&units), n);
         let mut module = HModule::NULL;
-        let (name, out) = (GuestPtr::of(&mut us).arg(), GuestPtr::of(&mut module).arg());
-        match NtStatus(stubs::LdrLoadDll(0, 0, name, out)) {
+        let (name, out) = (GuestPtr::of(&mut us), GuestPtr::of(&mut module));
+        match stubs::LdrLoadDll(GuestPtr::null(), GuestPtr::null(), name, out) {
             NtStatus::SUCCESS => {}
             status => return Err(status),
         }
-        match NtStatus(stubs::LdrAddRefDll(ADDREF_PIN, module.arg())) {
+        match stubs::LdrAddRefDll(ADDREF_PIN, module) {
             NtStatus::SUCCESS => Ok(module.wide()),
             status => Err(status),
         }
@@ -119,16 +119,16 @@ impl Env for Guest {
     fn procedure(&mut self, module: u64, import: Import) -> Result<u64, NtStatus> {
         let module = HModule::from_wide(module);
         let mut address = GuestPtr::<c_void>::null();
-        let out = GuestPtr::of(&mut address).arg();
+        let out = GuestPtr::of(&mut address);
         let status = match import {
             Import::Name(name) => {
                 let n = ptr::strlen(name).min(0xFFFE) as u16;
                 let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
-                stubs::LdrGetProcedureAddress(module.arg(), GuestPtr::of(&mut a).arg(), 0, out)
+                stubs::LdrGetProcedureAddress(module, GuestPtr::of(&mut a), 0, out)
             }
-            Import::Ordinal(o) => stubs::LdrGetProcedureAddress(module.arg(), 0, o.into(), out),
+            Import::Ordinal(o) => stubs::LdrGetProcedureAddress(module, GuestPtr::null(), o.into(), out),
         };
-        match NtStatus(status) {
+        match status {
             NtStatus::SUCCESS => Ok(address.addr()), // raw-address: `Env` has numbers
             status => Err(status),
         }

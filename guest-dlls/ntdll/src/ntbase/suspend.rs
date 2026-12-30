@@ -1,20 +1,23 @@
 //! Whole processes suspended and resumed, and state change objects (D1301):
 //! `ntpsapi.h`'s prototypes over the gate.
 
-use nt_types::{Ptr, SPtr, Sysno, wide, wide_s};
+use guest_common::handle::Handle;
+use nt_types::abi::ObjectAttributes;
+use nt_types::{NtStatus, Sysno};
 
-use crate::stubs::call;
+use crate::ptr::GuestPtr;
+use crate::stubs::{Slot, call};
 
 /// `NTSTATUS NtSuspendProcess(HANDLE ProcessHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtSuspendProcess(process: SPtr) -> u32 {
-    call(Sysno::NtSuspendProcess, &[wide_s(process)])
+pub extern "system" fn NtSuspendProcess(process: Handle) -> NtStatus {
+    call(Sysno::NtSuspendProcess, &[process.slot()])
 }
 
 /// `NTSTATUS NtResumeProcess(HANDLE ProcessHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn NtResumeProcess(process: SPtr) -> u32 {
-    call(Sysno::NtResumeProcess, &[wide_s(process)])
+pub extern "system" fn NtResumeProcess(process: Handle) -> NtStatus {
+    call(Sysno::NtResumeProcess, &[process.slot()])
 }
 
 /// `NTSTATUS NtCreateProcessStateChange(PHANDLE ProcessStateChangeHandle,
@@ -22,13 +25,13 @@ pub extern "system" fn NtResumeProcess(process: SPtr) -> u32 {
 /// ProcessHandle, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateProcessStateChange(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    oa: Ptr,
-    process: SPtr,
+    oa: GuestPtr<ObjectAttributes>,
+    process: Handle,
     reserved: u32,
-) -> u32 {
-    call(Sysno::NtCreateProcessStateChange, &[wide(handle), access.into(), wide(oa), wide_s(process), reserved.into()])
+) -> NtStatus {
+    call(Sysno::NtCreateProcessStateChange, &[handle.slot(), access.slot(), oa.slot(), process.slot(), reserved.slot()])
 }
 
 /// `NTSTATUS NtCreateThreadStateChange(PHANDLE ThreadStateChangeHandle,
@@ -36,13 +39,13 @@ pub extern "system" fn NtCreateProcessStateChange(
 /// ThreadHandle, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtCreateThreadStateChange(
-    handle: Ptr,
+    handle: GuestPtr<Handle>,
     access: u32,
-    oa: Ptr,
-    thread: SPtr,
+    oa: GuestPtr<ObjectAttributes>,
+    thread: Handle,
     reserved: u32,
-) -> u32 {
-    call(Sysno::NtCreateThreadStateChange, &[wide(handle), access.into(), wide(oa), wide_s(thread), reserved.into()])
+) -> NtStatus {
+    call(Sysno::NtCreateThreadStateChange, &[handle.slot(), access.slot(), oa.slot(), thread.slot(), reserved.slot()])
 }
 
 /// `NTSTATUS NtChangeProcessState(HANDLE ProcessStateChangeHandle, HANDLE
@@ -50,14 +53,14 @@ pub extern "system" fn NtCreateThreadStateChange(
 /// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtChangeProcessState(
-    change: SPtr,
-    process: SPtr,
+    change: Handle,
+    process: Handle,
     action: u32,
-    info: Ptr,
-    length: Ptr,
+    info: GuestPtr<u8>,
+    length: usize,
     reserved: u32,
-) -> u32 {
-    let args = [wide_s(change), wide_s(process), action.into(), wide(info), wide(length), reserved.into()];
+) -> NtStatus {
+    let args = [change.slot(), process.slot(), action.slot(), info.slot(), length.slot(), reserved.slot()];
     call(Sysno::NtChangeProcessState, &args)
 }
 
@@ -66,13 +69,13 @@ pub extern "system" fn NtChangeProcessState(
 /// ExtendedInformation, SIZE_T ExtendedInformationLength, ULONG Reserved)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtChangeThreadState(
-    change: SPtr,
-    thread: SPtr,
+    change: Handle,
+    thread: Handle,
     action: u32,
-    info: Ptr,
-    length: Ptr,
+    info: GuestPtr<u8>,
+    length: usize,
     reserved: u32,
-) -> u32 {
-    let args = [wide_s(change), wide_s(thread), action.into(), wide(info), wide(length), reserved.into()];
+) -> NtStatus {
+    let args = [change.slot(), thread.slot(), action.slot(), info.slot(), length.slot(), reserved.slot()];
     call(Sysno::NtChangeThreadState, &args)
 }

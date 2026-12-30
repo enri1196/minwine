@@ -153,7 +153,7 @@ impl ModuleRef {
     /// unloaded, or about to be, is `STATUS_DLL_NOT_FOUND`: it is not asked for again, since the
     /// caller may be what it waits for, its own `DllMain`.
     pub(crate) fn take(module: HModule, is: impl FnOnce() -> bool) -> Result<Option<ModuleRef>, NtStatus> {
-        let added = NtStatus(stubs::LdrAddRefDll(0, module.arg()));
+        let added = stubs::LdrAddRefDll(0, module);
         if added != NtStatus::SUCCESS {
             return Err(added);
         }
@@ -170,7 +170,7 @@ impl ModuleRef {
 
 impl Drop for ModuleRef {
     fn drop(&mut self) {
-        stubs::LdrUnloadDll(self.0.arg());
+        stubs::LdrUnloadDll(self.0);
     }
 }
 
@@ -261,8 +261,8 @@ pub extern "system" fn LdrGetDllHandleEx(
     let name = GuestPtr::of(&mut name);
     let ask = || {
         let mut module = HModule::NULL;
-        let out = GuestPtr::of(&mut module).arg();
-        match NtStatus(stubs::LdrGetDllHandle(path.arg(), characteristics.arg(), name.arg(), out)) {
+        let out = GuestPtr::of(&mut module);
+        match stubs::LdrGetDllHandle(path, characteristics, name, out) {
             NtStatus::SUCCESS => Ok(module),
             status => Err(status),
         }
@@ -275,7 +275,7 @@ pub extern "system" fn LdrGetDllHandleEx(
         }
         let Some(own) = ModuleRef::take(module, || ask() == Ok(module))? else { continue };
         if pin {
-            stubs::LdrAddRefDll(ADDREF_PIN, module.arg());
+            stubs::LdrAddRefDll(ADDREF_PIN, module);
         }
         if !handle.is_null() {
             own.give(handle);

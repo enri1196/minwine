@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 
 use guest_common::handle::Handle;
-use nt_types::{NtStatus, Ptr, SPtr};
+use nt_types::NtStatus;
 use pe_core::image::Infallibly;
 
 use crate::image::{RtlImageNtHeader, at, base_of, entry_for, section_of};
@@ -25,13 +25,12 @@ fn section(address: GuestPtr<c_void>) -> Option<(GuestPtr<c_void>, u32)> {
 
 /// `NtLockVirtualMemory` and `NtUnlockVirtualMemory`, which round the start and
 /// the size they are given to pages.
-type OnPages = extern "system" fn(SPtr, Ptr, Ptr, u32) -> u32;
+type OnPages = extern "system" fn(Handle, GuestPtr<GuestPtr<c_void>>, GuestPtr<usize>, u32) -> NtStatus;
 
 fn on_section(address: GuestPtr<c_void>, call: OnPages) -> NtStatus {
     let Some((start, size)) = section(address) else { return NtStatus::INVALID_PARAMETER };
     let (mut start, mut size) = (start, size as usize);
-    let (start, size) = (GuestPtr::of(&mut start), GuestPtr::of(&mut size));
-    NtStatus(call(Handle::CURRENT_PROCESS.arg(), start.arg(), size.arg(), MAP_PROCESS))
+    call(Handle::CURRENT_PROCESS, GuestPtr::of(&mut start), GuestPtr::of(&mut size), MAP_PROCESS)
 }
 
 /// `NTSTATUS RtlLockModuleSection(PVOID Address)`: into the working set

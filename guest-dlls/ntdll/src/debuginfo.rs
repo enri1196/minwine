@@ -428,7 +428,7 @@ fn own(pid: usize) -> Result<(), NtStatus> {
     }
     let mut id = ClientId { unique_process: pid, unique_thread: 0 };
     let mut attributes = ObjectAttributes::new(0, 0);
-    let (attributes, id) = (GuestPtr::of(&mut attributes).arg(), GuestPtr::of(&mut id).arg());
+    let (attributes, id) = (GuestPtr::of(&mut attributes), GuestPtr::of(&mut id));
     let opened = OwnedHandle::made(|out| stubs::NtOpenProcess(out, pr::QUERY_LIMITED_INFORMATION, attributes, id));
     match opened {
         Ok(_) => Err(NtStatus::NOT_SUPPORTED),

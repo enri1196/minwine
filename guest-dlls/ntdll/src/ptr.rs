@@ -62,6 +62,7 @@ mod security {
 mod threads {
     use super::Pod;
     use crate::etw::{RegHandle, SessionHandle};
+    use crate::keynotify::Block;
     use crate::pool::Outcome;
     use crate::twait::WorkItem;
     use crate::userproc::{ExtendedParameters, InitialTeb, StackSizes, UserProcessInformation};
@@ -73,6 +74,8 @@ mod threads {
     // SAFETY: as above, no padding, and every bit pattern of each field is
     // a value.
     unsafe impl Pod for Outcome {}
+    // SAFETY: as above.
+    unsafe impl Pod for Block {}
     // SAFETY: as above.
     unsafe impl Pod for StackSizes {}
     // SAFETY: as above.

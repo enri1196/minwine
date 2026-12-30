@@ -135,9 +135,9 @@ RtlUserFiberStart:
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExitUserThread(status: NtStatus) -> ! {
     let mut last = 0u32;
-    let out = GuestPtr::of(&mut last).arg();
-    let s = stubs::NtQueryInformationThread(Handle::CURRENT_THREAD.arg(), th::AM_I_LAST_THREAD, out, 4, 0);
-    if s == 0 && last != 0 {
+    let out = GuestPtr::of(&mut last).cast();
+    let s = stubs::NtQueryInformationThread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, out, 4, GuestPtr::null());
+    if s == NtStatus::SUCCESS && last != 0 {
         crate::process::RtlExitUserProcess(status);
     }
     // The FLS callbacks run before `DLL_THREAD_DETACH`, and the values
@@ -158,7 +158,7 @@ pub extern "system" fn RtlExitUserThread(status: NtStatus) -> ! {
     crate::debug::thread_exits();
     // The thread's heap cache goes back to the heap (D393).
     crate::heap::cache_flush();
-    stubs::NtTerminateThread(Handle::CURRENT_THREAD.arg(), status.0);
+    stubs::NtTerminateThread(Handle::CURRENT_THREAD, status);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
@@ -339,15 +339,15 @@ pub extern "system" fn RtlCreateUserThread(
         stubs::NtCreateThreadEx(
             out,
             th::ALL_ACCESS,
-            0,
-            process.arg(),
-            narrow(start.addr()),
-            parameter.arg(),
+            GuestPtr::null(),
+            process,
+            start,
+            parameter,
             flags,
-            zero_bits as Ptr,
-            commit_stack as Ptr,
-            max_stack as Ptr,
-            GuestPtr::of(&mut list).arg(),
+            zero_bits as usize,
+            commit_stack,
+            max_stack,
+            GuestPtr::of(&mut list),
         )
     });
     let thread = match thread {
@@ -372,7 +372,7 @@ pub extern "system" fn RtlCreateUserThread(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDelayExecution(alertable: u8, interval: GuestPtr<i64>) -> NtStatus {
     let mut interval = interval.read_once();
-    NtStatus(stubs::NtDelayExecution(alertable, GuestPtr::of(&mut interval).arg()))
+    stubs::NtDelayExecution(alertable, GuestPtr::of(&mut interval))
 }
 
 /// `BOOLEAN RtlIsCurrentThreadAttachExempt(VOID)`: whether the thread was

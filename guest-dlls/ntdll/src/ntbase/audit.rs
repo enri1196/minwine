@@ -6,36 +6,33 @@
 //! read (inferred). The access checks of a thread's own client ask first that
 //! the thread impersonates one (run 52106714478, D1417).
 
-use nt_types::{Handle, NtStatus, Ptr, SPtr, wide, wide_s};
+use core::ffi::c_void;
 
-use super::{code, put};
-use crate::ptr::addr_of;
+use guest_common::handle::Handle;
+use nt_types::NtStatus;
+use nt_types::abi::{Acl, ObjectAttributes, SecurityDescriptor, UnicodeString};
+
+use super::{ObjectTypeList, TokenGroups, TokenSource, checked, code, put};
+use crate::ownhandle::OwnedHandle;
+use crate::ptr::GuestPtr;
+use crate::secabi::{Claims, GenericMapping, Luid, PrivilegeSet, Sid, SidEntry, TokenPrivileges};
 use crate::stubs;
 
-const PRIVILEGE_NOT_HELD: u32 = NtStatus::PRIVILEGE_NOT_HELD.0;
+const PRIVILEGE_NOT_HELD: NtStatus = NtStatus::PRIVILEGE_NOT_HELD;
 /// `TokenType`, which any token open for `TOKEN_QUERY` answers.
 const TOKEN_TYPE: u32 = 8;
 /// `TOKEN_SECURITY_ATTRIBUTES_INFORMATION_VERSION_V1`.
-const ATTRIBUTES_V1: u8 = 1;
-/// `TOKEN_SECURITY_ATTRIBUTES_INFORMATION`: `Version`, `Reserved`,
-/// `AttributeCount`, and the address of the attributes.
-const ATTRIBUTES_SIZE: usize = 8 + size_of::<Ptr>();
+const ATTRIBUTES_V1: u16 = 1;
 /// More names than a `UNICODE_STRING` array can have.
 const MAX_NAMES: u32 = 0x0FFF_FFFF;
 
 /// The answer of an access check of the client the calling thread impersonates.
-fn of_client() -> u32 {
+fn of_client() -> NtStatus {
     /// `TOKEN_QUERY`.
     const QUERY: u32 = 8;
-    let mut h = 0u64;
-    let me = Handle::CURRENT_THREAD.0;
-    match crate::stubs::call(nt_types::Sysno::NtOpenThreadToken, &[me, QUERY.into(), 1, addr_of(&mut h)]) {
-        s if s == NtStatus::NO_TOKEN.0 => NtStatus::NO_IMPERSONATION_TOKEN.0,
-        0 => {
-            crate::stubs::call(nt_types::Sysno::NtClose, &[h]);
-            PRIVILEGE_NOT_HELD
-        }
-        // One of the level SecurityAnonymous, which cannot be opened.
+    match OwnedHandle::made(|out| stubs::NtOpenThreadToken(Handle::CURRENT_THREAD, QUERY, 1, out)) {
+        Err(NtStatus::NO_TOKEN) => NtStatus::NO_IMPERSONATION_TOKEN,
+        // Also one of the level SecurityAnonymous, which cannot be opened.
         _ => PRIVILEGE_NOT_HELD,
     }
 }
@@ -43,37 +40,35 @@ fn of_client() -> u32 {
 /// The attributes of `token` with one of `count` names, or all of them for 0.
 /// It has none here (`limit token-claims`): a name asked for is not found
 /// (`STATUS_NOT_FOUND`, inferred).
-fn attributes(token: u64, names: u64, count: u32, info: u64, length: u32, ret: u64) -> Result<(), NtStatus> {
-    if count > MAX_NAMES || (count != 0 && names == 0) {
+fn attributes(
+    token: Handle,
+    names: GuestPtr<UnicodeString>,
+    count: u32,
+    info: GuestPtr<Claims>,
+    length: u32,
+    ret: GuestPtr<u32>,
+) -> Result<(), NtStatus> {
+    const SIZE: u32 = size_of::<Claims>() as u32;
+    if count > MAX_NAMES || (count != 0 && names.is_null()) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     // The handle: a token's, with TOKEN_QUERY.
     let (mut kind, mut need) = (0u32, 0u32);
-    let kind = nt_types::narrow(addr_of(&mut kind));
-    match stubs::NtQueryInformationToken(
-        nt_types::narrow(token),
-        TOKEN_TYPE,
-        kind,
-        4,
-        nt_types::narrow(addr_of(&mut need)),
-    ) {
-        0 => {}
-        s => return Err(NtStatus(s)),
-    }
+    let kind = GuestPtr::of(&mut kind).cast();
+    checked(stubs::NtQueryInformationToken(token, TOKEN_TYPE, kind, 4, GuestPtr::of(&mut need)))?;
     if count != 0 {
         return Err(NtStatus::NOT_FOUND);
     }
     // Run 52106714478 (D1417): in a 32-bit program this is a buffer too small.
-    if cfg!(target_pointer_width = "64") && info != 0 && length == 0 {
+    if cfg!(target_pointer_width = "64") && !info.is_null() && length == 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    put(ret, &(ATTRIBUTES_SIZE as u32).to_le_bytes())?;
-    if (length as usize) < ATTRIBUTES_SIZE {
+    put(ret, SIZE)?;
+    if length < SIZE {
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }
-    let mut none = [0u8; ATTRIBUTES_SIZE];
-    none[0] = ATTRIBUTES_V1;
-    put(info, &none)
+    let none = Claims { version: ATTRIBUTES_V1, reserved: 0, attribute_count: 0, attribute: GuestPtr::null() };
+    put(info, none)
 }
 
 super::calls! {
@@ -84,8 +79,8 @@ super::calls! {
     /// PACCESS_MASK GrantedAccess, PNTSTATUS AccessStatus, PBOOLEAN
     /// GenerateOnClose)`
     fn NtAccessCheckAndAuditAlarm raw_NtAccessCheckAndAuditAlarm(
-        _subsystem: Ptr, _id: Ptr, _kind: Ptr, _name: Ptr, _sd: Ptr, _access: u32, _mapping: Ptr, _creation: u8,
-        _granted: Ptr, _status: Ptr, _on_close: Ptr
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _kind: GuestPtr<UnicodeString>, _name: GuestPtr<UnicodeString>, _sd: GuestPtr<SecurityDescriptor>, _access: u32, _mapping: GuestPtr<GenericMapping>, _creation: u8,
+        _granted: GuestPtr<u32>, _status: GuestPtr<NtStatus>, _on_close: GuestPtr<u8>
     ) {
         of_client()
     }
@@ -94,25 +89,25 @@ super::calls! {
     /// AuditType`, `ULONG Flags`, `POBJECT_TYPE_LIST ObjectTypeList` and
     /// `ULONG ObjectTypeListLength`.
     fn NtAccessCheckByTypeAndAuditAlarm raw_NtAccessCheckByTypeAndAuditAlarm(
-        _subsystem: Ptr, _id: Ptr, _kind: Ptr, _name: Ptr, _sd: Ptr, _self_sid: Ptr, _access: u32, _audit: u32,
-        _flags: u32, _types: Ptr, _count: u32, _mapping: Ptr, _creation: u8, _granted: Ptr, _status: Ptr,
-        _on_close: Ptr
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _kind: GuestPtr<UnicodeString>, _name: GuestPtr<UnicodeString>, _sd: GuestPtr<SecurityDescriptor>, _self_sid: GuestPtr<Sid>, _access: u32, _audit: u32,
+        _flags: u32, _types: GuestPtr<ObjectTypeList>, _count: u32, _mapping: GuestPtr<GenericMapping>, _creation: u8, _granted: GuestPtr<u32>, _status: GuestPtr<NtStatus>,
+        _on_close: GuestPtr<u8>
     ) {
         of_client()
     }
     /// `NtAccessCheckByTypeAndAuditAlarm` with an answer for each type.
     fn NtAccessCheckByTypeResultListAndAuditAlarm raw_NtAccessCheckByTypeResultListAndAuditAlarm(
-        _subsystem: Ptr, _id: Ptr, _kind: Ptr, _name: Ptr, _sd: Ptr, _self_sid: Ptr, _access: u32, _audit: u32,
-        _flags: u32, _types: Ptr, _count: u32, _mapping: Ptr, _creation: u8, _granted: Ptr, _status: Ptr,
-        _on_close: Ptr
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _kind: GuestPtr<UnicodeString>, _name: GuestPtr<UnicodeString>, _sd: GuestPtr<SecurityDescriptor>, _self_sid: GuestPtr<Sid>, _access: u32, _audit: u32,
+        _flags: u32, _types: GuestPtr<ObjectTypeList>, _count: u32, _mapping: GuestPtr<GenericMapping>, _creation: u8, _granted: GuestPtr<u32>, _status: GuestPtr<NtStatus>,
+        _on_close: GuestPtr<u8>
     ) {
         of_client()
     }
     /// The same with a `HANDLE ClientToken` as the third argument.
     fn NtAccessCheckByTypeResultListAndAuditAlarmByHandle raw_NtAccessCheckByTypeResultListAndAuditAlarmByHandle(
-        _subsystem: Ptr, _id: Ptr, _token: SPtr, _kind: Ptr, _name: Ptr, _sd: Ptr, _self_sid: Ptr, _access: u32,
-        _audit: u32, _flags: u32, _types: Ptr, _count: u32, _mapping: Ptr, _creation: u8, _granted: Ptr,
-        _status: Ptr, _on_close: Ptr
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _token: Handle, _kind: GuestPtr<UnicodeString>, _name: GuestPtr<UnicodeString>, _sd: GuestPtr<SecurityDescriptor>, _self_sid: GuestPtr<Sid>, _access: u32,
+        _audit: u32, _flags: u32, _types: GuestPtr<ObjectTypeList>, _count: u32, _mapping: GuestPtr<GenericMapping>, _creation: u8, _granted: GuestPtr<u32>,
+        _status: GuestPtr<NtStatus>, _on_close: GuestPtr<u8>
     ) {
         PRIVILEGE_NOT_HELD
     }
@@ -123,27 +118,27 @@ super::calls! {
     /// Privileges, BOOLEAN ObjectCreation, BOOLEAN AccessGranted, PBOOLEAN
     /// GenerateOnClose)`
     fn NtOpenObjectAuditAlarm raw_NtOpenObjectAuditAlarm(
-        _subsystem: Ptr, _id: Ptr, _kind: Ptr, _name: Ptr, _sd: Ptr, _token: SPtr, _access: u32, _granted: u32,
-        _privileges: Ptr, _creation: u8, _allowed: u8, _on_close: Ptr
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _kind: GuestPtr<UnicodeString>, _name: GuestPtr<UnicodeString>, _sd: GuestPtr<SecurityDescriptor>, _token: Handle, _access: u32, _granted: u32,
+        _privileges: GuestPtr<PrivilegeSet>, _creation: u8, _allowed: u8, _on_close: GuestPtr<u8>
     ) {
         PRIVILEGE_NOT_HELD
     }
     /// `NTSTATUS NtCloseObjectAuditAlarm(PCUNICODE_STRING SubsystemName, PVOID
     /// HandleId, BOOLEAN GenerateOnClose)`: there is nothing to report unless
     /// the object's opening said so in `GenerateOnClose`.
-    fn NtCloseObjectAuditAlarm raw_NtCloseObjectAuditAlarm(_subsystem: Ptr, _id: Ptr, on_close: u8) {
-        if on_close == 0 { NtStatus::SUCCESS.0 } else { PRIVILEGE_NOT_HELD }
+    fn NtCloseObjectAuditAlarm raw_NtCloseObjectAuditAlarm(_subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, on_close: u8) {
+        if on_close == 0 { NtStatus::SUCCESS } else { PRIVILEGE_NOT_HELD }
     }
     /// `NTSTATUS NtDeleteObjectAuditAlarm(PCUNICODE_STRING SubsystemName,
     /// PVOID HandleId, BOOLEAN GenerateOnClose)`, as the close.
-    fn NtDeleteObjectAuditAlarm raw_NtDeleteObjectAuditAlarm(_subsystem: Ptr, _id: Ptr, on_close: u8) {
-        if on_close == 0 { NtStatus::SUCCESS.0 } else { PRIVILEGE_NOT_HELD }
+    fn NtDeleteObjectAuditAlarm raw_NtDeleteObjectAuditAlarm(_subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, on_close: u8) {
+        if on_close == 0 { NtStatus::SUCCESS } else { PRIVILEGE_NOT_HELD }
     }
     /// `NTSTATUS NtPrivilegeObjectAuditAlarm(PCUNICODE_STRING SubsystemName,
     /// PVOID HandleId, HANDLE ClientToken, ACCESS_MASK DesiredAccess,
     /// PPRIVILEGE_SET Privileges, BOOLEAN AccessGranted)`
     fn NtPrivilegeObjectAuditAlarm raw_NtPrivilegeObjectAuditAlarm(
-        _subsystem: Ptr, _id: Ptr, _token: SPtr, _access: u32, _privileges: Ptr, _allowed: u8
+        _subsystem: GuestPtr<UnicodeString>, _id: GuestPtr<c_void>, _token: Handle, _access: u32, _privileges: GuestPtr<PrivilegeSet>, _allowed: u8
     ) {
         PRIVILEGE_NOT_HELD
     }
@@ -151,7 +146,7 @@ super::calls! {
     /// PCUNICODE_STRING ServiceName, HANDLE ClientToken, PPRIVILEGE_SET
     /// Privileges, BOOLEAN AccessGranted)`
     fn NtPrivilegedServiceAuditAlarm raw_NtPrivilegedServiceAuditAlarm(
-        _subsystem: Ptr, _service: Ptr, _token: SPtr, _privileges: Ptr, _allowed: u8
+        _subsystem: GuestPtr<UnicodeString>, _service: GuestPtr<UnicodeString>, _token: Handle, _privileges: GuestPtr<PrivilegeSet>, _allowed: u8
     ) {
         PRIVILEGE_NOT_HELD
     }
@@ -162,8 +157,8 @@ super::calls! {
     /// PTOKEN_PRIMARY_GROUP PrimaryGroup, PTOKEN_DEFAULT_DACL DefaultDacl,
     /// PTOKEN_SOURCE Source)`: for a holder of `SeCreateTokenPrivilege`.
     fn NtCreateToken raw_NtCreateToken(
-        _new: Ptr, _access: u32, _attributes: Ptr, _kind: u32, _authentication: Ptr, _expiration: Ptr, _user: Ptr,
-        _groups: Ptr, _privileges: Ptr, _owner: Ptr, _group: Ptr, _dacl: Ptr, _source: Ptr
+        _new: GuestPtr<Handle>, _access: u32, _attributes: GuestPtr<ObjectAttributes>, _kind: u32, _authentication: GuestPtr<Luid>, _expiration: GuestPtr<i64>, _user: GuestPtr<SidEntry>,
+        _groups: GuestPtr<TokenGroups>, _privileges: GuestPtr<TokenPrivileges>, _owner: GuestPtr<GuestPtr<Sid>>, _group: GuestPtr<GuestPtr<Sid>>, _dacl: GuestPtr<GuestPtr<Acl>>, _source: GuestPtr<TokenSource>
     ) {
         PRIVILEGE_NOT_HELD
     }
@@ -172,9 +167,9 @@ super::calls! {
     /// `PTOKEN_GROUPS DeviceGroups` and `PTOKEN_MANDATORY_POLICY
     /// MandatoryPolicy`.
     fn NtCreateTokenEx raw_NtCreateTokenEx(
-        _new: Ptr, _access: u32, _attributes: Ptr, _kind: u32, _authentication: Ptr, _expiration: Ptr, _user: Ptr,
-        _groups: Ptr, _privileges: Ptr, _user_claims: Ptr, _device_claims: Ptr, _device_groups: Ptr, _policy: Ptr,
-        _owner: Ptr, _group: Ptr, _dacl: Ptr, _source: Ptr
+        _new: GuestPtr<Handle>, _access: u32, _attributes: GuestPtr<ObjectAttributes>, _kind: u32, _authentication: GuestPtr<Luid>, _expiration: GuestPtr<i64>, _user: GuestPtr<SidEntry>,
+        _groups: GuestPtr<TokenGroups>, _privileges: GuestPtr<TokenPrivileges>, _user_claims: GuestPtr<Claims>, _device_claims: GuestPtr<Claims>, _device_groups: GuestPtr<TokenGroups>, _policy: GuestPtr<u32>,
+        _owner: GuestPtr<GuestPtr<Sid>>, _group: GuestPtr<GuestPtr<Sid>>, _dacl: GuestPtr<GuestPtr<Acl>>, _source: GuestPtr<TokenSource>
     ) {
         PRIVILEGE_NOT_HELD
     }
@@ -189,18 +184,18 @@ super::calls! {
     /// PHANDLE NewTokenHandle)`: Windows' own answer is
     /// `STATUS_NOT_IMPLEMENTED` (phnt's remark on it).
     fn NtFilterTokenEx raw_NtFilterTokenEx(
-        _token: SPtr, _flags: u32, _disable: Ptr, _delete: Ptr, _restrict: Ptr, _user_count: u32, _user_claims: Ptr,
-        _device_count: u32, _device_claims: Ptr, _device_groups: Ptr, _user_attributes: Ptr,
-        _device_attributes: Ptr, _restricted_groups: Ptr, _new: Ptr
+        _token: Handle, _flags: u32, _disable: GuestPtr<TokenGroups>, _delete: GuestPtr<TokenPrivileges>, _restrict: GuestPtr<TokenGroups>, _user_count: u32, _user_claims: GuestPtr<UnicodeString>,
+        _device_count: u32, _device_claims: GuestPtr<UnicodeString>, _device_groups: GuestPtr<TokenGroups>, _user_attributes: GuestPtr<Claims>,
+        _device_attributes: GuestPtr<Claims>, _restricted_groups: GuestPtr<TokenGroups>, _new: GuestPtr<Handle>
     ) {
-        NtStatus::NOT_IMPLEMENTED.0
+        NtStatus::NOT_IMPLEMENTED
     }
     /// `NTSTATUS NtQuerySecurityAttributesToken(HANDLE TokenHandle,
     /// PCUNICODE_STRING Attributes, ULONG NumberOfAttributes, PVOID Buffer,
     /// ULONG Length, PULONG ReturnLength)`
     fn NtQuerySecurityAttributesToken raw_NtQuerySecurityAttributesToken(
-        token: SPtr, names: Ptr, count: u32, info: Ptr, length: u32, ret: Ptr
+        token: Handle, names: GuestPtr<UnicodeString>, count: u32, info: GuestPtr<u8>, length: u32, ret: GuestPtr<u32>
     ) {
-        code(attributes(wide_s(token), wide(names), count, wide(info), length, wide(ret)))
+        code(attributes(token, names, count, info.cast(), length, ret))
     }
 }
