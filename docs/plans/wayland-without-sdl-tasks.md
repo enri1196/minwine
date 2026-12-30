@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T03 are done. Next: **T04**.
+- **Status:** T01 to T04 are done. Next: **T05**.
 
 ## How to use this list
 
@@ -26,7 +26,7 @@
 | **T01** **[DONE]** f6e53aca | **Cost of an idle window.** `cargo xtask idle-window` counts wakeups per second and CPU time, with and without a pad. Also `startup-entry`, `gdi-window-present`, `peek-message-empty`, and even frames with `m10_gl_swap_interval_lavapipe`. | the SDL numbers are filed in `docs/m11-evidence/own-wayland/t01-sdl-baseline/` |
 | **T02** **[DONE]** 7ef1cf7a | **Input delay.** `cargo xtask input-delay`: sway's virtual keyboard and pointer send at a known time; `input_delay.exe` notes when `GetMessage` and raw input return it. | two runs agree, and are filed in `docs/m11-evidence/own-wayland/t02-sdl-input-delay/` |
 | **T03** **[DONE]** 48d51071 | **What each compositor offers.** `cargo xtask wayland-globals`, run on KWin, Mutter, sway, COSMIC and gamescope, the last with input and menus. | the lists are filed in `docs/m11-evidence/own-wayland/t03-compositor-protocols/`, and the plan's table agrees |
-| **T04** | **A scripted desktop.** The window cases of today mostly send messages to themselves, so they do not show that real input arrives. Under a private sway, a script presses keys, moves and clicks the mouse, opens menus and copies text, and a guest program prints what it got. | the script passes with SDL, and is the yardstick ("the script") for the tasks below |
+| **T04** **[DONE]** 88a26c49 | **A scripted desktop** ("the script" below). `cargo xtask scripted-desktop`: on a private sway it presses keys, moves and clicks the mouse, turns the wheel, opens menus and copies text, and `scripted_desktop.exe` prints what it got. | it passes with SDL, three rounds, filed in `docs/m11-evidence/own-wayland/t04-scripted-desktop/` |
 
 ## Step 2: our own names
 

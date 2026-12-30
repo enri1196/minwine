@@ -1,0 +1,42 @@
+1	pass	a key
+1	pass	a key with Shift
+1	pass	a click
+1	pass	a double click
+1	pass	the wheel up
+1	pass	the wheel down
+1	pass	a menu by keys
+1	pass	a menu by the mouse
+1	pass	a menu closed by Escape
+1	pass	a context menu
+1	pass	typing in a control
+1	pass	copying
+1	pass	pasting
+1	pass	leaving
+2	pass	a key
+2	pass	a key with Shift
+2	pass	a click
+2	pass	a double click
+2	pass	the wheel up
+2	pass	the wheel down
+2	pass	a menu by keys
+2	pass	a menu by the mouse
+2	pass	a menu closed by Escape
+2	pass	a context menu
+2	pass	typing in a control
+2	pass	copying
+2	pass	pasting
+2	pass	leaving
+3	pass	a key
+3	pass	a key with Shift
+3	pass	a click
+3	pass	a double click
+3	pass	the wheel up
+3	pass	the wheel down
+3	pass	a menu by keys
+3	pass	a menu by the mouse
+3	pass	a menu closed by Escape
+3	pass	a context menu
+3	pass	typing in a control
+3	pass	copying
+3	pass	pasting
+3	pass	leaving
