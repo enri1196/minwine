@@ -1,0 +1,252 @@
+// level: crt
+// cflags: -fms-extensions -Wno-format -Wno-incompatible-pointer-types-discards-qualifiers
+//
+// M11, D1436: ntdll's own C runtime keeps to the memory it was given. The first parts have
+// Windows' answers (native runs E1 and E2); the parts `own` change a text in another thread
+// during the call, which no `_s` function may answer with a write behind the size it got.
+#include "m11_ntdll_parts.h"
+
+typedef void *P;
+#define F(name, ret, ...) ((ret(__cdecl *)(__VA_ARGS__))nt(name))
+#define COUNT(a) ((int)(sizeof(a) / sizeof *(a)))
+
+// ------------------------------------------------------------ a text that changes
+
+/// A unit of a text that another thread sets to `a` and `b` in turn, and a second one to `c` and `b`.
+static volatile LONG stop_it;
+static struct { volatile void *at, *also; WCHAR a, b, c; BOOL wide; } flip;
+static void put(volatile void *at, WCHAR c) {
+    if (flip.wide) *(volatile WCHAR *)at = c;
+    else *(volatile char *)at = (char)c;
+}
+static DWORD WINAPI flipper(void *arg) {
+    (void)arg;
+    // The pauses differ, so that a change comes in each part of a call in time.
+    for (unsigned n = 0; !stop_it; n++) {
+        put(flip.at, n & 1 ? flip.a : flip.b);
+        if (flip.also) put(flip.also, n & 1 ? flip.c : flip.b);
+        for (volatile unsigned k = n % 97; k; k--) {}
+    }
+    return 0;
+}
+/// `call` again and again for up to a second while the unit changes, until `bad`.
+#define WHILE_IT_CHANGES(what, place, one, other, is_wide, call, bad)                          \
+    do {                                                                                       \
+        stop_it = 0, flip.at = (place), flip.a = (one), flip.b = (other), flip.wide = is_wide; \
+        HANDLE t_ = start(flipper, NULL);                                                      \
+        int times_ = 0, found_ = 0;                                                            \
+        for (const DWORD from_ = GetTickCount(); !found_ && GetTickCount() - from_ < 1000;)    \
+            for (int i_ = 0; i_ < 50 && !found_; i_++, times_++) { call; found_ = (bad); }     \
+        stop_it = 1, ends(t_, 10000), CloseHandle(t_);                                         \
+        SAY(!found_, "a write behind the size");                                               \
+        check(!found_ && times_ > 50, what);                                                   \
+    } while (0)
+
+enum { UNITS = 600 };
+static char text[2 * UNITS];
+static WCHAR wtext[2 * UNITS];
+
+/// The text up to the size, and behind it what no call may touch.
+static void fresh(void) {
+    for (int i = 0; i < 2 * UNITS; i++) {
+        const char c = i % 2 ? 'a' : 'B';
+        if (i != UNITS - 1) text[i] = c, wtext[i] = c;
+    }
+    text[2 * UNITS - 1] = 0, wtext[2 * UNITS - 1] = 0;
+}
+static BOOL touched(void) {
+    for (int i = UNITS; i < 2 * UNITS - 1; i++) {
+        const char c = i % 2 ? 'a' : 'B';
+        if (text[i] != c || wtext[i] != c) return TRUE;
+    }
+    return FALSE;
+}
+static void in_place(void) {
+#define N(name, ...) WHILE_IT_CHANGES("race." name, text + UNITS - 1, 0, 'a', FALSE, (fresh(), __VA_ARGS__), touched())
+#define W(name, ...) WHILE_IT_CHANGES("race." name, wtext + UNITS - 1, 0, 'a', TRUE, (fresh(), __VA_ARGS__), touched())
+    N("_strlwr_s", F("_strlwr_s", int, P, size_t)(text, UNITS));
+    N("_strupr_s", F("_strupr_s", int, P, size_t)(text, UNITS));
+    N("_strset_s", F("_strset_s", int, P, size_t, int)(text, UNITS, 'x'));
+    N("_strnset_s", F("_strnset_s", int, P, size_t, int, size_t)(text, UNITS, 'x', (size_t)-1));
+    W("_wcslwr_s", F("_wcslwr_s", int, P, size_t)(wtext, UNITS));
+    W("_wcsupr_s", F("_wcsupr_s", int, P, size_t)(wtext, UNITS));
+    W("_wcsset_s", F("_wcsset_s", int, P, size_t, WCHAR)(wtext, UNITS, 'x'));
+    W("_wcsnset_s", F("_wcsnset_s", int, P, size_t, WCHAR, size_t)(wtext, UNITS, 'x', (size_t)-1));
+}
+
+/// The rooms of the parts that copy: `room` units, and behind them what stays.
+static char room[2 * UNITS];
+static WCHAR wroom[2 * UNITS];
+static void clean(void) { memset(room, '.', sizeof room), memset(wroom, '.', sizeof wroom); }
+static BOOL over(int size) {
+    for (int i = size; i < 2 * UNITS; i++)
+        if (room[i] != '.' || wroom[i] != 0x2e2e) return TRUE;
+    return FALSE;
+}
+static void copies(void) {
+#define NC(name, ...) WHILE_IT_CHANGES("race." name, text + UNITS - 1, 0, 'a', FALSE, (clean(), __VA_ARGS__), over(UNITS))
+#define WC(name, ...) WHILE_IT_CHANGES("race." name, wtext + UNITS - 1, 0, 'a', TRUE, (clean(), __VA_ARGS__), over(UNITS))
+    fresh();
+    NC("strcpy_s", F("strcpy_s", int, P, size_t, P)(room, UNITS, text));
+    NC("strncpy_s", F("strncpy_s", int, P, size_t, P, size_t)(room, UNITS, text, (size_t)-1));
+    NC("strcat_s", (room[0] = 0, F("strcat_s", int, P, size_t, P)(room, UNITS, text)));
+    NC("strncat_s", (room[0] = 0, F("strncat_s", int, P, size_t, P, size_t)(room, UNITS, text, 1000)));
+    WC("wcscpy_s", F("wcscpy_s", int, P, size_t, P)(wroom, UNITS, wtext));
+    WC("wcsncpy_s", F("wcsncpy_s", int, P, size_t, P, size_t)(wroom, UNITS, wtext, (size_t)-1));
+    WC("wcscat_s", (wroom[0] = 0, F("wcscat_s", int, P, size_t, P)(wroom, UNITS, wtext)));
+    NC("_snprintf_s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, UNITS, UNITS, "%s", text));
+    WC("_snwprintf", F("_snwprintf", int, P, size_t, P, ...)(wroom, UNITS, L"%s", wtext));
+}
+
+static void scans(void) {
+    fresh();
+    int size = UNITS;
+    NC("sscanf_s.s", F("sscanf_s", int, P, P, ...)(text, "%s", room, size));
+    NC("sscanf_s.set", F("sscanf_s", int, P, P, ...)(text, "%[aB]", room, size));
+    NC("_snscanf_s.s", F("_snscanf_s", int, P, size_t, P, ...)(text, 2 * UNITS, "%s", room, size));
+    WC("swscanf_s.s", F("swscanf_s", int, P, P, ...)(wtext, L"%s", wroom, size));
+    WC("_snwscanf_s.s", F("_snwscanf_s", int, P, size_t, P, ...)(wtext, 2 * UNITS, L"%s", wroom, size));
+    NC("sscanf_s.S", F("sscanf_s", int, P, P, ...)(text, "%S", wroom, size));
+    WC("swscanf_s.S", F("swscanf_s", int, P, P, ...)(wtext, L"%S", room, size));
+}
+
+/// The directory's last unit is a separator or not, and the extension's first one a point or not:
+/// with both the path fits exactly, and without them there are two units more.
+static void paths(void) {
+    static char dir[UNITS], ext[] = ".x";
+    static WCHAR wdir[UNITS], wext[] = L".x";
+    for (int i = 0; i < UNITS - 1; i++) dir[i] = 'd', wdir[i] = 'd';
+    const int exact = UNITS - 1 + 1 + 2 + 1;
+    flip.also = ext, flip.c = '.';
+    WHILE_IT_CHANGES("race._makepath_s", dir + UNITS - 2, '\\', 'd', FALSE,
+                     (clean(), F("_makepath_s", int, P, size_t, P, P, P, P)(room, exact, NULL, dir, "f", ext)), over(exact));
+    flip.also = wext;
+    WHILE_IT_CHANGES("race._wmakepath_s", wdir + UNITS - 2, '\\', 'd', TRUE,
+                     (clean(), F("_wmakepath_s", int, P, size_t, P, P, P, P)(wroom, exact, NULL, wdir, L"f", wext)), over(exact));
+}
+
+// ------------------------------------------------------------ Windows' answers
+
+/// `n` bytes of `from` that end with the memory.
+static P at_end(const void *from, size_t n) {
+    BYTE *p = VirtualAlloc(NULL, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    DWORD old;
+    memcpy(p + 4096 - n, from, n);
+    VirtualProtect(p + 4096, 4096, PAGE_NOACCESS, &old);
+    return p + 4096 - n;
+}
+#define RAISES STATUS_ACCESS_VIOLATION
+/// `call` answers `want` or raises `code`, and then `room` begins with the bytes `bytes`, `.` being
+/// what was there.
+#define ASK(what, call, want, code, bytes)                                                              \
+    do {                                                                                                \
+        clean();                                                                                        \
+        long long v_ = 0;                                                                               \
+        CAUGHT(v_ = (long long)(call));                                                                 \
+        BOOL ok_ = raised == (code) && (raised || v_ == (want)) && !memcmp(room, bytes, sizeof bytes - 1); \
+        SAY(ok_, "%lld, raised %#lx, \"%.12s\" and \"%.12s\"", v_, raised, room, room + 1);             \
+        check(ok_, what);                                                                               \
+    } while (0)
+/// The same for `wroom`, whose untouched units are 0x2e2e.
+#define ASKW(what, call, want, code, text)                                                              \
+    do {                                                                                                \
+        clean();                                                                                        \
+        long long v_ = 0;                                                                               \
+        CAUGHT(v_ = (long long)(call));                                                                 \
+        BOOL ok_ = raised == (code) && (raised || v_ == (want));                                        \
+        for (int i_ = 0; i_ < COUNT(text) - 1; i_++) ok_ &= wroom[i_] == (text[i_] == '.' ? 0x2e2e : text[i_]); \
+        SAY(ok_, "%lld, raised %#lx, %x %x %x", v_, raised, wroom[0], wroom[1], wroom[2]);              \
+        check(ok_, what);                                                                               \
+    } while (0)
+
+/// A text that ends with the memory before its NUL: what comes before that is copied.
+static void ends_of_memory(void) {
+    static char *s; // no register holds it when a call has raised
+    static WCHAR *w;
+    s = at_end("abcdefgh", 8), w = at_end(L"abcdefgh", 16);
+    ASK("fault.strcpy_s", F("strcpy_s", int, P, size_t, P)(room, 20, s), 0, RAISES, "abcdefgh....");
+    ASK("fault.strncpy_s", F("strncpy_s", int, P, size_t, P, size_t)(room, 20, s, 9), 0, RAISES, "abcdefgh....");
+    ASK("fault.strcat_s", (room[0] = 0, F("strcat_s", int, P, size_t, P)(room, 20, s)), 0, RAISES, "abcdefgh....");
+    ASKW("fault.wcscpy_s", F("wcscpy_s", int, P, size_t, P)(wroom, 20, w), 0, RAISES, L"abcdefgh....");
+    ASK("exact.strcpy_s", F("strcpy_s", int, P, size_t, P)(room, 8, s), 34, 0, "\0bcdefgh....");
+    ASK("exact.strncpy_s", F("strncpy_s", int, P, size_t, P, size_t)(room, 20, s, 8), 0, 0, "abcdefgh\0...");
+    ASK("exact.strnlen", F("strnlen", size_t, P, size_t)(s, 8), 8, 0, "....");
+    ASK("exact.strncmp", F("strncmp", int, P, P, size_t)(s, "abcdefgh", 8), 0, 0, "....");
+    // The difference, or what is looked for, comes before the memory ends.
+    ASK("before.memchr", (char *)F("memchr", P, P, int, size_t)(s, 'h', 24) - s, 7, 0, "....");
+    ASK("before.strchr", (char *)F("strchr", P, P, int)(s, 'h') - s, 7, 0, "....");
+    ASK("before.wcschr", (WCHAR *)F("wcschr", P, P, int)(w, 'h') - w, 7, 0, "....");
+    ASK("before.strcmp", F("strcmp", int, P, P)(s, "abcdefgx90123456789012345"), -1, 0, "....");
+    ASK("before.wcscmp", F("wcscmp", int, P, P)(w, L"abcdefgx90123456789012345"), -1, 0, "....");
+    ASK("before._stricmp", F("_stricmp", int, P, P)(s, "ABCDEFGX90123456789012345") < 0, 1, 0, "....");
+    ASK("before._wcsicmp", F("_wcsicmp", int, P, P)(w, L"ABCDEFGX90123456789012345") < 0, 1, 0, "....");
+    ASK("before._memccpy", (char *)F("_memccpy", P, P, P, int, size_t)(room, s, 'h', 24) - room, 8, 0, "abcdefgh....");
+}
+
+static int __cdecl key_is_null(const void *key, const void *e) { return (void)e, key ? 1 : 0; }
+static int __cdecl key_is_null_s(void *c, const void *key, const void *e) { return (void)e, key ? 1 : *(int *)c; }
+static void nulls(void) {
+    char m[] = "abcd";
+    int nothing = 0;
+    ASK("null.strncat_s", (room[0] = 0, F("strncat_s", int, P, size_t, P, size_t)(room, 5, NULL, 0)), 0, 0, "\0...");
+    ASK("null.strncat_s.1", (room[0] = 0, F("strncat_s", int, P, size_t, P, size_t)(room, 5, NULL, 1)), 22, 0, "\0...");
+    ASK("null.strncat_s.none", F("strncat_s", int, P, size_t, P, size_t)(NULL, 0, NULL, 0), 0, 0, "....");
+    ASKW("null.wcsncat_s", (wroom[0] = 0, F("wcsncat_s", int, P, size_t, P, size_t)(wroom, 5, NULL, 0)), 0, 0, L"\0...");
+    ASK("null._strnset_s", F("_strnset_s", int, P, size_t, int, size_t)(NULL, 0, 'x', 0), 0, 0, "....");
+    ASK("null.atoi", F("atoi", int, P)(NULL), 0, 0, "....");
+    ASK("null._wtoi", F("_wtoi", int, P)(NULL), 0, 0, "....");
+    ASK("null._atoi64", F("_atoi64", __int64, P)(NULL), 0, 0, "....");
+    ASK("null._wtoi64", F("_wtoi64", __int64, P)(NULL), 0, 0, "....");
+    ASK("null.atol", F("atol", LONG, P)(NULL), 0, 0, "....");
+    ASK("null._wtol", F("_wtol", LONG, P)(NULL), 0, 0, "....");
+    ASKW("null.mbstowcs", F("mbstowcs", size_t, P, P, size_t)(wroom, NULL, 4), 0, RAISES, L"....");
+    ASK("null.wcstombs", F("wcstombs", size_t, P, P, size_t)(room, NULL, 4), 0, RAISES, "....");
+    ASK("null.sscanf_s", F("sscanf_s", int, P, P, ...)(NULL, "%d", &nothing), 0, RAISES, "....");
+    ASK("null.swscanf_s", F("swscanf_s", int, P, P, ...)(NULL, L"%d", &nothing), 0, RAISES, "....");
+    ASK("null.sscanf_s.format", F("sscanf_s", int, P, P, ...)("1", NULL, &nothing), -1, 0, "....");
+    ASK("null.bsearch", F("bsearch", P, P, P, size_t, size_t, P)(NULL, m, 4, 1, key_is_null) != NULL, 1, 0, "....");
+    ASK("null.bsearch_s", F("bsearch_s", P, P, P, size_t, size_t, P, P)(NULL, m, 4, 1, key_is_null_s, &nothing) != NULL, 1, 0, "....");
+}
+
+static void leftovers(void) {
+    ASK("set._strset_s", F("_strset_s", int, P, size_t, int)(room, 5, 'x'), 22, 0, "\0xxx....");
+    ASK("set._strnset_s", F("_strnset_s", int, P, size_t, int, size_t)(room, 5, 'x', 2), 22, 0, "\0x......");
+    ASK("set._strnset_s.fits", (room[3] = 0, F("_strnset_s", int, P, size_t, int, size_t)(room, 5, 'x', 2)), 0, 0, "xx.\0....");
+    ASKW("set._wcsset_s", F("_wcsset_s", int, P, size_t, WCHAR)(wroom, 5, 'x'), 22, 0, L"\0xxx....");
+    ASKW("set._wcsnset_s", F("_wcsnset_s", int, P, size_t, WCHAR, size_t)(wroom, 5, 'x', 2), 22, 0, L"\0x......");
+    typedef int(__cdecl *SplitS)(const void *, P, size_t, P, size_t, P, size_t, P, size_t);
+    F("_splitpath", void, P, P, P, P, P)(NULL, (clean(), room), room + 4, room + 8, room + 12);
+    check(!memcmp(room, "\0...\0...\0...\0...", 16), "path._splitpath");
+    SplitS split = (SplitS)nt("_splitpath_s"), wsplit = (SplitS)nt("_wsplitpath_s");
+    ASK("path._splitpath_s.null", split(NULL, room, 4, room + 4, 4, room + 8, 4, room + 12, 4), 22, 0, "\0...\0...\0...\0...");
+    ASK("path._splitpath_s.no_size", split("c:\\a\\b.c", room, 0, room + 4, 4, room + 8, 4, room + 12, 4), 22, 0, "....\0...\0...\0...");
+    ASK("path._splitpath_s.no_place", split("c:\\a\\b.c", NULL, 4, room + 4, 4, room + 8, 4, room + 12, 4), 22, 0, "....\0...\0...\0...");
+    ASKW("path._wsplitpath_s.null", wsplit(NULL, wroom, 4, wroom + 4, 4, wroom + 8, 4, wroom + 12, 4), 22, 0, L"\0...\0...\0...\0...");
+    ASK("path._splitpath_s.small", split("c:\\abcdef\\b.c", room, 4, room + 4, 4, room + 8, 4, room + 12, 4), 34, 0, "\0:\0.\0...\0...\0...");
+    ASK("path._makepath_s", F("_makepath_s", int, P, size_t, P, P, P, P)(room, 5, "c", "a", "b", "c"), 34, 0, "\0:a\\....");
+    ASKW("path._wmakepath_s", F("_wmakepath_s", int, P, size_t, P, P, P, P)(wroom, 5, L"c", L"a", L"b", L"c"), 34, 0, L"\0:a\\....");
+    ASK("number._itoa_s", F("_itoa_s", int, int, P, size_t, int)(-5, room, 2, 10), 34, 0, "\0.......");
+    ASK("print._snprintf", F("_snprintf", int, P, size_t, P, ...)(room, 0, "abc"), -1, 0, "....");
+    ASK("print._snprintf.empty", F("_snprintf", int, P, size_t, P, ...)(room, 0, ""), 0, 0, "....");
+    ASK("print._snprintf.length", F("_snprintf", int, P, size_t, P, ...)(NULL, 0, "abc"), 3, 0, "....");
+    ASKW("print._snwprintf", F("_snwprintf", int, P, size_t, P, ...)(wroom, 0, L"abc"), -1, 0, L"....");
+    ASK("print._snprintf_s", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 12, 8, "abc"), 3, 0, "abc\0....\0...");
+    ASK("print._snprintf_s.size", F("_snprintf_s", int, P, size_t, size_t, P, ...)(room, 8, 20, "abc"), 3, 0, "abc\0...\0....");
+    ASKW("print._snwprintf_s", F("_snwprintf_s", int, P, size_t, size_t, P, ...)(wroom, 12, 8, L"abc"), 3, 0, L"abc\0....\0...");
+    ASK("scan._snscanf_s", F("_snscanf_s", int, P, size_t, P, ...)("abc", (size_t)-1, "%s", room, 9), -1, 0, "....");
+    ASKW("scan._snwscanf_s", F("_snwscanf_s", int, P, size_t, P, ...)(L"abc", 0, L"%s", wroom, 9), 0, 0, L"....");
+    ASK("scan._snscanf_s.0", F("_snscanf_s", int, P, size_t, P, ...)("abc", 0, "%s", room, 9), -1, 0, "....");
+}
+
+int main(int argc, char **argv) {
+    static const Part parts[] = {
+        {"ends_of_memory", ends_of_memory, FALSE},
+        {"nulls", nulls, FALSE},
+        {"leftovers", leftovers, FALSE},
+        {"in_place", in_place, TRUE},
+        {"copies", copies, TRUE},
+        {"scans", scans, TRUE},
+        {"paths", paths, TRUE},
+    };
+    return run_parts(parts, COUNT(parts), argc, argv);
+}
