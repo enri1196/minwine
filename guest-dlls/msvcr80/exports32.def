@@ -1,0 +1,47 @@
+; The names of msvcr80.dll that no x64 list of its exports has (D1637): decorated
+; for x86, or the x86 compiler's own.
+_crt_debugger_hook
+?_type_info_dtor_internal_method@type_info@@QAEXXZ = minwine_type_info_forget
+??0exception@std@@QAE@ABQBD@Z = minwine_std_exception_from_text
+??0exception@std@@QAE@ABQBDH@Z = minwine_std_exception_from_static
+??0exception@std@@QAE@ABV01@@Z = minwine_std_exception_copy
+??0exception@std@@QAE@XZ = minwine_std_exception_default
+??1exception@std@@UAE@XZ = minwine_std_exception_dtor
+??4exception@std@@QAEAAV01@ABV01@@Z = minwine_std_exception_assign
+?what@exception@std@@UBEPBDXZ = minwine_std_exception_what
+??1type_info@@UAE@XZ = msvcrt.??1type_info@@UAE@XZ
+??3@YAXPAX@Z = msvcrt.??3@YAXPAX@Z
+?_query_new_handler@@YAP6AHI@ZXZ = msvcrt.?_query_new_handler@@YAP6AHI@ZXZ
+?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z = msvcrt.?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z
+?_set_se_translator@@YAP6AXIPAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z = msvcrt.?_set_se_translator@@YAP6AXIPAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z
+_CIacos = msvcrt._CIacos
+_CIasin = msvcrt._CIasin
+_CIatan = msvcrt._CIatan
+_CIatan2 = msvcrt._CIatan2
+_CIcos = msvcrt._CIcos
+_CIcosh = msvcrt._CIcosh
+_CIexp = msvcrt._CIexp
+_CIfmod = msvcrt._CIfmod
+_CIlog = msvcrt._CIlog
+_CIlog10 = msvcrt._CIlog10
+_CIpow = msvcrt._CIpow
+_CIsin = msvcrt._CIsin
+_CIsinh = msvcrt._CIsinh
+_CIsqrt = msvcrt._CIsqrt
+_CItan = msvcrt._CItan
+_CItanh = msvcrt._CItanh
+_EH_prolog = msvcrt._EH_prolog
+__CxxLongjmpUnwind = msvcrt.__CxxLongjmpUnwind
+_adjust_fdiv = msvcrt._adjust_fdiv
+_except_handler2 = msvcrt._except_handler2
+_except_handler3 = msvcrt._except_handler3
+_except_handler4_common = msvcrt._except_handler4_common
+_ftol = msvcrt._ftol
+_global_unwind2 = msvcrt._global_unwind2
+_local_unwind2 = msvcrt._local_unwind2
+_local_unwind4 = msvcrt._local_unwind4
+_onexit = msvcrt._onexit
+_setjmp3 = msvcrt._setjmp3
+isprint = msvcrt.isprint
+iswprint = msvcrt.iswprint
+tmpfile = msvcrt.tmpfile

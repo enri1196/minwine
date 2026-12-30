@@ -145,7 +145,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## Out of scope
 
-791 DLLs / API set families with 73482 exports are tracked in the reference but out of scope; 29 of them are implemented by us.
+791 DLLs / API set families with 73482 exports are tracked in the reference but out of scope; 1082 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

@@ -11773,3 +11773,13 @@ msi.dll MsiSetExternalUIRecord               stub       # the handler is kept an
 advpack.dll LaunchINFSection                     partial  tests=conformance:m11_setup_inf,conformance:m11_wow64_setup_inf   # LaunchINFSectionA by its older name (D1630)
 advpack.dll RunSetupCommand                      partial  tests=conformance:m11_setup_inf,conformance:m11_wow64_setup_inf   # RunSetupCommandA by its older name (D1630)
 advpack.dll DelNode                              tested   tests=conformance:m11_setup_inf,conformance:m11_wow64_setup_inf   # DelNodeA by its older name (D1630)
+# D1637: the Visual C++ 2005 runtime, 32-bit only.
+msvcr80.dll _encode_pointer                      tested   tests=conformance:m11_wow64_vc80_crt   # ntdll's RtlEncodePointer (D1637)
+msvcr80.dll _decode_pointer                      tested   tests=conformance:m11_wow64_vc80_crt   # ntdll's RtlDecodePointer (D1637)
+msvcr80.dll _encoded_null                        tested   tests=conformance:m11_wow64_vc80_crt   # an encoded NULL (D1637)
+msvcr80.dll ??_7exception@std@@6B@               tested   tests=conformance:m11_wow64_vc80_crt   # the vftable of what the program throws and catches (D1637)
+msvcr80.dll __clean_type_info_names_internal     implemented   # frees the names that type_info::name made (D1637)
+msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@ABV01@@Z partial  tests=conformance:m11_wow64_vc80_crt   # std::string from another; no memory ends the process instead of std::bad_alloc (D1637)
+msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@PBD@Z partial  tests=conformance:m11_wow64_vc80_crt   # std::string from a text; no memory ends the process instead of std::bad_alloc (D1637)
+msvcp80.dll ??1?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ partial  tests=conformance:m11_wow64_vc80_crt   # ~std::string; no memory ends the process instead of std::bad_alloc (D1637)
+msvcp80.dll ??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ implemented   # std::string, empty (D1637)

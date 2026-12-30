@@ -1,0 +1,9 @@
+; Exports of our msvcp80.dll (D1637), 32-bit only: std::string's constructors
+; from a text and from another string, and its destructor. Every other name of
+; Microsoft's is missing, and a program that imports one fails visibly.
+LIBRARY msvcp80.dll
+EXPORTS
+??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@ABV01@@Z = minwine_string_copy
+??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@PBD@Z = minwine_string_from_text
+??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ = minwine_string_default
+??1?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QAE@XZ = minwine_string_dtor

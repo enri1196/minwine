@@ -1,0 +1,31 @@
+; The names of the Visual C++ 2005 runtime that m11_wow64_vc80_crt.cpp imports (D1637),
+; in their x64 form, from which guest-progs makes the x86 one (D1176).
+LIBRARY msvcr80.dll
+EXPORTS
+__CxxFrameHandler3
+_CxxThrowException
+?terminate@@YAXXZ
+??0exception@std@@QEAA@XZ
+??0exception@std@@QEAA@AEBV01@@Z
+??0exception@std@@QEAA@AEBQEBD@Z
+??1exception@std@@UEAA@XZ
+?what@exception@std@@UEBAPEBDXZ
+malloc
+free
+realloc
+_aligned_malloc
+_aligned_free
+fopen_s
+fwrite
+fread
+fseek
+ftell
+fclose
+feof
+_errno
+_encode_pointer
+_decode_pointer
+_encoded_null
+strcpy_s
+memcpy
+memset

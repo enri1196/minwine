@@ -867,7 +867,7 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 89] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 91] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -963,6 +963,9 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 89] = [
     ("advpack.dll", 0x3ff8_6100_0000, &["ntdll.dll", "kernelbase.dll", "setupapi.dll"]),
     ("sfc.dll", 0x3ff8_6200_0000, &[]),
     ("fusion.dll", 0x3ff8_6300_0000, &["ntdll.dll", "kernelbase.dll"]),
+    // D1637: 32-bit only.
+    ("msvcr80.dll", 0x3ff8_6400_0000, &["ntdll.dll", "msvcrt.dll"]),
+    ("msvcp80.dll", 0x3ff8_6500_0000, &["msvcrt.dll"]),
 ];
 
 /// The argument bytes of mscoree.dll's functions (`mscoree.h` and `cor.h` of
@@ -1084,7 +1087,9 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     if ours.is_empty() {
         return Err("no guest-dlls/*/exports.def found".into());
     }
-    for (dll, def) in &defs_by_dll {
+    // A 32-bit DLL without a 64-bit one is `wow64_binaries`' alone (D1637).
+    let wow64_only = |dll: &String| crate::guest::WOW64_ONLY.iter().any(|l| defs::dll_name(l) == *dll);
+    for (dll, def) in defs_by_dll.iter().filter(|(dll, _)| !wow64_only(dll)) {
         let path = sys32.join(dll);
         let bytes = std::fs::read(&path)
             .map_err(|e| format!("{}: {e} (run `cargo xtask guest-dlls` first)", path.display()))?;
@@ -1339,7 +1344,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             "combase" => &["ole32", "runtimeobject"],
             "riched20" | "msftedit" | "vulkan-1" | "gameux" | "wmadmod" | "mscoree" | "advpack" | "fusion" => &[],
             // C++ names and __cdecl functions: nothing decorated.
-            "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
+            "msvcp140" | "msvcp140_2" | "msvcr80" | "msvcp80" | "steamclient64" => &[],
             _ => &[lib],
         };
         let mut sdk = std::collections::BTreeMap::new();

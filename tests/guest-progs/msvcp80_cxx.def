@@ -1,0 +1,7 @@
+; The names of the Visual C++ 2005 C++ library that m11_wow64_vc80_crt.cpp imports (D1637),
+; in their x64 form, from which guest-progs makes the x86 one (D1176).
+LIBRARY msvcp80.dll
+EXPORTS
+??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QEAA@AEBV01@@Z
+??0?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QEAA@PEBD@Z
+??1?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QEAA@XZ

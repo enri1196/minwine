@@ -175,6 +175,37 @@ pub const FILES: &[(&str, &str)] = &[
 pub const AMD64: &str = "amd64";
 pub const X86: &str = "x86";
 
+/// The Visual C++ 2005 runtime that minwine has built in, for 32-bit processes
+/// (D1637): `msvcr80.dll` and `msvcp80.dll`. Its version is above every one that
+/// a redistributable of Visual Studio 2005 has.
+const VC80_CRT_X86: &str = concat!(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n",
+    "<!-- minwine's built-in assembly store (D1637). -->\r\n",
+    "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n",
+    "<assemblyIdentity type=\"win32\" name=\"Microsoft.VC80.CRT\" version=\"8.0.50727.65535\" ",
+    "processorArchitecture=\"x86\" publicKeyToken=\"1fc8b3b9a1e18e3b\"/>\r\n",
+    "<file name=\"msvcr80.dll\"/>\r\n<file name=\"msvcp80.dll\"/>\r\n</assembly>\r\n"
+);
+
+/// The versions of the assembly that its publisher policy redirects, as
+/// Microsoft's do: those of Visual C++ 2005's betas, and of its releases.
+const VC80_CRT_VERSIONS: [core::ops::RangeInclusive<[u16; 4]>; 2] =
+    [[8, 0, 41204, 256]..=[8, 0, 50608, 0], [8, 0, 50727, 42]..=[8, 0, 50727, 65535]];
+
+/// The assembly to take for `id` when neither the store on disk nor the program
+/// has one: its file name in [`DIR`], where no such file is, and its text. An
+/// installed or a private one is Microsoft's and has everything, so this comes
+/// after both. Its files are in [`FILES_DIR`].
+pub fn fallback(id: &Ident, arch: &str) -> Option<(&'static str, &'static str)> {
+    let asked = id.version?;
+    let is = id.is_neutral_for(arch)
+        && arch == X86
+        && id.name.as_str().eq_ignore_ascii_case("Microsoft.VC80.CRT")
+        && id.token.as_str().eq_ignore_ascii_case("1fc8b3b9a1e18e3b")
+        && VC80_CRT_VERSIONS.iter().any(|versions| versions.contains(&asked));
+    is.then_some(("x86_microsoft.vc80.crt_1fc8b3b9a1e18e3b_8.0.50727.65535_none.manifest", VC80_CRT_X86))
+}
+
 /// The store file name for a request of a process of architecture `arch`
 /// (lower-case name and token, the requested `a.b`; D316), written into
 /// `out`.

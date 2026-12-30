@@ -948,6 +948,8 @@ noref wmadmod.dll
 noref mscoree.dll
 # D1634: fusion.dll, which llvm-mingw has no import library for.
 noref fusion.dll
+# D1637: msvcp80.dll, 32-bit only: the x64 list would have other decorated names.
+noref msvcp80.dll
 plan wmadmod.dll DllCanUnloadNow|DllGetClassObject M11
 plan kernel32.dll OpenFile M11
 plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
@@ -2593,3 +2595,7 @@ plan sfc.dll SfcIsFileProtected|SfcIsKeyProtected|SfcGetNextProtectedFile M11
 plan sfc.dll * later
 plan fusion.dll CreateAssemblyCache|CreateAssemblyEnum|CreateAssemblyNameObject|GetCachePath M11
 plan fusion.dll * later
+# D1637: the Visual C++ 2005 runtime, 32-bit only, mostly forwarded to msvcrt.dll.
+plan msvcr80.dll _decode_pointer|_encode_pointer|_encoded_null|__clean_type_info_names_internal|??_7exception@std@@6B@ M11
+plan msvcr80.dll * later
+plan msvcp80.dll * M11
