@@ -12,6 +12,7 @@
 //! would describe a state that no longer holds).
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use sys::window::Mods;
 
 use crate::windows::{Phase, ShowState, WS_CHILD, WS_DISABLED, Windows};
 
@@ -83,11 +84,11 @@ impl KeyState {
     }
 
     /// Set the toggle bits of Caps Lock, Num Lock and Scroll Lock from
-    /// SDL's lock bits `locks` (D419).
-    pub fn set_locks(&mut self, locks: u16) {
-        for (vk, bit) in LOCK_KEYS {
+    /// `locks` (D419).
+    pub fn set_locks(&mut self, locks: Mods) {
+        for (vk, on) in LOCK_KEYS.into_iter().zip([locks.caps, locks.num, locks.scroll]) {
             let b = &mut self.0[usize::from(vk)];
-            *b = (*b & !1) | u8::from(locks & bit != 0);
+            *b = (*b & !1) | u8::from(on);
         }
     }
 }
@@ -96,10 +97,8 @@ impl KeyState {
 /// Ctrl, Alt, the Windows keys and the left and right keys.
 pub const MODIFIER_KEYS: [u8; 11] = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
 
-/// The lock keys and SDL's modifier bit of each (D419): VK_CAPITAL with
-/// SDL_KMOD_CAPS, VK_NUMLOCK with SDL_KMOD_NUM, VK_SCROLL with
-/// SDL_KMOD_SCROLL.
-pub const LOCK_KEYS: [(u8, u16); 3] = [(0x14, 0x2000), (0x90, 0x1000), (0x91, 0x8000)];
+/// The lock keys (D419): VK_CAPITAL, VK_NUMLOCK, VK_SCROLL.
+pub const LOCK_KEYS: [u8; 3] = [0x14, 0x90, 0x91];
 
 /// An input state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -196,8 +195,8 @@ pub struct Input {
     /// The keys that went down since GetAsyncKeyState last asked for them
     /// (D1263).
     pub pressed: HashSet<u8>,
-    /// The compositor's locks as last reported, in SDL's bits (D419).
-    pub locks: u16,
+    /// The compositor's locks as last reported (D419).
+    pub locks: Mods,
     /// The activation being made is a click's (M9 Task 28, D430):
     /// WM_ACTIVATE says WA_CLICKACTIVE.
     pub click: bool,
@@ -225,7 +224,7 @@ impl Default for Input {
             started: false,
             async_keys: KeyState::default(),
             pressed: HashSet::new(),
-            locks: 0,
+            locks: Mods::default(),
             click: false,
         }
     }
@@ -947,7 +946,7 @@ impl Input {
         }
         // A lock key's toggle reaches every thread (D419, r4 `tg-b-stale`,
         // `tg-a-end`).
-        if LOCK_KEYS.iter().any(|(k, _)| *k == vk) {
+        if LOCK_KEYS.contains(&vk) {
             let bit = self.st(sid).keys.0[usize::from(vk)] & 1;
             for st in self.states.values_mut() {
                 let b = &mut st.keys.0[usize::from(vk)];
@@ -977,7 +976,7 @@ impl Input {
     /// The compositor's locks were reported (D419): a key event's own, kept
     /// for new input states; a focus gain's (`sync`), also set in every
     /// input state.
-    pub fn report_locks(&mut self, locks: u16, sync: bool) {
+    pub fn report_locks(&mut self, locks: Mods, sync: bool) {
         self.locks = locks;
         if sync {
             for st in self.states.values_mut() {

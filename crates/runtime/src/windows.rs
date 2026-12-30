@@ -282,7 +282,7 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             WindowEvent::Key { raw, mods, down, repeat, .. } => {
                 let keyed = {
                     let Desktop { keys, input, windows, .. } = &mut *ui;
-                    input.report_locks(mods & sys::sdl::LOCKS, false);
+                    input.report_locks(mods, false);
                     keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now)
                 };
                 match keyed {
@@ -304,7 +304,7 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
             }
             WindowEvent::Keymap(entries) => {
                 let entries: Vec<_> =
-                    entries.into_iter().map(|(hid, keys)| keyboard::keymap::Entry { hid, keys }).collect();
+                    entries.into_iter().map(|(hid, chars)| keyboard::keymap::Entry { hid, chars }).collect();
                 let m = keyboard::keymap::matching(&entries);
                 if m.unknown() && ui.input.note_restriction("layout-unknown") {
                     errors.push(
@@ -3253,9 +3253,7 @@ mod key_tests {
         let key = |raw: u16, down: bool| WindowEvent::Key {
             id: hwnd,
             raw,
-            scancode: 0,
-            key: 0,
-            mods: 0,
+            mods: Default::default(),
             down,
             repeat: false,
             reset: false,
@@ -3369,22 +3367,20 @@ mod key_tests {
         let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
         while input.next(p).is_some() {}
         let frames: FrameMap = Default::default();
-        // Italian's keymap as SDL reports it: the letters, and è é [ on the
+        // Italian's keymap as it is reported: the letters, and è é [ on the
         // key after P (usage 47), < > on the ISO key.
-        let mut map: Vec<(u16, [u32; 3])> = (4u16..=29)
+        let mut map: Vec<(u16, [Option<char>; 3])> = (4u16..=29)
             .map(|u| {
-                let c = u32::from(b'a') + u32::from(u - 4);
-                (u, [c, c - 0x20, c])
+                let c = char::from(b'a' + (u - 4) as u8);
+                (u, [c, c.to_ascii_uppercase(), c].map(Some))
             })
             .collect();
-        map.push((47, [0xE8, 0xE9, u32::from(b'[')]));
-        map.push((100, [u32::from(b'<'), u32::from(b'>'), u32::from(b'<')]));
+        map.push((47, ['è', 'é', '['].map(Some)));
+        map.push((100, ['<', '>', '<'].map(Some)));
         let key = |raw: u16, down: bool| WindowEvent::Key {
             id: hwnd,
             raw,
-            scancode: 0,
-            key: 0,
-            mods: 0,
+            mods: Default::default(),
             down,
             repeat: false,
             reset: false,
@@ -3417,16 +3413,8 @@ mod key_tests {
         assert_eq!(ui.input.state(ctx.tid).keys.0[0xBA], 0x01);
         // A key held at focus loss: SDL's reset key-up is not delivered,
         // the asynchronous state clears, the thread keeps its key down.
-        let reset = WindowEvent::Key {
-            id: 0,
-            raw: 0,
-            scancode: 4,
-            key: u32::from(b'a'),
-            mods: 0,
-            down: false,
-            repeat: false,
-            reset: true,
-        };
+        let reset =
+            WindowEvent::Key { id: 0, raw: 0, mods: Default::default(), down: false, repeat: false, reset: true };
         post_events(&mut ui, &frames, vec![key(30, true), WindowEvent::Focus(hwnd, false), reset], 10);
         assert!(ui.input.async_keys.0.iter().all(|b| b & 0x80 == 0));
         // The focus loss's own private work waits; input alone (PM_QS_INPUT).
@@ -3486,9 +3474,7 @@ mod key_tests {
         let key = |raw: u16, down: bool| WindowEvent::Key {
             id: hwnd,
             raw,
-            scancode: 0,
-            key: 0,
-            mods: 0,
+            mods: Default::default(),
             down,
             repeat: false,
             reset: false,
@@ -3630,9 +3616,7 @@ mod key_tests {
         let key = |raw: u16, down: bool| WindowEvent::Key {
             id: hwnd,
             raw,
-            scancode: 0,
-            key: 0,
-            mods: 0,
+            mods: Default::default(),
             down,
             repeat: false,
             reset: false,

@@ -15,7 +15,7 @@ use sdl3_sys::version::{SDL_GetRevision, SDL_GetVersion};
 use sdl3_sys::video::SDL_GetCurrentVideoDriver;
 
 use crate::window::{
-    DisplayInfo, FIXED_ONE, Presented, SOURCE_MOUSE, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
+    DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_MOUSE, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
 };
 
 /// The linked SDL version as `major.minor.micro`, decoded from `SDL_GetVersion`.
@@ -1232,9 +1232,7 @@ impl Owner {
                     self.events.push(WindowEvent::Key {
                         id: self.window_of(k.windowID),
                         raw: k.raw,
-                        scancode: k.scancode.0 as u32,
-                        key: k.key.0,
-                        mods: k.r#mod.0,
+                        mods: mods(k.r#mod),
                         down: k.down,
                         repeat: k.repeat,
                         // SDL_ResetKeyboard's key-ups when the focus leaves
@@ -1365,8 +1363,8 @@ impl Owner {
                             // changed while another client had the keyboard
                             // shows only here (D419).
                             // SAFETY: video is initialized and this is its owner thread.
-                            let mods = unsafe { sdl3_sys::keyboard::SDL_GetModState() };
-                            self.events.push(WindowEvent::Locks(mods.0 & LOCKS));
+                            let now = unsafe { sdl3_sys::keyboard::SDL_GetModState() };
+                            self.events.push(WindowEvent::Locks(mods(now)));
                         } else if kind == SDL_EVENT_WINDOW_FOCUS_LOST.0 {
                             self.events.push(WindowEvent::Focus(id, false));
                         } else {
@@ -1573,9 +1571,11 @@ fn owned_text(p: *const std::ffi::c_char) -> String {
 }
 
 /// SDL's current keymap for the character keys (D407, D413): per USB HID
-/// usage, the keycodes at no modifier, Shift and AltGr. Called on the
-/// owner thread with video initialized.
-fn keymap() -> Vec<(u16, [u32; 3])> {
+/// usage, the characters at no modifier, Shift and AltGr. SDL gives a dead
+/// key the US character of its key (its keysym has no code point, so SDL falls
+/// back to its default keymap), and a level the key lacks a lower level's.
+/// Called on the owner thread with video initialized.
+fn keymap() -> Vec<(u16, [Option<char>; 3])> {
     use sdl3_sys::keycode::{SDL_KMOD_MODE, SDL_KMOD_NONE, SDL_KMOD_SHIFT};
     // The HID usages of the letters, digits, punctuation keys and the ISO
     // key (the keyboard crate's `scan::HID_CHARACTER_KEYS`; `sys` stays
@@ -1586,10 +1586,12 @@ fn keymap() -> Vec<(u16, [u32; 3])> {
             let at = |m| {
                 // SAFETY: video is initialized on this owner thread; SDL
                 // reads its current keymap and returns a value.
-                unsafe {
+                let key = unsafe {
                     sdl3_sys::keyboard::SDL_GetKeyFromScancode(sdl3_sys::scancode::SDL_Scancode(i32::from(u)), m, false)
-                }
-                .0
+                };
+                // A character's keycode is its code point; the others have
+                // bit 29 or 30 set, beyond every code point.
+                char::from_u32(key.0).filter(|c| *c != '\0')
             };
             (u, [at(SDL_KMOD_NONE), at(SDL_KMOD_SHIFT), at(SDL_KMOD_MODE)])
         })
@@ -1711,5 +1713,8 @@ fn source(which: sdl3_sys::mouse::SDL_MouseID) -> u8 {
     }
 }
 
-/// SDL's modifier bits of the three locks (D419).
-pub const LOCKS: u16 = 0x1000 | 0x2000 | 0x8000;
+fn mods(m: sdl3_sys::keycode::SDL_Keymod) -> Mods {
+    use sdl3_sys::keycode::{SDL_KMOD_CAPS, SDL_KMOD_NUM, SDL_KMOD_SCROLL, SDL_KMOD_SHIFT};
+    let on = |bits: sdl3_sys::keycode::SDL_Keymod| m.0 & bits.0 != 0;
+    Mods { shift: on(SDL_KMOD_SHIFT), caps: on(SDL_KMOD_CAPS), num: on(SDL_KMOD_NUM), scroll: on(SDL_KMOD_SCROLL) }
+}

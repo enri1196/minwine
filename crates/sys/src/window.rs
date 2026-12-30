@@ -1,6 +1,5 @@
 //! What a window backend tells the rest of minwine: events, displays and what
-//! became of a frame. Nothing here depends on the backend, except that keys,
-//! the keymap and the lock bits still carry SDL's codes.
+//! became of a frame. Nothing here depends on the backend.
 
 /// What happened to the windows, their input and the displays. The data is
 /// owned: no address of the backend's.
@@ -29,15 +28,13 @@ pub enum WindowEvent {
         mimes: Vec<String>,
     },
     /// A key went down or up (M9 Task 27, D406): the window with the
-    /// keyboard focus (0 for none), the evdev code, SDL's scancode, keycode
-    /// and modifier bits, whether it repeats, and `reset` for the key-ups the
+    /// keyboard focus (0 for none), the evdev code, the modifiers with
+    /// it, whether it repeats, and `reset` for the key-ups the
     /// backend makes when the keyboard focus leaves.
     Key {
         id: u64,
         raw: u16,
-        scancode: u32,
-        key: u32,
-        mods: u16,
+        mods: Mods,
         down: bool,
         repeat: bool,
         reset: bool,
@@ -57,14 +54,15 @@ pub enum WindowEvent {
         start: i32,
         length: i32,
     },
-    /// The keymap now (D407, D413): (USB HID usage, keycodes at no
-    /// modifier, Shift and AltGr).
-    Keymap(Vec<(u16, [u32; 3])>),
+    /// The keymap now (D407, D413): each character key's USB HID usage
+    /// and what it types at no modifier, Shift and AltGr. A level the key
+    /// lacks has a lower level's character, and a dead key none or its US
+    /// one.
+    Keymap(Vec<(u16, [Option<char>; 3])>),
     /// A keyboard is present (false when the last one went, D406).
     Keyboard(bool),
-    /// SDL's lock bits when a surface gained the keyboard focus (D419):
-    /// SDL_KMOD_NUM, SDL_KMOD_CAPS, SDL_KMOD_SCROLL.
-    Locks(u16),
+    /// The locks when a surface gained the keyboard focus (D419).
+    Locks(Mods),
     /// The pointer moved (M9 Task 28, D429): the window under it (0 for
     /// none), the point in its logical units and how far it moved, fixed
     /// point with [`FIXED_ONE`] per unit; `relative` when the window holds
@@ -106,6 +104,17 @@ pub enum WindowEvent {
     Pointers(bool),
     /// A pointer event minwine does not translate (a sixth button).
     PointerIgnored,
+}
+
+/// The modifiers and locks the key path reads (D406, D419), as the compositor
+/// has them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    /// Either Shift is down.
+    pub shift: bool,
+    pub caps: bool,
+    pub num: bool,
+    pub scroll: bool,
 }
 
 /// A window given to a Vulkan surface (D754): its Wayland objects, as

@@ -2,7 +2,9 @@
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
 pub use sys::sdl::{ClipboardProvider, set_clipboard_provider};
-pub use sys::window::{DisplayInfo, FIXED_ONE, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow};
+pub use sys::window::{
+    DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {

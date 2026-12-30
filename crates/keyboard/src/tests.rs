@@ -360,7 +360,7 @@ fn lparam_bits_of_run_r1() {
 
 /// SDL's keymap for a compositor layout typing what `l`'s table types: a
 /// dead key shows its key's US character, a key without AltGr its plain
-/// keycode, and the ISO key `<` and `>` (xkb's `pc` symbols).
+/// character, and the ISO key `<` and `>` (xkb's `pc` symbols).
 fn sdl_keymap(l: &Layout) -> Vec<crate::keymap::Entry> {
     let us = layout("us");
     let mut out = Vec::new();
@@ -370,14 +370,14 @@ fn sdl_keymap(l: &Layout) -> Vec<crate::keymap::Entry> {
         let at = |col: usize| {
             let o = l.out(vk, col);
             let o = if o.rc == -1 { us.out(us.vk_of_scan(sc, false, false), col) } else { o };
-            if o.rc == 1 { u32::from(o.units[0]) } else { 0x4000_0000 | u32::from(hid) }
+            if o.rc == 1 { char::from_u32(u32::from(o.units[0])) } else { None }
         };
         let plain = at(0);
         let altgr = if l.out(vk, 5).rc == 1 { at(5) } else { plain };
         // xkb's `pc` ISO key; without level 3 SDL repeats its plain `<`.
-        let iso_altgr = if l.out(vk, 5).rc == 1 { altgr } else { 0x3C };
-        let keys = if sc == 0x56 { [0x3C, 0x3E, iso_altgr] } else { [plain, at(1), altgr] };
-        out.push(crate::keymap::Entry { hid, keys });
+        let iso_altgr = if l.out(vk, 5).rc == 1 { altgr } else { Some('<') };
+        let chars = if sc == 0x56 { [Some('<'), Some('>'), iso_altgr] } else { [plain, at(1), altgr] };
+        out.push(crate::keymap::Entry { hid, chars });
     }
     out
 }
@@ -401,8 +401,8 @@ fn an_unknown_layout_keeps_us_with_its_letters_moved() {
     let mut de = sdl_keymap(layout("us"));
     for e in de.iter_mut() {
         match e.hid {
-            28 => e.keys = [u32::from('z'), u32::from('Z'), u32::from('z')],
-            29 => e.keys = [u32::from('y'), u32::from('Y'), u32::from('y')],
+            28 => e.chars = ['z', 'Z', 'z'].map(Some),
+            29 => e.chars = ['y', 'Y', 'y'].map(Some),
             _ => {}
         }
     }
@@ -417,7 +417,7 @@ fn an_unknown_layout_keeps_us_with_its_letters_moved() {
     assert!(!m.altgr());
     // German's AltGr+Q is @: the right Alt is AltGr.
     for e in de.iter_mut().filter(|e| e.hid == 20) {
-        e.keys[2] = u32::from('@');
+        e.chars[2] = Some('@');
     }
     let m = matching(&de);
     assert!(m.unknown() && m.altgr());
