@@ -3008,6 +3008,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   block or lock behind; a tree or list whose links are broken ends the process as on Windows, and links that go round do
   so too, where Windows never comes back; bad places are answered as native runs A46 and A47 show. Cases
   `m11_ntdll_texts`, `m11_ntdll_texts_own` and their 32-bit twins.
+- ntdll's exceptions, unwinding, function tables, vectored handlers and extended contexts (D1431): a function table is
+  not read any more once it is deleted; an exception in code whose table cannot be read reaches the program once and as
+  itself; `RtlVirtualUnwind` walks another thread's stack; a vectored handler that is taken out during an exception is not
+  called, and there may be any number; a 32-bit chain of handlers that goes round ends the process as on Windows; bad
+  places are answered as native runs A48 and A49 show. Throwing and catching takes 16 to 28 % less time in 64-bit
+  programs. Cases `m11_ntdll_except`, `m11_ntdll_except_own` and `m11_wow64_ntdll_except`.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
   threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and

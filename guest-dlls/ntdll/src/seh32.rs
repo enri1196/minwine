@@ -5,7 +5,7 @@
 //! to them.
 //!
 //! A function with `__try` pushes a registration longer than ntdll's, just
-//! below its saved EBP ([`Registration`]): a *try level* it keeps current and
+//! below its saved EBP ([`TryFrame`]): a *try level* it keeps current and
 //! a *scope table*, whose entry of each level names the enclosing one, a
 //! filter (none for `__finally`) and a handler. All of them run on the
 //! function's own EBP. The word below the registration takes the
@@ -22,31 +22,30 @@ use core::mem::offset_of;
 use crt::abi::ThrowInfo;
 use guest_common::field;
 use guest_common::ptr::frame32;
-use nt_types::Ptr;
-use nt_types::abi::{ExceptionRecord, Teb, disposition as disp};
+use nt_types::abi::{Context32, ExceptionRecord, disposition as disp};
 
-use crate::ptr::{self, GuestPtr, addr_of, read_u32};
+use crate::except::{CHAIN_END, ExceptionPointers, Registration, chain_head, unwinding};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
 
 /// The registration of a function with `__try`, below its saved EBP.
 #[repr(C)]
-struct Registration {
-    next: u32,
-    handler: u32,
-    /// The scope table, XORed with the image's cookie in the fourth version.
+pub struct TryFrame {
+    registration: Registration,
+    /// Where the scope table is, XORed with the image's cookie in the fourth version.
     scope_table: u32,
     try_level: u32,
 }
 
 /// The frame's EBP: where the function's saved EBP is, above the
 /// registration.
-fn ebp(frame: u32) -> u32 {
-    frame + size_of::<Registration>() as u32
+fn ebp(frame: GuestPtr<TryFrame>) -> u32 {
+    frame.add(1).addr() as u32 // raw-address: a register.
 }
 
-/// One entry of a scope table.
+/// One entry of a scope table. Its code runs on the function's frame, by address.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Scope {
+pub(crate) struct Scope {
     /// The try level around this one.
     enclosing: u32,
     /// The filter; 0 for a `__finally`.
@@ -60,7 +59,7 @@ struct Scope {
 /// XORed with, then the entries.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Cookies {
+pub(crate) struct Cookies {
     gs: i32,
     gs_xor: i32,
     eh: i32,
@@ -78,50 +77,39 @@ const NO_COOKIE: i32 = -2;
 /// destroys.
 const CXX_EXCEPTION: u32 = 0xE06D_7363;
 
-/// The registration at `frame`.
-fn registration(frame: u32) -> GuestPtr<Registration> {
-    GuestPtr::new(frame.into())
-}
-
-/// Entry `level` of the entries at `table`.
-fn scope(table: u32, level: u32) -> Scope {
-    let s = GuestPtr::<Scope>::new(table.into()).add(level as usize);
-    Scope {
-        enclosing: field!(s, Scope.enclosing).read(),
-        filter: field!(s, Scope.filter).read(),
-        handler: field!(s, Scope.handler).read(),
-    }
-}
-
 /// A version's scope table: where its entries start, and its [`NONE3`].
 #[derive(Clone, Copy)]
 struct Table {
-    entries: u32,
+    entries: GuestPtr<Scope>,
     none: u32,
 }
 
-fn table3(frame: u32) -> Table {
-    Table { entries: field!(registration(frame), Registration.scope_table).read(), none: NONE3 }
+fn table3(frame: GuestPtr<TryFrame>) -> Table {
+    // A number: a word that the fourth version encodes.
+    Table { entries: GuestPtr::new(field!(frame, TryFrame.scope_table).read().into()), none: NONE3 }
 }
 
-/// The fourth version's, decoded with the cookie at `cookie`.
-fn table4(cookie: u32, frame: u32) -> Table {
-    let at = field!(registration(frame), Registration.scope_table).read() ^ read_u32(cookie.into());
-    Table { entries: at + size_of::<Cookies>() as u32, none: NONE4 }
+/// Where the fourth version's starts, decoded with the image's cookie.
+fn cookies(cookie: GuestPtr<u32>, frame: GuestPtr<TryFrame>) -> GuestPtr<Cookies> {
+    GuestPtr::new((field!(frame, TryFrame.scope_table).read() ^ cookie.read()).into()) // raw-address: decoded.
+}
+
+fn table4(cookies: GuestPtr<Cookies>) -> Table {
+    Table { entries: cookies.add(1).cast(), none: NONE4 }
 }
 
 /// Run the `__finally` blocks of `frame` from its try level out to `level`,
 /// which stays entered, and which the table's `none` makes all of them. The
 /// level is lowered before each block, so an exception or an unwind out of
 /// one does not run it again.
-fn local_unwind(frame: u32, level: u32, table: Table) {
-    let current = field!(registration(frame), Registration.try_level);
+fn local_unwind(frame: GuestPtr<TryFrame>, level: u32, table: Table) {
+    let current = field!(frame, TryFrame.try_level);
     loop {
         let at = current.read();
         if at == table.none || (level != table.none && at <= level) {
             return;
         }
-        let s = scope(table.entries, at);
+        let s = table.entries.add(at as usize).read();
         current.write(s.enclosing);
         if s.filter == 0 {
             frame32::call(s.handler, ebp(frame));
@@ -130,14 +118,14 @@ fn local_unwind(frame: u32, level: u32, table: Table) {
 }
 
 /// Unwind every frame inside `frame`, which then heads the chain.
-fn global_unwind(frame: u32) {
-    ptr::rtl_unwind32(frame);
+fn global_unwind(frame: GuestPtr<TryFrame>) {
+    ptr::rtl_unwind32(frame.cast());
 }
 
 /// Destroy the C++ object of an exception an `__except` block handles, as
 /// `catch (...)` would: `ThrowInfo.pmfnUnwind`, the destructor, on it.
-fn destroy_thrown(record: u32) {
-    let r = GuestPtr::<ExceptionRecord>::new(record.into()).read();
+fn destroy_thrown(record: GuestPtr<ExceptionRecord>) {
+    let r = record.read();
     if r.exception_code != CXX_EXCEPTION || r.number_parameters < 3 {
         return;
     }
@@ -145,35 +133,35 @@ fn destroy_thrown(record: u32) {
     if object == 0 || info == 0 {
         return;
     }
+    // A number: a parameter of the exception.
     let destructor = field!(GuestPtr::<ThrowInfo>::new(info.into()), ThrowInfo.p_mfn_unwind).read();
     if destructor != 0 {
         frame32::call_this(destructor, object, &[]);
     }
 }
 
-/// `EXCEPTION_POINTERS`, in the word below the registration.
-fn set_pointers(frame: u32, pointers: &mut [u32; 2]) {
-    // `[pointers, registration…]`.
-    let words = GuestPtr::<u32>::new(u64::from(frame) - 4);
-    words.write(addr_of(pointers) as u32);
-}
-
 /// The search and the unwind of both versions. `check` validates the frame's
 /// cookies, before anything of the frame is used and again after a filter ran
 /// and before a handler does.
-fn handle(record: u32, frame: u32, context: u32, table: Table, check: impl Fn()) -> u32 {
+fn handle(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<TryFrame>,
+    context: GuestPtr<Context32>,
+    table: Table,
+    check: impl Fn(),
+) -> u32 {
     check();
-    let flags = field!(GuestPtr::<ExceptionRecord>::new(record.into()), ExceptionRecord.exception_flags).read();
-    if flags & ExceptionRecord::UNWIND != 0 {
+    if unwinding(record) {
         local_unwind(frame, table.none, table);
         return disp::CONTINUE_SEARCH;
     }
-    let mut pointers = [record, context];
-    set_pointers(frame, &mut pointers);
-    let current = field!(registration(frame), Registration.try_level);
+    let mut pointers = ExceptionPointers { record, context };
+    // `GetExceptionInformation` reads the word below the registration.
+    frame.cast::<GuestPtr<ExceptionPointers>>().sub(1).write(GuestPtr::of(&mut pointers));
+    let current = field!(frame, TryFrame.try_level);
     let mut level = current.read();
     while level != table.none {
-        let s = scope(table.entries, level);
+        let s = table.entries.add(level as usize).read();
         if s.filter != 0 {
             let answer = frame32::call(s.filter, ebp(frame)) as i32;
             check();
@@ -198,15 +186,29 @@ fn handle(record: u32, frame: u32, context: u32, table: Table, check: impl Fn())
 /// PCONTEXT, PVOID dispatcher)`: the handler of every function with `__try`
 /// a compiler built without `/GS` cookies (and clang's by default).
 #[unsafe(no_mangle)]
-pub extern "C" fn _except_handler3(record: u32, frame: u32, context: u32, _dc: u32) -> u32 {
+pub extern "C" fn _except_handler3(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<TryFrame>,
+    context: GuestPtr<Context32>,
+    _dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
     handle(record, frame, context, table3(frame), || {})
 }
 
 /// `_except_handler2`: the same, of Visual C++ 2.0.
 #[unsafe(no_mangle)]
-pub extern "C" fn _except_handler2(record: u32, frame: u32, context: u32, dc: u32) -> u32 {
+pub extern "C" fn _except_handler2(
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<TryFrame>,
+    context: GuestPtr<Context32>,
+    dc: GuestPtr<GuestPtr<Registration>>,
+) -> u32 {
     _except_handler3(record, frame, context, dc)
 }
+
+/// An image's `__security_check_cookie`: `__fastcall`, so its argument is in ECX, as
+/// `this` is.
+type CheckCookie = extern "C" fn(cookie: u32);
 
 /// `int _except_handler4_common(PUINT cookie, void (__fastcall *check)(UINT),
 /// PEXCEPTION_RECORD, PEXCEPTION_REGISTRATION, PCONTEXT, PVOID)`: what each
@@ -214,49 +216,47 @@ pub extern "C" fn _except_handler2(record: u32, frame: u32, context: u32, dc: u3
 /// `__security_check_cookie`, which ends the process for a wrong one.
 #[unsafe(no_mangle)]
 pub extern "C" fn _except_handler4_common(
-    cookie: u32,
-    check: u32,
-    record: u32,
-    frame: u32,
-    context: u32,
-    _dc: u32,
+    cookie: GuestPtr<u32>,
+    check: FnPtr<CheckCookie>,
+    record: GuestPtr<ExceptionRecord>,
+    frame: GuestPtr<TryFrame>,
+    context: GuestPtr<Context32>,
+    _dc: GuestPtr<GuestPtr<Registration>>,
 ) -> u32 {
-    let table = table4(cookie, frame);
-    let c = GuestPtr::<Cookies>::new(u64::from(table.entries) - size_of::<Cookies>() as u64);
-    let (gs, gs_xor) = (field!(c, Cookies.gs).read(), field!(c, Cookies.gs_xor).read());
-    let (eh, eh_xor) = (field!(c, Cookies.eh).read(), field!(c, Cookies.eh_xor).read());
-    let ebp = ebp(frame);
-    let validate = |at: i32, xor: i32| {
-        let saved = read_u32(ebp.wrapping_add_signed(at).into());
-        // `__fastcall`: its one argument is in ECX, as `this` is.
-        frame32::call_this(check, saved ^ ebp.wrapping_add_signed(xor), &[]);
+    let at = cookies(cookie, frame);
+    let c = at.read();
+    let validate = |saved: i32, xor: i32| {
+        let ebp = ebp(frame);
+        // A number: on the function's frame.
+        let saved = GuestPtr::<u32>::new(ebp.wrapping_add_signed(saved).into()).read();
+        frame32::call_this(check.addr() as u32, saved ^ ebp.wrapping_add_signed(xor), &[]);
     };
-    handle(record, frame, context, table, || {
-        if gs != NO_COOKIE {
-            validate(gs, gs_xor);
+    handle(record, frame, context, table4(at), || {
+        if c.gs != NO_COOKIE {
+            validate(c.gs, c.gs_xor);
         }
-        validate(eh, eh_xor);
+        validate(c.eh, c.eh_xor);
     })
 }
 
 /// `void _global_unwind2(PVOID frame)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _global_unwind2(frame: u32) {
+pub extern "C" fn _global_unwind2(frame: GuestPtr<TryFrame>) {
     global_unwind(frame);
 }
 
 /// `void _local_unwind2(PEXCEPTION_REGISTRATION frame, DWORD level)`: what a
 /// `return` or `goto` out of a `__try` calls.
 #[unsafe(no_mangle)]
-pub extern "C" fn _local_unwind2(frame: u32, level: u32) {
+pub extern "C" fn _local_unwind2(frame: GuestPtr<TryFrame>, level: u32) {
     local_unwind(frame, level, table3(frame));
 }
 
 /// `void _local_unwind4(PUINT cookie, PEXCEPTION_REGISTRATION frame, DWORD
 /// level)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _local_unwind4(cookie: u32, frame: u32, level: u32) {
-    local_unwind(frame, level, table4(cookie, frame));
+pub extern "C" fn _local_unwind4(cookie: GuestPtr<u32>, frame: GuestPtr<TryFrame>, level: u32) {
+    local_unwind(frame, level, table4(cookies(cookie, frame)));
 }
 
 // ------------------------------------------------------------ setjmp
@@ -265,7 +265,7 @@ nt_types::abi_struct! {
     #[layout(size = 64, no_padding)]
     /// `_JUMP_BUFFER` (`setjmp.h`, x86).
     #[repr(C)]
-    struct JumpBuffer {
+    pub struct JumpBuffer {
         ebp: u32 = 0,
         ebx: u32 = 4,
         edi: u32 = 8,
@@ -274,17 +274,19 @@ nt_types::abi_struct! {
         esp: u32 = 16,
         eip: u32 = 20,
         /// `fs:[0]`.
-        registration: u32 = 24,
+        registration: GuestPtr<TryFrame> = 24,
         try_level: u32 = 28,
         /// [`JMPBUF_COOKIE`] when `_setjmp3` filled the buffer: the two fields
         /// after it are valid.
         cookie: u32 = 32,
-        /// `void (__stdcall *)(_JUMP_BUFFER *)`: how to unwind the registration's
-        /// function to `try_level`; 0 for [`_local_unwind2`].
-        unwind_func: u32 = 36,
+        /// How to unwind the registration's function to `try_level`; NULL for
+        /// [`_local_unwind2`].
+        unwind_func: FnPtr<UnwindFunction> = 36,
         unwind_data: [u32; 6] = 40,
     }
 }
+
+type UnwindFunction = extern "system" fn(GuestPtr<JumpBuffer>);
 
 /// `_JUMP_BUFFER.Cookie`: "VC20".
 const JMPBUF_COOKIE: u32 = 0x5643_3230;
@@ -353,32 +355,33 @@ _longjmp:
 
 const _: () = assert!(offset_of!(JumpBuffer, eip) == 20 && offset_of!(JumpBuffer, esp) == 16);
 
-/// What `_setjmp` (`args` 0) and `_setjmp3` (`args` at the count) keep
+/// What `_setjmp` (`args` NULL) and `_setjmp3` (`args` at the count) keep
 /// besides the registers. The compiler passes `_setjmp3` the unwind function
 /// of the caller's own frame, its try level and what the function needs; with
 /// none of them the level is read where every registration of a `__try` has
 /// it.
-extern "C" fn fill_jump_buffer(buffer: u32, args: u32) {
-    let b = GuestPtr::<JumpBuffer>::new(buffer.into());
-    let teb: GuestPtr<Teb> = ptr::this_teb();
-    let frame = field!(teb, Teb.exception_list).read();
+extern "C" fn fill_jump_buffer(b: GuestPtr<JumpBuffer>, args: GuestPtr<u32>) {
+    let frame = chain_head().read().cast::<TryFrame>();
+    let framed = frame.cast() != CHAIN_END;
     field!(b, JumpBuffer.registration).write(frame);
-    let count = if args == 0 { 0 } else { read_u32(args.into()) };
-    let arg = |i: u32| read_u32((args + 4 + 4 * i).into());
-    if args != 0 {
+    let count = if args.is_null() { 0 } else { args.read() };
+    let arg = |i: u32| args.add(1 + i as usize).read();
+    if !args.is_null() {
         field!(b, JumpBuffer.cookie).write(JMPBUF_COOKIE);
-        field!(b, JumpBuffer.unwind_func).write(if frame != NONE3 && count > 0 { arg(0) } else { 0 });
+        // A number: one of the variadic arguments.
+        let function = if framed && count > 0 { FnPtr::new(arg(0).into()) } else { FnPtr::null() };
+        field!(b, JumpBuffer.unwind_func).write(function);
     }
-    let level = if frame == NONE3 {
+    let level = if !framed {
         NONE3
     } else if count > 1 {
         arg(1)
     } else {
-        field!(registration(frame), Registration.try_level).read()
+        field!(frame, TryFrame.try_level).read()
     };
     field!(b, JumpBuffer.try_level).write(level);
-    if frame != NONE3 && count > 2 {
-        let data = guest_common::ptr::GuestSlice::from(field!(b, JumpBuffer.unwind_data));
+    if framed && count > 2 {
+        let data = GuestSlice::from(field!(b, JumpBuffer.unwind_data));
         for i in 0..(count - 2).min(6) {
             data.set(i as usize, arg(2 + i));
         }
@@ -387,30 +390,26 @@ extern "C" fn fill_jump_buffer(buffer: u32, args: u32) {
 
 /// `longjmp`'s unwinding: the frames inside the one that called `setjmp`,
 /// then that one to its try level.
-extern "C" fn longjmp_unwind(buffer: u32) {
-    let b = GuestPtr::<JumpBuffer>::new(buffer.into());
-    let (frame, level) = (field!(b, JumpBuffer.registration).read(), field!(b, JumpBuffer.try_level).read());
-    let teb: GuestPtr<Teb> = ptr::this_teb();
-    if field!(teb, Teb.exception_list).read() != frame {
+extern "C" fn longjmp_unwind(b: GuestPtr<JumpBuffer>) {
+    let frame = field!(b, JumpBuffer.registration).read();
+    if chain_head().read() != frame.cast() {
         // The end of the chain too: every registration goes.
         global_unwind(frame);
     }
-    if frame == NONE3 {
+    if frame.cast() == CHAIN_END {
         return;
     }
-    let unwind = field!(b, JumpBuffer.unwind_func).read();
-    if field!(b, JumpBuffer.cookie).read() == JMPBUF_COOKIE && unwind != 0 {
-        ptr::GuestFn::<extern "system" fn(Ptr)>::new(unwind.into()).call((buffer,));
-    } else {
-        local_unwind(frame, level, table3(frame));
+    let versioned = field!(b, JumpBuffer.cookie).read() == JMPBUF_COOKIE;
+    match field!(b, JumpBuffer.unwind_func).read().get() {
+        Some(unwind) if versioned => unwind.call((b,)),
+        _ => _seh_longjmp_unwind(b),
     }
 }
 
 /// `void __stdcall _seh_longjmp_unwind(_JUMP_BUFFER *)`: the unwind function
 /// of a third-version frame.
 #[unsafe(no_mangle)]
-pub extern "system" fn _seh_longjmp_unwind(buffer: u32) {
-    let b = GuestPtr::<JumpBuffer>::new(buffer.into());
+pub extern "system" fn _seh_longjmp_unwind(b: GuestPtr<JumpBuffer>) {
     let frame = field!(b, JumpBuffer.registration).read();
     local_unwind(frame, field!(b, JumpBuffer.try_level).read(), table3(frame));
 }
@@ -418,9 +417,9 @@ pub extern "system" fn _seh_longjmp_unwind(buffer: u32) {
 /// `void __stdcall _seh_longjmp_unwind4(_JUMP_BUFFER *)`: of a
 /// fourth-version one, whose cookie's address the buffer has.
 #[unsafe(no_mangle)]
-pub extern "system" fn _seh_longjmp_unwind4(buffer: u32) {
-    let b = GuestPtr::<JumpBuffer>::new(buffer.into());
+pub extern "system" fn _seh_longjmp_unwind4(b: GuestPtr<JumpBuffer>) {
+    // A number: one of `_setjmp3`'s variadic arguments.
+    let cookie = GuestPtr::new(GuestSlice::from(field!(b, JumpBuffer.unwind_data)).get(0).into());
     let frame = field!(b, JumpBuffer.registration).read();
-    let cookie = guest_common::ptr::GuestSlice::from(field!(b, JumpBuffer.unwind_data)).get(0);
-    local_unwind(frame, field!(b, JumpBuffer.try_level).read(), table4(cookie, frame));
+    local_unwind(frame, field!(b, JumpBuffer.try_level).read(), table4(cookies(cookie, frame)));
 }

@@ -1,214 +1,182 @@
-//! Dynamic function tables (M7, D77): `RtlAddFunctionTable`, the
+//! Dynamic function tables (M7, D77, D1431): `RtlAddFunctionTable`, the
 //! callbacks of `RtlInstallFunctionTableCallback`, the growable tables and
 //! their deletes.
 //!
 //! Each table is a `DYNAMIC_FUNCTION_TABLE` on the process heap, on a
 //! doubly linked list whose head `RtlGetFunctionTableListHead` returns,
 //! under an SRW lock. The exception lookup consults the list after the
-//! inverted table misses, as Windows does. Callbacks are called outside
-//! the lock (D81).
+//! inverted table misses, as Windows does, and reads the entries under the
+//! lock: once a delete has returned, nobody reads the table's memory. No
+//! exception comes out of that read ([`Tried`]), so the lock is never left
+//! held. Callbacks are called outside it (D81).
 
+use core::ffi::c_void;
+use core::iter::successors;
 use core::mem::size_of;
-use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::atomic::Atomic;
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{DynamicFunctionTable, ListEntry, UnwindInfoHeader, function_table_type};
+use nt_types::abi::function_table_type;
 use rtl::except::Lookup;
 use rtl::unwind::{self, RuntimeFunction};
 
-use crate::except::Raw;
+use crate::except::{RtlRaiseStatus, Tried, search};
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr};
-use crate::sync;
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
+use crate::sync::RwLock;
+
+/// `PGET_RUNTIME_FUNCTION_CALLBACK`: the entry of the code at `pc`, or NULL.
+type FindEntry = extern "system" fn(pc: u64, context: GuestPtr<c_void>) -> GuestPtr<RuntimeFunction>;
 
 nt_types::abi_struct! {
-    // The offsets functable.rs's `mod t` had (`MAXIMUM_ENTRY_COUNT` 0x88,
-    // `UNWIND_LO` 0x90, `UNWIND_HI` 0x98, `SIZE` 0xA0; D683 item 7).
     #[layout(size = 0xA0, no_padding)]
-    /// A table's block (D683 item 7): Windows' `DYNAMIC_FUNCTION_TABLE`
-    /// (phnt `ntrtl.h`), which a program walking the list
-    /// `RtlGetFunctionTableListHead` returns sees whole, then minwine's own
-    /// fields after its end. Its size is the one programs have had since D683
-    /// (D688 rule 3). Windows' `TreeNodeMin` and `TreeNodeMax` hold its tree of
-    /// tables by address; minwine keeps no tree, so both stay zero, as
-    /// `TimeStamp` does. A zeroed process-heap block, filled field by field
-    /// before `insert` links it and reached by address only (D688 rule 1):
-    /// never built in Rust.
-    #[allow(dead_code)]
+    /// `DYNAMIC_FUNCTION_TABLE` (phnt `ntrtl.h`), which a program that walks the
+    /// list `RtlGetFunctionTableListHead` returns sees whole. Its block is as
+    /// large as programs have had it since D683 (D688 rule 3). Windows' tree
+    /// nodes hold its tree of tables; minwine keeps none, so they stay zero, as
+    /// `TimeStamp` does.
     #[repr(C)]
-    struct DynamicTable {
-        head: DynamicFunctionTable = 0,
-        /// The growable table's maximum; 0 for the others.
-        maximum_entry_count: u64 = 0x88,
-        /// Where the entries' unwind information lies, `[lo, hi)`: it may be
-        /// outside the code range (generated code often keeps it after the
-        /// code).
-        unwind_lo: u64 = 0x90,
-        unwind_hi: u64 = 0x98,
+    #[derive(Clone, Copy)]
+    pub struct Table {
+        next: GuestPtr<Table> = 0x00,
+        previous: GuestPtr<Table> = 0x08,
+        /// The program's; for a callback, the identifier that it chose.
+        entries: GuestPtr<RuntimeFunction> = 0x10,
+        time_stamp: i64 = 0x18,
+        /// The code that it covers, `[start, end)`.
+        start: u64 = 0x20,
+        end: u64 = 0x28,
+        /// What the entries' offsets are from.
+        base: u64 = 0x30,
+        callback: FnPtr<FindEntry> = 0x38,
+        context: GuestPtr<c_void> = 0x40,
+        out_of_process_callback_dll: GuestPtr<u16> = 0x48,
+        /// [`function_table_type`].
+        kind: u32 = 0x50,
+        entry_count: u32 = 0x54,
+        tree_nodes: [u64; 6] = 0x58,
+        unused: [u64; 3] = 0x88,
     }
 }
 
-/// The table block at `e`.
-fn block(e: u64) -> GuestPtr<DynamicTable> {
-    GuestPtr::new(e)
-}
-
-/// The Windows part of the table at `e`.
-fn windows(e: u64) -> GuestPtr<DynamicFunctionTable> {
-    field!(block(e), DynamicTable.head)
-}
-
-/// The `LIST_ENTRY` at `at`: the list head, or a table's `ListEntry`. That
-/// is the table's first field (asserted above and in `nt_types::abi`), so a
-/// link is also the table's address.
-fn links(at: u64) -> GuestPtr<ListEntry> {
-    GuestPtr::new(at)
-}
-
-/// Entry `i` (a `RUNTIME_FUNCTION`) of the program's table at `at`,
-/// reached by field.
-fn entry(at: u64, i: u64) -> GuestPtr<RuntimeFunction> {
-    GuestPtr::<RuntimeFunction>::new(at).add(i as usize)
-}
-
-/// The list head (`LIST_ENTRY`), self-linked once used; and its lock.
-static HEAD: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-static LOCK: AtomicU64 = AtomicU64::new(0);
-
-fn head() -> u64 {
-    HEAD.as_ptr() as u64
-}
-
-fn lock_word() -> GuestPtr<sync::SrwLock> {
-    GuestPtr::new(LOCK.as_ptr() as u64)
-}
-
-/// The head, linked to itself the first time.
-fn ensure_head() -> u64 {
-    let h = head();
-    if field!(links(h), ListEntry.flink).read() == 0 {
-        field!(links(h), ListEntry.flink).write(h);
-        field!(links(h), ListEntry.blink).write(h);
-    }
-    h
-}
-
-/// The tables, in insertion order, under the lock held as `exclusive`
-/// says; `f` returns true to stop.
-fn each(exclusive: bool, mut f: impl FnMut(u64) -> bool) {
-    if exclusive {
-        sync::RtlAcquireSRWLockExclusive(lock_word());
-    } else {
-        sync::RtlAcquireSRWLockShared(lock_word());
-    }
-    let h = head();
-    let mut e = field!(links(h), ListEntry.flink).read();
-    while e != 0 && e != h {
-        let next = field!(links(e), ListEntry.flink).read();
-        if f(e) {
-            break;
+impl Table {
+    /// The table of `count` entries for the code between `start` and `end`.
+    #[inline(always)]
+    fn new(kind: u32, entries: GuestPtr<RuntimeFunction>, count: u32, base: u64, start: u64, end: u64) -> Table {
+        Table {
+            next: GuestPtr::null(),
+            previous: GuestPtr::null(),
+            entries,
+            time_stamp: 0,
+            start,
+            end,
+            base,
+            callback: FnPtr::null(),
+            context: GuestPtr::null(),
+            out_of_process_callback_dll: GuestPtr::null(),
+            kind,
+            entry_count: count,
+            tree_nodes: [0; 6],
+            unused: [0; 3],
         }
-        e = next;
     }
-    if exclusive {
-        sync::RtlReleaseSRWLockExclusive(lock_word());
-    } else {
-        sync::RtlReleaseSRWLockShared(lock_word());
+
+    /// A block that holds it, for the list.
+    #[inline(always)]
+    fn boxed(self) -> Option<HeapBlock> {
+        let block = HeapBlock::new(size_of::<Table>() as u64)?;
+        block.start().write(self);
+        Some(block)
     }
 }
 
-/// Link a filled table at the tail.
-/// List the table `e`, the list's until `remove`; its address.
-fn insert(e: HeapBlock) -> u64 {
-    let e = e.into_raw();
-    sync::RtlAcquireSRWLockExclusive(lock_word());
-    let h = ensure_head();
-    let last = field!(links(h), ListEntry.blink).read();
-    field!(links(e), ListEntry.flink).write(h);
-    field!(links(e), ListEntry.blink).write(last);
-    field!(links(last), ListEntry.flink).write(e);
-    field!(links(h), ListEntry.blink).write(e);
-    sync::RtlReleaseSRWLockExclusive(lock_word());
-    e
+/// The list's `LIST_ENTRY`: the first table and the last one, or itself; NULL
+/// until the list is used. It is where a program finds it.
+static HEAD: [Atomic<GuestPtr<Table>>; 2] = [const { Atomic::zero() }; 2];
+
+/// The right to use the list's links, which its lock gives. The tables in it
+/// are the list's.
+struct Tables;
+
+static TABLES: RwLock<Tables> = RwLock::new(Tables);
+
+/// The list's head as the neighbour of a table: only its links exist.
+fn head() -> GuestPtr<Table> {
+    HEAD[0].ptr().cast()
 }
 
-/// Unlink the first table `pick` accepts and free it.
-fn remove(pick: impl Fn(u64) -> bool) -> bool {
-    let mut found = 0;
-    each(true, |e| {
-        if !pick(e) {
-            return false;
+/// Let `next` follow `t`. If `t` is the head, [`lookup`] reads that link without the lock,
+/// and needs no order: who has code to look up has seen its table added.
+fn link(t: GuestPtr<Table>, next: GuestPtr<Table>) {
+    field!(t, Table.next).cast::<u64>().store_relaxed(next.addr()); // raw-address: the word of the link.
+}
+
+impl Tables {
+    fn after(&self, t: GuestPtr<Table>) -> Option<GuestPtr<Table>> {
+        let next = field!(t, Table.next).read();
+        (!next.is_null() && next != head()).then_some(next)
+    }
+
+    /// The tables, in the order they were added.
+    fn iter(&self) -> impl Iterator<Item = GuestPtr<Table>> {
+        successors(self.after(head()), |t| self.after(*t))
+    }
+
+    /// The head, linked to itself the first time.
+    fn head(&mut self) -> GuestPtr<Table> {
+        if HEAD[0].load().is_null() {
+            HEAD[1].store(head());
+            HEAD[0].store(head());
         }
-        let (next, prev) = (field!(links(e), ListEntry.flink).read(), field!(links(e), ListEntry.blink).read());
-        field!(links(prev), ListEntry.flink).write(next);
-        field!(links(next), ListEntry.blink).write(prev);
-        found = e;
-        true
-    });
-    // Unlinked: the list's no more.
-    drop(HeapBlock::from_raw(found));
-    found != 0
-}
-
-/// The most an `UNWIND_INFO` takes: the header, 255 codes (padded to an
-/// even count), and a chained `RUNTIME_FUNCTION` after them.
-const MAX_UNWIND_INFO: u64 = (size_of::<UnwindInfoHeader>() + 2 * 256 + size_of::<RuntimeFunction>()) as u64;
-const _: () = assert!(MAX_UNWIND_INFO == 4 + 2 * 256 + 12);
-
-/// Note where the first `count` entries' unwind information lies.
-fn set_unwind_span(e: u64, count: u32) {
-    let w = windows(e);
-    let (table, base) =
-        (field!(w, DynamicFunctionTable.function_table).read(), field!(w, DynamicFunctionTable.base_address).read());
-    let (mut lo, mut hi) = (u32::MAX, 0u32);
-    for i in 0..count as u64 {
-        let at = field!(entry(table, i), RuntimeFunction.unwind_data).read() & !1;
-        lo = lo.min(at);
-        hi = hi.max(at);
+        head()
     }
-    if count != 0 {
-        field!(block(e), DynamicTable.unwind_lo).write(base + lo as u64);
-        field!(block(e), DynamicTable.unwind_hi).write(base + hi as u64 + MAX_UNWIND_INFO);
+
+    /// Put the table in `block` at the end.
+    fn add(&mut self, block: HeapBlock) {
+        let t = block.into_ptr::<Table>();
+        let head = self.head();
+        let last = field!(head, Table.previous).read();
+        field!(t, Table.next).write(head);
+        field!(t, Table.previous).write(last);
+        link(last, t);
+        field!(head, Table.previous).write(t);
+    }
+
+    /// Take out the first table that `which` picks.
+    fn take(&mut self, which: impl Fn(GuestPtr<Table>) -> bool) -> Option<HeapBlock> {
+        let t = self.iter().find(|t| which(*t))?;
+        let (next, previous) = (field!(t, Table.next).read(), field!(t, Table.previous).read());
+        link(previous, next);
+        field!(next, Table.previous).write(previous);
+        HeapBlock::from_ptr(t)
     }
 }
 
-fn new_table(kind: u32, table: u64, base: u64, min: u64, max: u64, count: u32) -> Option<HeapBlock> {
-    let b = HeapBlock::new_zeroed(size_of::<DynamicTable>() as u64)?;
-    let e = b.addr();
-    let w = windows(e);
-    field!(w, DynamicFunctionTable.function_table).write(table);
-    field!(w, DynamicFunctionTable.base_address).write(base);
-    field!(w, DynamicFunctionTable.minimum_address).write(min);
-    field!(w, DynamicFunctionTable.maximum_address).write(max);
-    field!(w, DynamicFunctionTable.type_).write(kind);
-    field!(w, DynamicFunctionTable.entry_count).write(count);
-    if kind != function_table_type::CALLBACK {
-        set_unwind_span(e, count);
-    }
-    Some(b)
+/// Take the first table that `which` picks out of the list; false if there is none.
+fn remove(which: impl Fn(GuestPtr<Table>) -> bool) -> bool {
+    // The lock is let go before the block is freed.
+    let table = TABLES.write().take(which);
+    table.is_some()
 }
 
 /// `BOOLEAN RtlAddFunctionTable(PRUNTIME_FUNCTION FunctionTable, DWORD EntryCount, DWORD64 BaseAddress)`:
-/// the range covers the entries; an unsorted table is searched linearly.
+/// the range covers the entries; an unsorted table is searched linearly. The first
+/// entry is read even if there is none, as on Windows (run A48).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddFunctionTable(table: u64, count: u32, base: u64) -> u8 {
-    let (mut min, mut max, mut sorted, mut last) = (u32::MAX, 0u32, true, 0u32);
-    for i in 0..count as u64 {
-        let e = entry(table, i);
-        let (begin, end) =
-            (field!(e, RuntimeFunction.begin_address).read(), field!(e, RuntimeFunction.end_address).read());
-        min = min.min(begin);
-        max = max.max(end);
-        sorted &= begin >= last;
-        last = begin;
-    }
-    if count == 0 {
-        min = 0;
+pub extern "system" fn RtlAddFunctionTable(table: GuestPtr<RuntimeFunction>, count: u32, base: u64) -> u8 {
+    let first = table.read_once().begin_address;
+    let (mut start, mut end, mut sorted, mut last) = (first, first, true, 0);
+    for e in GuestSlice::new(table, count as usize).iter() {
+        start = start.min(e.begin_address);
+        end = end.max(e.end_address);
+        sorted &= e.begin_address >= last;
+        last = e.begin_address;
     }
     let kind = if sorted { function_table_type::SORTED } else { function_table_type::UNSORTED };
-    let Some(e) = new_table(kind, table, base, base + min as u64, base + max as u64, count) else { return 0 };
-    insert(e);
+    let (start, end) = (base.wrapping_add(start.into()), base.wrapping_add(end.into()));
+    let Some(block) = Table::new(kind, table, count, base, start, end).boxed() else { return 0 };
+    TABLES.write().add(block);
     1
 }
 
@@ -220,30 +188,28 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
     id: u64,
     base: u64,
     length: u32,
-    callback: u64,
-    context: u64,
-    dll: u64,
+    callback: FnPtr<FindEntry>,
+    context: GuestPtr<c_void>,
+    dll: GuestPtr<u16>,
 ) -> u8 {
-    if id & 3 != 3 || callback == 0 {
+    if id & 3 != 3 {
         return 0;
     }
-    let Some(e) = new_table(function_table_type::CALLBACK, id, base, base, base + length as u64, 0) else { return 0 };
-    let w = windows(e.addr());
-    field!(w, DynamicFunctionTable.callback).write(callback);
-    field!(w, DynamicFunctionTable.context).write(context);
-    field!(w, DynamicFunctionTable.out_of_process_callback_dll).write(dll);
-    insert(e);
+    let end = base.wrapping_add(length.into());
+    // A number: an identifier is where the entries of the others are.
+    let table = Table::new(function_table_type::CALLBACK, GuestPtr::new(id), 0, base, base, end);
+    let table = Table { callback, context, out_of_process_callback_dll: dll, ..table };
+    let Some(block) = table.boxed() else { return 0 };
+    TABLES.write().add(block);
     1
 }
 
-/// `BOOLEAN RtlDeleteFunctionTable(PRUNTIME_FUNCTION FunctionTable)`: a
-/// table added with `RtlAddFunctionTable`, or a callback's identifier.
+/// `BOOLEAN RtlDeleteFunctionTable(PRUNTIME_FUNCTION FunctionTable)`: the first
+/// table with these entries, a growable one too (run A48), or a callback's
+/// identifier.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteFunctionTable(table: u64) -> u8 {
-    remove(|e| {
-        field!(windows(e), DynamicFunctionTable.function_table).read() == table
-            && field!(block(e), DynamicTable.maximum_entry_count).read() == 0
-    }) as u8
+pub extern "system" fn RtlDeleteFunctionTable(table: GuestPtr<RuntimeFunction>) -> u8 {
+    remove(|t| field!(t, Table.entries).read() == table).into()
 }
 
 /// `DWORD RtlAddGrowableFunctionTable(PVOID *DynamicTable, PRUNTIME_FUNCTION FunctionTable,
@@ -251,134 +217,84 @@ pub extern "system" fn RtlDeleteFunctionTable(table: u64) -> u8 {
 /// a sorted table that `RtlGrowFunctionTable` extends.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddGrowableFunctionTable(
-    out: u64,
-    table: u64,
+    out: GuestPtr<GuestPtr<Table>>,
+    table: GuestPtr<RuntimeFunction>,
     count: u32,
     max_count: u32,
-    range_base: u64,
-    range_end: u64,
-) -> u32 {
-    if out == 0 || max_count == 0 || count > max_count || range_end <= range_base {
-        return NtStatus::INVALID_PARAMETER.to_raw();
+    start: u64,
+    end: u64,
+) -> NtStatus {
+    if count > max_count || end <= start {
+        return NtStatus::INVALID_PARAMETER;
     }
-    let Some(e) = new_table(function_table_type::SORTED, table, range_base, range_base, range_end, count) else {
-        return NtStatus::NO_MEMORY.to_raw();
-    };
-    field!(block(e.addr()), DynamicTable.maximum_entry_count).write(max_count as u64);
-    GuestPtr::<u64>::new(out).write(insert(e));
-    NtStatus::SUCCESS.to_raw()
+    let table = Table::new(function_table_type::SORTED, table, count, start, start, end);
+    let Some(block) = table.boxed() else { return NtStatus::NO_MEMORY };
+    // Given out first: if it cannot be, there is no table.
+    let (block, ()) = ptr::keeping(block, |block| out.write(block.start()));
+    TABLES.write().add(block);
+    NtStatus::SUCCESS
 }
 
-/// `VOID RtlGrowFunctionTable(PVOID DynamicTable, DWORD NewEntryCount)`:
-/// counts that shrink or pass the maximum are ignored.
+/// `VOID RtlGrowFunctionTable(PVOID DynamicTable, DWORD NewEntryCount)`: a count
+/// over the maximum is taken as any other, and a smaller one than before raises
+/// `STATUS_INVALID_PARAMETER` (run A48).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGrowFunctionTable(table: u64, count: u32) {
-    each(true, |e| {
-        if e != table {
-            return false;
+pub extern "system" fn RtlGrowFunctionTable(table: GuestPtr<Table>, count: u32) {
+    let shrinks = {
+        let tables = TABLES.read();
+        let Some(t) = tables.iter().find(|t| *t == table) else { return };
+        let entry_count = field!(t, Table.entry_count);
+        let shrinks = count < entry_count.load();
+        if !shrinks {
+            // Under the shared lock: a lookup sees the old count or the new one.
+            entry_count.store(count);
         }
-        let max = field!(block(e), DynamicTable.maximum_entry_count).read() as u32;
-        let entry_count = field!(windows(e), DynamicFunctionTable.entry_count);
-        if count >= entry_count.read() && count <= max {
-            entry_count.write(count);
-            set_unwind_span(e, count);
-        }
-        true
-    });
+        shrinks
+    };
+    if shrinks {
+        RtlRaiseStatus(NtStatus::INVALID_PARAMETER);
+    }
 }
 
 /// `VOID RtlDeleteGrowableFunctionTable(PVOID DynamicTable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeleteGrowableFunctionTable(table: u64) {
-    remove(|e| e == table && field!(block(e), DynamicTable.maximum_entry_count).read() != 0);
+pub extern "system" fn RtlDeleteGrowableFunctionTable(table: GuestPtr<Table>) {
+    remove(|t| t == table);
 }
 
 /// `PLIST_ENTRY RtlGetFunctionTableListHead(VOID)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetFunctionTableListHead() -> u64 {
-    sync::RtlAcquireSRWLockExclusive(lock_word());
-    let h = ensure_head();
-    sync::RtlReleaseSRWLockExclusive(lock_word());
-    h
-}
-
-/// A table that covers `pc`, copied out of the list.
-#[derive(Clone, Copy, Default)]
-struct Found {
-    kind: u32,
-    table: u64,
-    base: u64,
-    count: u32,
-    callback: u64,
-    context: u64,
+pub extern "system" fn RtlGetFunctionTableListHead() -> GuestPtr<Table> {
+    TABLES.write().head()
 }
 
 /// The function entry for `pc` in the dynamic tables, if one covers it:
-/// `Lookup::Leaf` when a table covers `pc` without an entry for it.
+/// `Lookup::Leaf` when a table covers `pc` without an entry for it, or cannot be
+/// read.
 pub(crate) fn lookup(pc: u64) -> Option<Lookup> {
-    if HEAD[0].load(Ordering::Acquire) == 0 {
+    let first = HEAD[0].load();
+    if first.is_null() || first == head() {
         return None;
     }
-    let mut found = None;
-    each(false, |e| {
-        let w = windows(e);
-        if pc < field!(w, DynamicFunctionTable.minimum_address).read()
-            || pc >= field!(w, DynamicFunctionTable.maximum_address).read()
-        {
-            return false;
+    let tables = TABLES.read();
+    let covers = |t: &GuestPtr<Table>| pc >= field!(*t, Table.start).read() && pc < field!(*t, Table.end).read();
+    let t = tables.iter().find(covers)?;
+    let (kind, base) = (field!(t, Table.kind).read(), field!(t, Table.base).read());
+    let hit = if kind == function_table_type::CALLBACK {
+        let (callback, context) = (field!(t, Table.callback).read(), field!(t, Table.context).read());
+        drop(tables);
+        let entry = callback.get().map_or(GuestPtr::null(), |f| f.call((pc, context)));
+        if entry.is_null() { None } else { ptr::try_read(entry).map(|e| (entry.addr(), e)) }
+    } else {
+        let (entries, count) = (field!(t, Table.entries).read(), field!(t, Table.entry_count).load());
+        if kind == function_table_type::SORTED {
+            search(entries, count, base, pc)
+        } else {
+            unwind::scan_table(&Tried, entries.addr(), count, base, pc).ok().flatten() // raw-address: rtl's.
         }
-        found = Some(Found {
-            kind: field!(w, DynamicFunctionTable.type_).read(),
-            table: field!(w, DynamicFunctionTable.function_table).read(),
-            base: field!(w, DynamicFunctionTable.base_address).read(),
-            count: field!(w, DynamicFunctionTable.entry_count).read(),
-            callback: field!(w, DynamicFunctionTable.callback).read(),
-            context: field!(w, DynamicFunctionTable.context).read(),
-        });
-        true
-    });
-    let f = found?;
-    let hit = match f.kind {
-        function_table_type::CALLBACK => {
-            let entry = ptr::call2(f.callback, pc, f.context);
-            if entry == 0 { None } else { unwind::read_value(&Raw, entry).ok().map(|r| (entry, r)) }
-        }
-        function_table_type::SORTED => unwind::search_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
-        _ => unwind::scan_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
     };
     Some(match hit {
-        Some((entry_addr, entry)) => Lookup::Function { image_base: f.base, entry_addr, entry },
+        Some((entry_addr, entry)) => Lookup::Function { image_base: base, entry_addr, entry },
         None => Lookup::Leaf,
     })
-}
-
-/// Does a dynamic table cover `[addr, end)`: its code range, its entry
-/// array or its entries' unwind information? The dispatcher reads unwind
-/// data there.
-pub(crate) fn covers(addr: u64, end: u64) -> bool {
-    if HEAD[0].load(Ordering::Acquire) == 0 {
-        return false;
-    }
-    let mut yes = false;
-    each(false, |e| {
-        let w = windows(e);
-        let (lo, hi) = (
-            field!(w, DynamicFunctionTable.minimum_address).read(),
-            field!(w, DynamicFunctionTable.maximum_address).read(),
-        );
-        let table = field!(w, DynamicFunctionTable.function_table).read();
-        let table_end = entry(table, field!(w, DynamicFunctionTable.entry_count).read() as u64).addr();
-        let base = field!(w, DynamicFunctionTable.base_address).read();
-        let t = block(e);
-        let (unwind_lo, unwind_hi) =
-            (field!(t, DynamicTable.unwind_lo).read(), field!(t, DynamicTable.unwind_hi).read());
-        yes = (addr >= lo && end <= hi)
-            || (field!(w, DynamicFunctionTable.type_).read() != function_table_type::CALLBACK
-                && addr >= table
-                && end <= table_end)
-            || (addr >= base && end <= hi)
-            || (addr >= unwind_lo && end <= unwind_hi);
-        yes
-    });
-    yes
 }

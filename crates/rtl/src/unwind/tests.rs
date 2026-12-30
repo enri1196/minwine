@@ -235,9 +235,11 @@ fn large_allocations_far_saves_and_xmm() {
     img.mem.put_u64(sp + 0x30, 0xB0B0);
     img.mem.put_u64(sp + 0x1_0100, 0xCAFE);
     let mut c = ctx_at(BASE + 0x1030, sp);
+    c.set_xmm(8, 0x8888);
     virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert_eq!((c.rip, c.rsp, c.reg(RBX)), (0xCAFE, sp + 0x1_0108, 0xB0B0));
     assert_eq!((c.xmm(6), c.xmm(7)), (0x6666, 0x7777));
+    assert_eq!(c.xmm(8), 0x8888, "a register that the frame did not save");
 }
 
 #[test]

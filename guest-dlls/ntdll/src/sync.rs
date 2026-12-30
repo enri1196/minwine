@@ -769,7 +769,7 @@ pub(crate) type WriteGuard<'a, T> = guest_common::sync::WriteGuard<'a, T, SrwLoc
 /// run A14), and counts it wrong.
 #[cold]
 fn release_unshared(l: GuestPtr<SrwLock>, v: SrwState) {
-    if v.is_free() { RtlRaiseStatus(NtStatus::RESOURCE_NOT_OWNED.0) } else { RtlReleaseSRWLockExclusive(l) }
+    if v.is_free() { RtlRaiseStatus(NtStatus::RESOURCE_NOT_OWNED) } else { RtlReleaseSRWLockExclusive(l) }
 }
 
 /// `BOOLEAN RtlTryAcquireSRWLockExclusive(PRTL_SRWLOCK SRWLock)`

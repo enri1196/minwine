@@ -1,0 +1,13 @@
+check grow.added yes
+check grow.reads-no-entry yes
+check grow.list-is-free yes
+  a lookup raised in round 27709
+check delete.nothing-reads-the-table-after no
+part deletes: exit code 0x1
+check unwind.data-of-the-arguments yes
+check unwind.other-thread yes
+  64 of 64 raise, they leave 64 blocks and 0 regions
+check leaves.add.no-entries-there no
+part adds: exit code 0x1
+check load.code-is-found yes
+done failures=2

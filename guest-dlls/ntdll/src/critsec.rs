@@ -256,7 +256,7 @@ pub extern "system" fn RtlpUnWaitCriticalSection(c: SectionPtr) {
 /// section it does not own.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlpNotOwnerCriticalSection(_c: SectionPtr) {
-    RtlRaiseStatus(NtStatus::RESOURCE_NOT_OWNED.0);
+    RtlRaiseStatus(NtStatus::RESOURCE_NOT_OWNED);
 }
 
 /// `LOGICAL RtlTryEnterCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`: a full

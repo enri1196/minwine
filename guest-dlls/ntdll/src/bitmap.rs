@@ -228,7 +228,7 @@ pub extern "system" fn RtlNumberOfSetBitsUlongPtr(target: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUdiv128(high: u64, low: u64, divisor: u64, remainder: GuestPtr<u64>) -> u64 {
     let Some(quotient) = (u128::from(high) << 64 | u128::from(low)).checked_div(u128::from(divisor)) else {
-        crate::except::RtlRaiseStatus(NtStatus::INTEGER_DIVIDE_BY_ZERO.0);
+        crate::except::RtlRaiseStatus(NtStatus::INTEGER_DIVIDE_BY_ZERO);
         return 0;
     };
     let quotient = quotient as u64;

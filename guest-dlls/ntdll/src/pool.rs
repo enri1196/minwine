@@ -386,7 +386,7 @@ const NO_DEADLINE: u64 = u64::MAX;
 /// NULL callback and what else no pool can use (native run A31). It is also the answer,
 /// for a handler that goes on.
 pub(crate) fn refuse() -> NtStatus {
-    crate::except::RtlRaiseStatus(NtStatus::INVALID_PARAMETER.0);
+    crate::except::RtlRaiseStatus(NtStatus::INVALID_PARAMETER);
     NtStatus::INVALID_PARAMETER
 }
 
@@ -842,10 +842,10 @@ fn wait_idle(o: ObjPtr) {
     }
 }
 
-const STATUS_THREADPOOL_SET_EVENT_ON_COMPLETION_FAILED: u32 = 0xC000_070B;
-const STATUS_THREADPOOL_RELEASE_SEMAPHORE_ON_COMPLETION_FAILED: u32 = 0xC000_070C;
-const STATUS_THREADPOOL_RELEASE_MUTEX_ON_COMPLETION_FAILED: u32 = 0xC000_070D;
-const STATUS_THREADPOOL_FREE_LIBRARY_ON_COMPLETION_FAILED: u32 = 0xC000_070E;
+const STATUS_THREADPOOL_SET_EVENT_ON_COMPLETION_FAILED: NtStatus = NtStatus(0xC000_070B);
+const STATUS_THREADPOOL_RELEASE_SEMAPHORE_ON_COMPLETION_FAILED: NtStatus = NtStatus(0xC000_070C);
+const STATUS_THREADPOOL_RELEASE_MUTEX_ON_COMPLETION_FAILED: NtStatus = NtStatus(0xC000_070D);
+const STATUS_THREADPOOL_FREE_LIBRARY_ON_COMPLETION_FAILED: NtStatus = NtStatus(0xC000_070E);
 
 /// Run one callback of `o`, then the instance's actions.
 fn run(o: ObjPtr, outcome: Outcome) {
@@ -889,7 +889,7 @@ fn run(o: ObjPtr, outcome: Outcome) {
     drop(activation);
     // An action that fails raises here, where no handler of the callback's is left
     // (native run A33; for a DLL it is inferred from the name of the status).
-    let succeeds = |status: u32, or: u32| {
+    let succeeds = |status: u32, or: NtStatus| {
         if NtStatus(status) != NtStatus::SUCCESS {
             crate::except::RtlRaiseStatus(or);
         }
@@ -1889,7 +1889,7 @@ pub extern "system" fn TpAllocWait(
     allocate(out, callback, context, e)
 }
 
-const STATUS_THREADPOOL_HANDLE_EXCEPTION: u32 = 0xC000_070A;
+const STATUS_THREADPOOL_HANDLE_EXCEPTION: NtStatus = NtStatus(0xC000_070A);
 
 /// Raise `STATUS_THREADPOOL_HANDLE_EXCEPTION`, in the caller, if `h` is not
 /// [waitable](is_waitable).

@@ -11498,6 +11498,10 @@ user32.dll WindowFromPhysicalPoint              tested   tests=conformance:m11_b
 # texts that change during a call: conformance:m11_ntdll_texts, conformance:m11_ntdll_texts_own,
 # conformance:m11_wow64_ntdll_texts, conformance:m11_wow64_ntdll_texts_own.
 
+# Typed DLLs, agent A (D1431): ntdll's lines above stand but for the remark on RtlAddVectoredExceptionHandler, which has
+# no limit any more. New cases over function tables, unwinding, backtraces, vectored handlers, contexts and 32-bit
+# registrations, with tables that go away or cannot be read, under threads: conformance:m11_ntdll_except,
+# conformance:m11_ntdll_except_own, conformance:m11_wow64_ntdll_except.
 # D1623: what Windows Forms and a first program draw with. No native run: the
 # inferred rules are D1623's.
 gdiplus.dll GdipBitmapGetPixel                   partial  tests=conformance:m11_dotnet_drawing,conformance:m11_wow64_dotnet_drawing,gdiplus::pixels::tests   # indexed, 16, 24, 32, 48 and 64 bpp formats; limits gdiplus-pixel-formats, gdiplus-drawn-formats (D1623)

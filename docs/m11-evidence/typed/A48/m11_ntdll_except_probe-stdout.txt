@@ -1,0 +1,172 @@
+add.no-entries gives 0x1
+add.no-entries.lookup: entry -1, base not written
+delete.no-entries gives 0x1
+add.null raises 0xc0000005
+delete.null gives 0
+add.null-one raises 0xc0000005
+delete.unknown gives 0
+add.unsorted gives 0x1
+unsorted.first: entry 0, base of the table
+unsorted.last: entry 2, base of the table
+unsorted.gap: entry -1, base not written
+add.second gives 0x1
+two-tables: entry 2, base of the table
+two-tables.gap-of-the-first: entry -1, base not written
+add.twice gives 0x1
+delete.once gives 0x1
+delete.twice gives 0x1
+delete.thrice gives 0
+delete.unsorted gives 0x1
+growable.no-entries gives 0
+  handle given
+growable.empty: entry -1, base not written
+grow.4 gives 0
+grow.4.last: entry 3, base of the table
+grow.4.behind: entry -1, base not written
+grow.2 raises 0xc000000d
+grow.2.third: entry 2, base of the table
+delete-as-plain gives 0x1
+delete-as-plain.lookup: entry -1, base not written
+part tables: exit code 0xc0000409
+growable.2-of-4 gives 0
+grow.over-maximum gives 0
+grow.over-maximum.sixth: entry 5, base of the table
+growable.delete gives 0
+growable.deleted: entry -1, base not written
+bad.add raises 0xc0000005
+bad.add.lookup: entry -1, base not written
+bad.add.half raises 0xc0000005
+bad.add.half.lookup: entry -1, base not written
+bad.delete.half gives 0
+bad.growable.half gives 0
+  handle is written
+bad.grow gives 0
+bad.grow.lookup.first raises 0xc0000005
+  part bad_tables does not end
+part bad_tables: exit code 0x1
+gone.add gives 0x1
+gone.lookup raises 0xc0000005
+gone.lookup: the list is locked
+  part unreadable does not end
+part unreadable: exit code 0x1
+  exception 1: reads NULL
+  exception 2: reads the table
+  exception 3: reads the table
+  no end
+  exception 1: reads NULL
+  exception 2: reads the table
+  exception 3: reads the table
+  no end
+unwind.private gives 0
+  rip 0x1005, rsp +48, frame +0
+unwind.no-stack raises 0xc0000005
+  rip 0x77, rsp +40, frame written, data not written
+unwind.no-entry raises 0xc0000005
+unwind.no-context raises 0xc0000005
+unwind.no-places raises 0xc0000005
+other-thread.context yes
+other-thread: the walk passes the thread's function yes and ends at the thread's start
+backtrace.bad-place gives 0
+backtrace.bad-hash raises 0xc0000005
+backtrace.null gives 0
+backtrace.none gives 0
+  hash 0x77
+chain.bad-place gives 0
+chain.none gives 0
+header.bad-place raises 0xc0000005
+header.null-place raises 0xc0000005
+header.no-image gives 0
+  base NULL
+vectored.plain: 123c
+  the next exception: 123c
+vectored.remove-the-next: 1r3c
+  the next exception: 13c
+vectored.add-at-the-end: 1a23c
+  the next exception: 123c
+vectored.remove-itself: 1r23c
+  the next exception: 23c
+vectored.add-at-the-front: 1a23c
+  the next exception: L123c
+vectored.remove-from-the-other-list gives 0
+vectored.remove gives 0x1
+vectored.remove-null gives 0
+vectored.remove-no-handle gives 0
+vectored.null-handler gives 0x1
+vectored.remove-null-handler gives 0x1
+vectored.many: 300 of 300
+vectored.remove-while-it-runs: does not wait
+  the handler's thread ends
+  removed: 1
+get.self.no-place gives 0xc0000005
+get.self.read-only gives 0xc0000005
+get.self.null gives 0xc0000005
+get.other.no-place gives 0xc0000005
+get.other.read-only gives 0xc0000005
+get.bad-handle.no-place gives 0xc0000008
+set.self.no-context gives 0xc0000005
+set.self.null gives 0xc0000005
+set.other.no-context gives 0xc0000005
+continue.no-context gives 0xc0000005
+continue.null gives 0xc0000005
+raise.no-record gives 0xc0000005
+raise.no-context gives 0xc0000005
+rtl-raise.no-record raises 0xc0000005
+rtl-raise.read-only-record raises 0xc0000005
+rtl-raise.16-parameters raises 0xe0000042
+copy.control gives 0
+  flags 0x10000f; changed: 0x38-0x3a 0x42-0x48 0x98-0xa0 0xf8-0x100
+copy.integer gives 0
+  flags 0x10000f; changed: 0x78-0x98 0xa0-0xf8
+copy.segments gives 0
+  flags 0x10000f; changed: 0x3a-0x42
+copy.floating gives 0
+  flags 0x10000f; changed: 0x34-0x38 0x100-0x2a0
+copy.debug gives 0
+  flags 0x10001f; changed: 0x48-0x78 0x4b0-0x4d0
+copy.all gives 0
+  flags 0x10001f; changed: 0x34-0x2a0 0x4b0-0x4d0
+copy.not-in-the-target gives 0
+  flags 0x100003; changed: 0x38-0x3a 0x42-0x48 0x78-0x100
+copy.none gives 0
+  flags 0x10000f; changed:
+copy.other-architecture gives 0xc000000d
+  flags 0x10000f; changed:
+copy.short-source gives 0
+copy.short-target gives 0
+copy.no-source raises 0xc0000005
+copy.no-target raises 0xc0000005
+length.no-place raises 0xc0000005
+length gives 0
+  length 0x4ff
+length.bad-flags gives 0xc000000d
+  length 0x77
+initialize.no-buffer raises 0xc0000005
+  context is as it was
+initialize.no-place raises 0xc0000005
+initialize.bad-flags gives 0xc000000d
+  context is as it was
+initialize gives 0
+legacy gives 0x1
+  length 0x4d0
+legacy.no-place gives 0x1
+legacy.bad-place raises 0xc0000005
+legacy.no-context raises 0xc0000005
+feature.0 gives 0
+  length 0x77
+feature.1 gives 0
+  length 0x77
+feature.2 gives 0
+  length 0x77
+feature.no-context gives 0
+mask raises 0xc0000005
+mask.no-context raises 0xc0000005
+mask.set.no-context raises 0xc0000005
+copy-extended.no-source raises 0xc0000005
+copy-extended.no-target raises 0xc0000005
+copy-extended gives 0
+frame.push.bad raises 0xc0000005
+frame.after-bad gives 0
+frame.pop.bad raises 0xc0000005
+  the first is ours: yes
+jump-target.no-place raises 0xc0000005
+done failures=3

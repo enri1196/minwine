@@ -22,11 +22,15 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{BuffPtr, ExceptionRecord, UnicodeString, disposition};
+use guest_common::handle::HModule;
+use nt_types::abi::{BuffPtr, Context, ExceptionRecord, UnicodeString, disposition};
 use nt_types::syscall::SYSCALLS;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use pe_core::image::{IMAGE_DIRECTORY_ENTRY_EXPORT, ImageExportDirectory};
 
+use rtl::except::DispatcherContext;
+
+use crate::except::{self, ExceptionPointers, StackFrame};
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 
 // minwine_raw_syscall: entered from the SIGSYS handler, not called. It
@@ -279,16 +283,15 @@ static STATE: AtomicU32 = AtomicU32::new(0);
 /// This image's `Zw*` exports in address order, into `TABLE`.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 fn build() {
-    let mut base = 0u64;
-    crate::except::RtlPcToFileHeader(
-        raw_syscall_target as extern "system" fn(u32) -> u64 as usize as u64,
-        addr_of(&mut base),
-    );
+    // A number: a function of this image.
+    let here = GuestPtr::new(raw_syscall_target as extern "system" fn(u32) -> u64 as usize as u64);
+    let mut place = HModule::NULL;
+    let base = except::RtlPcToFileHeader(here, GuestPtr::of(&mut place)).wide();
     let mut size = 0u32;
     let dir = if base == 0 {
         0
     } else {
-        let base = guest_common::handle::HModule::from_wide(base);
+        let base = HModule::from_wide(base);
         let size = GuestPtr::of(&mut size);
         crate::image::RtlImageDirectoryEntryToData(base, 1, IMAGE_DIRECTORY_ENTRY_EXPORT as u16, size).addr()
     };
@@ -525,15 +528,19 @@ fn user32_loaded() -> bool {
 /// `STATUS_FATAL_USER_CALLBACK_EXCEPTION`, as one in a Windows user
 /// callback does (D977).
 #[cfg_attr(not(windows), allow(dead_code))]
-extern "system" fn raw_syscall_callback_handler(record: u64, _frame: u64, context: u64, _dc: u64) -> u32 {
-    let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
-    if flags & ExceptionRecord::UNWIND != 0 {
+extern "system" fn raw_syscall_callback_handler(
+    record: GuestPtr<ExceptionRecord>,
+    _frame: GuestPtr<StackFrame>,
+    context: GuestPtr<Context>,
+    _dc: GuestPtr<DispatcherContext>,
+) -> u32 {
+    if except::unwinding(record) {
         return disposition::CONTINUE_SEARCH;
     }
-    if crate::except::unhandled_filter(record, context) == disposition::FILTER_CONTINUE_EXECUTION {
+    if except::unhandled_filter(ExceptionPointers { record, context }) == disposition::FILTER_CONTINUE_EXECUTION {
         return disposition::CONTINUE_EXECUTION;
     }
-    crate::except::log_unhandled(record, context);
+    except::log_unhandled(record, context);
     raw_syscall_callback_end()
 }
 

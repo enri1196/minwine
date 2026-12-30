@@ -61,7 +61,7 @@ fn finish(r: ResourcePtr, acquired: Acquired) -> bool {
         match NtStatus(stubs::NtWaitForSingleObject(narrow(semaphore.read().wide()), 0, 0)) {
             NtStatus::SUCCESS => break,
             status if status.is_success() => {}
-            status => RtlRaiseStatus(status.0),
+            status => RtlRaiseStatus(status),
         }
     }
     if acquired == Acquired::WaitExclusive {
@@ -84,7 +84,7 @@ pub extern "system" fn RtlInitializeResource(r: ResourcePtr) {
         let status = NtStatus(stubs::NtCreateSemaphore(semaphore.arg(), SEMAPHORE_ALL_ACCESS, 0, 0, i32::MAX));
         if !status.is_success() {
             RtlDeleteResource(r);
-            RtlRaiseStatus(status.0);
+            RtlRaiseStatus(status);
         }
     }
 }

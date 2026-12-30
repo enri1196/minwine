@@ -1,0 +1,10 @@
+# M11, D1431: ntdll's function tables, unwinding, vectored handlers, thread contexts and backtraces when
+# a pointer is bad, a table grows, a handler is removed during an exception, or a DLL is loaded and freed
+# meanwhile (tests/guest-progs/m11_ntdll_except.c). Self-checking, no golden: native runs A48 (52625631772)
+# and A49 (52627496826) show each answer (docs/m11-evidence/typed/A48, A49), and in A49 this test passes on
+# Windows.
+exe = m11_ntdll_except.exe
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

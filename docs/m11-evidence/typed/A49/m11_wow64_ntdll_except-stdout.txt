@@ -1,0 +1,22 @@
+check chain.ring-ends yes
+check vectored.order yes
+check vectored.removed-is-not-called yes
+check vectored.removes-itself yes
+check vectored.added-in-front-is-not-called yes
+check vectored.300-handlers yes
+check vectored.handlers-come-and-go yes
+check context.get.no-place yes
+check context.get.read-only yes
+check context.get.null yes
+check context.get.other.no-place yes
+check context.get.no-thread yes
+check context.set.none yes
+check context.set.other.none yes
+check context.get yes
+check continue.none yes
+check raise.no-record yes
+check raise.no-context yes
+check copy.short-source yes
+check copy.short-target yes
+check load.code-is-found yes
+done failures=0

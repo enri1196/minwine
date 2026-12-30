@@ -143,6 +143,7 @@ pub mod twait;
 pub mod uilang;
 pub mod unloadtrace;
 pub mod userproc;
+pub mod vectored;
 mod waitnode;
 pub mod wow64;
 

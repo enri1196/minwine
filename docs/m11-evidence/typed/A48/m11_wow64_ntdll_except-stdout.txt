@@ -1,0 +1,2 @@
+check load.code-is-found yes
+done failures=0
