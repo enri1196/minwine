@@ -653,7 +653,71 @@ static void others(void) {
     }
 }
 
-static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans, left_open, full, others};
+/// The scanners of the three C runtimes, and what the other two leave when they print. The first of
+/// `place` and `size` is what a conversion stores to.
+static HMODULE runtime[3];
+static const char *const runtimes[3] = {"ucrtbase.dll", "msvcrt.dll", "ntdll.dll"};
+static int scan(int k, BOOL secure, BOOL wide, const void *text, const void *format, P place, size_t size) {
+    P a[4] = {place, (P)size, NULL, NULL};
+    if (k == 0) {
+        P f = (P)GetProcAddress(runtime[0], wide ? "__stdio_common_vswscanf" : "__stdio_common_vsscanf");
+        return ((int(__cdecl *)(unsigned __int64, const void *, size_t, const void *, P, P))f)(2 | secure, text, (size_t)-1, format, NULL, a);
+    }
+    P f = (P)GetProcAddress(runtime[k], wide ? (secure ? "swscanf_s" : "swscanf") : (secure ? "sscanf_s" : "sscanf"));
+    return ((int(__cdecl *)(const void *, const void *, ...))f)(text, format, place, size);
+}
+#define SCAN(tag, secure, text, format, size) do { \
+        sprintf(what, "%s %s %s", runtimes[k], secure ? "scan_s" : "scan", tag); Q(what, scan(k, secure, FALSE, text, format, buf, size)); \
+        if (k == 2 && !(secure)) continue; \
+        sprintf(what, "%s w%s %s", runtimes[k], secure ? "scan_s" : "scan", tag); Q(what, scan(k, secure, TRUE, L##text, L##format, wbuf, size)); \
+    } while (0)
+#define SCAN_END(tag, secure, text, n, format, size) do { \
+        sprintf(what, "%s %s of an end %s", runtimes[k], secure ? "scan_s" : "scan", tag); Q(what, scan(k, secure, FALSE, at_end(text, n), format, buf, size)); \
+        if (k == 2 && !(secure)) continue; \
+        sprintf(what, "%s w%s of an end %s", runtimes[k], secure ? "scan_s" : "scan", tag); Q(what, scan(k, secure, TRUE, at_end(L##text, 2 * (n)), L##format, wbuf, size)); \
+    } while (0)
+static void three_scanners(void) {
+    char what[120];
+    for (int k = 0; k < 3; k++) {
+        runtime[k] = LoadLibraryA(runtimes[k]);
+        SCAN("a space before %%", 0, " %5", "%%%d", 0); SCAN("a percent", 0, "%5", "%%%d", 0);
+        SCAN("- %d", 0, "-", "%d", 0); SCAN("+ %u", 0, "+", "%u", 0); SCAN("- %i", 0, "-", "%i", 0); SCAN("- %x", 0, "-", "%x", 0);
+        SCAN("- %1d", 0, "-", "%1d", 0); SCAN("- and a space %d", 0, "- 1", "%d", 0); SCAN("-x %d", 0, "-x", "%d", 0); SCAN("a- %*c%d", 0, "a-", "%*c%d", 0);
+        SCAN("%[abc", 0, "abc", "%[abc", 0); SCAN("%[^c", 0, "abc", "%[^c", 0); SCAN("%[", 0, "abc", "%[", 0);
+        SCAN("%s 3", 1, "abc", "%s", 3); SCAN("%s 0", 1, "abc", "%s", 0); SCAN("%3c 2", 1, "abc", "%3c", 2); SCAN("%[a-c] 3", 1, "abc", "%[a-c]", 3); SCAN("%[a-c] 0", 1, "abc", "%[a-c]", 0);
+        SCAN_END("%8s", 1, "abcdefgh", 8, "%8s", 20); SCAN_END("%8s", 0, "abcdefgh", 8, "%8s", 0); SCAN_END("%8c", 0, "abcdefgh", 8, "%8c", 0); SCAN_END("%8[a-h]", 0, "abcdefgh", 8, "%8[a-h]", 0);
+        SCAN_END("%*8s", 0, "abcdefgh", 8, "%*8s", 0); SCAN_END("%4d", 0, "1234", 4, "%4d", 0); SCAN_END("abcd", 0, "abcd", 4, "abcd", 0); SCAN_END("%c", 0, "a", 1, "%c", 0); SCAN_END("%2s", 0, "a", 1, "%2s", 0);
+    }
+    P none = no_page(), one[2] = {none, none}, end[2] = {at_end("abcdefgh", 8), none}, wend[2] = {at_end(L"abcdefgh", 16), none}, itself[2] = {buf, buf}, witself[2] = {wbuf, wbuf};
+    for (int k = 0; k < 2; k++) {
+        P n = (P)GetProcAddress(runtime[k], k ? "_vsnprintf" : "__stdio_common_vsprintf"), w = (P)GetProcAddress(runtime[k], k ? "_vsnwprintf" : "__stdio_common_vswprintf");
+#define PRINT(f, to, tag, format, args) do { \
+        sprintf(what, "%s print %s", runtimes[k], tag); \
+        if (k) Q(what, ((int(__cdecl *)(P, size_t, const void *, P))f)(to, 40, format, args)); \
+        else Q(what, ((int(__cdecl *)(unsigned __int64, P, size_t, const void *, P, P))f)(1, to, 40, format, NULL, args)); \
+    } while (0)
+        PRINT(n, buf, "ab%12s without an end", "ab%12s", end); PRINT(w, wbuf, "wide ab%12s without an end", k ? L"ab%12s" : L"ab%12ls", wend);
+        PRINT(n, buf, "ab%12ls without an end", "ab%12ls", wend); PRINT(w, wbuf, "wide ab%hs without an end", L"ab%hs", end);
+        PRINT(n, buf, "a format without an end", at_end("abcd", 4), one); PRINT(w, wbuf, "wide a format without an end", at_end(L"abcd", 8), one);
+        PRINT(n, (strcpy(buf, "hello"), buf), "x%s of itself", "x%s", itself); PRINT(w, (wcscpy(wbuf, L"hello"), wbuf), "wide x%ls of itself", L"x%ls", witself);
+        PRINT(n, (strcpy(buf, "hello"), buf), "%sx of itself", "%sx", itself);
+        // What a file has of a text that could not be printed.
+        char path[MAX_PATH + 20], got[40] = "";
+        GetTempPathA(MAX_PATH, path), strcat(path, "m11crtprobe.tmp");
+        P f = ((P(__cdecl *)(const char *, const char *))GetProcAddress(runtime[k], "fopen"))(path, "wb");
+        P print = (P)GetProcAddress(runtime[k], k ? "vfprintf" : "__stdio_common_vfprintf");
+        sprintf(what, "%s a file ab%%s", runtimes[k]);
+        if (k) Q(what, ((int(__cdecl *)(P, const char *, P))print)(f, "ab%s", one));
+        else Q(what, ((int(__cdecl *)(unsigned __int64, P, const char *, P, P))print)(1, f, "ab%s", NULL, one));
+        ((int(__cdecl *)(P))GetProcAddress(runtime[k], "fclose"))(f);
+        DWORD read = 0;
+        HANDLE h = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        ReadFile(h, got, sizeof got - 1, &read, NULL), CloseHandle(h), DeleteFileA(path);
+        say("%s: the file has %lu bytes: %s", what, read, got), out();
+    }
+}
+
+static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans, left_open, full, others, three_scanners};
 
 /// This program again, with `arguments`.
 static void part(const char *arguments) {
@@ -676,8 +740,8 @@ int main(int argc, char **argv) {
     }
     char arguments[40];
     const int first = argc > 1 ? atoi(argv[1]) : 0;
-    if (argc == 2) return parts[first % 9](), 0;
-    for (int i = 0; argc < 2 && i < 9; i++) sprintf(arguments, "%d", i), part(arguments);
+    if (argc == 2) return parts[first % 10](), 0;
+    for (int i = 0; argc < 2 && i < 10; i++) sprintf(arguments, "%d", i), part(arguments);
     for (int i = 0; argc < 2 && i < 6000; i += 500) sprintf(arguments, "%d 500", i), part(arguments);
     for (int i = first; argc > 2 && i < first + atoi(argv[2]); i++) random_call(i);
     if (argc < 2 || atoi(argv[2]) != 500) printf("end\n");
