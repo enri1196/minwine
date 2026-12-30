@@ -291,18 +291,25 @@ pub struct Unwound {
 /// The registers the unwinder changes, apart from the rest of the context.
 struct Regs {
     int: [u64; 16],
+    /// Those that `xmm_found` has a bit for.
     xmm: [u128; 16],
+    xmm_found: u16,
     rip: u64,
 }
 
 impl Regs {
     fn of(c: &Context) -> Regs {
-        Regs { int: core::array::from_fn(|n| c.reg(n)), xmm: core::array::from_fn(|n| c.xmm(n)), rip: c.rip }
+        Regs { int: core::array::from_fn(|n| c.reg(n)), xmm: [0; 16], xmm_found: 0, rip: c.rip }
     }
 
     fn store(&self, c: &mut Context) {
         for n in 0..16 {
             c.set_reg(n, self.int[n]);
+        }
+        let mut left = self.xmm_found;
+        while left != 0 {
+            let n = left.trailing_zeros() as usize;
+            left &= left - 1;
             c.set_xmm(n, self.xmm[n]);
         }
         c.rip = self.rip;
@@ -364,8 +371,14 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
         let (frame_reg, frame_off) = (head.frame_register() as usize, head.frame_offset() as u64);
         // The codes follow the head.
         let codes_at = info + size_of::<UnwindInfoHeader>() as u64;
-        let mut codes = [0u8; 512];
-        let codes = &mut codes[..2 * count];
+        let (mut few, mut many);
+        let codes = if count <= 16 {
+            few = [0u8; 32];
+            &mut few[..2 * count]
+        } else {
+            many = [0u8; 512];
+            &mut many[..2 * count]
+        };
         if !m.read(codes_at, codes) {
             return Err(Error::Fault(codes_at));
         }
@@ -425,6 +438,7 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
                 UWOP_SAVE_XMM128 | UWOP_SAVE_XMM128_FAR => {
                     let at = frame.wrapping_add(if op == UWOP_SAVE_XMM128 { slot(i + 1) * 16 } else { far() });
                     r.xmm[op_info] = read_u128(m, at)?;
+                    r.xmm_found |= 1 << op_info;
                     if let Some(p) = &mut ptrs {
                         p.xmm[op_info] = at;
                     }
