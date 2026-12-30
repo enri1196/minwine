@@ -409,6 +409,7 @@ pub(crate) fn deliver_events(ui: &mut Desktop, events: Vec<Event>, now: u64, hol
                 let _ = ui.queues.post(tid, m, now);
             }
             WindowEvent::Error(h, e) => errors.push(format!("SDL present {h:#x}: {e}")),
+            WindowEvent::Report(line) => errors.push(line),
             WindowEvent::Exposed(_) => {}
             other => crate::geometry::geometry_event(ui, &other, now),
         }
@@ -644,6 +645,9 @@ impl<H: Host> Runtime<H> {
                 Ok(())
             }
             Err(e) => {
+                // What the backend had to say before it: without a window
+                // there may be no waker and no message loop to log it.
+                self.native_events();
                 self.log(&format!("SDL window: {e:?}"));
                 Err(Error::Win(50))
             }

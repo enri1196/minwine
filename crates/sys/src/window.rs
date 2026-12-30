@@ -11,6 +11,8 @@ pub enum WindowEvent {
     /// Present the window's frame again (handled by the platform owner).
     Exposed(u64),
     Error(u64, String),
+    /// A line for the log.
+    Report(String),
     /// The window is on display `.1` ([`DisplayInfo::id`]) at scale `.2`
     /// (thousandths).
     Display(u64, u32, u32),

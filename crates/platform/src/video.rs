@@ -240,6 +240,12 @@ impl Command {
         }
     }
 
+    /// The command for minwine's own windows: none is built yet.
+    pub(crate) fn run_own(self, own: &mut sys::wayland::Owner) -> Result<Vec<u8>, String> {
+        let name = format!("{self:?}");
+        Err(own.refuse(name.split([' ', '{']).next().unwrap_or_default()))
+    }
+
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
         let create = matches!(self, Self::Create { .. } | Self::Popup { .. });
         match self {

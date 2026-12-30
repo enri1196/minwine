@@ -410,9 +410,15 @@ pub trait Backend {
     fn stop_audio(&mut self) {}
 }
 
+/// The host variable that chooses who makes the windows (D1647): `own` for
+/// minwine itself, `sdl`, or nothing, for SDL.
+pub const WINDOWS_VAR: &str = "MINWINE_WINDOWS";
+
 #[derive(Debug)]
 pub struct SdlBackend {
     owner: sys::sdl::Owner,
+    /// minwine's own windows, in SDL's place ([`WINDOWS_VAR`]).
+    own: Option<sys::wayland::Owner>,
     /// The started audio part (D1600).
     audio: Option<sys::audio::Audio>,
     /// The gamepad test script (D454), when one was given.
@@ -422,7 +428,20 @@ pub struct SdlBackend {
 }
 impl SdlBackend {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { owner: sys::sdl::Owner::new()?, audio: None, script: None, follow: None })
+        Ok(Self { owner: sys::sdl::Owner::new()?, own: None, audio: None, script: None, follow: None })
+    }
+
+    /// With the windows [`WINDOWS_VAR`] asks for.
+    pub fn from_env() -> Result<Self, String> {
+        let mut b = Self::new()?;
+        match std::env::var_os(WINDOWS_VAR) {
+            Some(v) if v == "own" => b.own = Some(sys::wayland::Owner::new()),
+            Some(v) if !v.is_empty() && v != "sdl" => {
+                return Err(format!("{WINDOWS_VAR}={}: it is own or sdl", v.display()));
+            }
+            _ => {}
+        }
+        Ok(b)
     }
 
     /// Apply the complete lines appended to a followed script since the
@@ -519,10 +538,16 @@ impl Backend for SdlBackend {
         self.audio = None;
     }
     fn window(&mut self, command: crate::video::Command) -> Result<Vec<u8>, String> {
-        command.run(&mut self.owner)
+        match &mut self.own {
+            Some(own) => command.run_own(own),
+            None => command.run(&mut self.owner),
+        }
     }
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
-        self.owner.drain_window_events()
+        match &mut self.own {
+            Some(own) => own.drain_window_events(),
+            None => self.owner.drain_window_events(),
+        }
     }
     fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
         let d = f.dirty.unwrap_or([0, 0, f.width as i32, f.height as i32]);
@@ -539,14 +564,24 @@ impl Backend for SdlBackend {
         sys::thread::gettid()
     }
     fn initialize_video(&mut self) -> Result<String, String> {
-        self.owner.initialize_video()
+        match &mut self.own {
+            Some(own) => own.initialize_video(),
+            None => self.owner.initialize_video(),
+        }
     }
     fn pump(&mut self) {
         self.follow_script();
+        if let Some(own) = &mut self.own {
+            own.pump();
+        }
+        // The gamepads', and the windows' when they are SDL's.
         self.owner.pump();
     }
     fn shutdown(&mut self) {
         self.follow = None;
+        if let Some(own) = &mut self.own {
+            own.shutdown();
+        }
         self.owner.shutdown();
         self.owner.stop_gamepads();
     }
@@ -702,6 +737,9 @@ impl<B: Backend> Owner<B> {
                 // or an audio start, D467).
                 if self.active() {
                     self.pump_events();
+                } else {
+                    // What a backend that did not start has to say.
+                    self.take_window_events();
                 }
                 let answer =
                     payload.map(|payload| Completion { id, owner_tid: self.backend.tid(), pumps: self.pumps, payload });
@@ -858,32 +896,8 @@ impl<B: Backend> Owner<B> {
     /// An exposed window is presented again here (D337).
     fn pump_events(&mut self) {
         self.backend.pump();
-        let mut events = self.backend.window_events();
-        events.retain(|e| match e {
-            crate::video::WindowEvent::Exposed(id) => {
-                self.present_frame(*id, true);
-                false
-            }
-            _ => true,
-        });
-        let queued = !events.is_empty();
-        let mut state = lock(&self.client.shared.state);
-        for e in events {
-            if state.events.len() < 4096 {
-                state.events.push_back(e);
-            }
-        }
-        if !state.events.is_empty() {
-            self.client.shared.events_queued.store(true, Ordering::Release);
-        }
-        drop(state);
+        self.take_window_events();
         self.pumps += 1;
-        if queued {
-            let waker = lock(&self.client.shared.waker).clone();
-            if let Some(w) = waker {
-                (w.0)();
-            }
-        }
         if self.gamepads {
             let pads = self.backend.pad_events();
             let mut state = lock(&self.client.shared.state);
@@ -906,6 +920,35 @@ impl<B: Backend> Owner<B> {
                 if let Some(w) = waker {
                     (w.0)();
                 }
+            }
+        }
+    }
+
+    /// Queue the backend's window events and wake the runtime.
+    fn take_window_events(&mut self) {
+        let mut events = self.backend.window_events();
+        events.retain(|e| match e {
+            crate::video::WindowEvent::Exposed(id) => {
+                self.present_frame(*id, true);
+                false
+            }
+            _ => true,
+        });
+        let queued = !events.is_empty();
+        let mut state = lock(&self.client.shared.state);
+        for e in events {
+            if state.events.len() < 4096 {
+                state.events.push_back(e);
+            }
+        }
+        if !state.events.is_empty() {
+            self.client.shared.events_queued.store(true, Ordering::Release);
+        }
+        drop(state);
+        if queued {
+            let waker = lock(&self.client.shared.waker).clone();
+            if let Some(w) = waker {
+                (w.0)();
             }
         }
     }

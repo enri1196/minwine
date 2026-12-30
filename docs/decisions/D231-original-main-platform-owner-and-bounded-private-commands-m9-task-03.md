@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1646
 - **Superseded by:** —
 
 Recorded 2026-11-08 before implementation. Live inspection corrects the task's

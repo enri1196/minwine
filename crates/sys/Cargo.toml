@@ -17,6 +17,7 @@ ffmpeg-next.workspace = true
 wayland-client.workspace = true
 wayland-sys.workspace = true
 wayland-scanner.workspace = true
+wayland-protocols.workspace = true
 
 [features]
 default = []
