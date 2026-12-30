@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T04 are done. Next: **T05**.
+- **Status:** T01 to T05 are done. Next: **T06**.
 
 ## How to use this list
 
@@ -34,7 +34,7 @@ Nothing changes for programs. Each task is checked with the existing cases and o
 
 | | task | where | done when |
 |---|---|---|---|
-| **T05** | **Events and monitors.** `WindowEvent`, `DisplayInfo`, `WsiSize`, `Presented` and the fixed-point unit leave `sys::sdl` for a module without SDL. | `crates/sys/src/sdl.rs`, `crates/platform/src/video.rs`, `crates/runtime` | the runtime names nothing of `sys::sdl` for events or monitors |
+| **T05** **[DONE]** 074b5ce8 | **Events and monitors.** `WindowEvent`, `DisplayInfo`, `WsiSize`, `Presented` and the fixed-point unit leave `sys::sdl` for `sys::window`. | `crates/sys/src/sdl.rs`, `crates/platform/src/video.rs`, `crates/runtime` | the runtime names nothing of `sys::sdl` for events or monitors |
 | **T06** | **Keys.** The keymap and the lock bits get our own meaning instead of SDL's key codes. SDL's backend translates. | `crates/keyboard/src/keymap.rs`, `sdl.rs` `keymap` | `m9_keyboard` and the keyboard crate's tests pass unchanged |
 | **T07** | **Cursors.** Named shapes replace SDL's cursor numbers. | `crates/runtime/src/cursor.rs`, `Command::Cursor` | `m9_focus` passes unchanged |
 
