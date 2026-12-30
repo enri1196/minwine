@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 and T02 are done. Next: **T03**.
+- **Status:** T01 to T03 are done. Next: **T04**.
 
 ## How to use this list
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | **T01** **[DONE]** f6e53aca | **Cost of an idle window.** `cargo xtask idle-window` counts wakeups per second and CPU time, with and without a pad. Also `startup-entry`, `gdi-window-present`, `peek-message-empty`, and even frames with `m10_gl_swap_interval_lavapipe`. | the SDL numbers are filed in `docs/m11-evidence/own-wayland/t01-sdl-baseline/` |
 | **T02** **[DONE]** 7ef1cf7a | **Input delay.** `cargo xtask input-delay`: sway's virtual keyboard and pointer send at a known time; `input_delay.exe` notes when `GetMessage` and raw input return it. | two runs agree, and are filed in `docs/m11-evidence/own-wayland/t02-sdl-input-delay/` |
-| **T03** | **What each compositor offers.** A command that lists the protocols and their versions. Run on sway, COSMIC, and gamescope 3.17.1 or later, where input and menus are tried too. **You:** KDE and GNOME, if a machine is at hand. | the lists are filed, and the plan's table is corrected |
+| **T03** **[DONE]** 48d51071 | **What each compositor offers.** `cargo xtask wayland-globals`, run on KWin, Mutter, sway, COSMIC and gamescope, the last with input and menus. | the lists are filed in `docs/m11-evidence/own-wayland/t03-compositor-protocols/`, and the plan's table agrees |
 | **T04** | **A scripted desktop.** The window cases of today mostly send messages to themselves, so they do not show that real input arrives. Under a private sway, a script presses keys, moves and clicks the mouse, opens menus and copies text, and a guest program prints what it got. | the script passes with SDL, and is the yardstick ("the script") for the tasks below |
 
 ## Step 2: our own names
@@ -45,7 +45,7 @@ Nothing changes for programs. Each task is checked with the existing cases and o
 | **T08** | **The second backend, empty.** A setting chooses it. It connects, lists the protocols and names what is missing. Every window command answers "not built yet". `m9-check` can run a case with it. Pads and sound work as before. Records **A, B, C**; adds `wayland-protocols`. | it connects under sway and reports the list; without the setting nothing changes |
 | **T09** | **Monitors.** Position, size, scale, refresh rate, names, plugging in and out. | `Command::Displays` gives the same list as SDL under sway with one and two outputs, scaled and not |
 | **T10** | **The window's state machine.** Configure, acknowledge, resize, hide and show, as plain Rust without a compositor. | tests replay recorded sequences, among them those behind D1089, D1100, D1101 and D1105 |
-| **T11** | **The first window.** Create, show, hide, resize, close, title, app id and destroy, with GDI frames through today's `wl_shm` presenter. | `m9_gdi` and the window parts of `m9_window` pass on both |
+| **T11** | **The first window.** Create, show, hide, resize, close, title, app id and destroy, with GDI frames through today's `wl_shm` presenter. On gamescope each frame gets a new `wl_buffer` (T03). | `m9_gdi` and the window parts of `m9_window` pass on both |
 | **T12** | **Scale.** Fractional scale with `viewporter`, else the whole-number scale. | `m9_dpi` passes on both at scale 1, 1.25 and 2 |
 | **T13** | **Vulkan and OpenGL.** The window's surface goes to the driver as today, with today's frame pacing. | `m10_vulkan_window`, `m10_vulkan_fifo_hidden`, `m10_gl_window`, `m11_gdi_vulkan_handover` and `m11_vulkan_shared_window` pass on both |
 

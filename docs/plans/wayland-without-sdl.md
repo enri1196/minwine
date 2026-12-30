@@ -106,9 +106,8 @@ library, so minwine would not start without it.
 
 ### Who offers what
 
-From wayland.app's captures: KWin 6.7, Mutter 51, sway 1.11 (from June 2025; the newer 1.12 may offer
-more), COSMIC 1.11, gamescope 3.17.0 (corrected from the source of 3.17.1). Step 1 repeats this on the
-machines we can reach.
+Read from the running compositors (task T03, `docs/m11-evidence/own-wayland/t03-compositor-protocols/`):
+KWin 6.8.4, Mutter 51.2, sway 1.12, COSMIC 1.12, gamescope 3.17.4.
 
 | protocol | KDE | GNOME | sway | COSMIC | gamescope | when it is missing |
 |---|---|---|---|---|---|---|
@@ -131,8 +130,9 @@ machines we can reach.
 If `wl_compositor`, `xdg_wm_base`, `wl_shm` or `wl_seat` is missing, video fails visibly. There is no
 fallback to X11 or to SDL (D217).
 
-**gamescope** takes Wayland programs only with `--expose-wayland`. One GDI window was shown there
-(D444); input and pixels were never checked. This plan does not change that, and step 1 tests it.
+**gamescope** takes Wayland programs only with `--expose-wayland`. Keys, mouse and menus work there with
+SDL (T03). A GDI window's picture never changes there, because gamescope reads a `wl_buffer`'s memory once
+and minwine reuses its buffers. So our windows make a new `wl_buffer` for each frame on gamescope (T11).
 
 ## 5. SDL's gamepads without its video
 
@@ -324,8 +324,8 @@ user agrees.
 - **SDL 3.4.20:** source of the pinned archive. Only section 5's experiment was run.
 - **Wine 12.0-rc3:** `winewayland.drv` (its connection, windows, surfaces, keyboard and mouse) and
   `winebus.sys` were read for behaviour only. Wine was not run.
-- **Compositors:** wayland.app's captures and gamescope's source. No compositor was run.
-- **Open:** whether SteamOS starts gamescope with `--expose-wayland`, how popups behave in gamescope, and
-  what sway 1.12 adds.
+- **Compositors:** wayland.app's captures and gamescope's source; since T03 the running compositors too.
+- **Open:** whether SteamOS starts gamescope with `--expose-wayland`, and how popups look in gamescope (a
+  menu's input works there, T03).
 - **gamescope and Proton:** `wlserver.cpp` of 3.17.0 to 3.17.2 and of the main branch, the Vulkan layer, and
   the `proton` script of 10.0 and 11.0. Read, not run.
