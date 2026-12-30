@@ -8,6 +8,9 @@
 //
 //   m11_ntdll_crt_probe                     the questions, and calls 0 to 5999
 //   m11_ntdll_crt_probe <first> <count>     these random calls alone
+//   m11_ntdll_crt_probe <part>              one part of the questions
+//
+// Each part runs in a process of its own, so that what breaks one leaves the others.
 #include "m11_ntdll_parts.h"
 #include <stdarg.h>
 #include <stdlib.h>
@@ -23,7 +26,7 @@ static void say(const char *f, ...) {
     va_end(a);
     if (used > (int)sizeof line - 1) used = sizeof line - 1;
 }
-static void out(void) { printf("%s\n", line), used = 0, line[0] = 0; }
+static void out(void) { printf("%s\n", line), fflush(stdout), used = 0, line[0] = 0; }
 #define NAME(x) say("%s:", x)
 
 static unsigned seed;
@@ -343,8 +346,11 @@ static void conversions(void) {
     Q("wcstombs of a text without an end, 3", F("wcstombs", size_t, P, P, size_t)(buf, at_end(L"abc", 6), 3));
     for (int radix = -1; radix < 40; radix += radix == 2 ? 33 : 1) {
         char what[60];
-        sprintf(what, "_itoa in base %d", radix); Q(what, in(buf, F("_itoa", P, int, P, int)(35, buf, radix)));
-        sprintf(what, "_ui64tow in base %d", radix); Q(what, in(wbuf, F("_ui64tow", P, __int64, P, int)(35, wbuf, radix)));
+        // Without a check, base 1 goes on to the end of the memory.
+        char *d = at_end("....................", 20);
+        WCHAR *dw = at_end(L"....................", 40);
+        sprintf(what, "_itoa in base %d", radix); Q(what, in(d, F("_itoa", P, int, P, int)(35, d, radix))); left("its bytes", d, 20);
+        sprintf(what, "_ui64tow in base %d", radix); Q(what, in(dw, F("_ui64tow", P, __int64, P, int)(35, dw, radix))); left("its bytes", dw, 40);
         sprintf(what, "_itoa_s in base %d", radix); Q(what, I("_itoa_s", int, P, size_t, int)(35, buf, 9, radix));
     }
     Q("_itoa_s to NULL", I("_itoa_s", int, P, size_t, int)(5, NULL, 9, 10));
@@ -496,15 +502,33 @@ static void scans(void) {
     Q("_snwscanf_s 2", I("_snwscanf_s", P, size_t, P, ...)(L"123", 2, L"%d", buf));
 }
 
+static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans};
+
+/// This program again, with `arguments`.
+static void part(const char *arguments) {
+    char path[MAX_PATH], command[MAX_PATH + 40];
+    STARTUPINFOA s = {sizeof s};
+    PROCESS_INFORMATION p;
+    DWORD code = 0;
+    GetModuleFileNameA(NULL, path, sizeof path);
+    sprintf(command, "\"%s\" %s", path, arguments);
+    if (!CreateProcessA(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &s, &p)) { printf("part %s does not start: %lu\n", arguments, GetLastError()); return; }
+    WaitForSingleObject(p.hProcess, INFINITE), GetExitCodeProcess(p.hProcess, &code);
+    if (code) printf("part %s: exit %lx\n", arguments, code), fflush(stdout);
+}
+
 int main(int argc, char **argv) {
     for (int i = 0; i < 6; i++) {
         DWORD old;
         slots[i] = VirtualAlloc(NULL, 12288, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         VirtualProtect(slots[i] + 8192, 4096, PAGE_NOACCESS, &old);
     }
-    const int first = argc > 2 ? atoi(argv[1]) : 0, count = argc > 2 ? atoi(argv[2]) : 6000;
-    if (argc < 3) ends_of_memory(), nulls(), searches(), conversions(), formats(), scans();
-    for (int i = first; i < first + count; i++) random_call(i);
-    printf("end\n");
+    char arguments[40];
+    const int first = argc > 1 ? atoi(argv[1]) : 0;
+    if (argc == 2) return parts[first % 6](), 0;
+    for (int i = 0; argc < 2 && i < 6; i++) sprintf(arguments, "%d", i), part(arguments);
+    for (int i = 0; argc < 2 && i < 6000; i += 500) sprintf(arguments, "%d 500", i), part(arguments);
+    for (int i = first; argc > 2 && i < first + atoi(argv[2]); i++) random_call(i);
+    if (argc < 2 || atoi(argv[2]) != 500) printf("end\n");
     return 0;
 }
