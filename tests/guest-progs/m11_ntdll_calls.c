@@ -5,7 +5,7 @@
 // M11, D1432: ntdll's integer texts and memory comparisons, the kernel calls that it
 // answers itself, the loader's calls and a synchronous NtNotifyChangeKey, when a place is
 // bad, a text ends with its page or an APC comes. Self-checking: native runs A51
-// (52766917395), A52 (52775449568) and A53 (52778085951) show the answers, and A54 and A55 run
+// (52766917395), A52 (52775449568) and A53 (52778085951) show the answers, and A54 to A56 run
 // this program (docs/m11-evidence/typed).
 //
 // Each part runs in a process of its own. `own`: what minwine answers where Windows reads

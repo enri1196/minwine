@@ -1,7 +1,7 @@
 # M11, D1432, 32-bit: ntdll's integer texts and memory comparisons, the kernel calls that it answers itself, the
 # loader's calls and a synchronous NtNotifyChangeKey, when a place is bad, a text ends with its page or an
 # APC comes (tests/guest-progs/m11_ntdll_calls.c). Self-checking, no golden: native runs A51 (52766917395),
-# A52 (52775449568) and A53 (52778085951) show each answer, and A55 (52784289948) passes this program
+# A52 (52775449568) and A53 (52778085951) show each answer, and A56 (52793667787) passes this program
 # (docs/m11-evidence/typed).
 exe = m11_wow64_ntdll_calls.exe
 since = M11

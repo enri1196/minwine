@@ -27,11 +27,12 @@
 - Memory is compared 16 bytes at a time, but no read goes into a page before all that is in the page before it has passed.
 - After the table of raw system calls is built, a raw call reads one word and takes no locked instruction.
 
-**Answers as native runs A51 to A55 show them** (`docs/m11-evidence/typed/`), changed here:
+**Answers as native runs A51 to A56 show them** (`docs/m11-evidence/typed/`), changed here:
 - *Integer texts:* `RtlIntegerToChar` fills a field of a negative length with zeros, takes an exact fit and answers a status for a bad place. `RtlCharToInteger` reads only as far as the number goes, and counts bytes from 0x80 on before it as blanks. `RtlUnicodeStringToInteger` refuses odd and empty lengths. `RtlIntegerToUnicodeString` and `RtlInt64ToUnicodeString` need room for the NUL, and leave `Length` when there is none.
 - *Bad places:* `NtAllocateLocallyUniqueId`, `NtQueryInstallUILanguage`, `NtQueryDefaultUILanguage`, `NtQueryDefaultLocale` and `NtQuerySystemTime` answer a status.
 - *The loader's calls* raise for a bad name, text or place. `LdrLockLoaderLock` writes 0 to both places before it refuses anything, and it and `LdrUnlockLoaderLock` raise with the flag 1.
 - *Others:* `RtlQueryPerformanceCounter` answers TRUE and raises for a bad place, `RtlGetSessionProperties` answers 0xC000000D for NULL, and `RtlEncodeRemotePointer` and `RtlDecodeRemotePointer` look at the handle first.
+- *`NtAllocateUuids`* writes nothing when one of its places is bad. It wrote those before the bad one.
 - *`NtNotifyChangeKey`:* a status block that cannot be written is a status.
 
 **Different from Windows, and left so.** `m11_ntdll_calls own` checks the first four.
@@ -68,4 +69,4 @@
 
 Of the other 30 measures of system calls and loader calls in each width none moved by more than 6 %. In 64 bits 998 of the 1,046 exports have the same machine code as before. Slower are `RtlUnicodeStringToInteger`, `RtlIntegerToChar` and `NtAllocateLocallyUniqueId`, by 1 to 2 ns: their place is written guarded, which gives the status that Windows gives. `rtl`'s `digit`, which the two functions that read numbers use, no longer goes through `char`; its answers are the same for all 65,536 units.
 
-**Tests.** `m11_ntdll_calls`, `m11_ntdll_calls own` and their 32-bit forms. Windows ran the first in both widths (run A55) and passes all 155 checks. The DLL before fails 72 of them. `ntdll_rtl` has a `golden-line` (D1431): Wine writes the length that a number would need.
+**Tests.** `m11_ntdll_calls`, `m11_ntdll_calls own` and their 32-bit forms. Windows ran the first in both widths (run A56) and passes all 160 checks. The DLL before fails 75 of them. `ntdll_rtl` has a `golden-line` (D1431): Wine writes the length that a number would need.
