@@ -1,0 +1,13 @@
+# M11 (D1621): a .NET Framework console program, AnyCPU, so of 64 bits:
+# its arguments, configuration file, library, exceptions, threads and P/Invoke
+# (tests/guest-progs/m11_dotnet_console.cs, built by Wine Mono's compiler under
+# minwine: `cargo xtask mono-stage` and `guest-dlls` first). Checked by the
+# program itself (D49): its values are Learn's; no native run.
+exe = m11_dotnet_console.exe
+files = m11_dotnet_library.dll m11_dotnet_console.exe.config
+arg = one
+arg = "two  three"
+since = M11
+oracle = no
+expect-exit = 42
+timeout-seconds = 120

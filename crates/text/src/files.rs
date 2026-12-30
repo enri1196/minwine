@@ -52,6 +52,23 @@ pub struct KernPair {
 }
 
 impl Engine {
+    /// Add a font file for the process alone, not enumerated (GDI+'s
+    /// PrivateFontCollection, D1623): the names of its families.
+    pub fn add_private(&mut self, data: Vec<u8>) -> Vec<String> {
+        if self.add_from(data.clone(), Origin::Process, true) == 0 {
+            return Vec::new();
+        }
+        let ids = self.added.iter().find(|a| *a.data == data).map(|a| a.ids.clone()).unwrap_or_default();
+        let db = self.system().db();
+        let mut names: Vec<String> = Vec::new();
+        for name in ids.iter().filter_map(|&id| Some(db.face(id)?.families.first()?.0.clone())) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
     /// Add a font file: how many faces it has, 0 when none can be read.
     pub(crate) fn add_from(&mut self, data: Vec<u8>, origin: Origin, hide: bool) -> usize {
         let new = Addition { origin, hide };
@@ -344,5 +361,17 @@ mod tests {
         let r = e.unicode_ranges(&f).unwrap();
         assert_eq!(r, Ranges { runs: vec![(0x20, 1), (0x41, 3), (0xA0, 1)], characters: 5, bytes: true });
         assert_eq!(e.signature(&f).map(|s| s[4] & 1), Some(1));
+    }
+
+    #[test]
+    fn a_family_is_found_by_its_name_in_any_case() {
+        let mut e = Engine::default();
+        for name in ["Microsoft Sans Serif", "courier new", "Times New Roman"] {
+            let (family, m) = e.family(name).expect(name);
+            assert!(family.eq_ignore_ascii_case(name), "{family}");
+            assert!(m.ascent > m.descent && m.descent > 0, "{name}");
+        }
+        assert!(e.family("No Such Family").is_none());
+        assert!(e.family("").is_none());
     }
 }

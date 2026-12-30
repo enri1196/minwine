@@ -67,7 +67,7 @@ pub const IMAGE_NUMBEROF_DIRECTORY_ENTRIES: usize = 16;
 
 /// The size of the field `field` returns, for [`assert_layout!`]'s padding
 /// check: the closure is never called, it only names the field's type.
-const fn field_size<T, F>(_field: fn(T) -> F) -> usize {
+pub(crate) const fn field_size<T, F>(_field: fn(T) -> F) -> usize {
     size_of::<F>()
 }
 
@@ -100,6 +100,8 @@ macro_rules! assert_layout {
         );
     };
 }
+
+pub(crate) use assert_layout;
 
 /// `IMAGE_DOS_HEADER`. `e_lfanew` is a `LONG` in `winnt.h`; minwine has
 /// always read it as unsigned, so it is a `u32` here.

@@ -24,7 +24,7 @@ dsound 12 47
 dwmapi 0 0
 faultrep 0 0
 gameux 2 5
-gdiplus 5 26
+gdiplus 2 21
 hid 2 13
 http-host 1 9
 imagehlp 0 3

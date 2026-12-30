@@ -2649,9 +2649,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     ([`m11-evidence/dxsetup/README.md`](m11-evidence/dxsetup/README.md)): a game that needs
     D3DX has to find its DLLs in the prefix's `SysWOW64`. Batman: Arkham City needs
     `d3dx9_43.dll` and `d3dcompiler_43.dll` there, and a `UserEngine.ini` that only its .NET
-    launcher writes;
+    launcher writes, which now runs (D1621);
   - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
     the threads of other processes (D78, D83, D278).
+- .NET Framework programs (D1621) lack:
+  - `mscoree.dll`'s hosting interfaces and other functions, and COM objects written in .NET;
+  - the registry keys by which setup programs see that .NET is installed: a game's own
+    .NET setup is still started, and fails;
+  - about 350 of GDI+'s functions, among them paths, gradients, metafiles, arcs, curves, pen
+    styles, caps and rotation: a program that calls one gets `EntryPointNotFoundException`;
+  - WPF and Direct3D from .NET were not tried.
 - The programs and games for the target set are chosen once minwine can run
   them (D99).
 - Share modes, delete-on-close, the delete disposition and the replace check
@@ -2984,3 +2991,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   called, and there may be any number; a 32-bit chain of handlers that goes round ends the process as on Windows; bad
   places are answered as native runs A48 and A49 show. Throwing and catching takes 5 to 14 % less time in 64-bit
   programs. Cases `m11_ntdll_except`, `m11_ntdll_except_own` and `m11_wow64_ntdll_except`.
+- .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
+  Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
+  threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and
+  native code (C++/CLI) load. The launcher of Batman: Arkham City, once
+  the game's own installer has put the Visual C++ 2008 runtime in the prefix, shows its window, saves its settings and
+  writes the user's ini files that the game reads. A DLL finds its imports by its own manifest. Cases `m11_dotnet_console`,
+  `m11_dotnet_unhandled`, `m11_dotnet_forms`, `m11_dotnet_drawing` and their 32-bit twins. Under "Open": what is missing.
+- `gdiplus.dll` has 222 functions (D1623): pictures from files and streams, pixel formats, regions, matrices, fonts,
+  texture brushes and text of several lines. `CreateIconIndirect` takes DIB sections and alpha.

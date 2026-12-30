@@ -17,9 +17,19 @@ use crate::{bridge, need_start};
 /// Windows' built-in PNG encoder's identifier (inferred: not on Learn).
 const PNG_ENCODER: Guid =
     Guid { data1: 0x557C_F406, data2: 0x1A04, data3: 0x11D3, data4: [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E] };
-/// `ImageFormatPNG` (Learn, "Image File Format Constants").
-const FORMAT_PNG: Guid =
-    Guid { data1: 0xB96B_3CAF, data2: 0x0728, data3: 0x11D3, data4: [0x9D, 0x7B, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E] };
+/// The image formats (Learn, "Image File Format Constants"), which differ in
+/// `Data1` alone.
+pub(crate) mod image_format {
+    use nt_types::abi::Guid;
+
+    pub const MEMORY: u32 = 0xB96B_3CAA;
+    pub const PNG: u32 = 0xB96B_3CAF;
+    pub const GIF: u32 = 0xB96B_3CB0;
+
+    pub const fn guid(data1: u32) -> Guid {
+        Guid { data1, data2: 0x0728, data3: 0x11D3, data4: [0x9D, 0x7B, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E] }
+    }
+}
 /// The PNG codec's strings (inferred), in the buffer's order.
 const STRINGS: [&str; 4] = ["Built-in PNG Codec", "PNG", "*.PNG", "image/png"];
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -47,6 +57,12 @@ pub struct InfoWithMasks {
     masks: [u32; 4],
 }
 
+impl InfoWithMasks {
+    pub(crate) const fn of(header: BitmapInfoHeader) -> InfoWithMasks {
+        InfoWithMasks { header, masks: [0; 4] }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipCreateBitmapFromHBITMAP(
     hbitmap: HBitmap,
@@ -58,38 +74,42 @@ pub extern "system" fn GdipCreateBitmapFromHBITMAP(
             return Err(Status::InvalidParameter);
         }
         need_start()?;
-        let mut bm = Bitmap::default();
-        if im::GetObjectW(hbitmap, size_of::<Bitmap>() as i32, GuestPtr::of(&mut bm)) == 0 {
-            return Err(Status::InvalidParameter);
-        }
-        let (w, h) = (bm.width, bm.height.unsigned_abs() as i32);
-        if w <= 0 || h <= 0 {
-            return Err(Status::InvalidParameter);
-        }
-        let size = u64::from(w as u32) * u64::from(h as u32) * 4;
-        if size > 1 << 31 {
-            return Err(Status::OutOfMemory);
-        }
-        let rows = HeapBlock::new_zeroed(size).ok_or(Status::OutOfMemory)?;
-        let mut info = InfoWithMasks {
-            header: BitmapInfoHeader {
-                size: 40,
-                width: w,
-                height: -h,
-                planes: 1,
-                bit_count: 32,
-                ..BitmapInfoHeader::default()
-            },
-            masks: [0; 4],
-        };
-        let dc = MemoryDc::new();
-        let at = GuestPtr::new(rows.addr());
-        if im::GetDIBits(dc.dc(), hbitmap, 0, h as u32, at, GuestPtr::of(&mut info), 0) <= 0 {
-            return Err(Status::GenericError);
-        }
-        bitmap.write(Image::owning(rows, PixelFormat::RGB32, w as u32, h as u32, i64::from(w) * 4)?);
+        let (rows, w, h) = bitmap_rows(hbitmap)?;
+        bitmap.write(Image::owning(rows, PixelFormat::RGB32, w, h, i64::from(w) * 4)?);
         Ok(())
     })
+}
+
+/// The pixels of an HBITMAP in 32 bits, the first row at the top, and its
+/// width and height.
+pub(crate) fn bitmap_rows(hbitmap: HBitmap) -> Result<(HeapBlock, u32, u32), Status> {
+    let mut bm = Bitmap::default();
+    if im::GetObjectW(hbitmap, size_of::<Bitmap>() as i32, GuestPtr::of(&mut bm)) == 0 {
+        return Err(Status::InvalidParameter);
+    }
+    let (w, h) = (bm.width, bm.height.unsigned_abs() as i32);
+    if w <= 0 || h <= 0 {
+        return Err(Status::InvalidParameter);
+    }
+    let size = u64::from(w as u32) * u64::from(h as u32) * 4;
+    if size > 1 << 31 {
+        return Err(Status::OutOfMemory);
+    }
+    let rows = HeapBlock::new_zeroed(size).ok_or(Status::OutOfMemory)?;
+    let mut info = InfoWithMasks::of(BitmapInfoHeader {
+        size: 40,
+        width: w,
+        height: -h,
+        planes: 1,
+        bit_count: 32,
+        ..BitmapInfoHeader::default()
+    });
+    let dc = MemoryDc::new();
+    let at = rows.ptr();
+    if im::GetDIBits(dc.dc(), hbitmap, 0, h as u32, at, GuestPtr::of(&mut info), 0) <= 0 {
+        return Err(Status::GenericError);
+    }
+    Ok((rows, w as u32, h as u32))
 }
 
 #[unsafe(no_mangle)]
@@ -127,7 +147,7 @@ pub extern "system" fn GdipGetImageEncoders(count: u32, size: u32, encoders: Gue
     mask.write([0xFF; 8]);
     encoders.write(ImageCodecInfo {
         clsid: PNG_ENCODER,
-        format_id: FORMAT_PNG,
+        format_id: image_format::guid(image_format::PNG),
         codec_name: strings[0].arg(),
         dll_name: 0,
         format_description: strings[1].arg(),
@@ -175,6 +195,6 @@ pub extern "system" fn GdipSaveImageToFile(
             return Err(Status::UnknownImageFormat);
         }
         let (png, len) = image.read().encode()?;
-        NewFile::create(filename)?.write(GuestPtr::new(png.addr()), len as u32)
+        NewFile::create(filename)?.write(png.ptr(), len as u32)
     })
 }

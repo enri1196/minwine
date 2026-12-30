@@ -62,8 +62,6 @@ pub enum LoadError {
     DuplicateModule(String),
     /// `minwine run` was given a DLL.
     NotAnExecutable,
-    /// A managed (.NET) image (plan §1 non-goal).
-    Managed,
     /// A DLL was expected (`LdrLoadDll`, an import) but the image is an
     /// executable.
     NotADll(String),
@@ -94,7 +92,6 @@ impl fmt::Display for LoadError {
             }
             LoadError::DuplicateModule(n) => write!(f, "{n} is already loaded"),
             LoadError::NotAnExecutable => f.write_str("the image is a DLL, not an executable"),
-            LoadError::Managed => f.write_str("managed (.NET) executables are not supported"),
             LoadError::NotADll(n) => write!(f, "{n} is not a DLL"),
             LoadError::TooManyModules => write!(f, "more than {MAX_MODULES} modules"),
             LoadError::BadFileName(n) => write!(f, "{n:?} is not a valid Windows file name"),

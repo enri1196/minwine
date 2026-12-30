@@ -16,6 +16,7 @@
 //!   Everything below works on that buffer, where an RVA is an offset.
 //! - [`relocate`]: apply `.reloc` for any base: DIR64 and ABSOLUTE for
 //!   PE32+, HIGHLOW and ABSOLUTE for PE32.
+//! - [`managed`]: .NET Framework images, and the PE32+ form of an AnyCPU one.
 //! - [`exports`], [`imports`], [`tls`]: the export, import and TLS
 //!   directories. Binding imports against other modules is the loader's job
 //!   (`crates/loader`); [`write_iat_slot`] and [`write_iat_slot32`] patch
@@ -36,6 +37,7 @@ mod bytes;
 mod exports;
 mod headers;
 mod imports;
+pub mod managed;
 mod reloc;
 mod tls;
 
@@ -237,6 +239,9 @@ pub struct Dir {
 pub struct Dirs {
     pub export: Option<Dir>,
     pub import: Option<Dir>,
+    /// `None` also for one outside the image, which refuses no image: it
+    /// only has no resources (D1625).
+    pub resource: Option<Dir>,
     pub exception: Option<Dir>,
     pub base_reloc: Option<Dir>,
     pub tls: Option<Dir>,
@@ -505,6 +510,7 @@ fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeErro
     let dirs = Dirs {
         export: dir(0, dd.get_export_table())?,
         import: dir(1, dd.get_import_table())?,
+        resource: dir(2, dd.get_resource_table()).ok().flatten(),
         exception: dir(3, dd.get_exception_table())?,
         base_reloc: dir(5, dd.get_base_relocation_table())?,
         tls: dir(9, dd.get_tls_table())?,
@@ -680,12 +686,10 @@ fn image_information(image: &Image, bytes: &[u8]) -> SectionImageInformation {
         || image.sections.iter().any(|s| s.prot.execute || s.characteristics & SCN_CNT_CODE != 0);
     let mut flags = 0u8;
     if let Some(clr) = clr_flags(bytes, image) {
-        const COMIMAGE_FLAGS_ILONLY: u32 = 0x1;
-        const COMIMAGE_FLAGS_32BITPREFERRED: u32 = 0x2_0000;
-        if clr & COMIMAGE_FLAGS_ILONLY != 0 {
+        if clr & managed::ILONLY != 0 {
             flags |= ii::COM_PLUS_IL_ONLY;
         }
-        if clr & COMIMAGE_FLAGS_32BITPREFERRED != 0 {
+        if clr & managed::PREFERRED_32BIT != 0 {
             flags |= ii::COM_PLUS_PREFER_32BIT;
         }
     }

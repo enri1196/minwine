@@ -1,0 +1,12 @@
+# M11 (D1621): a Windows Forms program, AnyCPU, so of 64 bits: a
+# window with controls that is shown, clicked, drawn and closed, and a
+# texture brush (D1623)
+# (tests/guest-progs/m11_dotnet_forms.cs, built by Wine Mono's compiler under
+# minwine: `cargo xtask mono-stage` and `guest-dlls` first). Checked by the
+# program itself (D49): its values are Learn's; no native run.
+exe = m11_dotnet_forms.exe
+arg = self
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

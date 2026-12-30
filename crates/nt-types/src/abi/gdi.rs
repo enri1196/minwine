@@ -824,18 +824,18 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
     /// `XFORM` (`wingdi.h`): six `FLOAT`s. Before: crates/runtime
     /// `gdi_dc.rs` SetWorldTransform (`[f32; 6]` at `4 * k`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct XForm {
-        pub m11: f32 = 0,
-        pub m12: f32 = 4,
-        pub m21: f32 = 8,
-        pub m22: f32 = 12,
-        pub dx: f32 = 16,
-        pub dy: f32 = 20,
+        pub m11: f32 = 0 | 0x0,
+        pub m12: f32 = 4 | 0x4,
+        pub m21: f32 = 8 | 0x8,
+        pub m22: f32 = 12 | 0xc,
+        pub dx: f32 = 16 | 0x10,
+        pub dy: f32 = 20 | 0x14,
     }
 }
 

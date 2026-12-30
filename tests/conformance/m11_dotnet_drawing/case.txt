@@ -1,0 +1,10 @@
+# M11 (D1623): System.Drawing in a 64-bit program, on bitmaps: matrices, regions,
+# clips, pixels, pictures, texture brushes, image attributes, fonts and text
+# (tests/guest-progs/m11_dotnet_drawing.cs, built by Wine Mono's compiler under
+# minwine: `cargo xtask mono-stage` and `guest-dlls` first). Checked by the
+# program itself (D49): its values are Learn's; no native run.
+exe = m11_dotnet_drawing.exe
+since = M11
+oracle = no
+profiles = nested-wayland physical-desktop
+timeout-seconds = 120

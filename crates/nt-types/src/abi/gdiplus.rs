@@ -70,3 +70,57 @@ crate::abi_struct! {
         pub sig_mask: Ptr = 96 | 0x48,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
+    /// `BitmapData` (`gdiplusimaging.h`): read and written by gdiplus.dll
+    /// `GdipBitmapLockBits` and `GdipBitmapUnlockBits`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BitmapData {
+        pub width: u32 = 0 | 0x0,
+        pub height: u32 = 4 | 0x4,
+        pub stride: i32 = 8 | 0x8,
+        pub pixel_format: u32 = 12 | 0xc,
+        pub scan0: Ptr = 16 | 0x10,
+        pub reserved: Ptr = 24 | 0x14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
+    /// `Rect` (`gdiplustypes.h`, the flat API's `GpRect`): a corner and a size,
+    /// not `RECT`'s two corners.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GpRect {
+        pub x: i32 = 0 | 0x0,
+        pub y: i32 = 4 | 0x4,
+        pub width: i32 = 8 | 0x8,
+        pub height: i32 = 12 | 0xc,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
+    /// `PointF` (`gdiplustypes.h`): read by gdiplus.dll `GdipFillPolygon`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct PointF {
+        pub x: f32 = 0 | 0x0,
+        pub y: f32 = 4 | 0x4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
+    /// `ColorPalette` (`gdipluspixelformats.h`) up to its entries, one ARGB
+    /// each: read and written by gdiplus.dll `GdipSetImagePalette` and
+    /// `GdipGetImagePalette`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ColorPaletteHead {
+        pub flags: u32 = 0 | 0x0,
+        pub count: u32 = 4 | 0x4,
+    }
+}

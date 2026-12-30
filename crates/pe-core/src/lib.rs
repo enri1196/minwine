@@ -11,6 +11,8 @@
 //!   D672).
 //! - [`certificates`]: the attribute certificate table of a PE file,
 //!   imagehlp's certificate functions (M11, D884).
+//! - [`clr`]: the CLR header and the v-table slots of managed images with
+//!   native code (M11, D1621).
 //!
 //! No allocation, std, guest pointers or unsafe: every offset is a checked
 //! slice or a read through the caller's [`image::Reader`], so the code is
@@ -19,6 +21,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod certificates;
+pub mod clr;
 pub mod image;
 pub mod resource_file;
 pub mod resource_write;

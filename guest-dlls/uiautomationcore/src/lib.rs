@@ -96,14 +96,14 @@ pub extern "system" fn UiaRaiseAutomationEvent(provider: GuestPtr<Provider>, _id
 
 /// `HRESULT UiaRaiseAutomationPropertyChangedEvent(IRawElementProviderSimple
 /// *pProvider, PROPERTYID id, VARIANT oldValue, VARIANT newValue)`: as
-/// [`UiaRaiseAutomationEvent`]. The two VARIANTs (24 bytes) arrive as
-/// pointers to the caller's copies (Win64 ABI) and are not read.
+/// [`UiaRaiseAutomationEvent`]. The two VARIANTs arrive by value (Win64: as
+/// pointers to the caller's copies) and are not read.
 #[unsafe(no_mangle)]
 pub extern "system" fn UiaRaiseAutomationPropertyChangedEvent(
     provider: GuestPtr<Provider>,
     _id: i32,
-    _old: GuestPtr<Variant>,
-    _new: GuestPtr<Variant>,
+    _old: Variant,
+    _new: Variant,
 ) -> u32 {
     if provider.is_null() { E_INVALIDARG } else { S_OK }
 }

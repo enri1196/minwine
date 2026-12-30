@@ -63,19 +63,17 @@ pub const BASE_ENVIRONMENT: [(&str, &str); 26] = [
     ("windir", SYSTEM_ROOT),
 ];
 
-/// Reject images that cannot be loaded, before anything is mapped: managed
-/// (.NET) images (plan §1), and an executable where a DLL is expected or the
-/// other way round. Static TLS is supported from M4 (D29 is superseded).
+/// Reject images that cannot be loaded, before anything is mapped: an
+/// executable where a DLL is expected or the other way round. A managed
+/// (.NET) executable loads as a library too: the runtime opens assemblies
+/// that way, whatever their extension (D1621). Static TLS is supported from
+/// M4 (D29 is superseded).
 pub fn check_image(image: &Image, name: &str, dll: bool) -> Result<(), LoadError> {
     match (dll, image.is_dll) {
-        (false, true) => return Err(LoadError::NotAnExecutable),
-        (true, false) => return Err(LoadError::NotADll(name.to_string())),
-        _ => {}
+        (false, true) => Err(LoadError::NotAnExecutable),
+        (true, false) if image.dirs.clr.is_none() => Err(LoadError::NotADll(name.to_string())),
+        _ => Ok(()),
     }
-    if image.dirs.clr.is_some() {
-        return Err(LoadError::Managed);
-    }
-    Ok(())
 }
 
 /// `C:\app\<file_name>`. The name must be a valid Windows file name.

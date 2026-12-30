@@ -16,7 +16,7 @@
 
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
-use zeno::{Command, Mask, Point};
+use zeno::{Command, Fill, Mask, Point};
 
 /// Coverage (0 to 255) of the pixels of `area`, row by row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -160,6 +160,16 @@ fn between(poly: &[Pt], lo: f64, hi: f64) -> Vec<Pt> {
 /// The closed polygons through `polys`, filled together by the non-zero
 /// rule, within `limit`.
 pub fn polygons(polys: &[&[Pt]], aa: bool, limit: Rect) -> Cov {
+    filled(polys, Fill::NonZero, aa, limit)
+}
+
+/// The closed polygon through `pts` by a `FillMode` (D1623): the winding rule,
+/// or the alternate one.
+pub fn polygon_by(pts: &[Pt], winding: bool, aa: bool, limit: Rect) -> Cov {
+    filled(&[pts], if winding { Fill::NonZero } else { Fill::EvenOdd }, aa, limit)
+}
+
+fn filled(polys: &[&[Pt]], rule: Fill, aa: bool, limit: Rect) -> Cov {
     let polys: Vec<&[Pt]> = polys.iter().copied().filter(|p| p.len() >= 3).collect();
     let all = || polys.iter().flat_map(|p| p.iter());
     if polys.is_empty() || all().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
@@ -190,7 +200,7 @@ pub fn polygons(polys: &[&[Pt]], aa: bool, limit: Rect) -> Cov {
         path.push(Command::Close);
     }
     let (w, h) = ((r - l) as u32, (b - t) as u32);
-    let (alpha, _) = Mask::new(&path[..]).size(w, h).render();
+    let (alpha, _) = Mask::new(&path[..]).style(rule).size(w, h).render();
     let mut c = Cov::from_alpha(l, t, w as i32, h as i32, alpha);
     if !aa {
         c.threshold();

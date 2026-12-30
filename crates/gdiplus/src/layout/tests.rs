@@ -91,3 +91,66 @@ fn a_surrogate_pair_is_not_split() {
     let l = line(&units, &mm, (0.0, 0.0, 32.0, 15.0), fmt(flags::NO_WRAP, 0, 0, trimming::ELLIPSIS_CHARACTER)).unwrap();
     assert_eq!(l.keep, 1);
 }
+
+/// "ab cd" and "ef" after a line break, ten pixels a unit.
+fn two() -> (Vec<u16>, Vec<i32>) {
+    let units: Vec<u16> = "ab cd\r\nef".encode_utf16().collect();
+    let extents = [10, 20, 30, 40, 50, 50, 50, 60, 70].to_vec();
+    (units, extents)
+}
+
+fn rows(b: &Block) -> Vec<(usize, usize, bool)> {
+    b.rows.iter().map(|r| (r.start, r.line.keep, r.line.ellipsis)).collect()
+}
+
+#[test]
+fn a_block_breaks_at_line_ends_and_between_words() {
+    let (units, extents) = two();
+    let m = Measures { extents: &extents, width: 70, ..m() };
+    let free = block(&units, &m, (0.0, 0.0, 0.0, 0.0), fmt(0, 0, 0, 1)).unwrap();
+    assert_eq!(rows(&free), [(0, 5, false), (7, 2, false)]);
+    assert_eq!((free.bounds, free.units), ((0.0, 0.0, 54.0, 30.0), 9));
+    // 30 less the padding is 26: one word a line.
+    let narrow = block(&units, &m, (0.0, 0.0, 30.0, 0.0), fmt(0, 0, 0, 1)).unwrap();
+    assert_eq!(rows(&narrow), [(0, 2, false), (3, 2, false), (7, 2, false)]);
+    assert_eq!(narrow.rows[1].line.y, 15.0);
+    // 14 less it is 10: one unit a line.
+    let thin = block(&units[..2], &m, (0.0, 0.0, 14.0, 0.0), fmt(0, 0, 0, 1)).unwrap();
+    assert_eq!(rows(&thin), [(0, 1, false), (1, 1, false)]);
+    let one = block(&units, &m, (0.0, 0.0, 30.0, 0.0), fmt(flags::NO_WRAP, 0, 0, 0)).unwrap();
+    assert_eq!(rows(&one), [(0, 5, false), (7, 2, false)]);
+}
+
+#[test]
+fn a_block_ends_with_its_rectangle() {
+    let (units, extents) = two();
+    let m = Measures { extents: &extents, width: 70, ..m() };
+    // Two lines start within 20 pixels, one ends there.
+    let part = block(&units, &m, (0.0, 0.0, 30.0, 20.0), fmt(0, 0, 0, 1)).unwrap();
+    assert_eq!((part.rows.len(), part.units), (2, 7));
+    let whole = block(&units, &m, (0.0, 0.0, 30.0, 20.0), fmt(LINE_LIMIT, 0, 0, 1)).unwrap();
+    assert_eq!((whole.rows.len(), whole.units), (1, 3));
+    let dots = block(&units, &m, (0.0, 0.0, 40.0, 15.0), fmt(0, 0, 0, trimming::ELLIPSIS_CHARACTER)).unwrap();
+    assert_eq!(rows(&dots), [(0, 2, true)]);
+}
+
+#[test]
+fn a_block_of_one_line_is_where_the_line_is() {
+    let r = (100.0, 10.0, 80.0, 25.0);
+    for (align, line_align) in [(0, 0), (1, 1), (2, 2)] {
+        let f = fmt(0, align, line_align, 1);
+        let b = block(&UNITS, &m(), r, f).unwrap();
+        assert_eq!(b.rows, [Row { start: 0, line: line(&UNITS, &m(), r, f).unwrap(), width: 50.0 }]);
+    }
+}
+
+#[test]
+fn ampersands_mark_a_character() {
+    let of = |s: &str, how| {
+        let (u, under) = hotkeys(&s.encode_utf16().collect::<Vec<_>>(), how);
+        (String::from_utf16(&u).unwrap(), under)
+    };
+    assert_eq!(of("&Save && &go", Hotkey::Show), ("Save & go".into(), Some(7)));
+    assert_eq!(of("&Save && go&", Hotkey::Hide), ("Save & go".into(), None));
+    assert_eq!(of("&Save", Hotkey::None), ("&Save".into(), None));
+}

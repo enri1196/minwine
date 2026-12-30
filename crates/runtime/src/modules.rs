@@ -85,6 +85,11 @@ pub trait ModuleEnv {
     /// Run `f` on the VA manager. Not called while a broker call is in
     /// progress, so implementations may lock.
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<Self::H>) -> R) -> R;
+    /// The files that a DLL's manifest and its assemblies are read from
+    /// (D1625); `None` reads no such manifest.
+    fn files(&self) -> Option<&dyn crate::actctx::Files> {
+        None
+    }
     /// A diagnostic line for the broker (`MinwineLog`, D66).
     fn log(&mut self, _msg: &str) {}
     /// A failed procedure lookup, `dll!symbol` with D735's marker for an
@@ -267,6 +272,15 @@ struct TlsThread {
     blocks: std::collections::BTreeMap<u32, u64>,
 }
 
+/// The compiled context of a DLL's own manifest (D1625). It stays for the
+/// rest of the process, as the process's own does.
+#[derive(Debug)]
+struct DllContext {
+    blob: Vec<u8>,
+    /// Where the guest has it.
+    at: u64,
+}
+
 /// A mapped module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadedModule {
@@ -305,6 +319,9 @@ pub struct LoadedModule {
     /// The exception directory (`.pdata`): RVA and size in bytes (M7).
     pub exception: (u32, u32),
     slot: usize,
+    /// The DLL context its entry point runs in, an index in
+    /// [`Modules::dll_contexts`] (D1625).
+    context: Option<usize>,
 }
 
 /// One module's initialization or detach: its TLS callbacks, then its
@@ -438,6 +455,11 @@ pub struct Modules {
     /// The compiled context of the exe's manifest, whose assemblies' files
     /// come before every other place a DLL is searched in (D1198).
     context: Option<Vec<u8>>,
+    /// The compiled contexts of DLLs' own manifests (D1625), each once.
+    dll_contexts: Vec<DllContext>,
+    /// The one that the modules being loaded belong to: that of the nearest
+    /// importer with a manifest. An index in `dll_contexts`.
+    loading: Option<usize>,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -527,6 +549,9 @@ pub struct Loaded {
     pub steps: Vec<InitStep>,
 }
 
+/// The DLL that starts managed programs (D1621).
+const MSCOREE: &str = "mscoree.dll";
+
 impl Modules {
     pub fn new() -> Self {
         Modules { pin_new: true, ..Self::default() }
@@ -547,10 +572,12 @@ impl Modules {
     }
 
     /// Parse an image as this process loads it: PE32+ x86-64, or PE32 i386
-    /// in a WoW64 process.
+    /// in a WoW64 process. An IL-only one has no code to bind or run (D1621).
     fn parse(&self, bytes: &[u8]) -> Result<Image, LoadError> {
         let r = if self.wow64 { pe::parse_x86(bytes) } else { pe::parse(bytes) };
-        r.map_err(LoadError::Pe)
+        let mut image = r.map_err(LoadError::Pe)?;
+        pe::managed::drop_native_start(bytes, &mut image);
+        Ok(image)
     }
 
     /// Set before even ntdll is loaded, so every application search uses
@@ -691,6 +718,9 @@ impl Modules {
             Ok(base) => {
                 self.commit_refs(&added, None);
                 self.write_function_table(env);
+                if image.dirs.clr.is_some() {
+                    self.enter_managed(env, base)?;
+                }
                 Ok((image, base))
             }
             Err(e) => {
@@ -698,6 +728,25 @@ impl Modules {
                 Err(e)
             }
         }
+    }
+
+    /// A managed exe starts in `mscoree!_CorExeMain`, whatever its headers
+    /// give as the entry point (D1621). [`Modules::map_and_bind`] loaded
+    /// mscoree with it.
+    fn enter_managed<E: ModuleEnv>(&mut self, env: &mut E, base: u64) -> Result<(), RunError> {
+        const START: &str = "_CorExeMain";
+        let missing = |status| RunError::Status { what: format!("{MSCOREE}!{START}"), status };
+        let mscoree = self.get(MSCOREE).map(|m| m.base).ok_or_else(|| missing(NtStatus::DLL_NOT_FOUND))?;
+        let (start, _) = self.procedure(env, mscoree, &Symbol::Name(START.into())).map_err(missing)?;
+        if let Some(m) = self.loaded.iter_mut().find(|m| m.base == base) {
+            m.entry = Some(start);
+        }
+        Ok(())
+    }
+
+    /// Where the process's program starts, if it has an entry point.
+    pub fn exe_entry(&self) -> Option<u64> {
+        self.loaded.iter().find(|m| m.is_exe)?.entry
     }
 
     /// Load `dll` (as `importer` names it, searched in the default order)
@@ -806,8 +855,14 @@ impl Modules {
         let (key, search) = match req {
             Request::Name(n) => {
                 let (key, system_only) = Self::host_name(n, importer)?;
-                if let Some(c) = self.context.as_deref().filter(|_| apiset::lookup(n).is_none()) {
-                    side_by_side = crate::actctx::dll_path(c, &key).and_then(|p| parse_request(&p).ok());
+                if apiset::lookup(n).is_none() {
+                    // The importer's manifest, then the program's.
+                    let own = self.loading.map(|i| &self.dll_contexts[i].blob);
+                    side_by_side = own
+                        .into_iter()
+                        .chain(&self.context)
+                        .find_map(|c| crate::actctx::dll_path(c, &key))
+                        .and_then(|p| parse_request(&p).ok());
                 }
                 (key, if system_only { Search::SYSTEM32 } else { search })
             }
@@ -827,18 +882,60 @@ impl Modules {
             }
             Err(e) => return Err(e),
         };
-        let file = Opened::new(file, self.wow64)?;
+        let mut file = Opened::new(file, self.wow64)?;
         loader::process::check_image(&file.image, &key, true)?;
+        // An executable loaded as a library is not started.
+        if !file.image.is_dll {
+            file.image.entry_rva = 0;
+        }
         let target = self.redirects.iter().find(|r| path.eq_ignore_ascii_case(&r.module)).map(|r| r.target.clone());
+        let manifest = file.resource(crate::actctx::RT_MANIFEST, crate::actctx::DLL_MANIFEST);
+        let own = manifest.filter(|_| file.image.is_dll).and_then(|m| self.dll_context(env, &path, &m));
         // Nothing of the file stays but the laid-out image, or its mapping,
         // while the imports load, which may read more files (D831).
         let (image, contents) = file.contents(target.is_none())?;
-        match (target, contents) {
+        // Without a manifest of its own it has its importer's context.
+        let importers = self.loading;
+        self.loading = own.or(importers);
+        let base = match (target, contents) {
             (Some(target), Contents::Laid(mapped)) => {
                 self.map_redirected(env, &key, &path, &image, mapped, &target, search, depth, added)
             }
             (_, contents) => self.map_and_bind(env, &key, &path, &image, contents, search, depth, added, false),
+        };
+        self.loading = importers;
+        base
+    }
+
+    /// The context of the DLL at `path`, whose own manifest is `manifest`:
+    /// its place in `dll_contexts`. `None`, and a line in the log, when the
+    /// manifest names an assembly that is not there: the DLL is then loaded
+    /// without it, where Windows refuses the DLL (D1625).
+    fn dll_context<E: ModuleEnv>(&mut self, env: &mut E, path: &str, manifest: &[u8]) -> Option<usize> {
+        let blob = match crate::actctx::dll_context(env.files()?, path, manifest, self.wow64) {
+            Ok(b) => b,
+            Err(e) => {
+                env.log(&format!("{path}: its side-by-side configuration does not hold (manifest error {e:?})"));
+                return None;
+            }
+        };
+        if let Some(i) = self.dll_contexts.iter().position(|c| c.blob == blob) {
+            return Some(i);
         }
+        let bytes = blob.clone();
+        let placed = env.vm(|vm| {
+            crate::process::place(vm, "activation context", None, bytes.len(), Protect::ReadOnly, |_| Ok(bytes))
+        });
+        let at = placed.map_err(|e| env.log(&format!("{path}: {e}"))).ok()?;
+        self.dll_contexts.push(DllContext { blob, at });
+        Some(self.dll_contexts.len() - 1)
+    }
+
+    /// Where the guest has the context that the entry point of the module at
+    /// `base` runs in, if that is not the process's (D1625).
+    pub fn entry_context(&self, base: u64) -> Option<u64> {
+        let i = self.by_base(base)?.context?;
+        Some(self.dll_contexts[i].at)
     }
 
     /// D790, D837: map a redirected DLL so that none of its code runs. No
@@ -1113,6 +1210,7 @@ impl Modules {
             thread_calls: true,
             exception: (0, 0),
             slot,
+            context: self.loading,
         });
         added.push(key.to_string());
         self.write_lists(env)
@@ -1199,7 +1297,7 @@ impl Modules {
                 return Err(e);
             }
         };
-        let imports = match pe::imports(&mapped, image) {
+        let mut imports = match pe::imports(&mapped, image) {
             Ok(i) => i,
             Err(e) => {
                 self.free_tls_index(&tls);
@@ -1207,6 +1305,11 @@ impl Modules {
                 return Err(LoadError::Pe(e).into());
             }
         };
+        // The runtime's DLL starts a managed exe, which need not import it: an
+        // x64 one has no import table (D1621).
+        if is_exe && image.dirs.clr.is_some() && !imports.iter().any(|i| i.dll.eq_ignore_ascii_case(MSCOREE)) {
+            imports.push(pe::ImportDll { dll: MSCOREE.into(), entries: Vec::new() });
+        }
         let mut deps = Vec::new();
         for imp in &imports {
             if let Ok((k, _)) = Self::host_name(&imp.dll, key)

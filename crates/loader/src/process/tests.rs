@@ -338,12 +338,13 @@ fn accepts_images_with_a_tls_directory() {
 }
 
 #[test]
-fn refuses_the_wrong_kind_and_managed_images() {
+fn refuses_the_wrong_kind_except_a_managed_exe_as_a_library() {
     let (image, _) = fixture("fixdll.dll");
     assert_eq!(check_image(&image, "fixdll.dll", false), Err(LoadError::NotAnExecutable));
     let (image, _) = fixture("min.exe");
     assert_eq!(check_image(&image, "min.exe", true), Err(LoadError::NotADll("min.exe".into())));
     let (mut image, _) = fixture("min.exe");
     image.dirs.clr = Some(pe::Dir { rva: 0x2000, size: 0x48 });
-    assert_eq!(check_image(&image, "min.exe", false), Err(LoadError::Managed));
+    assert_eq!(check_image(&image, "min.exe", false), Ok(()));
+    assert_eq!(check_image(&image, "min.exe", true), Ok(()));
 }

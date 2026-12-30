@@ -1,8 +1,8 @@
 //! `cargo xtask mono-stage` (D1620): the pinned Wine Mono's files, unmodified,
 //! into `target/guest/mono`, but for those xtask/deps.toml excludes, with the
 //! licences and the source pointer beside the staged tree. It is the .NET
-//! Framework runtime and class libraries that minwine's own mscoree.dll is to
-//! start; nothing uses it yet.
+//! Framework runtime and class libraries that minwine's own mscoree.dll starts
+//! (D1621).
 //!
 //! The tree has thousands of files, so one hash pins them all
 //! (`tree_sha256`): the SHA-256 of a line `<SHA-256>  <path>` for each file, in

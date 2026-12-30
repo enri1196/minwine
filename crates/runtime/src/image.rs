@@ -13,6 +13,7 @@
 //! read by the host through a mapping, so a file cut short is an error
 //! status, never a fault.
 
+use std::borrow::Cow;
 use std::io::ErrorKind;
 use std::sync::Arc;
 
@@ -58,7 +59,9 @@ pub struct Opened {
 
 impl Opened {
     /// Validate the headers: [`pe::parse`], or [`pe::parse_x86`] for an
-    /// image of a WoW64 process (D1126).
+    /// image of a WoW64 process (D1126). An AnyCPU library is taken in its
+    /// PE32+ form by a 64-bit process, and an IL-only one has no code to
+    /// bind or run (D1621).
     pub fn new(file: ImageFile, wow64: bool) -> Result<Opened, RunError> {
         let bytes = match file {
             ImageFile::Bytes(b) => b,
@@ -68,7 +71,11 @@ impl Opened {
                 let start = &mut start[..len.min(START)];
                 read(&f, 0, start)?;
                 // A PE32 image is always read whole.
-                if !wow64 && let Ok(image) = pe::parse_start(start, len) {
+                // So is a managed one, for its COR20 header.
+                if !wow64
+                    && let Ok(image) = pe::parse_start(start, len)
+                    && image.dirs.clr.is_none()
+                {
                     return Ok(Opened { image, file: ImageFile::File(f) });
                 }
                 // Refused, or longer headers: the whole file tells.
@@ -77,8 +84,43 @@ impl Opened {
                 bytes
             }
         };
-        let image = if wow64 { pe::parse_x86(&bytes) } else { pe::parse(&bytes) }.map_err(LoadError::Pe)?;
+        let bytes = match wow64 {
+            true => bytes,
+            false => match pe::managed::for_x64(&bytes, pe::managed::Use::Library) {
+                Cow::Owned(wide) => wide,
+                Cow::Borrowed(_) => bytes,
+            },
+        };
+        let mut image = if wow64 { pe::parse_x86(&bytes) } else { pe::parse(&bytes) }.map_err(LoadError::Pe)?;
+        pe::managed::drop_native_start(&bytes, &mut image);
         Ok(Opened { image, file: ImageFile::Bytes(bytes) })
+    }
+
+    /// The file's resource `id` of the type `kind`, `None` without one. A DLL
+    /// of minwine's own that is mapped from its file has none that is asked
+    /// for here, and is not read for it.
+    pub fn resource(&self, kind: u32, id: u32) -> Option<Vec<u8>> {
+        let of = |bytes: &[u8]| pe::resource_file::resource(bytes, kind, id).ok().flatten().map(<[u8]>::to_vec);
+        let resources = self.image.dirs.resource?;
+        let f = match &self.file {
+            ImageFile::Bytes(b) => return of(b),
+            ImageFile::File(f) if f.overlay => return None,
+            ImageFile::File(f) => f,
+        };
+        // The headers and the section that holds the resources; the rest
+        // stays zero, and untouched.
+        let mut bytes = vec![0u8; f.len as usize];
+        let headers = (self.image.size_of_headers as usize).min(bytes.len());
+        read(f, 0, &mut bytes[..headers]).ok()?;
+        let s = self
+            .image
+            .sections
+            .iter()
+            .find(|s| (s.rva..s.rva.saturating_add(s.virtual_size.max(s.raw_size))).contains(&resources.rva))?;
+        let from = s.raw_offset as usize;
+        let to = from.checked_add(s.raw_size as usize)?.min(bytes.len());
+        read(f, from, bytes.get_mut(from..to)?).ok()?;
+        of(&bytes)
     }
 
     /// The image and its contents before relocation. `map` allows mapping

@@ -132,6 +132,8 @@ tier xapofx1_5.dll                 later
 # absent DLLs (D735) it imports.
 tier wtsapi32.dll                  later
 tier uiautomationcore.dll          later
+# D1624: oleacc.dll, implemented in part.
+tier oleacc.dll                    later
 tier mfplat.dll                    later
 tier mf.dll                        later
 tier mfreadwrite.dll               later
@@ -943,6 +945,7 @@ plan faultrep.dll * later
 noref gameux.dll
 plan gameux.dll DllCanUnloadNow|DllGetClassObject M11
 noref wmadmod.dll
+noref mscoree.dll
 plan wmadmod.dll DllCanUnloadNow|DllGetClassObject M11
 plan kernel32.dll OpenFile M11
 plan shell32.dll Shell_NotifyIconA|Shell_NotifyIconW M11
@@ -1051,6 +1054,8 @@ plan wintrust.dll * later
 # and close button's GdipCreatePen1, world transforms, ellipse and pen
 # rectangle.
 plan gdiplus.dll GdipAlloc|GdipCloneStringFormat|GdipCreateBitmapFromHBITMAP|GdipCreateBitmapFromScan0|GdipCreateFontFromLogfontA|GdipCreateFromHDC|GdipCreatePen1|GdipCreatePen2|GdipCreateSolidFill|GdipDeleteBrush|GdipDeleteFont|GdipDeleteGraphics|GdipDeletePen|GdipDeleteStringFormat|GdipDisposeImage|GdipDrawLineI|GdipDrawRectangleI|GdipDrawString|GdipFillEllipseI|GdipFillRectangleI|GdipFree|GdipGetImageEncoders|GdipGetImageEncodersSize|GdipGetImageGraphicsContext|GdipSaveImageToFile|GdipScaleWorldTransform|GdipSetCompositingMode|GdipSetCompositingQuality|GdipSetPageUnit|GdipSetSmoothingMode|GdipSetSolidFillColor|GdipSetStringFormatAlign|GdipSetStringFormatFlags|GdipSetStringFormatLineAlign|GdipSetStringFormatTrimming|GdipSetTextRenderingHint|GdipStringFormatGetGenericDefault|GdipTranslateWorldTransform|GdiplusShutdown|GdiplusStartup M9
+# D1623: what Windows Forms and a first program draw with.
+plan gdiplus.dll GdipBitmapGetPixel|GdipBitmapLockBits|GdipBitmapSetPixel|GdipBitmapSetResolution|GdipBitmapUnlockBits|GdipCloneBitmapArea|GdipCloneBitmapAreaI|GdipCloneBrush|GdipCloneFont|GdipCloneFontFamily|GdipCloneImage|GdipCloneImageAttributes|GdipCloneMatrix|GdipCloneRegion|GdipCombineRegionRect|GdipCombineRegionRectI|GdipCombineRegionRegion|GdipCreateBitmapFromFile|GdipCreateBitmapFromFileICM|GdipCreateBitmapFromHICON|GdipCreateBitmapFromStream|GdipCreateBitmapFromStreamICM|GdipCreateFont|GdipCreateFontFamilyFromName|GdipCreateFontFromDC|GdipCreateFontFromLogfontW|GdipCreateFromHWND|GdipCreateHBITMAPFromBitmap|GdipCreateImageAttributes|GdipCreateMatrix|GdipCreateMatrix2|GdipCreateRegion|GdipCreateRegionHrgn|GdipCreateRegionRect|GdipCreateRegionRectI|GdipCreateStringFormat|GdipCreateTexture|GdipCreateTexture2|GdipCreateTexture2I|GdipCreateTextureIA|GdipCreateTextureIAI|GdipDeleteFontFamily|GdipDeleteMatrix|GdipDeletePrivateFontCollection|GdipDeleteRegion|GdipDisposeImageAttributes|GdipDrawImage|GdipDrawImageI|GdipDrawImageRect|GdipDrawImageRectI|GdipDrawImageRectRect|GdipDrawImageRectRectI|GdipDrawLine|GdipDrawRectangle|GdipFillEllipse|GdipFillPolygon|GdipFillPolygon2|GdipFillPolygon2I|GdipFillPolygonI|GdipFillRectangle|GdipFlush|GdipGetBrushType|GdipGetCellAscent|GdipGetCellDescent|GdipGetClip|GdipGetClipBounds|GdipGetClipBoundsI|GdipGetCompositingMode|GdipGetCompositingQuality|GdipGetDC|GdipGetDpiX|GdipGetDpiY|GdipGetEmHeight|GdipGetFamily|GdipGetFamilyName|GdipGetFontCollectionFamilyCount|GdipGetFontCollectionFamilyList|GdipGetFontHeight|GdipGetFontHeightGivenDPI|GdipGetFontSize|GdipGetFontStyle|GdipGetFontUnit|GdipGetGenericFontFamilyMonospace|GdipGetGenericFontFamilySansSerif|GdipGetGenericFontFamilySerif|GdipGetImageBounds|GdipGetImageDimension|GdipGetImageFlags|GdipGetImageHeight|GdipGetImageHorizontalResolution|GdipGetImagePalette|GdipGetImagePaletteSize|GdipGetImagePixelFormat|GdipGetImageRawFormat|GdipGetImageType|GdipGetImageVerticalResolution|GdipGetImageWidth|GdipGetInterpolationMode|GdipGetLineSpacing|GdipGetLogFontW|GdipGetMatrixElements|GdipGetPageScale|GdipGetPageUnit|GdipGetPenColor|GdipGetPenUnit|GdipGetPenWidth|GdipGetPixelOffsetMode|GdipGetPropertyCount|GdipGetPropertyItem|GdipGetPropertyItemSize|GdipGetRegionBounds|GdipGetRegionHRgn|GdipGetSmoothingMode|GdipGetSolidFillColor|GdipGetStringFormatAlign|GdipGetStringFormatFlags|GdipGetStringFormatHotkeyPrefix|GdipGetStringFormatLineAlign|GdipGetStringFormatTrimming|GdipGetTextRenderingHint|GdipGetTextureImage|GdipGetTextureTransform|GdipGetTextureWrapMode|GdipGetWorldTransform|GdipGraphicsClear|GdipImageGetFrameCount|GdipImageGetFrameDimensionsCount|GdipImageGetFrameDimensionsList|GdipImageSelectActiveFrame|GdipInvertMatrix|GdipIsClipEmpty|GdipIsEmptyRegion|GdipIsEqualRegion|GdipIsInfiniteRegion|GdipIsMatrixIdentity|GdipIsMatrixInvertible|GdipIsStyleAvailable|GdipLoadImageFromFile|GdipLoadImageFromFileICM|GdipLoadImageFromStream|GdipLoadImageFromStreamICM|GdipMeasureString|GdipMultiplyMatrix|GdipMultiplyTextureTransform|GdipMultiplyWorldTransform|GdipNewPrivateFontCollection|GdipPrivateAddFontFile|GdipPrivateAddMemoryFont|GdipReleaseDC|GdipResetClip|GdipResetTextureTransform|GdipResetWorldTransform|GdipRestoreGraphics|GdipSaveGraphics|GdipScaleMatrix|GdipScaleTextureTransform|GdipSetClipHrgn|GdipSetClipRect|GdipSetClipRectI|GdipSetClipRegion|GdipSetEmpty|GdipSetImageAttributesColorKeys|GdipSetImageAttributesColorMatrix|GdipSetImageAttributesWrapMode|GdipSetImagePalette|GdipSetInfinite|GdipSetInterpolationMode|GdipSetMatrixElements|GdipSetPageScale|GdipSetPixelOffsetMode|GdipSetStringFormatHotkeyPrefix|GdipSetTextureTransform|GdipSetTextureWrapMode|GdipSetWorldTransform|GdipStringFormatGetGenericTypographic|GdipTransformRegion|GdipTranslateClip|GdipTranslateClipI|GdipTranslateMatrix|GdipTranslateRegion|GdipTranslateRegionI|GdipTranslateTextureTransform M11
 plan gdiplus.dll * later
 # D752: the seven Uniscribe functions OpenTTD 15.3 calls (Task 46 follow-up);
 # every other usp10 export, the ScriptString* family included, stays later
@@ -2558,3 +2563,10 @@ ref shell32.dll DllCanUnloadNow
 ref uxtheme.dll OpenThemeDataForDpi
 # D1187: what Microsoft's DXSETUP.exe, dsetup32.dll and dxupdate.dll import.
 plan user32.dll CharLowerA|CharLowerBuffA|CharUpperA|CharUpperBuffA M11
+
+# ------------------------------------------------------- M11 .NET Framework
+# D1621: mscoree.dll starts .NET Framework programs; D1624: oleacc.dll.
+plan mscoree.dll _CorExeMain|_CorDllMain|CorExitProcess M11
+plan mscoree.dll * later
+plan oleacc.dll CreateStdAccessibleObject M11
+plan oleacc.dll * later

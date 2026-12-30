@@ -849,6 +849,11 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if startup.dll_main_image {
         rt.with_modules(|m, _| m.allow_dll_main_image());
     }
+    // An AnyCPU .NET program is a 64-bit one (D1621).
+    let exe = match pe::managed::for_x64(&exe, pe::managed::Use::Program) {
+        std::borrow::Cow::Owned(wide) => wide,
+        std::borrow::Cow::Borrowed(_) => exe,
+    };
     // An i386 exe runs as a WoW64 process (D1124 to D1130): its code is
     // 32-bit, its addresses below its 32-bit limit.
     let x86 = pe::parse_x86(&exe).ok();
@@ -917,7 +922,10 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         show_window: startup.show_window,
         runtime_data: startup.runtime_data.clone(),
     };
-    let exe_info = process::ExeInfo::new(&image, base);
+    let mut exe_info = process::ExeInfo::new(&image, base);
+    if let Some(entry) = rt.with_modules(|m, _| m.exe_entry()) {
+        exe_info.entry = entry;
+    }
     let p = rt.with_vm(|vm| process::build(vm, &spec, &exe_info))?;
     let p32 = if wow64 {
         let entry = TRANSITION_PAGE + sys::wow64::ENTRY32_OFFSET;

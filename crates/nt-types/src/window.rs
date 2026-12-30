@@ -628,7 +628,11 @@ pub mod gdi_dc {
     pub const GRADIENT: u64 = 31;
     /// `[target*, argb, x, y, width, height]`: gdiplus.dll's
     /// GdipFillRectangleI (D744); [`GpTarget`](super::GpTarget) at
-    /// `target`, the rectangle as `f32` bits in world units.
+    /// `target`, the rectangle as `f32` bits in world units. A brush of a
+    /// texture has, in slots 9 to 11, `[bits*, matrix*, wrap]` (D1623): its
+    /// [`GpBits`](super::GpBits), the six `f32` that put it in the world,
+    /// and its WrapMode; so too in [`GP_ELLIPSE`], [`GP_POLYGON`] and
+    /// [`GP_STRING`].
     pub const GP_FILL: u64 = 32;
     /// `[target*, argb, width, x1, y1, x2, y2, world]`: gdiplus.dll's
     /// GdipDrawLineI (D744, D746): the points in world units and the pen's
@@ -686,16 +690,48 @@ pub mod gdi_dc {
     pub const PT_VISIBLE: u64 = 49;
     /// `[handle]`: GetObjectType (D1200).
     pub const OBJECT_TYPE: u64 = 50;
+    // The numbers from 51 on are `gdi_ext`'s; those from 256 on are here again.
+    /// `[target*, argb, points*, count, winding]`: gdiplus.dll's
+    /// GdipFillPolygon (D1623): the points as pairs of `f32` in world units,
+    /// filled by the winding (1) or the alternate (0) rule.
+    pub const GP_POLYGON: u64 = 256;
+    /// `[target*, string*, out*]`: gdiplus.dll's GdipMeasureString (D1623), a
+    /// [`GpString`](super::GpString) at `string` and a
+    /// [`GpMeasure`](super::GpMeasure) at `out`.
+    pub const GP_MEASURE: u64 = 257;
+    /// `[name*, units, out*]`: a font family by its name (D1623), a
+    /// [`GpFamily`](super::GpFamily) at `out`; 0 for a family there is not.
+    pub const GP_FAMILY: u64 = 258;
+    /// `[bytes*, length, names*, room]`: a font file added for the process
+    /// alone (D1623): the number of its families, of which the first `room`
+    /// are written to `names`, 32 units each.
+    pub const GP_ADD_FONT: u64 = 259;
+    /// `[bytes*, length, out*]`: a picture file decoded (D1623), a
+    /// [`GpPicture`](super::GpPicture) at `out`. The host holds the pixels
+    /// until [`GP_TAKE`].
+    pub const GP_DECODE: u64 = 260;
+    /// `[token, rows*, stride, palette*]`: the pixels of a decoded picture and
+    /// its colours, 0xAARRGGBB each (D1623); without `rows` it is dropped.
+    pub const GP_TAKE: u64 = 261;
+    /// `[from*, to*]`: the pixels of a [`GpBits`](super::GpBits) into another
+    /// of the same size, in its format (D1623).
+    pub const GP_CONVERT: u64 = 262;
+    /// `[target*, bits*, rects*]`: gdiplus.dll's GdipDrawImageRectRect
+    /// (D1623): a [`GpBits`](super::GpBits), and the source's and the
+    /// destination's rectangle as eight `f32`, in pixels and in world units.
+    pub const GP_IMAGE: u64 = 263;
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding, plain)]
+    #[layout(size = 96, no_padding, plain)]
     /// What a GDI+ graphics draws into, and how (D744): a DC (`hdc`
     /// nonzero) or a bitmap's memory (`bits` the address of row 0,
     /// `stride` signed, `format` a GDI+ PixelFormat), with the graphics'
     /// smoothing mode, compositing mode, text rendering hint, page scale
     /// (device pixels per page unit) and world transform (D746: `m11` to
-    /// `dy`, GDI+'s Matrix elements, world to page). Written by
+    /// `dy`, GDI+'s Matrix elements, world to page); its InterpolationMode,
+    /// PixelOffsetMode and clip, an HRGN in device pixels before the DC's
+    /// mapping, 0 for none (D1623). Written by
     /// gdiplus.dll `lib.rs`; read once by runtime `gdiplus.rs`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -716,7 +752,10 @@ crate::abi_struct! {
         pub m22: f32 = 64,
         pub dx: f32 = 68,
         pub dy: f32 = 72,
-        pub _pad0: u32 = 76,
+        pub interpolation: u32 = 76,
+        pub clip: u64 = 80,
+        pub pixel_offset: u32 = 88,
+        pub _pad0: u32 = 92,
     }
 }
 
@@ -725,7 +764,9 @@ crate::abi_struct! {
     /// [`gdi_dc::GP_STRING`]'s string and layout (D744): `length` UTF-16
     /// units at `text`, the LOGFONTW at `logfont`, the layout rectangle in
     /// world units, the StringFormat's flags, alignment, line alignment
-    /// and trimming, and the brush's ARGB colour. Written by gdiplus.dll
+    /// and trimming, the brush's ARGB colour, and in `options` whether the
+    /// lines have no margins (bit 0), the HotkeyPrefix (bits 1 and 2) and
+    /// whether the font is in device pixels (bit 3; D1623). Written by gdiplus.dll
     /// `draw.rs`; read once by runtime `gdiplus.rs`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -742,7 +783,79 @@ crate::abi_struct! {
         pub line_align: u32 = 48,
         pub trimming: u32 = 52,
         pub argb: u32 = 56,
-        pub _pad0: u32 = 60,
+        pub options: u32 = 60,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`gdi_dc::GP_MEASURE`]'s answer (D1623): the string's bounds in world
+    /// units, and how many units and lines of it there is room for.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct GpMeasure {
+        pub x: f32 = 0,
+        pub y: f32 = 4,
+        pub width: f32 = 8,
+        pub height: f32 = 12,
+        pub units: u32 = 16,
+        pub lines: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding, plain)]
+    /// [`gdi_dc::GP_FAMILY`]'s answer (D1623): the family's name with its NUL,
+    /// and its em, ascent, descent and line spacing in font units.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GpFamily {
+        pub name: [u16; 32] = 0,
+        pub em: u32 = 64,
+        pub ascent: u32 = 68,
+        pub descent: u32 = 72,
+        pub spacing: u32 = 76,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`gdi_dc::GP_DECODE`]'s answer (D1623): the token of the pixels, their
+    /// size and GDI+ PixelFormat, the file's kind (`Data1` of its ImageFormat
+    /// GUID), its resolution, and how many colours its palette has.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct GpPicture {
+        pub token: u64 = 0,
+        pub width: u32 = 8,
+        pub height: u32 = 12,
+        pub format: u32 = 16,
+        pub kind: u32 = 20,
+        pub dpi_x: f32 = 24,
+        pub dpi_y: f32 = 28,
+        pub colours: u32 = 32,
+        pub _pad0: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// Pixels in the program's memory (D1623): the first row's address, the
+    /// signed distance to the next, `width` pixels from the `x`th of a row,
+    /// `height` rows, the GDI+ PixelFormat, and an indexed one's colours,
+    /// 0xAARRGGBB each. Read by runtime `gdiplus.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GpBits {
+        pub bits: u64 = 0,
+        pub stride: i64 = 8,
+        pub width: u32 = 16,
+        pub height: u32 = 20,
+        pub format: u32 = 24,
+        pub x: u32 = 28,
+        pub palette: u64 = 32,
+        pub colours: u32 = 40,
+        pub _pad0: u32 = 44,
     }
 }
 

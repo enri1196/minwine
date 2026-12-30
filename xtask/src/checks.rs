@@ -864,7 +864,7 @@ fn unsafe_lines(text: &str) -> Vec<usize> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 82] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 84] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -903,7 +903,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 82] = [
     ("crypt32.dll", 0x3ff8_2300_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll"]),
     ("wintrust.dll", 0x3ff8_2400_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll", "crypt32.dll"]),
     ("ws2_32.dll", 0x3ff8_2500_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("gdiplus.dll", 0x3ff8_2600_0000, &["ntdll.dll", "kernelbase.dll", "gdi32.dll"]),
+    ("gdiplus.dll", 0x3ff8_2600_0000, &["ntdll.dll", "kernelbase.dll", "gdi32.dll", "user32.dll"]),
     ("winhttp.dll", 0x3ff8_2700_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("usp10.dll", 0x3ff8_2800_0000, &["ntdll.dll"]),
     (
@@ -953,7 +953,13 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 82] = [
     ("faultrep.dll", 0x3ff8_5a00_0000, &[]),
     ("gameux.dll", 0x3ff8_5b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
     ("wmadmod.dll", 0x3ff8_5c00_0000, &["ntdll.dll", "mfplat.dll"]),
+    ("mscoree.dll", 0x3ff8_5d00_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("oleacc.dll", 0x3ff8_5e00_0000, &[]),
 ];
+
+/// The argument bytes of mscoree.dll's functions (`mscoree.h` and `cor.h` of
+/// the .NET Framework SDK), which llvm-mingw has no import library for.
+const MSCOREE_ARGUMENTS: [(&str, u32); 3] = [("CorExitProcess", 4), ("_CorDllMain", 12), ("_CorExeMain", 0)];
 
 /// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
 /// the opcode of `mov eax, imm32`, in Windows' encoding (D1029).
@@ -1291,7 +1297,7 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
         let sdk_libs: &[&str] = match lib {
             "kernelbase" => &["kernel32"],
             "combase" => &["ole32", "runtimeobject"],
-            "riched20" | "msftedit" | "vulkan-1" | "gameux" | "wmadmod" => &[],
+            "riched20" | "msftedit" | "vulkan-1" | "gameux" | "wmadmod" | "mscoree" => &[],
             // C++ names and __cdecl functions: nothing decorated.
             "msvcp140" | "msvcp140_2" | "steamclient64" => &[],
             _ => &[lib],
@@ -1305,6 +1311,8 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             // A COM server's two (D1209, D1602).
             sdk.insert("DllCanUnloadNow".to_string(), Some(0));
             sdk.insert("DllGetClassObject".to_string(), Some(12));
+            // The .NET Framework's (D1621).
+            sdk.extend(MSCOREE_ARGUMENTS.map(|(name, bytes)| (name.to_string(), Some(bytes))));
         }
         for l in sdk_libs {
             let path = libs.join(format!("lib{l}.a"));

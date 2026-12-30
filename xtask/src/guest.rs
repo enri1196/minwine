@@ -238,7 +238,7 @@ pub fn syswow64(sys32: &Path) -> PathBuf {
 /// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1127, D1129)
 /// and slice 4's (D1133), then D1137's, D1144's, D1146's, D1147's, D1148's,
 /// D1150's, D1151's, D1165's, D1171's and D1175's. The others follow as their modules are ported.
-pub const WOW64_DLLS: [&str; 78] = [
+pub const WOW64_DLLS: [&str; 81] = [
     "ntdll",
     "kernelbase",
     "kernel32",
@@ -315,6 +315,9 @@ pub const WOW64_DLLS: [&str; 78] = [
     "mfplat",
     "mfreadwrite",
     "wmadmod",
+    "mscoree",
+    "oleacc",
+    "uiautomationcore",
     "steamclient64",
     "msacm32",
 ];
@@ -830,7 +833,7 @@ pub fn build_progs(root: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
         .map_err(|e| e.to_string())?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "c" || e == "cpp"))
+        .filter(|p| p.extension().is_some_and(|e| e == "c" || e == "cpp" || e == "cs"))
         .collect();
     srcs.sort();
     let is = |p: &PathBuf, name: &String| p.file_stem().is_some_and(|s| s.to_str() == Some(name));
@@ -838,6 +841,7 @@ pub fn build_progs(root: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
         return Err(format!("no program {unknown} in tests/guest-progs"));
     }
     srcs.retain(|p| only.is_empty() || only.iter().any(|n| is(p, n)));
+    let (dotnet, srcs): (Vec<_>, Vec<_>) = srcs.into_iter().partition(|p| p.extension().is_some_and(|e| e == "cs"));
     let mut progs = Vec::new();
     for src in srcs {
         let text = util::read(&src)?;
@@ -900,7 +904,71 @@ pub fn build_progs(root: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
         println!("built {}", exe.display());
         built.push(exe);
     }
+    build_dotnet(root, &out, dotnet, !only.is_empty(), &mut built)?;
     Ok(built)
+}
+
+/// The .NET Framework programs (`*.cs`, D1621), compiled by Wine Mono's `mcs`
+/// under minwine itself, so they need no other toolchain. `asked` is whether
+/// they were named: without minwine's mscoree.dll and the staged Wine Mono
+/// they are left out with a line that says so, and one named is an error.
+///
+/// Their headers: `// output: dll`, `// reference:` with assemblies of the
+/// framework, `// library:` with other programs' stems, and `// x86:` with the
+/// name of a second program from the same source, for x86. A
+/// `<stem>.exe.config` beside the source goes with both.
+fn build_dotnet(root: &Path, out: &Path, srcs: Vec<PathBuf>, asked: bool, built: &mut Vec<PathBuf>) -> Result<()> {
+    if srcs.is_empty() {
+        return Ok(());
+    }
+    let compiler = root.join("target/guest/mono/lib/mono/4.5/mcs.exe");
+    let sys32 = root.join(SYSTEM32);
+    if let Some(gone) = [&compiler, &sys32.join("mscoree.dll")].into_iter().find(|p| !p.is_file()) {
+        let why = format!(
+            "{} .NET program(s) not built: {} is missing (`cargo xtask mono-stage`, `cargo xtask guest-dlls`)",
+            srcs.len(),
+            gone.display()
+        );
+        if asked {
+            return Err(why);
+        }
+        println!("{why}");
+        return Ok(());
+    }
+    util::run(cargo().current_dir(root).args(["build", "-q", "-p", "cli"]))?;
+    let mut progs = Vec::new();
+    for src in srcs {
+        let text = util::read(&src)?;
+        progs.push((header_value(&text, "output") == Some("dll"), src, text));
+    }
+    // DLLs first: programs refer to them.
+    progs.sort_by_key(|(dll, _, _)| !*dll);
+    let host = |p: &Path| format!("Z:{}", p.display().to_string().replace('/', "\\"));
+    for (dll, src, text) in progs {
+        let stem = src.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let config = src.with_extension("exe.config");
+        let names = |key| header_value(&text, key).unwrap_or_default().split_whitespace();
+        let x86 = names("x86").map(|name| (name.to_string(), "x86"));
+        for (name, platform) in std::iter::once((stem, "anycpu")).chain(x86) {
+            let image = out.join(format!("{name}.{}", if dll { "dll" } else { "exe" }));
+            let mut cmd = Command::new(root.join("target/debug/minwine"));
+            cmd.args(["run", "--console=none", "--prefix"]).arg(out.join("mcs-prefix"));
+            cmd.arg("--system32").arg(&sys32).arg(&compiler).args(["-nologo", "-warnaserror"]);
+            cmd.arg(format!("-target:{}", if dll { "library" } else { "exe" }));
+            cmd.arg(format!("-platform:{platform}"));
+            cmd.args(names("reference").map(|r| format!("-r:{r}.dll")));
+            cmd.args(names("library").map(|r| format!("-r:{}", host(&out.join(format!("{r}.dll"))))));
+            cmd.arg(format!("-out:{}", host(&image))).arg(host(&src));
+            util::run(&mut cmd)?;
+            if config.is_file() {
+                let to = out.join(format!("{name}.exe.config"));
+                std::fs::copy(&config, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            }
+            println!("built {}", image.display());
+            built.push(image);
+        }
+    }
+    Ok(())
 }
 
 /// A `.def` file of x64 names for x86: its C++ names translated (D1175).

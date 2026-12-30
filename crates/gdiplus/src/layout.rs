@@ -181,5 +181,156 @@ pub fn line(units: &[u16], m: &Measures, rect: (f64, f64, f64, f64), f: Format) 
     Ok(Line { keep, ellipsis, x, y, clip })
 }
 
+/// `HotkeyPrefix` (Learn): what an ampersand is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hotkey {
+    /// A character as any.
+    #[default]
+    None,
+    /// The next character is underlined, two are one.
+    Show,
+    /// As Show, without the line.
+    Hide,
+}
+
+/// `units` as they are drawn, and which of them has the line under it.
+pub fn hotkeys(units: &[u16], how: Hotkey) -> (Vec<u16>, Option<usize>) {
+    const AMPERSAND: u16 = 0x26;
+    if how == Hotkey::None {
+        return (units.to_vec(), None);
+    }
+    let (mut out, mut under) = (Vec::with_capacity(units.len()), None);
+    let mut rest = units.iter().copied();
+    while let Some(u) = rest.next() {
+        if u != AMPERSAND {
+            out.push(u);
+        } else if let Some(next) = rest.next() {
+            // The last one that is marked has the line (inferred).
+            if next != AMPERSAND && how == Hotkey::Show {
+                under = Some(out.len());
+            }
+            out.push(next);
+        }
+    }
+    (out, under)
+}
+
+/// A line of a [`Block`]: `units[start..start + line.keep]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    pub start: usize,
+    pub line: Line,
+    /// How wide it is, the ellipsis with it.
+    pub width: f64,
+}
+
+/// A string laid out (D1623).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Block {
+    pub rows: Vec<Row>,
+    /// Its bounds with the margins (left, top, width, height), and how many
+    /// units there is room for.
+    pub bounds: (f64, f64, f64, f64),
+    pub units: usize,
+}
+
+/// More [`flags`] (Learn, `StringFormatFlags`).
+const MEASURE_TRAILING_SPACES: u32 = 0x0800;
+const LINE_LIMIT: u32 = 0x2000;
+
+/// The lines of `units` in `rect` (D1623). A line ends at a line break, or,
+/// without NoWrap, before the first word that does not fit, or within a word
+/// that is wider than the rectangle (Learn, `StringFormatFlagsNoWrap`). Lines
+/// that would start below the rectangle are left out, with LineLimit those too
+/// that would end below it. The last line that is there is trimmed if text is
+/// left. One line is placed as [`line`] places it.
+pub fn block(units: &[u16], m: &Measures, rect: (f64, f64, f64, f64), f: Format) -> Result<Block, Refused> {
+    let (rx, ry, rw, rh) = rect;
+    let pad = m.em / 6.0;
+    let avail = if rw > 0.0 { (rw - 2.0 * pad).max(0.0) } else { f64::INFINITY };
+    let room = |n: usize| {
+        let (top, end) = (n as f64 * m.line, (n + 1) as f64 * m.line);
+        n == 0 || rh <= 0.0 || if f.flags & LINE_LIMIT != 0 { end <= rh } else { top < rh }
+    };
+    // The lines as (start, end, where the next starts).
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < units.len() && room(spans.len()) {
+        let rest = &units[at..];
+        let stop = rest.iter().position(|u| matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029)).unwrap_or(rest.len());
+        let after = match rest.get(stop..) {
+            Some([0x0D, 0x0A, ..]) => stop + 2,
+            Some([_, ..]) => stop + 1,
+            _ => stop,
+        };
+        let (text, base) = (&rest[..stop], extent(m, at));
+        let spaces = |n: usize| text[..n].iter().rev().take_while(|&&u| is_space(u)).count();
+        let wide = |n: usize| extent(m, at + n) - base;
+        if f.flags & flags::NO_WRAP != 0 || wide(stop - spaces(stop)) <= avail {
+            spans.push((at, at + stop, at + after));
+            at += after;
+            continue;
+        }
+        // The last break before which everything fits; spaces may hang over.
+        let breaks = (1..stop).filter(|&n| is_space(text[n - 1]) && !is_space(text[n]));
+        let word = breaks.take_while(|&n| wide(n - spaces(n)) <= avail).last();
+        let next = word.unwrap_or_else(|| {
+            let fits = (1..=stop).take_while(|&n| wide(n) <= avail).last().unwrap_or(1);
+            let pair = is_high_surrogate(text[fits - 1]);
+            if !pair {
+                fits
+            } else if fits > 1 {
+                fits - 1
+            } else {
+                (fits + 1).min(stop)
+            }
+        });
+        spans.push((at, at + next, at + next));
+        at += next;
+    }
+    let total = spans.len() as f64 * m.line;
+    let top = match (f.line_align, rh > 0.0) {
+        (1, true) => ry + (rh - total) / 2.0,
+        (2, true) => ry + rh - total,
+        (1, false) => ry - total / 2.0,
+        (2, false) => ry - total,
+        _ => ry,
+    };
+    let clip = (f.flags & flags::NO_CLIP == 0 && rw > 0.0 && rh > 0.0).then_some((rx, ry, rx + rw, ry + rh));
+    let mut out = Block::default();
+    let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (i, &(start, end, next)) in spans.iter().enumerate() {
+        // The last line there is room for holds all that is left of its
+        // paragraph, to be trimmed.
+        let cut = i + 1 == spans.len() && at < units.len() && next == end && f.flags & flags::NO_WRAP == 0;
+        let ellipsis = matches!(f.trimming, trimming::ELLIPSIS_CHARACTER..=trimming::ELLIPSIS_PATH);
+        let end = if cut && ellipsis {
+            let more = units[end..].iter().position(|u| matches!(u, 0x0A | 0x0D | 0x2028 | 0x2029));
+            more.map_or(units.len(), |n| end + n)
+        } else {
+            end
+        };
+        let hang = units[start..end].iter().rev().take_while(|&&u| is_space(u)).count();
+        let kept = if f.flags & MEASURE_TRAILING_SPACES != 0 || next == start { end } else { end - hang };
+        let base = extent(m, start);
+        let extents: Vec<i32> = m.extents[start..kept].iter().map(|&e| e - base as i32).collect();
+        let own = Measures { extents: &extents, width: extents.last().copied().unwrap_or(0), ..*m };
+        let one = Format { flags: f.flags | flags::NO_WRAP, line_align: 0, ..f };
+        let mut l = line(&units[start..kept], &own, (rx, top + i as f64 * m.line, rw, 0.0), one)?;
+        l.clip = clip;
+        let width = extent(&own, l.keep) + if l.ellipsis { f64::from(m.ellipsis) } else { 0.0 };
+        (left, right) = (left.min(l.x - pad), right.max(l.x + width + pad));
+        out.units = if l.keep == kept - start { next.max(end) } else { start + l.keep };
+        out.rows.push(Row { start, line: l, width });
+    }
+    if out.rows.is_empty() {
+        return Ok(Block { bounds: (rx, ry, 0.0, 0.0), ..out });
+    }
+    let width = if rw > 0.0 { (right - left).min(rw) } else { right - left };
+    let height = if rh > 0.0 && f.flags & flags::NO_CLIP == 0 { total.min(rh) } else { total };
+    out.bounds = (left, top.max(if rh > 0.0 { ry } else { top }), width, height);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests;

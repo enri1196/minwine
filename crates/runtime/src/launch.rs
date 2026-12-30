@@ -263,6 +263,8 @@ impl<H: Host> Runtime<H> {
         if !pe::has_pe_signature(&bytes) {
             return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
         }
+        // An AnyCPU .NET program is a 64-bit one (D1621).
+        let bytes = pe::managed::for_x64(&bytes, pe::managed::Use::Program);
         let (pe, wow64) = match pe::parse(&bytes) {
             Ok(pe) => (pe, false),
             Err(_) => (pe::parse_x86(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?, true),

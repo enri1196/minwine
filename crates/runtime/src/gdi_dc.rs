@@ -174,7 +174,7 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn gdi_dc_op(&self, a: [u64; 12]) -> R {
         let mem = &*self.mem;
         let hdc = a[1];
-        if a[0] >= gdi_ext::LP_TO_DP {
+        if (gdi_ext::LP_TO_DP..sel::GP_POLYGON).contains(&a[0]) {
             return self.gdi_ext_op(a);
         }
         match a[0] {
@@ -321,9 +321,7 @@ impl<H: Host> Runtime<H> {
                 lock(&self.gdi).transparent_blt(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
             }
             sel::GRADIENT => self.gradient_fill(mem, hdc, a),
-            sel::GP_FILL | sel::GP_LINE | sel::GP_STRING | sel::GP_PNG | sel::GP_ELLIPSE | sel::GP_FRAME => {
-                self.gdiplus_op(a)
-            }
+            sel::GP_FILL..=sel::GP_FRAME | sel::GP_POLYGON..=sel::GP_IMAGE => self.gdiplus_op(a),
             sel::PALETTE => {
                 // The header's four bytes, then palNumEntries entries.
                 let p = GuestPtr::<LogPalette>::new(a[1]);

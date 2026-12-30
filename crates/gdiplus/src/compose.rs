@@ -126,12 +126,24 @@ fn pixel(raw: u32, argb: u32, c: u32, alpha: Alpha, mode: Mode, px: &Pixel) -> u
 /// Composite `argb` through `cov` onto `s` within `clip` (surface
 /// coordinates); the rectangle changed.
 pub fn compose(s: &mut Surface, alpha: Alpha, cov: &Cov, clip: &[Rect], argb: u32, mode: Mode) -> Result<Rect, Fault> {
+    if mode == Mode::SourceOver && argb >> 24 == 0 {
+        return Ok(Rect::default());
+    }
+    compose_by(s, alpha, cov, clip, &|_, _| argb, mode)
+}
+
+/// As [`compose`], each pixel in the colour that `ink` has for it (D1623).
+pub fn compose_by(
+    s: &mut Surface,
+    alpha: Alpha,
+    cov: &Cov,
+    clip: &[Rect],
+    ink: &dyn Fn(i32, i32) -> u32,
+    mode: Mode,
+) -> Result<Rect, Fault> {
     let bounds = s.layout.bounds();
     let bpp = s.pixel.bpp();
     let mut changed = Rect::default();
-    if mode == Mode::SourceOver && argb >> 24 == 0 {
-        return Ok(changed);
-    }
     for c in clip {
         let part = cov.area.intersect(c).intersect(&bounds);
         if part.is_empty() {
@@ -147,7 +159,7 @@ pub fn compose(s: &mut Surface, alpha: Alpha, cov: &Cov, clip: &[Rect], argb: u3
                 if k == 0 {
                     continue;
                 }
-                *v = pixel(*v, argb, k, alpha, mode, s.pixel);
+                *v = pixel(*v, ink(part.left + i as i32, y), k, alpha, mode, s.pixel);
                 any = true;
             }
             if any {

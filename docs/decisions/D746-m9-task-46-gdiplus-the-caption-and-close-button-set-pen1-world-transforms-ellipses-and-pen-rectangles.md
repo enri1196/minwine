@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1623
 - **Superseded by:** —
 
 **Decision.** gdiplus.dll (D744) gains five flat-API functions:

@@ -247,8 +247,11 @@ pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
     DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle,
-    NewTextMetricW, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    NewTextMetricW, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader,
 };
+// GDI+'s regions use it (D1623).
+#[cfg(target_pointer_width = "32")]
+pub use gdi::XForm;
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
@@ -259,7 +262,9 @@ pub use gdi::{
     LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
     OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, TextMetricA, TextMetricW,
 };
-pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
+pub use gdiplus::{
+    BitmapData, ColorPaletteHead, GdiplusStartupInput, GdiplusStartupOutput, GpRect, ImageCodecInfo, PointF, RectF,
+};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use inet::UrlComponents;
 #[cfg(target_pointer_width = "64")]

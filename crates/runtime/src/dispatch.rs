@@ -162,6 +162,9 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_dll_notification`, minwine's private export that tells
     /// the functions of `LdrRegisterDllNotification` of a DLL (D1277).
     pub(crate) notification: AtomicU64,
+    /// `ntdll!minwine_module_context`, which puts the context of a DLL's own
+    /// manifest on the thread's stack for its entry point (D1625).
+    pub(crate) module_context: AtomicU64,
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
@@ -184,6 +187,8 @@ pub struct Runtime<H: Host> {
     pub(crate) gdi: Arc<Mutex<gdi::objects::Gdi>>,
     /// The process's fonts (M9 Task 26, D385); never locked with `gdi`.
     pub(crate) fonts: Arc<Mutex<text::Engine>>,
+    /// The pictures gdiplus.dll had decoded and has yet to take (D1623).
+    pub(crate) pictures: Arc<Mutex<crate::gdiplus::Pictures>>,
     /// Each window's client frame, which GDI draws into and the platform
     /// owner presents (D337).
     pub(crate) frames: Arc<Mutex<std::collections::HashMap<u64, ::platform::video::SharedFrame>>>,
@@ -267,6 +272,9 @@ impl<H: Host> ModuleEnv for Env<'_, H> {
     type H = H;
     fn open_image(&mut self, nt_path: &str) -> Result<ImageFile, NtStatus> {
         self.rt.open_image(nt_path)
+    }
+    fn files(&self) -> Option<&dyn crate::actctx::Files> {
+        Some(self.rt)
     }
     fn log(&mut self, msg: &str) {
         self.rt.log(msg);
@@ -378,6 +386,7 @@ impl<H: Host> Runtime<H> {
             init_routine: AtomicU64::new(0),
             tls_routine: AtomicU64::new(0),
             notification: AtomicU64::new(0),
+            module_context: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
             wow64: AtomicBool::new(false),
             wow64_process: OnceLock::new(),
@@ -388,6 +397,7 @@ impl<H: Host> Runtime<H> {
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
             gdi: Arc::new(Mutex::new(gdi::objects::Gdi::new())),
             fonts: Arc::new(Mutex::new(text::Engine::default())),
+            pictures: Arc::default(),
             frames: Arc::default(),
             wsi: Arc::default(),
             ui_engine: OnceLock::new(),
@@ -891,7 +901,9 @@ impl<H: Host> Runtime<H> {
     /// resumes: `ntdll!minwine_raw_syscall` (D953), and what a TLS callback
     /// with `DLL_THREAD_ATTACH` is called through:
     /// `ntdll!minwine_call_tls_callback` (D981), and what is told of a DLL
-    /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277).
+    /// loaded or unloaded: `ntdll!minwine_dll_notification` (D1277), and what
+    /// puts a DLL's own context on the stack: `ntdll!minwine_module_context`
+    /// (D1625).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -901,6 +913,9 @@ impl<H: Host> Runtime<H> {
         }
         if let Some(addr) = export("minwine_dll_notification") {
             self.notification.store(addr, Ordering::Relaxed);
+        }
+        if let Some(addr) = export("minwine_module_context") {
+            self.module_context.store(addr, Ordering::Relaxed);
         }
         // In a WoW64 process that is the 32-bit ntdll's dispatcher, which
         // takes the x86 frame (D1131), and the 32-bit RtlUserThreadStart,
@@ -1034,16 +1049,38 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn run_init(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
             self.with_modules(|m, env| m.begin_init(env, &s.name));
-            self.call_tls_callbacks(&s, DLL_PROCESS_ATTACH)?;
-            if let Some(entry) = s.entry
-                && self.call_step(entry, [s.base, DLL_PROCESS_ATTACH, reserved])? == 0
-            {
-                self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
+            let attached = self.in_its_context(s.base, || {
+                self.call_tls_callbacks(&s, DLL_PROCESS_ATTACH)?;
+                if let Some(entry) = s.entry
+                    && self.call_step(entry, [s.base, DLL_PROCESS_ATTACH, reserved])? == 0
+                {
+                    self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
+                    return Ok(false);
+                }
+                Ok(true)
+            })?;
+            if !attached {
                 return Err(InitError::Failed(s.name));
             }
             self.with_modules(|m, env| m.end_init(env, &s.name));
         }
         Ok(())
+    }
+
+    /// `f`, which calls the entry points of the module at `base`, with the
+    /// context of the manifest the module was loaded with active, if that is
+    /// a DLL's own (D1625). A call that ends the thread takes its activations
+    /// along.
+    fn in_its_context<R>(&self, base: u64, f: impl FnOnce() -> Result<R, InitError>) -> Result<R, InitError> {
+        const ENTER: u64 = 1;
+        const LEAVE: u64 = 0;
+        let via = self.module_context.load(Ordering::Relaxed);
+        let context = self.with_modules(|m, _| m.entry_context(base)).filter(|_| via != 0);
+        let Some(at) = context else { return f() };
+        self.call_step(via, [at, ENTER, 0])?;
+        let r = f()?;
+        self.call_step(via, [at, LEAVE, 0])?;
+        Ok(r)
     }
 
     /// Tell the process's DLL notification functions of the modules at
@@ -1074,10 +1111,13 @@ impl<H: Host> Runtime<H> {
             if !self.with_modules(|m, _| m.begin_detach(s.base)) {
                 continue;
             }
-            self.call_tls_callbacks(&s, DLL_PROCESS_DETACH)?;
-            if let Some(entry) = s.entry {
-                self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
-            }
+            self.in_its_context(s.base, || {
+                self.call_tls_callbacks(&s, DLL_PROCESS_DETACH)?;
+                if let Some(entry) = s.entry {
+                    self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }
