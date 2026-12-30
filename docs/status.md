@@ -3041,6 +3041,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   open, and the key's next call works; `LdrGetProcedureAddress` that finds nothing writes NULL; bad places and unusual
   numbers are answered as native runs A51 to A56 show. `RtlCompareMemory` and `RtlIsZeroMemory` take about a tenth of the
   time for long buffers. Cases `m11_ntdll_calls`, `m11_ntdll_calls_own` and their 32-bit twins.
+- ntdll's C runtime (D1436), in both widths: `_snprintf` ends where its buffer is full and reads no text behind that; what
+  was printed before a pointer that cannot be read stays in the buffer; `%lZ` and a `%wZ` of an odd length are as on
+  Windows; the `_s` functions write nothing past their size when another thread changes the text; bad arguments are
+  answered as native runs E2 to E4 show. `strcmp`, `strcpy` and `wcslen` take about half the time or less, `qsort` about
+  a quarter. Cases `m11_ntdll_crt_bounds`, `m11_ntdll_crt_bounds_own` and their 32-bit twins.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
   threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and

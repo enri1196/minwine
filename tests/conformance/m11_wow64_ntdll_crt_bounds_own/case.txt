@@ -1,0 +1,8 @@
+# M11, D1436, 32-bit: ntdll's C runtime while another thread changes the text: nothing is written past the size the
+# program gave (tests/guest-progs/m11_ntdll_crt_bounds.c). Self-checking, no golden, and not asked of Windows.
+exe = m11_wow64_ntdll_crt_bounds.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display
