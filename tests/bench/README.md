@@ -215,3 +215,17 @@ a line to its `index.tsv` and commits it there through a worktree at
 untracked files do not count (nor appear in `metadata.txt`). Pushing the
 branch is a separate, manual step. There are no regression gates until a
 noise baseline exists on a controlled host (D99, D101).
+
+## An idle program: `idle-window`
+
+```sh
+cargo xtask idle-window                          # 3 readings of 10 s of each program
+cargo xtask idle-window --samples 5 --seconds 5
+```
+
+It counts what still runs while a program waits for messages: wakeups and CPU
+time per second, by thread, without a window, with one, and with one and an open
+(virtual) gamepad. It is no workload of the manifest, since nothing is timed. It
+needs sway, and starts a headless one of its own. The report and `metadata.txt`
+land in `target/idle-window/<run>/`. The wakeups hardly depend on the machine; the
+CPU time does, so compare that on one machine only.

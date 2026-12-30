@@ -19,6 +19,7 @@ mod faudio;
 mod ffmpeg;
 mod gamepad_db;
 mod guest;
+mod idle;
 mod keyboard;
 mod loopback;
 mod m9;
@@ -118,6 +119,8 @@ Builds
                                               Wine is the installed build and Proton the pinned one, D101, D102)
   bench --check                              validate the common workload manifest (D91)
   bench --smoke                            validate ready common workloads under minwine, not a comparison
+  idle-window [--seconds N] [--samples N]     wakeups and CPU time of an idle program without a window, with one
+                                              and with a gamepad (10 s and 3 readings), on a headless sway
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
@@ -432,6 +435,17 @@ fn main() -> ExitCode {
                     bench::compare(&root, bench::Options { engines, wine, proton, warmups, samples, only: args })
                 })
             }
+        }
+        "idle-window" => {
+            let number = |args: &mut Vec<String>, flag: &str, default: u32| match take_value(args, flag) {
+                Some(v) => v.parse().map_err(|_| format!("{flag} needs a number, not {v:?}")),
+                None => Ok(default),
+            };
+            number(&mut args, "--seconds", 10).and_then(|seconds| {
+                let samples = number(&mut args, "--samples", 3)?;
+                no_more(&args)?;
+                idle::run(&root, &idle::Options { seconds, samples })
+            })
         }
         "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
         "bench-publish" => match args.as_slice() {

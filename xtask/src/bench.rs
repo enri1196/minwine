@@ -174,7 +174,7 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn build_cli(root: &Path) -> Result<PathBuf> {
+pub(crate) fn build_cli(root: &Path) -> Result<PathBuf> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "--release", "-p", "cli"]))?;
     Ok(root.join("target/release/minwine"))
@@ -268,7 +268,7 @@ fn host_conditions() -> String {
     )
 }
 
-fn metadata(root: &Path, minwine: &Path, kind: &str) -> Result<String> {
+pub(crate) fn metadata(root: &Path, minwine: &Path, kind: &str) -> Result<String> {
     let mut text = format!("schema=2\nkind={kind}\n");
     for args in
         [vec!["git", "rev-parse", "HEAD"], STATUS.to_vec(), vec!["uname", "-a"], vec!["rustc", "-Vv"], vec!["lscpu"]]
@@ -410,7 +410,7 @@ fn ready(root: &Path, only: &[String]) -> Result<Vec<Workload>> {
     Ok(ready)
 }
 
-fn create_run_dir(base: &Path) -> Result<PathBuf> {
+pub(crate) fn create_run_dir(base: &Path) -> Result<PathBuf> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
     std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
     let dir = base.join(format!("{stamp}-{}", std::process::id()));
@@ -519,8 +519,8 @@ pub(crate) struct Engine {
 /// A headless sway owned by the run (D827). A Unix socket path has at most
 /// 107 bytes, so its directory is a short one under the temporary
 /// directory; its log is copied into the run directory when it stops.
-struct Compositor {
-    sway: Option<sway::Sway>,
+pub(crate) struct Compositor {
+    pub(crate) sway: Option<sway::Sway>,
     dir: PathBuf,
     log: PathBuf,
 }
@@ -532,7 +532,7 @@ fn needs_window(exe: &str) -> bool {
 }
 
 impl Compositor {
-    fn start(run: &Path, opts: &sway::Options) -> Result<Compositor> {
+    pub(crate) fn start(run: &Path, opts: &sway::Options) -> Result<Compositor> {
         use std::os::unix::fs::PermissionsExt;
         let sway_program = m9check::on_path("sway")
             .ok_or("bench: the vk-* workloads under Wine or Proton and the gl-* ones need sway")?;
