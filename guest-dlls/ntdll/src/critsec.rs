@@ -31,7 +31,8 @@ type Word = Ptr; // raw-address: no field that a pointer is in
 /// `DebugInfo` of a section without debug information.
 const NO_DEBUG_INFO: Word = Word::MAX;
 /// The count in `SpinCount`; the bits above are flags.
-const SPIN_COUNT: Word = 0x00FF_FFFF;
+const SPIN_COUNT: Word = SPINS as Word;
+const SPINS: u32 = 0x00FF_FFFF;
 /// `RTL_CRITICAL_SECTION_FLAG_NO_DEBUG_INFO`, `_DYNAMIC_SPIN`, `_STATIC_INIT`,
 /// `_RESOURCE_TYPE`, `_FORCE_DEBUG_INFO`: what
 /// `RtlInitializeCriticalSectionEx` takes.
@@ -141,7 +142,7 @@ pub extern "system" fn RtlInitializeCriticalSectionAndSpinCount(c: SectionPtr, s
 /// `RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeCriticalSectionEx(c: SectionPtr, spin: u32, flags: u32) -> NtStatus {
-    if flags & !(FLAGS | SPIN_COUNT as u32) != 0 {
+    if flags & !(FLAGS | SPINS) != 0 {
         return NtStatus::INVALID_PARAMETER_3;
     }
     if spin as Word & !SPIN_COUNT != 0 {

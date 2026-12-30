@@ -144,10 +144,11 @@ fn bulk(
         }
         put(entries.add(count), m)?;
         count += 1;
-        match m.base_address.checked_add(m.region_size) {
-            Some(next) if u64::from(next) > at.slot() => {
-                at = GuestPtr::new(next.into()); // raw-address: MEMORY_BASIC_INFORMATION has numbers.
-            }
+        // The last region of 32-bit memory ends where an address does.
+        let next = m.base_address.checked_add(m.region_size);
+        let next = next.map(|next| GuestPtr::new(nt_types::wide(next))); // raw-address: MEMORY_BASIC_INFORMATION has numbers
+        match next {
+            Some(next) if next.slot() > at.slot() => at = next,
             _ => break false,
         }
     };

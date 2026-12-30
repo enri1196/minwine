@@ -10,7 +10,7 @@ use guest_common::field;
 use guest_common::handle::Handle;
 use guest_common::sync::SpinLock;
 use nt_types::abi::IoStatusBlock;
-use nt_types::{NtStatus, Ptr, pick};
+use nt_types::{NtStatus, Ptr, pick, wide};
 
 use crate::heap::HeapBlock;
 use crate::ownhandle::OwnedHandle;
@@ -44,9 +44,16 @@ nt_types::abi_struct! {
 
 type BlockPtr = GuestPtr<Block>;
 
+type Status = Ptr; // raw-address: a status, as wide as a pointer
+
 /// The status that the NT layer has written, `STATUS_PENDING` before it has.
 fn status_of(at: BlockPtr) -> NtStatus {
-    NtStatus(field!(field!(at, Block.io_status), IoStatusBlock.status).read_once() as u32)
+    code(field!(field!(at, Block.io_status), IoStatusBlock.status).read_once())
+}
+
+/// The status in the first word of an `IO_STATUS_BLOCK`.
+fn code(status: Status) -> NtStatus {
+    NtStatus(wide(status) as u32) // raw-address: a status, as wide as a pointer
 }
 
 /// The requests that nobody waits for, by the first one.
@@ -192,5 +199,5 @@ pub(crate) fn wait(
     let result = request.result();
     drop(request);
     set(result)?;
-    Ok(NtStatus(result.status as u32))
+    Ok(code(result.status))
 }

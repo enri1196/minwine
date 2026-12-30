@@ -5,7 +5,7 @@
 // M11, D1432: ntdll's integer texts and memory comparisons, the kernel calls that it
 // answers itself, the loader's calls and a synchronous NtNotifyChangeKey, when a place is
 // bad, a text ends with its page or an APC comes. Self-checking: native runs A51
-// (52766917395), A52 (52775449568) and A53 (52778085951) show the answers, and A54 runs
+// (52766917395), A52 (52775449568) and A53 (52778085951) show the answers, and A54 and A55 run
 // this program (docs/m11-evidence/typed).
 //
 // Each part runs in a process of its own. `own`: what minwine answers where Windows reads
@@ -334,8 +334,7 @@ static void rules(void) {
     routine = NULL;
     set(), F(NtAlertThread, HANDLE)(GetCurrentThread());
     ANSWERS("rules.an-alert-before-a-change", 0x101, notify(NULL, &s));
-    TAKES("rules.the-change-is-still-there", 0, 200, NULL);
-    QueueUserAPC(apc, GetCurrentThread(), 0);
+    close(), open(), QueueUserAPC(apc, GetCurrentThread(), 0);
     ANSWERS("rules.left", 0xC0, notify(NULL, &s));
     set();
     TAKES("rules.left-a-change-since", 0, 200, NULL);
@@ -373,8 +372,16 @@ static void own(void) {
     ANSWERS("own.compare-before-the-end", 4, (LONG)compare(at_end("abcdx", 5), "abcde", 40));
     ANSWERS("own.compare-before-the-end-16", 10, (LONG)compare(at_end("abcdefghijx", 11), "abcdefghijklmnopqrstuvwxyz", 16));
     STRING16 empty = {0};
+    HANDLE t;
     P h;
     ANSWERS("own.handle-of-no-name", (LONG)0xC0000135, F(LdrGetDllHandle, P, P, P, P)(NULL, NULL, &empty, &h));
+    // The change is not lost with the call that an alert ended.
+    open(), t = start(set_later, NULL);
+    TAKES("own.a-change", 200, 5000, NULL);
+    ends(t, 5000), set(), F(NtAlertThread, HANDLE)(GetCurrentThread());
+    ANSWERS("own.an-alert-before-a-change", 0x101, notify(NULL, &s));
+    TAKES("own.the-change-is-still-there", 0, 200, NULL);
+    close();
 }
 
 int main(int argc, char **argv) {

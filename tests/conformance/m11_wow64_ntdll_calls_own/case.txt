@@ -1,0 +1,9 @@
+# M11, D1432, 32-bit: the checks of m11_ntdll_calls that Windows itself does not pass, because it reads on behind an
+# empty text or a difference near the end of memory, or faults for a DLL without a name (native run A51,
+# docs/m11-evidence/typed/A51). Self-checking, no golden.
+exe = m11_wow64_ntdll_calls.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 300
+profiles = no-display

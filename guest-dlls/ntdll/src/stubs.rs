@@ -3080,13 +3080,7 @@ pub extern "system" fn NtQueryMultipleValueKey(
 /// `NtNotifyChangeKey` and `NtNotifyChangeMultipleKeys` (D306), whose arguments have the
 /// event at `event_at` and end with `Asynchronous`. The gateway completes an asynchronous
 /// one; for a synchronous one the caller waits here ([`crate::keynotify`]).
-fn notify(
-    nr: Sysno,
-    args: &mut [u64],
-    event_at: usize,
-    watch: Watch,
-    io_status: GuestPtr<IoStatusBlock>,
-) -> NtStatus {
+fn notify(nr: Sysno, args: &mut [u64], event_at: usize, watch: Watch, io_status: GuestPtr<IoStatusBlock>) -> NtStatus {
     let Some((asynchronous, _)) = args.split_last_mut() else { return NtStatus::INVALID_PARAMETER };
     if *asynchronous as u8 != 0 {
         return call(nr, args);

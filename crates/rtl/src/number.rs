@@ -4,7 +4,14 @@
 use nt_types::NtStatus;
 
 fn digit(c: u16) -> Option<u32> {
-    char::from_u32(c as u32)?.to_digit(36)
+    let from = match c {
+        0x30..=0x39 => 0x30,
+        // An upper-case or a lower-case letter: 10 to 35.
+        0x41..=0x5A => 0x41 - 10,
+        0x61..=0x7A => 0x61 - 10,
+        _ => return None,
+    };
+    Some(u32::from(c - from))
 }
 
 /// Parse an integer the way `RtlCharToInteger` does: leading characters up
@@ -77,6 +84,13 @@ mod tests {
 
     fn p(s: &str, base: u32) -> Result<u32, NtStatus> {
         parse(s.encode_utf16(), base)
+    }
+
+    #[test]
+    fn digits() {
+        for c in 0..=u16::MAX {
+            assert_eq!(digit(c), char::from_u32(c.into()).and_then(|c| c.to_digit(36)), "{c:#x}");
+        }
     }
 
     #[test]

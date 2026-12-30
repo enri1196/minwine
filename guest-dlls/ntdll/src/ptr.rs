@@ -337,10 +337,12 @@ mod loads {
     /// `v` to `p`; false if it cannot be written.
     pub(crate) fn try_write<T: Pod>(p: GuestPtr<T>, v: &mut T) -> bool {
         let from = GuestPtr::of(v);
-        // SAFETY: each function writes its size of bytes at `p`, which may be any address,
-        // and returns 1; or, if the write faults, returns 0. It uses no stack.
+        // Each function writes its size of bytes at `p`, which may be any address, and
+        // returns 1; or, if the write faults, returns 0. It uses no stack.
         match size_of::<T>() {
+            // SAFETY: as above.
             4 => unsafe { minwine_store_4(p.cast(), from.cast::<u32>().read()) != 0 },
+            // SAFETY: as above.
             8 => unsafe { minwine_store_8(p.cast(), from.cast::<u64>().read()) != 0 },
             n => try_copy(p.cast(), from.cast(), n),
         }
