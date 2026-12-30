@@ -14,13 +14,15 @@
 use guest_mem::{GuestMemory, GuestMemoryExt};
 use nt_types::NtStatus;
 use nt_types::abi::{
-    CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupRelationship,
+    CacheRelationship, FileCompletionInformation, FileRenameInformation, GroupAffinity, GroupRelationship,
     JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, MemoryBasicInformation, MemoryRegionInformation,
     NumaNodeRelationship, ObjectTypeInformation, Plain, ProcessBasicInformation, ProcessorRelationship,
     SectionBasicInformation, SectionBasicInformation32, SectionImageInformation, SidAndAttributes, SidAndAttributes32,
     SystemBasicInformation, SystemLogicalProcessorInformation, SystemProcessInformation, SystemThreadInformation,
     ThreadBasicInformation, UnicodeString, UnicodeString32, Win32MemoryRegionInformation, Wow64Convert, Wow64Struct,
 };
+use nt_types::classes::{Call, Fit, Then, row, unknown};
+use nt_types::procinfo::ProcessExtendedBasicInformation;
 use nt_types::token::TokenGroupsAndPrivileges;
 
 use super::{A, Ctx, Fixup, Thunk, handle64, redirect_system32};
@@ -70,6 +72,8 @@ pub enum Fix {
     None,
     /// `PebBaseAddress`: the PEB32.
     Peb,
+    /// The same in the extended form, whose size is the x86 one.
+    PebExtended,
     /// `TebBaseAddress`: the TEB32.
     Teb,
     /// `MaximumUserModeAddress`: the 32-bit limit.
@@ -196,6 +200,15 @@ impl Out {
                     if v.peb_base_address == ctx.peb64 {
                         v.peb_base_address = ctx.peb32;
                     }
+                    v.write_to(b);
+                }
+            }
+            Fix::PebExtended => {
+                if let Some(mut v) = ProcessExtendedBasicInformation::read_from(b) {
+                    if v.basic.peb_base_address == ctx.peb64 {
+                        v.basic.peb_base_address = ctx.peb32;
+                    }
+                    v.size = ProcessExtendedBasicInformation::X86_SIZE as u64;
                     v.write_to(b);
                 }
             }
@@ -467,28 +480,84 @@ fn array_of<T: Wow64Struct + Plain>() -> Shape {
 
 const UNICODE: Shape = Shape::Unicode { head64: UnicodeString::SIZE, head86: UnicodeString32::SIZE };
 
+/// The checks of the class in argument `class`, as 32-bit code has them
+/// (D1645): `Ok(true)` if they end the call, with [`Thunk::answer`] and the
+/// return length set. What a class of both widths checks alike is the
+/// handler's, and so are the handle's checks: a class that only 32-bit code
+/// is refused, or that only the x86 form's length tells apart, is answered
+/// here without a look at the handle.
+fn checked(t: &mut Thunk<'_>, call: Call, class: usize, [buf, len, ret]: [usize; 3]) -> Result<bool, NtStatus> {
+    let a = t.call.args;
+    let (class, length) = (a[class] as u32, a[len] as u32);
+    let Some(r) = row(call, class, true) else { return Err(unknown(call, true, a[buf], length)) };
+    let wide = row(call, class, false);
+    if call == Call::SystemEx {
+        let input = a[2] as u32;
+        if input == 0 && r.input.0 > 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        r.check_align(a[buf], length).map_err(|(s, _)| s)?;
+        if !(r.input.0..=r.input.1).contains(&input) {
+            return Err(r.bad_input);
+        }
+    } else {
+        r.check_align(a[buf], length).map_err(|(s, _)| s)?;
+    }
+    let same = wide.is_some_and(|w| w == r || (w.then == r.then && w.fit == Fit::Any));
+    // How many processors there are is the handler's to know.
+    let counted = matches!(r.fit, Fit::Own | Fit::PerProcessor(_));
+    if same || counted {
+        return Ok(false);
+    }
+    let (status, told) = match (r.check_length(call, length, 0), r.then) {
+        (Err(refusal), _) => refusal,
+        (Ok(()), Then::Lacks) => (NtStatus::NOT_IMPLEMENTED, None),
+        (Ok(()), Then::Refuses(status, told)) => (status, told),
+        (Ok(()), Then::Answers) => return Ok(false),
+    };
+    answer(t, status, told, ret)?;
+    Ok(true)
+}
+
+/// End the call with `status`, and `told` at the return length of argument
+/// `ret`.
+fn answer(t: &mut Thunk<'_>, status: NtStatus, told: Option<u32>, ret: usize) -> Result<(), NtStatus> {
+    if let Some(n) = told
+        && t.call.args[ret] != 0
+    {
+        t.mem.write_u32(t.call.args[ret], n).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+    }
+    t.answer = Some(status);
+    Ok(())
+}
+
 /// `NtQueryInformationProcess` (`ProcessHandle, Class, Buffer, Length,
 /// ReturnLength`).
 pub(super) fn process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::memory as m;
     use nt_types::procinfo as p;
+    const PLACE: [usize; 3] = [2, 3, 4];
+    if checked(t, Call::Process, 1, PLACE)? {
+        return Ok(());
+    }
     let a = t.call.args;
+    let length = a[3] as u32 as usize;
     let (shape, fix) = match a[1] as u32 {
-        nt_types::memory::PROCESS_BASIC_INFORMATION => (of::<ProcessBasicInformation>(), Fix::Peb),
-        // ProcessDebugPort, ProcessDebugObjectHandle.
-        7 | 30 => (Shape::Ptr, Fix::None),
-        // ProcessConsoleHostProcess.
-        49 | nt_types::memory::PROCESS_WOW64_INFORMATION => (Shape::Ptr, Fix::None),
-        // ProcessImageFileName, ...Win32, ProcessCommandLineInformation.
-        27 | nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 | 60 => (UNICODE, Fix::None),
-        p::PROCESS_QUOTA_LIMITS if a[3] as u32 as usize == p::QuotaLimits::X86_SIZE => {
-            (of::<p::QuotaLimits>(), Fix::None)
+        m::PROCESS_BASIC_INFORMATION if length == p::ProcessExtendedBasicInformation::X86_SIZE => {
+            (of::<p::ProcessExtendedBasicInformation>(), Fix::PebExtended)
         }
+        m::PROCESS_BASIC_INFORMATION => (of::<ProcessBasicInformation>(), Fix::Peb),
+        // ProcessDebugPort, ProcessDebugObjectHandle.
+        7 | 30 | m::PROCESS_WOW64_INFORMATION => (Shape::Ptr, Fix::None),
+        // ProcessImageFileName, ...Win32, ProcessCommandLineInformation.
+        27 | m::PROCESS_IMAGE_FILE_NAME_WIN32 | 60 => (UNICODE, Fix::None),
+        p::PROCESS_QUOTA_LIMITS if length == p::QuotaLimits::X86_SIZE => (of::<p::QuotaLimits>(), Fix::None),
         p::PROCESS_QUOTA_LIMITS => (of::<p::QuotaLimitsEx>(), Fix::None),
-        // ProcessVmCounters, ProcessImageInformation.
-        3 | 37 => return Err(NtStatus::NOT_IMPLEMENTED),
+        // ProcessImageInformation.
+        37 => (of::<SectionImageInformation>(), Fix::None),
         _ => return Ok(()),
     };
-    out(t, shape, fix, [2, 3, 4], false)
+    out(t, shape, fix, PLACE, false)
 }
 
 /// `NtSetInformationProcess` (`ProcessHandle, Class, Buffer, Length`).
@@ -525,18 +594,32 @@ pub(super) fn memory_ranges(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 /// `NtQuerySystemInformation` (`Class, Buffer, Length, ReturnLength`).
 pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use nt_types::memory as m;
-    let (shape, fix) = match t.call.args[0] as u32 {
+    use nt_types::procinfo as p;
+    const PLACE: [usize; 3] = [1, 2, 3];
+    let class = t.call.args[0] as u32;
+    // The table's own request says what its buffer needs (D797).
+    if class == m::SYSTEM_FIRMWARE_TABLE_INFORMATION || checked(t, Call::System, 0, PLACE)? {
+        return Ok(());
+    }
+    let (shape, fix) = match class {
         m::SYSTEM_BASIC_INFORMATION => (of::<SystemBasicInformation>(), Fix::SystemBasic),
-        nt_types::procinfo::SYSTEM_REGISTRY_QUOTA_INFORMATION => (of::<nt_types::procinfo::RegistryQuota>(), Fix::None),
+        p::SYSTEM_REGISTRY_QUOTA_INFORMATION => (of::<p::RegistryQuota>(), Fix::None),
         // SystemEmulationBasicInformation: what 32-bit code is given.
         62 => {
             t.call.args[0] = u64::from(m::SYSTEM_BASIC_INFORMATION);
             (of::<SystemBasicInformation>(), Fix::SystemBasic)
         }
-        // SystemLogicalProcessorInformation.
-        73 => (array_of::<SystemLogicalProcessorInformation>(), Fix::None),
-        // SystemRangeStartInformation.
-        50 => (Shape::Ptr, Fix::None),
+        // SystemVerifierInformation: nothing is written, in a length that is
+        // the x86 form's.
+        51 => return answer(t, NtStatus::SUCCESS, Some(0), PLACE[2]),
+        // SystemNumaProcessorMap, with a node from the x64 form's length on.
+        55 if t.call.args[2] as u32 as usize >= p::NumaProcessorMap::SIZE => (of::<p::NumaProcessorMap>(), Fix::None),
+        // SystemBasicPerformanceInformation.
+        123 => (of::<p::BasicPerformance>(), Fix::None),
+        p::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION => {
+            whole_records(t, PLACE[1]);
+            return Ok(());
+        }
         // The x64 records go to the caller's buffer, which a caller sizes by
         // the length returned; there is no knowing beforehand how much room
         // the x86 ones take.
@@ -545,23 +628,47 @@ pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
             t.fixups.push(Fixup::Processes { guest: a[1], len: a[2] as u32, ret: a[3] });
             return Ok(());
         }
-        // Module, handle, file cache, NUMA and extended process lists.
-        11 | 16 | 21 | 55 | 57 | 64 => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Ok(()),
     };
-    out(t, shape, fix, [1, 2, 3], false)
+    out(t, shape, fix, PLACE, false)
+}
+
+/// The processors' times from 32-bit code: as many whole records as the
+/// length of argument `len` holds, where 64-bit code must say a whole number.
+fn whole_records(t: &mut Thunk<'_>, len: usize) {
+    let (length, record) = (t.call.args[len] as u32, nt_types::procinfo::ProcessorPerformance::SIZE as u32);
+    if length >= record {
+        t.call.args[len] = u64::from(length / record * record);
+    }
 }
 
 /// `NtQuerySystemInformationEx` (`Class, Input, InputLength, Buffer,
 /// Length, ReturnLength`).
 pub(super) fn system_ex(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use nt_types::memory as m;
+    const PLACE: [usize; 3] = [3, 4, 5];
+    if checked(t, Call::SystemEx, 0, PLACE)? {
+        return Ok(());
+    }
     match t.call.args[0] as u32 {
-        m::SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION => {
-            out(t, Shape::ProcessorRecords, Fix::None, [3, 4, 5], false)
+        m::SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION => out(t, Shape::ProcessorRecords, Fix::None, PLACE, false),
+        // SystemLogicalProcessorInformation.
+        73 => out(t, array_of::<SystemLogicalProcessorInformation>(), Fix::None, PLACE, false),
+        nt_types::procinfo::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION => {
+            whole_records(t, PLACE[1]);
+            Ok(())
         }
-        // The process handle it asks about.
-        m::SYSTEM_CPU_SET_INFORMATION => widen_ptr(t, [1, 2], true),
+        // The process handle it asks about: 4 bytes, or none in an input
+        // that is too short for one.
+        m::SYSTEM_CPU_SET_INFORMATION | 181 | 230 => {
+            let h = match t.call.args[2] as u32 {
+                4.. => t.mem.read_u32(t.call.args[1]).map_err(|_| NtStatus::ACCESS_VIOLATION)?,
+                _ => 0,
+            };
+            t.call.args[1] = t.put(&handle64(h).to_le_bytes())?;
+            t.call.args[2] = u64::SIZE as u64;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -666,15 +773,20 @@ pub(super) fn object(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
 /// ReturnLength`).
 pub(super) fn thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
     use nt_types::sync::thread as c;
+    const PLACE: [usize; 3] = [2, 3, 4];
+    if checked(t, Call::Thread, 1, PLACE)? {
+        return Ok(());
+    }
     let (shape, fix) = match t.call.args[1] as u32 {
         c::BASIC_INFORMATION => (of::<ThreadBasicInformation>(), Fix::Teb),
         c::QUERY_SET_WIN32_START_ADDRESS => (Shape::Ptr, Fix::None),
         c::NAME_INFORMATION => (UNICODE, Fix::None),
-        // ThreadGroupInformation (GROUP_AFFINITY).
-        30 => return Err(NtStatus::NOT_IMPLEMENTED),
+        // ThreadGroupInformation, ThreadSystemThreadInformation.
+        30 => (of::<GroupAffinity>(), Fix::None),
+        40 => (of::<SystemThreadInformation>(), Fix::None),
         _ => return Ok(()),
     };
-    out(t, shape, fix, [2, 3, 4], false)
+    out(t, shape, fix, PLACE, false)
 }
 
 /// `NtQueryMutant` (`MutantHandle, Class, Buffer, Length, ReturnLength`):

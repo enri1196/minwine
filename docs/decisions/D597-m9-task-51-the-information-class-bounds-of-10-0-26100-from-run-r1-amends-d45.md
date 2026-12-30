@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1645
 - **Superseded by:** —
 
 **Decision.** The bounds that separate a valid class minwine does not

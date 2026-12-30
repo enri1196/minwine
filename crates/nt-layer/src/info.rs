@@ -1,32 +1,24 @@
-//! `NtQueryInformationProcess` and `NtQuerySystemInformation`: the basic
-//! classes (plan M3: "minimal"), and from M4 `ProcessCookie` and
-//! `SystemProcessorInformation`.
+//! What the query calls say of the machine and of processes: the basic and
+//! processor classes (plan M3: "minimal"; M4) and the process list (D832).
+//! `sysinfo` and `procinfo` answer the classes with it.
 
-use nt_types::abi::{Plain, ProcessBasicInformation, SystemBasicInformation, SystemProcessorInformation};
-use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE};
-use nt_types::memory::{
-    PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESS_HANDLE_COUNT, PROCESS_INSTRUMENTATION_CALLBACK,
-    PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION, SYSTEM_CPU_SET_INFORMATION,
-    SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION,
-    SYSTEM_PROCESSOR_IDLE_CYCLE_TIME_INFORMATION, SYSTEM_PROCESSOR_INFORMATION,
+use nt_types::abi::{
+    ClientId, Plain, ProcessBasicInformation, SystemBasicInformation, SystemProcessorInformation,
+    SystemThreadInformation,
 };
-use nt_types::sync::process;
+use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE};
+use nt_types::memory::{PROCESS_INSTRUMENTATION_CALLBACK, PROCESSOR_ARCHITECTURE_AMD64};
 use nt_types::{Handle, NtStatus};
 
-use crate::{NtLayer, NtReply, Object, Output};
+use crate::sysinfo::TIMER_RESOLUTION;
+use crate::{NtLayer, NtReply, Output};
 
-/// One past the last `PROCESSINFOCLASS`/`SYSTEM_INFORMATION_CLASS` value
-/// treated as known: valid classes we do not implement fail with
-/// `STATUS_NOT_IMPLEMENTED`, larger values with `STATUS_INVALID_INFO_CLASS`.
-/// 10.0.26100's, from native run r1 of `m9_version_probe` (D597):
-/// `classes-process-query` answers `STATUS_INVALID_INFO_CLASS` from 118
-/// (117 the last valid class), `classes-system-query` for 254 and 255 (253
-/// the last valid one; r1 probed 0 to 255).
+/// One past the last `PROCESSINFOCLASS` value treated as known by
+/// `NtSetInformationProcess`: 10.0.26100's, from native run r1 of
+/// `m9_version_probe` (D597), whose `classes-process-query` answers
+/// `STATUS_INVALID_INFO_CLASS` from 118.
 const MAX_PROCESS_CLASS: u32 = 118;
-const MAX_SYSTEM_CLASS: u32 = 254;
 
-/// `KeQueryTimeIncrement`: 15.625 ms in 100 ns units.
-const TIMER_RESOLUTION: u32 = 156_250;
 /// `KPRIORITY` of a normal-priority process.
 pub(crate) const NORMAL_PRIORITY: u32 = 8;
 
@@ -34,59 +26,8 @@ pub(crate) fn affinity_mask(processors: u32) -> u64 {
     if processors >= 64 { u64::MAX } else { (1u64 << processors.max(1)) - 1 }
 }
 
-pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
-    if h != Handle::CURRENT_PROCESS {
-        // Only the current process exists: a thread or a file is the wrong
-        // type, anything else invalid.
-        if h == Handle::CURRENT_THREAD {
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
-        if !matches!(b.handles.get(h)?.object, Object::Process) {
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
-    }
-    match class {
-        PROCESS_BASIC_INFORMATION => {}
-        PROCESS_COOKIE => {
-            // phnt names the right; a handle with only the limited query
-            // right is refused (native run 52106714478, D1416).
-            if h != Handle::CURRENT_PROCESS && b.handles.get(h)?.access.0 & process::VM_WRITE == 0 {
-                return Err(NtStatus::ACCESS_DENIED);
-            }
-            if length != 4 {
-                return Err(NtStatus::INFO_LENGTH_MISMATCH);
-            }
-            if !buffer.is_multiple_of(4) {
-                return Err(NtStatus::DATATYPE_MISALIGNMENT);
-            }
-            return Ok(b.cookie.to_le_bytes().to_vec());
-        }
-        PROCESS_HANDLE_COUNT => {
-            // A ULONG, or PROCESS_HANDLE_INFORMATION with the high
-            // watermark, which minwine does not keep: the count again
-            // (D832; the sizes are phnt's, inferred).
-            if !matches!(length, 4 | 8) {
-                return Err(NtStatus::INFO_LENGTH_MISMATCH);
-            }
-            if !buffer.is_multiple_of(4) {
-                return Err(NtStatus::DATATYPE_MISALIGNMENT);
-            }
-            let n = (b.handles.len() as u32).to_le_bytes();
-            return Ok(if length == 4 { n.to_vec() } else { [n, n].concat() });
-        }
-        // Set only: a query is an invalid class (native run 50495258775,
-        // D990).
-        PROCESS_INSTRUMENTATION_CALLBACK => return Err(NtStatus::INVALID_INFO_CLASS),
-        c if c < MAX_PROCESS_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
-        _ => return Err(NtStatus::INVALID_INFO_CLASS),
-    }
-    if length as usize != ProcessBasicInformation::SIZE {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    if !buffer.is_multiple_of(4) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    let mut out = vec![0u8; ProcessBasicInformation::SIZE];
+/// `PROCESS_BASIC_INFORMATION` of this process.
+pub(crate) fn process(b: &NtLayer) -> ProcessBasicInformation {
     ProcessBasicInformation {
         exit_status: NtStatus::PENDING.to_raw(),
         peb_base_address: b.peb,
@@ -98,8 +39,6 @@ pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buf
         inherited_from_unique_process_id: u64::from(b.engine.family().and_then(|f| f.parent_pid()).unwrap_or(0)),
         ..Default::default()
     }
-    .write_to(&mut out);
-    Ok(out)
 }
 
 /// `NtSetInformationProcess` (D990). `ProcessInstrumentationCallback` is
@@ -127,39 +66,21 @@ pub(crate) fn set_process(b: &mut NtLayer, h: Handle, class: u32, data: &[u8]) -
     Ok(NtReply::Status(NtStatus::SUCCESS))
 }
 
-pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {
-    match class {
-        SYSTEM_BASIC_INFORMATION => {}
-        SYSTEM_PROCESSOR_INFORMATION => {
-            if length as usize != SystemProcessorInformation::SIZE {
-                return Err(NtStatus::INFO_LENGTH_MISMATCH);
-            }
-            if !buffer.is_multiple_of(4) {
-                return Err(NtStatus::DATATYPE_MISALIGNMENT);
-            }
-            let mut out = vec![0u8; SystemProcessorInformation::SIZE];
-            SystemProcessorInformation {
-                processor_architecture: PROCESSOR_ARCHITECTURE_AMD64,
-                // A family 6 processor, as most x86-64 CPUs report; the
-                // host's model is not exposed.
-                processor_level: 6,
-                maximum_processors: b.system.number_of_processors.min(64) as u16,
-                ..Default::default()
-            }
-            .write_to(&mut out);
-            return Ok(out);
-        }
-        c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
-        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+/// `SYSTEM_PROCESSOR_INFORMATION`.
+pub(crate) fn processor(b: &NtLayer) -> SystemProcessorInformation {
+    SystemProcessorInformation {
+        processor_architecture: PROCESSOR_ARCHITECTURE_AMD64,
+        // A family 6 processor, as most x86-64 CPUs report; the
+        // host's model is not exposed.
+        processor_level: 6,
+        maximum_processors: b.system.number_of_processors.min(64) as u16,
+        ..Default::default()
     }
-    if length as usize != SystemBasicInformation::SIZE {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    if !buffer.is_multiple_of(4) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
+}
+
+/// `SYSTEM_BASIC_INFORMATION`.
+pub(crate) fn basic(b: &NtLayer) -> SystemBasicInformation {
     let s = &b.system;
-    let mut out = vec![0u8; SystemBasicInformation::SIZE];
     SystemBasicInformation {
         timer_resolution: TIMER_RESOLUTION,
         page_size: PAGE_SIZE as u32,
@@ -173,11 +94,9 @@ pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) ->
         number_of_processors: s.number_of_processors.min(64) as u8,
         ..Default::default()
     }
-    .write_to(&mut out);
-    Ok(out)
 }
 
-/// One process of [`query_processes`]' list.
+/// One process of [`processes`]' list.
 struct ProcessEntry {
     pid: u32,
     parent: u32,
@@ -265,7 +184,7 @@ const WAIT_USER_REQUEST: u32 = 6;
 /// `SYSTEM_THREAD_INFORMATION`s, then its NUL-terminated name, the entry
 /// padded to 8 bytes.
 fn process_records(entries: &[ProcessEntry], buffer: u64) -> Vec<u8> {
-    use nt_types::abi::{BuffPtr, ClientId, SystemProcessInformation, SystemThreadInformation, UnicodeString};
+    use nt_types::abi::{BuffPtr, SystemProcessInformation, UnicodeString};
     let mut out = Vec::new();
     for (i, e) in entries.iter().enumerate() {
         let start = out.len();
@@ -294,17 +213,8 @@ fn process_records(entries: &[ProcessEntry], buffer: u64) -> Vec<u8> {
             ..Default::default()
         };
         out.extend(guest_mem::to_bytes(&record));
-        for &(tid, priority, start_address) in &e.threads {
-            let t = SystemThreadInformation {
-                start_address,
-                client_id: ClientId { unique_process: u64::from(e.pid), unique_thread: u64::from(tid) },
-                priority,
-                base_priority: priority,
-                thread_state: THREAD_WAITING,
-                wait_reason: WAIT_USER_REQUEST,
-                ..Default::default()
-            };
-            out.extend(guest_mem::to_bytes(&t));
+        for &t in &e.threads {
+            out.extend(guest_mem::to_bytes(&thread(e.pid, t)));
         }
         out.extend(crate::objects::utf16_le(&e.name));
         out.resize(start + size, 0);
@@ -312,80 +222,28 @@ fn process_records(entries: &[ProcessEntry], buffer: u64) -> Vec<u8> {
     out
 }
 
-/// `NtQuerySystemInformation(SystemProcessInformation)` (D832): the
-/// processes of [`process_entries`]. A buffer too small is
-/// `STATUS_INFO_LENGTH_MISMATCH` with the length needed in
-/// `ReturnLength` (Learn); a buffer not aligned to 4 is
-/// `STATUS_DATATYPE_MISALIGNMENT` (inferred, as the other classes).
-pub(crate) fn query_processes(
-    b: &NtLayer,
-    buffer: u64,
-    length: u32,
-    return_length: Option<guest_mem::GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
-    let data = process_records(&process_entries(b), buffer);
-    let mut outputs = Vec::new();
-    if let Some(rl) = return_length {
-        outputs.push(Output::u32(rl, data.len() as u32));
-    }
-    if (length as usize) < data.len() {
-        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs });
-    }
-    if !buffer.is_multiple_of(4) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    outputs.insert(0, Output::new(buffer, data));
-    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+/// `SystemProcessInformation`'s list (D832), for a buffer at `buffer`: the
+/// processes of [`process_entries`].
+pub(crate) fn processes(b: &NtLayer, buffer: u64) -> Vec<u8> {
+    process_records(&process_entries(b), buffer)
 }
 
-/// `NtQuerySystemInformationEx` (D777): the processor records for the
-/// `LOGICAL_PROCESSOR_RELATIONSHIP` in `input`, or the CPU sets (the input
-/// an optional process handle, which changes nothing: no CPU set is
-/// allocated), or the processors' idle or interrupt cycles (D1107). A short
-/// buffer is `STATUS_INFO_LENGTH_MISMATCH` with the
-/// length needed; another class is `STATUS_INVALID_INFO_CLASS` (inferred:
-/// phnt's class numbers, and the statuses, are not observed).
-pub(crate) fn query_system_ex(
-    b: &NtLayer,
-    class: u32,
-    input: &[u8],
-    buffer: u64,
-    length: u32,
-    return_length: Option<guest_mem::GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
-    let data = match class {
-        SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION => {
-            let relationship: [u8; 4] = input.try_into().map_err(|_| NtStatus::INVALID_PARAMETER)?;
-            // An unknown relationship: ERROR_GEN_FAILURE through kernelbase
-            // (observed, run 48535403403, D781), STATUS_UNSUCCESSFUL's error.
-            b.topology().records(u32::from_le_bytes(relationship)).ok_or(NtStatus::UNSUCCESSFUL)?
-        }
-        SYSTEM_CPU_SET_INFORMATION => {
-            if !matches!(input.len(), 0 | 8) {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            b.topology().cpu_sets()
-        }
-        SYSTEM_PROCESSOR_IDLE_CYCLE_TIME_INFORMATION | SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION => {
-            crate::cycles::processors(b, class, input)?
-        }
-        c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
-        _ => return Err(NtStatus::INVALID_INFO_CLASS),
-    };
-    let mut outputs = Vec::new();
-    if let Some(rl) = return_length {
-        outputs.push(Output::u32(rl, data.len() as u32));
+/// How many processes, threads and handles that list has.
+pub(crate) fn counts(b: &NtLayer) -> [u32; 3] {
+    process_entries(b).iter().fold([0; 3], |[p, t, h], e| [p + 1, t + e.threads.len() as u32, h + e.handles])
+}
+
+/// `SYSTEM_THREAD_INFORMATION` of a thread of process `pid`.
+pub(crate) fn thread(pid: u32, (tid, priority, start_address): (u32, i32, u64)) -> SystemThreadInformation {
+    SystemThreadInformation {
+        start_address,
+        client_id: ClientId { unique_process: u64::from(pid), unique_thread: u64::from(tid) },
+        priority,
+        base_priority: priority,
+        thread_state: THREAD_WAITING,
+        wait_reason: WAIT_USER_REQUEST,
+        ..Default::default()
     }
-    if (length as usize) < data.len() {
-        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs });
-    }
-    if !buffer.is_multiple_of(4) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    if !data.is_empty() {
-        outputs.insert(0, Output::new(buffer, data));
-    }
-    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }
 
 /// `POWER_INFORMATION_LEVEL` `ProcessorInformation`.

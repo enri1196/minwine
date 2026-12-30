@@ -64,7 +64,8 @@ impl Relationship {
 /// The answer of a query whose length is `needed`: TRUE, or `ERROR_INSUFFICIENT_BUFFER`,
 /// both with the length in `returned` (Learn), or the status's error.
 fn answer(status: NtStatus, needed: u32, returned: GuestPtr<u32>) -> u32 {
-    let short = status == NtStatus::INFO_LENGTH_MISMATCH;
+    // The CPU sets' class has the second status (D1645).
+    let short = matches!(status, NtStatus::INFO_LENGTH_MISMATCH | NtStatus::BUFFER_TOO_SMALL);
     if short || status == NtStatus::SUCCESS {
         returned.write(needed);
     }
@@ -158,12 +159,12 @@ pub extern "system" fn GetSystemCpuSetInformation(
     {
         return boolean(Err(e));
     }
-    // The class takes the handle in 8 bytes (`topology.rs`).
+    // The class takes the handle in 8 bytes, NULL too (D1645).
     let (mut wide, mut needed) = (process.wide(), 0);
-    let (input, input_length) = if process.is_null() { (GuestPtr::null(), 0) } else { (GuestPtr::of(&mut wide), 8) };
+    let input = GuestPtr::of(&mut wide).cast();
     let (at, needed_at) = (info.cast(), GuestPtr::of(&mut needed));
     let class = SYSTEM_CPU_SET_INFORMATION;
-    let status = ntdll::NtQuerySystemInformationEx(class, input.cast(), input_length, at, length, needed_at);
+    let status = ntdll::NtQuerySystemInformationEx(class, input, 8, at, length, needed_at);
     answer(status, needed, returned)
 }
 
@@ -196,7 +197,7 @@ pub extern "system" fn SetThreadInformation(thread: Handle, class: u32, info: Gu
 
 /// `BOOL GetThreadInformation(HANDLE hThread, THREAD_INFORMATION_CLASS
 /// ThreadInformationClass, LPVOID ThreadInformation, DWORD
-/// ThreadInformationSize)` (D1107), with `THREAD_QUERY_INFORMATION`. Learn's
+/// ThreadInformationSize)` (D1107), with the right that the NT class needs. Learn's
 /// three classes, a DWORD each: the memory priority (what
 /// `SetThreadInformation` recorded, else normal), the absolute CPU priority
 /// (the thread's dynamic priority, inferred) and the dynamic code policy (0:
@@ -213,8 +214,8 @@ pub extern "system" fn GetThreadInformation(thread: Handle, class: u32, info: Gu
     if size != 4 || info.is_null() {
         return boolean(Err(Win32::INVALID_PARAMETER));
     }
-    // The absolute priority is the basic class's, which needs only the
-    // limited right: the policy class is asked first for the full one.
+    // The absolute priority is the basic class's; the class asked first
+    // checks the handle, for the limited right (D1645).
     let value = nt::thread_information(thread, nt_class).map_err(of_status);
     boolean(value.and_then(|value: u32| {
         info.write(match class {

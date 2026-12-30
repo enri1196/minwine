@@ -140,7 +140,7 @@ fn the_handle_count_follows_created_and_closed_handles() {
     assert_eq!(t.m.read_u32(BUF).unwrap(), before, "and closed");
     // PROCESS_HANDLE_INFORMATION: the count and the high watermark.
     assert_eq!(t.call(q(u64::MAX, 8, BUF)), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(OUT).unwrap(), 8);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 4, "the short form's length (run 52788880156)");
     assert_eq!(t.m.read_u64(BUF).unwrap(), u64::from(before) | u64::from(before) << 32, "the count twice");
     // Bad lengths, buffers and handles.
     for len in [0, 3, 5, 12, u32::MAX as u64] {
@@ -185,7 +185,7 @@ fn the_image_file_name_is_the_path_in_device_form() {
         assert_eq!(u64::from(t.m.read_u32(OUT).unwrap()), need, "the size needed");
     }
     assert_eq!(t.call(q(u64::MAX, DEVICE, u32::MAX.into(), BUF)), NtStatus::SUCCESS, "a huge length");
-    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, BUF + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, BUF + 2)), NtStatus::DATATYPE_MISALIGNMENT);
     assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX, DEVICE, 0x200, RO)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX - 1, DEVICE, 0x200, BUF)), NtStatus::OBJECT_TYPE_MISMATCH);

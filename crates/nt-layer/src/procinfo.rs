@@ -11,15 +11,16 @@
 
 use std::sync::MutexGuard;
 
-use guest_mem::{GuestPtr, to_bytes};
-use nt_abi::{NtReply, Output};
-use nt_types::abi::Plain;
+use guest_mem::to_bytes;
+use nt_abi::NtReply;
+use nt_types::abi::{GroupAffinity, Plain, ProcessBasicInformation, UnicodeString};
 use nt_types::layout::PAGE_SIZE;
 use nt_types::procinfo::*;
 use nt_types::sync::process as pr;
 use nt_types::{Handle, NtStatus};
 
 use crate::NtLayer;
+use crate::classes::{Data, Place};
 use crate::process::{Proc, process_of};
 
 /// A process's settings, with Windows' documented defaults.
@@ -109,75 +110,138 @@ fn with_settings<R>(b: &mut NtLayer, p: &Proc, f: impl FnOnce(&mut Settings) -> 
     }
 }
 
-/// The classes of `NtQueryInformationProcess` served here (`None`: another
-/// module's). The length, the alignment, then the handle; needs
-/// `PROCESS_QUERY_LIMITED_INFORMATION`, the debug port
-/// `PROCESS_QUERY_INFORMATION`.
-pub(crate) fn query(
-    b: &mut NtLayer,
-    h: Handle,
-    class: u32,
-    length: u32,
-    buffer: u64,
-) -> Option<Result<Vec<u8>, NtStatus>> {
-    let (fits, align): (&[usize], u64) = match class {
-        PROCESS_QUOTA_LIMITS => (&[QUOTA_LIMITS_SIZE, QuotaLimitsEx::SIZE], 8),
-        PROCESS_IO_COUNTERS => (&[IoCounters::SIZE], 8),
-        PROCESS_DEBUG_PORT => (&[8], 8),
-        PROCESS_DEBUG_FLAGS => (&[4], 4),
-        PROCESS_PRIORITY_BOOST | PROCESS_BREAK_ON_TERMINATION | PROCESS_PAGE_PRIORITY => (&[4], 4),
-        PROCESS_POWER_THROTTLING => (&[PowerThrottling::SIZE], 4),
-        _ => return None,
-    };
-    let mut run = || {
-        if !fits.contains(&(length as usize)) {
-            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+/// `NtQueryInformationProcess` of the process behind a handle, for a length
+/// that the class takes and with the rights it needs ([`crate::classes`],
+/// D1645). Another process answers what this one can know of it, else
+/// `STATUS_NOT_SUPPORTED`.
+pub(crate) fn query(b: &mut NtLayer, p: &Proc, class: u32, place: Place) -> Result<Data, NtStatus> {
+    use nt_types::memory::*;
+    let length = place.length;
+    // The classes of any process.
+    match class {
+        PROCESS_BASIC_INFORMATION => return basic(b, p, length),
+        PROCESS_DEBUG_OBJECT_HANDLE => return debug_object(b, p),
+        PROCESS_IMAGE_FILE_NAME | PROCESS_IMAGE_FILE_NAME_WIN32 => {
+            return crate::process::image_name(b, p, class == PROCESS_IMAGE_FILE_NAME, place);
         }
-        if !buffer.is_multiple_of(align) {
-            return Err(NtStatus::DATATYPE_MISALIGNMENT);
-        }
-        let debugger = matches!(class, PROCESS_DEBUG_PORT | PROCESS_DEBUG_FLAGS);
-        let needed = if debugger { pr::QUERY_INFORMATION } else { pr::QUERY_LIMITED_INFORMATION };
-        let p = process_of(b, h, needed)?;
-        if debugger {
-            let by = debugger_of(b, &p);
-            return Ok(if class == PROCESS_DEBUG_PORT {
-                // All ones with a debugger (D1326).
-                (if by.is_some() { u64::MAX } else { 0 }).to_le_bytes().to_vec()
-            } else {
-                u32::from(by != Some(true)).to_le_bytes().to_vec()
-            });
-        }
-        if class == PROCESS_IO_COUNTERS {
-            // Bytes and calls of the host process: what it read and wrote on
-            // the program's behalf and its own. Linux does not count other
-            // operations.
-            let [read_ops, write_ops, read_bytes, write_bytes] = match &p {
-                Proc::Current => sys::process::io_of(std::process::id() as i32).map_err(|_| NtStatus::UNSUCCESSFUL)?,
-                Proc::Child(c) => c.io_counters().ok_or(NtStatus::UNSUCCESSFUL)?,
+        PROCESS_TIMES => return Ok(to_bytes(&crate::process::times(b, p)).into()),
+        PROCESS_WOW64_INFORMATION => {
+            let peb32 = match p {
+                Proc::Current => b.wow64_peb,
+                Proc::Child(c) => b.engine.family().map_or(0, |f| f.wow64_peb_of_pid(c.pid)),
             };
-            return Ok(to_bytes(&IoCounters {
-                read_operations: read_ops,
-                write_operations: write_ops,
-                read_bytes,
-                write_bytes,
-                ..IoCounters::default()
-            }));
+            return Ok(u64::from(peb32).to_le_bytes().to_vec().into());
         }
-        Ok(with_settings(b, &p, |s| match class {
-            PROCESS_QUOTA_LIMITS => {
-                let mut data = to_bytes(&s.quota());
-                data.truncate(length as usize);
-                data
-            }
-            PROCESS_PRIORITY_BOOST => u32::from(s.boost_disabled).to_le_bytes().to_vec(),
-            PROCESS_PAGE_PRIORITY => s.memory_priority.to_le_bytes().to_vec(),
-            PROCESS_POWER_THROTTLING => to_bytes(&s.throttling),
-            // No process is critical.
-            _ => vec![0; 4],
-        }))
+        // All ones with a debugger (D1326).
+        PROCESS_DEBUG_PORT => {
+            let port = if debugger_of(b, p).is_some() { u64::MAX } else { 0 };
+            return Ok(port.to_le_bytes().to_vec().into());
+        }
+        PROCESS_DEBUG_FLAGS => return Ok(u32::from(debugger_of(b, p) != Some(true)).into()),
+        PROCESS_IO_COUNTERS => return Ok(to_bytes(&io_counters(p)?).into()),
+        // ProcessSessionInformation.
+        24 => return Ok(nt_types::sync::SESSION_ID.into()),
+        // ProcessIoPriority and ProcessEffectiveIoPriority: normal, which
+        // nothing changes.
+        33 | 110 => return Ok(IO_PRIORITY_NORMAL.into()),
+        // No process is critical.
+        PROCESS_BREAK_ON_TERMINATION => return Ok(0.into()),
+        // ProcessEffectivePagePriority is what was set.
+        PROCESS_PAGE_PRIORITY | 111 => return Ok(with_settings(b, p, |s| s.memory_priority.into())),
+        PROCESS_QUOTA_LIMITS => {
+            let mut data = to_bytes(&with_settings(b, p, |s| s.quota()));
+            data.truncate(length as usize);
+            return Ok(data.into());
+        }
+        PROCESS_PRIORITY_BOOST => return Ok(with_settings(b, p, |s| u32::from(s.boost_disabled).into())),
+        PROCESS_POWER_THROTTLING => return Ok(with_settings(b, p, |s| to_bytes(&s.throttling).into())),
+        PROCESS_CYCLE_TIME | PROCESS_AFFINITY_UPDATE_MODE | PROCESS_GROUP_INFORMATION | PROCESS_DEFAULT_CPU_SETS => {
+            return crate::cpu_sets::query_process(b, p, class, place);
+        }
+        _ if matches!(p, Proc::Child(_)) => return Err(NtStatus::NOT_SUPPORTED),
+        _ => {}
+    }
+    let affinity = crate::info::affinity_mask(b.system.number_of_processors);
+    Ok(match class {
+        // The count, and with it its high watermark, which minwine does not
+        // keep: the count again (D832). `ReturnLength` is the count's.
+        PROCESS_HANDLE_COUNT => {
+            let n = (b.handles.len() as u32).to_le_bytes();
+            let mut data = [n, n].concat();
+            data.truncate(length as usize);
+            Data::from(data).telling(Some(4))
+        }
+        PROCESS_COOKIE => b.cookie.into(),
+        // ProcessAffinityMask, or its GROUP_AFFINITY form: group 0.
+        21 => {
+            let mut data = to_bytes(&GroupAffinity { mask: affinity, ..GroupAffinity::default() });
+            data.truncate(length as usize);
+            data.into()
+        }
+        // ProcessLUIDDeviceMapsEnabled, as on every Windows since XP.
+        28 => 1.into(),
+        // ProcessImageInformation.
+        37 => to_bytes(&b.image_information.ok_or(NtStatus::NOT_IMPLEMENTED)?).into(),
+        // ProcessCommandLineInformation: how it was started.
+        60 => string(&b.command_line, place),
+        // ProcessProtectionInformation: not a protected process, a byte.
+        61 => vec![0].into(),
+        // ProcessAllowedCpuSetsInformation: none is allocated.
+        67 => crate::cpu_sets::set_mask(0, length),
+        // Nothing sets these: ProcessWx86Information,
+        // ProcessMemoryAllocationMode, ProcessSubsystemInformation (Win32).
+        19 | 46 | 75 => 0.into(),
+        // ProcessInPrivate, ProcessHighGraphicsPriorityInformation,
+        // ProcessRaiseUMExceptionOnInvalidHandleClose; their lengths are not
+        // told.
+        70 | 74 => Data::from(vec![0]).telling(None),
+        71 => Data::from(0).telling(None),
+        // ProcessChildProcessInformation: children are allowed.
+        73 => vec![0; 3].into(),
+        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+    })
+}
+
+/// `IoPriorityNormal`.
+pub(crate) const IO_PRIORITY_NORMAL: u32 = 2;
+
+/// `PROCESS_BASIC_INFORMATION`, or its extended form.
+fn basic(b: &NtLayer, p: &Proc, length: u32) -> Result<Data, NtStatus> {
+    let (basic, wow64) = match p {
+        Proc::Current => (crate::info::process(b), b.wow64_peb != 0),
+        Proc::Child(c) => {
+            (crate::process::basic(b, c)?, b.engine.family().is_some_and(|f| f.wow64_peb_of_pid(c.pid) != 0))
+        }
     };
-    Some(run())
+    if length as usize == ProcessBasicInformation::SIZE {
+        return Ok(to_bytes(&basic).into());
+    }
+    Ok(to_bytes(&ProcessExtendedBasicInformation {
+        size: ProcessExtendedBasicInformation::SIZE as u64,
+        basic,
+        flags: if wow64 { EXTENDED_IS_WOW64 } else { 0 },
+        ..Default::default()
+    })
+    .into())
+}
+
+/// Bytes and calls of the host process: what it read and wrote on the
+/// program's behalf and its own. Linux does not count other operations.
+fn io_counters(p: &Proc) -> Result<IoCounters, NtStatus> {
+    let [read_operations, write_operations, read_bytes, write_bytes] = match p {
+        Proc::Current => sys::process::io_of(std::process::id() as i32).map_err(|_| NtStatus::UNSUCCESSFUL)?,
+        Proc::Child(c) => c.io_counters().ok_or(NtStatus::UNSUCCESSFUL)?,
+    };
+    Ok(IoCounters { read_operations, write_operations, read_bytes, write_bytes, ..IoCounters::default() })
+}
+
+/// A `UNICODE_STRING` with its text and a NUL after it, or how long that is.
+pub(crate) fn string(units: &[u16], place: Place) -> Data {
+    let at = place.buffer + UnicodeString::SIZE as u64;
+    let mut out = to_bytes(&crate::objects::self_relative(units.len(), at, 2, false));
+    out.extend(crate::objects::utf16_le(units));
+    out.extend([0, 0]);
+    Data::whole(out, place.length, NtStatus::INFO_LENGTH_MISMATCH)
 }
 
 /// Whether the process has a debugger, and for itself only.
@@ -194,27 +258,12 @@ fn debugger_of(b: &NtLayer, p: &Proc) -> Option<bool> {
 /// debug object that is not the debugger's own: that one lives in the
 /// debugger, and no call can act on it from here (`STATUS_DEBUGGER_INACTIVE`,
 /// inferred, `limit debug-object-of-debuggee`).
-pub(crate) fn debug_object(
-    b: &mut NtLayer,
-    h: Handle,
-    length: u32,
-    buffer: u64,
-    return_length: Option<GuestPtr<u32>>,
-) -> Result<NtReply, NtStatus> {
-    if length != 8 {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    if !buffer.is_multiple_of(8) {
-        return Err(NtStatus::DATATYPE_MISALIGNMENT);
-    }
-    let p = process_of(b, h, pr::QUERY_INFORMATION)?;
-    let (status, handle) = match debugger_of(b, &p) {
+fn debug_object(b: &mut NtLayer, p: &Proc) -> Result<Data, NtStatus> {
+    let (status, handle) = match debugger_of(b, p) {
         None => (NtStatus::PORT_NOT_SET, Handle::NULL),
         Some(_) => (NtStatus::SUCCESS, crate::debug::closed_object(b)?),
     };
-    let mut outputs = vec![Output::new(buffer, handle.0.to_le_bytes().to_vec())];
-    outputs.extend(return_length.map(|l| Output::u32(l, 8)));
-    Ok(NtReply::Out { status, outputs })
+    Ok(Data { status, ..handle.0.to_le_bytes().to_vec().into() })
 }
 
 /// The classes of `NtSetInformationProcess` served here, their buffers
@@ -269,56 +318,21 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, class: u32, data: &[u8]) -> Option
     Some(run())
 }
 
-/// The classes of `NtQuerySystemInformation` served here (`None`: another
-/// module's): `SystemProcessorPerformanceInformation`, the whole records
-/// that fit, at least one, and `SystemRegistryQuotaInformation`.
-pub(crate) fn query_system(
-    b: &NtLayer,
-    class: u32,
-    buffer: GuestPtr<u8>,
-    length: u32,
-    return_length: Option<GuestPtr<u32>>,
-) -> Option<Result<NtReply, NtStatus>> {
-    let mut data = match class {
-        SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION => match processor_times(b) {
-            Ok(d) => d,
-            Err(s) => return Some(Err(s)),
-        },
-        SYSTEM_REGISTRY_QUOTA_INFORMATION => to_bytes(&RegistryQuota {
-            // Windows has no quota below its address space since XP; the
-            // value it reports is not observed (inferred).
-            allowed: u32::MAX,
-            used: u32::try_from(b.registry.used_bytes()).unwrap_or(u32::MAX),
-            paged_pool: 0,
-        }),
-        _ => return None,
-    };
-    let mut outputs = Vec::new();
-    if let Some(rl) = return_length {
-        outputs.push(Output::u32(rl, data.len() as u32));
-    }
-    let fits = if class == SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION {
-        length as usize / ProcessorPerformance::SIZE * ProcessorPerformance::SIZE
-    } else if length as usize == data.len() {
-        data.len()
-    } else {
-        0
-    };
-    if fits == 0 {
-        return Some(Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs }));
-    }
-    if !buffer.addr().is_multiple_of(4) {
-        return Some(Err(NtStatus::DATATYPE_MISALIGNMENT));
-    }
-    data.truncate(fits);
-    outputs.insert(0, Output::new(buffer.addr(), data));
-    Some(Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs }))
+/// `SystemRegistryQuotaInformation`.
+pub(crate) fn registry_quota(b: &NtLayer) -> Vec<u8> {
+    to_bytes(&RegistryQuota {
+        // Windows has no quota below its address space since XP; the
+        // value it reports is not observed (inferred).
+        allowed: u32::MAX,
+        used: u32::try_from(b.registry.used_bytes()).unwrap_or(u32::MAX),
+        paged_pool: 0,
+    })
 }
 
 /// One record per processor of the topology, from `/proc/stat`. The kernel
 /// time includes the idle time, as Windows'. A processor the host does not
 /// name is all idle zeros.
-fn processor_times(b: &NtLayer) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn processor_times(b: &NtLayer) -> Result<Vec<u8>, NtStatus> {
     let times = sys::process::cpu_times().map_err(|_| NtStatus::UNSUCCESSFUL)?;
     let of = |host: Option<u32>| times.iter().find(|(n, _)| Some(*n) == host).map(|(_, t)| *t);
     Ok(b.topology()

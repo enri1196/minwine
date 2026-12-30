@@ -302,14 +302,22 @@ table, decodes as unknown, and is never reused.
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
 
-`NtQuerySystemInformationEx` (160, D777) answers two classes, with
-phnt's numbers (not observed): `SystemLogicalProcessorAndGroupInformation`
+The classes of `NtQueryInformationProcess`, `NtQuerySystemInformation`,
+`NtQueryInformationThread` and `NtQuerySystemInformationEx` are rows of
+`crates/nt-types/src/classes.rs` (D1645): lengths, alignment, order of checks,
+rights and statuses, for each width. The paragraphs below say what some of
+them answer.
+
+`NtQuerySystemInformationEx` (160, D777) has, with
+phnt's numbers: `SystemLogicalProcessorAndGroupInformation`
 (107; the input a 4-byte `LOGICAL_PROCESSOR_RELATIONSHIP`, the output
 `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` records with one group) and
-`SystemCpuSetInformation` (175; no input or an 8-byte process handle, the
-output a 32-byte `SYSTEM_CPU_SET_INFORMATION` per processor). A short
-buffer is `STATUS_INFO_LENGTH_MISMATCH` with the length needed; an
-unknown relationship or a wrong input length `STATUS_INVALID_PARAMETER`.
+`SystemCpuSetInformation` (175; the input an 8-byte process handle, NULL
+allowed, the output a 32-byte `SYSTEM_CPU_SET_INFORMATION` per processor). A
+short buffer is `STATUS_INFO_LENGTH_MISMATCH` (107) or
+`STATUS_BUFFER_TOO_SMALL` (175) with the length needed; an unknown
+relationship is `STATUS_UNSUCCESSFUL` (D781), a wrong input length
+`STATUS_INVALID_PARAMETER`.
 The records' layout is `nt_types::abi`'s `ProcessorRelationship`,
 `NumaNodeRelationship`, `CacheRelationship`, `GroupRelationship` and
 `SystemCpuSetInformation`. Two more classes (D1107, phnt's numbers) take a
@@ -333,7 +341,8 @@ threads, a handle count and times. A buffer too small is
 `STATUS_INFO_LENGTH_MISMATCH` with the length needed in `ReturnLength`.
 `NtQueryInformationProcess` answers `ProcessHandleCount` (20, D832): a
 4-byte count of the process's handles, or 8 bytes (the count twice, no
-high watermark kept); another length `STATUS_INFO_LENGTH_MISMATCH`.
+high watermark kept; `ReturnLength` is 4 for both, D1645); another length
+`STATUS_INFO_LENGTH_MISMATCH`.
 
 `NtAllocateVirtualMemoryEx(ProcessHandle, *BaseAddress, *RegionSize,
 AllocationType, PageProtection, ExtendedParameters, ParameterCount)` (173,

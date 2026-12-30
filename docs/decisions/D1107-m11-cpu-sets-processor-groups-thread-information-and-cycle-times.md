@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1645
 - **Superseded by:** —
 
 **Decision.** kernel32 gets the 19 thread and process functions the user's scope of

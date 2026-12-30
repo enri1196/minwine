@@ -11,8 +11,9 @@ use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use super::wire::{Message, op, units};
+use crate::classes::{self, Place};
 use crate::waits::new_entry;
-use crate::{CallCtx, Handled, NtLayer, Object, threads};
+use crate::{CallCtx, Handled, NtLayer, Object};
 
 /// Where a request's outputs would go: told apart by their addresses.
 const OUT: u64 = 0x10;
@@ -75,10 +76,12 @@ impl NtLayer {
         // A query's own path, for the length it needs.
         let done = match request {
             Ok(NtRequest::QueryInformationThread { buffer, length, .. }) => {
-                threads::query(self, ctx, thread, class, length, buffer.addr()).map(|(status, data, needed)| {
+                let place = Place { buffer: buffer.addr(), length, return_length: None };
+                classes::thread_data(self, ctx, thread, class, place).map(|d| {
+                    let needed = d.told.unwrap_or(0);
                     let outputs =
-                        vec![nt_abi::Output::new(OUT, data), nt_abi::Output::u32(GuestPtr::new(LENGTH), needed)];
-                    Handled::Reply(NtReply::Out { status, outputs })
+                        vec![nt_abi::Output::new(OUT, d.bytes), nt_abi::Output::u32(GuestPtr::new(LENGTH), needed)];
+                    Handled::Reply(NtReply::Out { status: d.status, outputs })
                 })
             }
             Ok(r) => Ok(self.dispatch(ctx, r)),

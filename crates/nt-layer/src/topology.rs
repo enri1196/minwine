@@ -31,8 +31,9 @@
 //! CPUs (see [`Power`]).
 
 use nt_types::abi::{
-    CacheRelationship, GroupRelationship, NumaNodeRelationship, Plain, ProcessorPowerInformation,
-    ProcessorRelationship, SystemCpuSetInformation,
+    CacheRelationship, GroupRelationship, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
+    LogicalProcessorNumaInformation, NumaNodeRelationship, Plain, ProcessorPowerInformation, ProcessorRelationship,
+    SystemCpuSetInformation,
 };
 use std::collections::BTreeMap;
 
@@ -348,7 +349,7 @@ impl Topology {
     }
 
     /// The mask of the logical processors `f` selects.
-    fn mask(&self, f: impl Fn(&Lp) -> bool) -> u64 {
+    pub(crate) fn mask(&self, f: impl Fn(&Lp) -> bool) -> u64 {
         mask_of(self.lps.iter().enumerate().filter(|(_, l)| f(l)).map(|(i, _)| i))
     }
 
@@ -446,6 +447,70 @@ impl Topology {
             _ => return None,
         }
         Some(out)
+    }
+
+    /// `SystemLogicalProcessorInformation`'s records (D1645), which
+    /// `GetLogicalProcessorInformation` gives too (D832): the packages,
+    /// cores, caches and nodes of [`Topology::records`], in its order.
+    pub fn legacy(&self) -> Vec<u8> {
+        use relation as r;
+        let mut out = Vec::new();
+        for relationship in [r::PROCESSOR_PACKAGE, r::PROCESSOR_CORE, r::CACHE, r::NUMA_NODE] {
+            let records = self.records(relationship).unwrap_or_default();
+            match relationship {
+                r::CACHE => {
+                    for c in records
+                        .as_chunks::<{ CacheRelationship::SIZE }>()
+                        .0
+                        .iter()
+                        .filter_map(|r| CacheRelationship::read_from(r))
+                    {
+                        push(
+                            &mut out,
+                            &LogicalProcessorCacheInformation {
+                                processor_mask: c.mask,
+                                relationship,
+                                level: c.level,
+                                associativity: c.associativity,
+                                line_size: c.line_size,
+                                cache_size: c.cache_size,
+                                cache_type: c.cache_type,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                r::NUMA_NODE => {
+                    let nodes = records.as_chunks::<{ NumaNodeRelationship::SIZE }>().0.iter();
+                    for n in nodes.filter_map(|r| NumaNodeRelationship::read_from(r)) {
+                        push(
+                            &mut out,
+                            &LogicalProcessorNumaInformation {
+                                processor_mask: n.mask,
+                                relationship,
+                                node_number: n.node_number,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                _ => {
+                    let processors = records.as_chunks::<{ ProcessorRelationship::SIZE }>().0.iter();
+                    for p in processors.filter_map(|r| ProcessorRelationship::read_from(r)) {
+                        push(
+                            &mut out,
+                            &LogicalProcessorCoreInformation {
+                                processor_mask: p.mask,
+                                relationship,
+                                flags: p.flags,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// `SYSTEM_CPU_SET_INFORMATION` for each processor.

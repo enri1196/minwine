@@ -121,7 +121,10 @@ fn processor_times_and_the_registry_quota() {
     assert_eq!(t.system(class, INFO, 47), (NtStatus::INFO_LENGTH_MISMATCH, 48 * n as u32));
     assert_eq!(t.system(class, INFO + 2, 48), (NtStatus::DATATYPE_MISALIGNMENT, 0));
     assert_eq!(t.system(class, 0, 48).0, NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.system(class, INFO, 49).0, NtStatus::SUCCESS, "whole records");
+    // Whole records only (run 52788880156), and no more than there are.
+    assert_eq!(t.system(class, INFO, 49), (NtStatus::INFO_LENGTH_MISMATCH, 48 * n as u32));
+    assert_eq!(t.system(class, INFO, 48), (NtStatus::SUCCESS, 48));
+    assert_eq!(t.system(class, INFO, 48 * 65), (NtStatus::SUCCESS, 48 * n as u32));
     let r = t.m.read_pod(GuestPtr::<ProcessorPerformance>::new(INFO)).unwrap();
     assert!(r.kernel_time >= r.idle_time && r.idle_time >= 0 && r.user_time >= 0, "{r:?}");
     let class = SYSTEM_REGISTRY_QUOTA_INFORMATION;

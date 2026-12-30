@@ -182,10 +182,12 @@ pub(crate) fn smbios_table(uuid: [u8; 16]) -> Vec<u8> {
 /// What the provider and action of `head` give, or the status.
 fn answer(b: &mut NtLayer, head: &SystemFirmwareTableInformation) -> Result<Vec<u8>, NtStatus> {
     let provider = head.provider_signature;
-    // 'FIRM' answers as an unknown provider does (D806).
+    // 'FIRM' answers as an unknown provider does (D806). The status is
+    // provider 0's in run 52788880156 (D1645), and it gives the
+    // ERROR_INVALID_FUNCTION that D806 saw.
     let known = matches!(provider, FIRMWARE_PROVIDER_RSMB | FIRMWARE_PROVIDER_ACPI);
     if !known {
-        return Err(NtStatus::INVALID_DEVICE_REQUEST);
+        return Err(NtStatus::NOT_IMPLEMENTED);
     }
     match (head.action, provider) {
         // The one table id, 0 (Learn).
@@ -214,7 +216,14 @@ pub(crate) fn query(
     length: u32,
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
-    let data = answer(b, &head)?;
+    let data = match answer(b, &head) {
+        Ok(data) => data,
+        Err(status @ NtStatus::NOT_IMPLEMENTED) => {
+            let outputs = return_length.map(|rl| Output::u32(rl, 0)).into_iter().collect();
+            return Ok(NtReply::Out { status, outputs });
+        }
+        Err(status) => return Err(status),
+    };
     let room = length as usize - SystemFirmwareTableInformation::SIZE;
     let needed = data.len();
     let out_head = SystemFirmwareTableInformation { table_buffer_length: needed as u32, ..head };

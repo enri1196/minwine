@@ -57,8 +57,9 @@ fn set_ids() -> R<[u32; MAX_SETS]> {
     let mut sets = [SystemCpuSetInformation::default(); MAX_SETS];
     let (mut needed, room) = (0, size_of_val(&sets) as u32);
     let (at, needed_at) = (GuestPtr::of(&mut sets).cast(), GuestPtr::of(&mut needed));
-    let class = SYSTEM_CPU_SET_INFORMATION;
-    check(ntdll::NtQuerySystemInformationEx(class, GuestPtr::null(), 0, at, room, needed_at))?;
+    // Of no process in particular: a NULL handle, in its 8 bytes.
+    let (class, mut none) = (SYSTEM_CPU_SET_INFORMATION, 0u64);
+    check(ntdll::NtQuerySystemInformationEx(class, GuestPtr::of(&mut none).cast(), 8, at, room, needed_at))?;
     let mut ids = [0; MAX_SETS];
     for set in sets.iter().take(needed as usize / size_of::<SystemCpuSetInformation>()) {
         if let Some(id) = ids.get_mut(usize::from(set.logical_processor_index)) {

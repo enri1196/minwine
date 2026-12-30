@@ -62,6 +62,18 @@ pub struct ProcessSpec {
     pub runtime_data: Option<Vec<u8>>,
 }
 
+impl ProcessSpec {
+    /// The command line the process starts with.
+    pub fn whole_command_line(&self) -> Result<String, RunError> {
+        if let Some(c) = &self.command_line {
+            return Ok(c.clone());
+        }
+        let mut argv = vec![self.image_path.clone()];
+        argv.extend(self.args.iter().cloned());
+        Ok(lp::command_line(&argv)?)
+    }
+}
+
 /// The mapped executable, as [`build`] needs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExeInfo {
@@ -256,12 +268,7 @@ fn map_fixed<H: Host>(vm: &mut Vm<H>, what: &'static str, page: Vec<u8>, protect
 /// stack, the environment, the process parameters, the PEB and the TEB.
 pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Result<Process, RunError> {
     let image_path = spec.image_path.clone();
-    let mut argv = vec![image_path.clone()];
-    argv.extend(spec.args.iter().cloned());
-    let command_line = match &spec.command_line {
-        Some(c) => c.clone(),
-        None => lp::command_line(&argv)?,
-    };
+    let command_line = spec.whole_command_line()?;
     debug_assert!(valid_client_id(spec.process_id) && valid_client_id(spec.thread_id));
     let env_block = match &spec.environment_block {
         Some(b) => lp::x86::environment64(b.clone()),

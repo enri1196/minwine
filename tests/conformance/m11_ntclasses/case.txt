@@ -1,0 +1,9 @@
+# M11 (D1645): the lengths, order of checks and values of the information classes of the
+# system, process and thread queries (tests/guest-progs/m11_ntclasses.c). The lengths,
+# statuses and order are native run 52788880156's (docs/m11-evidence/ntclasses/); that the
+# values are the Win32 functions' is checked by the program itself (D49).
+exe = m11_ntclasses.exe
+since = M11
+oracle = no
+profiles = no-display
+timeout-seconds = 60

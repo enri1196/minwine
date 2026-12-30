@@ -12,6 +12,7 @@
 
 pub mod abi;
 pub mod charset;
+pub mod classes;
 pub mod console;
 pub mod create_process;
 pub mod debug;

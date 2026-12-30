@@ -2495,6 +2495,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   wins. Batman: Arkham City, which names it and does not ship it, loads all its DLLs
   and runs up to its check for Steam; it has not been started from Steam since. Case
   `m11_wow64_vc80_crt`.
+- The information classes of the system, process and thread queries (M11, D1645), in both
+  widths: every class of Windows 11 24H2 has its lengths, its order of checks and its status, from
+  a native run. Those minwine has true values for answer; the others are
+  `STATUS_NOT_IMPLEMENTED`, and the log names them. Cases `m11_ntclasses`,
+  `m11_wow64_ntclasses`.
 - Performance counters (M11, D1639): `pdh.dll` has the processors' times, this process's times
   and counts, and the numbers of processes and threads; every other counter is refused. Cases
   `m11_pdh`, `m11_wow64_pdh`.

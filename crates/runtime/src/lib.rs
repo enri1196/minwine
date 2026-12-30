@@ -889,6 +889,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
     // The app identity, before any window (D375).
     let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
+    let information = pe::section_image(&exe, false)
+        .map(|s| s.info)
+        .map_err(|e| RunError::Host { what: "reading the program's headers", err: format!("{e:?}") })?;
     // The file's bytes are not needed past here; this thread runs the guest
     // until the process ends, so they go now (D831).
     drop(exe);
@@ -945,7 +948,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, peb32, context.as_deref(), system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
-    rt.image_started(image_path);
+    let information =
+        nt_types::abi::SectionImageInformation { transfer_address: base + u64::from(image.entry_rva), ..information };
+    rt.image_started(image_path, information, &spec.whole_command_line()?);
     rt.set_peb(p.peb)?;
     if let Some(w) = &p32 {
         rt.set_peb32(w.peb)?;

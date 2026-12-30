@@ -17,7 +17,7 @@ const PROCESS: u64 = Handle::CURRENT_PROCESS.0;
 
 impl T {
     fn k32_info(&mut self, no: Sysno, h: u64, class: u32, buffer: u64, length: u64) -> NtStatus {
-        let a = [h, class as u64, buffer, length, 0];
+        let a = [h, class as u64, buffer, length, OUT];
         let set = matches!(no, Sysno::NtSetInformationThread | Sysno::NtSetInformationProcess);
         self.call(RawCall::new(no, if set { &a[..4] } else { &a }))
     }
@@ -108,7 +108,7 @@ fn thread_classes_check_arguments_and_rights() {
     assert_eq!(t.get_info(QT, limited, th::SELECTED_CPU_SETS, 8), 0);
     assert_eq!(t.get_info(QT, limited, th::CYCLE_TIME, 16), 0, "never ran");
     assert_eq!(t.k32_info(ST, limited, th::SELECTED_CPU_SETS, INFO, 8), NtStatus::SUCCESS);
-    assert_eq!(t.k32_info(QT, limited, th::PAGE_PRIORITY, INFO, 4), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.k32_info(QT, limited, th::PAGE_PRIORITY, INFO, 4), NtStatus::SUCCESS, "run 52788880156");
     assert_eq!(t.k32_info(ST, limited, th::PAGE_PRIORITY, INFO, 4), NtStatus::ACCESS_DENIED);
     let none = t.thread_with(th::SUSPEND_RESUME);
     assert_eq!(t.k32_info(QT, none, th::CYCLE_TIME, INFO, 16), NtStatus::ACCESS_DENIED);
@@ -138,6 +138,8 @@ fn the_processs_cpu_sets_group_and_update_mode() {
     let a = [PROCESS, PROCESS_GROUP_INFORMATION as u64, INFO, 0, OUT];
     assert_eq!(t.call(RawCall::new(QP, &a)), NtStatus::BUFFER_TOO_SMALL);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 2);
+    let untold = [PROCESS, PROCESS_GROUP_INFORMATION as u64, INFO, 2, 0];
+    assert_eq!(t.call(RawCall::new(QP, &untold)), NtStatus::INVALID_PARAMETER, "run 52788880156");
     t.m.write_u64(INFO, u64::MAX).unwrap();
     assert_eq!(t.k32_info(QP, PROCESS, PROCESS_GROUP_INFORMATION, INFO, 8), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u64(INFO).unwrap(), !0xFFFF);
@@ -148,7 +150,7 @@ fn the_processs_cpu_sets_group_and_update_mode() {
 fn process_classes_check_arguments_and_rights() {
     let mut t = T::new("k32-process-bad");
     for (class, length, align) in
-        [(PROCESS_CYCLE_TIME, 16, 8), (PROCESS_DEFAULT_CPU_SETS, 8, 8), (PROCESS_AFFINITY_UPDATE_MODE, 4, 4)]
+        [(PROCESS_CYCLE_TIME, 16, 4), (PROCESS_DEFAULT_CPU_SETS, 8, 4), (PROCESS_AFFINITY_UPDATE_MODE, 4, 4)]
     {
         bad_arguments(&mut t, QP, PROCESS, THREAD, class, length, align);
     }
@@ -200,10 +202,13 @@ fn cycles_grow_with_cpu_time_and_are_given_per_processor() {
             (s, t.m.read_u32(OUT).unwrap() as u64)
         };
         assert_eq!(call(0, 2, INFO, n), (NtStatus::SUCCESS, n));
-        assert_eq!(call(0, 2, 0, 0), (NtStatus::INFO_LENGTH_MISMATCH, n));
+        // No room for one processor, then for all (run 52788880156).
+        assert_eq!(call(0, 2, 0, 0), (NtStatus::BUFFER_TOO_SMALL, n));
         assert_eq!(call(0, 2, INFO, n - 1), (NtStatus::INFO_LENGTH_MISMATCH, n));
         assert_eq!(call(1, 2, INFO, n).0, NtStatus::INVALID_PARAMETER);
-        assert_eq!(call(0, 4, INFO, n).0, NtStatus::INVALID_PARAMETER);
+        // The group is the first two bytes of any input that has them.
+        assert_eq!(call(0, 1, INFO, n).0, NtStatus::INVALID_PARAMETER);
+        assert_eq!(call(0, 4, INFO, n), (NtStatus::SUCCESS, n));
         assert_eq!(call(0, 2, PAST, n).0, NtStatus::ACCESS_VIOLATION);
     }
 }

@@ -746,10 +746,14 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The main image's path as the guest sees it (D543), for
-    /// `QueryFullProcessImageNameW` here and in other processes.
-    pub fn image_started(&self, path: &str) {
+    /// `QueryFullProcessImageNameW` here and in other processes, what the
+    /// image says of itself and the command line (D1645).
+    pub fn image_started(&self, path: &str, image: nt_types::abi::SectionImageInformation, command_line: &str) {
         if let Some(gateway) = &self.in_process {
-            gateway.with_nt_layer(|nt| nt.set_image_path(path));
+            gateway.with_nt_layer(|nt| {
+                nt.set_image_path(path);
+                nt.set_image_information(image, command_line);
+            });
         }
     }
 
@@ -1275,8 +1279,29 @@ impl<H: Host> Runtime<H> {
         r
     }
 
-    /// Call `nr` through the wait trace when it is on, else directly.
+    /// Handle `nr`, and name in the log, once, each information class that
+    /// Windows answers and minwine does not (D1645).
     fn dispatch_wait_or_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        use nt_types::classes::{Call, lacks};
+        static NAMED: std::sync::Mutex<std::collections::BTreeSet<(Call, u32)>> =
+            std::sync::Mutex::new(std::collections::BTreeSet::new());
+        let r = self.dispatch_width(nr, call);
+        if r == status(NtStatus::NOT_IMPLEMENTED)
+            && let Some((query, i)) = Call::of(nr)
+        {
+            let class = call.args[i] as u32;
+            if lacks(query, class, self.is_wow64())
+                && NAMED.lock().unwrap_or_else(|p| p.into_inner()).insert((query, class))
+            {
+                self.log(&format!("{nr:?} class {class}: Windows answers it, minwine does not yet (D1645)"));
+            }
+        }
+        r
+    }
+
+    /// Call `nr` as the program's width needs, through the wait trace when it
+    /// is on, else directly.
+    fn dispatch_width(&self, nr: Sysno, call: &RawCall) -> GateResult {
         if self.is_wow64() {
             return self.dispatch32(nr, call);
         }

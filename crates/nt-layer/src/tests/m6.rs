@@ -889,7 +889,8 @@ fn thread_information_is_recorded_not_applied() {
     for (class, len, s) in [
         (th::BASIC_INFORMATION, 40, NtStatus::INFO_LENGTH_MISMATCH),
         (th::IS_TERMINATED, 8, NtStatus::INFO_LENGTH_MISMATCH),
-        (th::ZERO_TLS_CELL, 4, NtStatus::NOT_IMPLEMENTED),
+        // A class to set only.
+        (th::ZERO_TLS_CELL, 4, NtStatus::INVALID_INFO_CLASS),
         (th::TIMES, 40, NtStatus::INFO_LENGTH_MISMATCH),
         (th::MAX_CLASS, 4, NtStatus::INVALID_INFO_CLASS),
     ] {
