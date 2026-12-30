@@ -159,9 +159,11 @@ _Static_assert(__builtin_offsetof(DYN_TABLE, Type) == 0x50, "Type at 0x50");
 _Static_assert(__builtin_offsetof(DYN_TABLE, TreeNodeMax) == 0x70, "TreeNodeMax at 0x70");
 
 // Two entries out of address order (an unsorted table), and a growable
-// table's room for four, sorted, the first two filled.
+// table's room, sorted: one entry at first, then two, then five, which is more
+// than the maximum it is given.
 static RUNTIME_FUNCTION unsorted_entries[2] = {{0x200, 0x280, 0x800}, {0x100, 0x180, 0x810}};
-static RUNTIME_FUNCTION growable_entries[4] = {{0x100, 0x140, 0x800}, {0x140, 0x1C0, 0x810}};
+static RUNTIME_FUNCTION growable_entries[5] = {
+    {0x100, 0x140, 0x800}, {0x140, 0x1C0, 0x810}, {0x1C0, 0x200, 0x800}, {0x200, 0x240, 0x800}, {0x240, 0x280, 0x800}};
 static RUNTIME_FUNCTION callback_entry = {0x100, 0x180, 0x800};
 
 static PRUNTIME_FUNCTION CALLBACK table_callback(DWORD64 pc, PVOID context) {
@@ -250,15 +252,26 @@ static void dynamic_function_tables(void) {
     expect("growable table: the second entry found",
            RtlLookupFunctionEntry((DWORD64)g_base + 0x150, &found_base, 0) == &growable_entries[1] &&
                found_base == (DWORD64)g_base);
+    // What Windows does here is native run A48's (D1431, docs/m11-evidence/typed/A48).
     grow(growable, 5);
-    expect("growable table: not past its maximum", g && g->EntryCount == 2);
-    grow(growable, 1);
-    expect("growable table: never shrunk", g && g->EntryCount == 2);
+    expect("growable table: past its maximum", g && g->EntryCount == 5);
+    expect("growable table: an entry past its maximum found",
+           RtlLookupFunctionEntry((DWORD64)g_base + 0x250, &found_base, 0) == &growable_entries[4]);
+    DWORD raised = 0;
+    __try {
+        grow(growable, 1);
+    } __except (raised = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    expect("growable table: fewer entries raise", raised == 0xC000000D);
+    expect("growable table: never shrunk", g && g->EntryCount == 5);
     expect("unsorted table: an entry found",
            RtlLookupFunctionEntry((DWORD64)base + 0x110, &found_base, 0) == &unsorted_entries[1]);
 
-    expect("RtlDeleteFunctionTable leaves a growable table", !RtlDeleteFunctionTable(growable_entries));
+    expect("RtlDeleteFunctionTable takes a growable table too", RtlDeleteFunctionTable(growable_entries));
+    expect("growable table: gone", !find_table(head, growable_entries));
+    add_growable(&growable, growable_entries, 1, 4, (ULONG_PTR)g_base, (ULONG_PTR)g_base + 0x400);
     delete_growable(growable);
+    expect("growable table: gone again", !find_table(head, growable_entries));
     RtlDeleteFunctionTable((PRUNTIME_FUNCTION)cb_id);
     RtlDeleteFunctionTable(unsorted_entries);
     expect("dynamic tables: none left listed", !find_table(head, unsorted_entries) && !find_table(head, (void *)cb_id) &&
