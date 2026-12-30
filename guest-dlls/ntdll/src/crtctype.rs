@@ -198,11 +198,11 @@ pub extern "C" fn towupper(c: u16) -> u32 {
 /// `strtol` and its relatives write it (run r1, D1400). It is in minwine's own
 /// part of the TEB's pages, not in a TLS slot (D1272).
 #[unsafe(no_mangle)]
-pub extern "C" fn _errno() -> u64 {
-    field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.crt_errno).addr()
+pub extern "C" fn _errno() -> GuestPtr<i32> {
+    field!(ptr::this_teb().cast::<TebBlock>(), TebBlock.crt_errno).cast()
 }
 
 /// Set the thread's `errno`.
 pub(crate) fn set_errno(v: i32) {
-    ptr::write_u32(_errno(), v as u32);
+    _errno().write(v);
 }

@@ -6,33 +6,16 @@
 //! when execution continues, and nothing else is reported. A bad pointer
 //! faults in the caller (D14).
 
-use nt_types::Ptr;
-
 use crate::convert::{RtlMultiByteToUnicodeN, RtlMultiByteToUnicodeSize};
-use crate::ptr::{self, GuestPtr};
+use crate::crtmem::{self, ALL, length};
+use crate::ptr::GuestPtr;
 
 /// `wchar_t *wcsncat(wchar_t *dest, const wchar_t *src, size_t count)`:
 /// at most `count` units of `src` after `dest`'s string, then a NUL
 /// (always written); returns `dest`.
 #[unsafe(no_mangle)]
-pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
-    let dest = nt_types::wide(dest);
-    let src = nt_types::wide(src);
-    let count = nt_types::wide(count);
-    let d = GuestPtr::<u16>::new(dest);
-    let s = GuestPtr::<u16>::new(src);
-    let start = ptr::wcslen(dest);
-    let mut n = 0usize;
-    while (n as u64) < count {
-        let c = s.add(n).read();
-        if c == 0 {
-            break;
-        }
-        d.add(start + n).write(c);
-        n += 1;
-    }
-    d.add(start + n).write(0);
-    dest
+pub extern "C" fn wcsncat(dest: GuestPtr<u16>, src: GuestPtr<u16>, count: usize) -> GuestPtr<u16> {
+    crtmem::concat(dest, src, count)
 }
 
 /// `size_t mbstowcs(wchar_t *wcstr, const char *mbstr, size_t count)`:
@@ -40,27 +23,21 @@ pub extern "C" fn wcsncat(dest: Ptr, src: Ptr, count: Ptr) -> u64 {
 /// `RtlMultiByteToUnicodeN`), at most `count` units stored, a NUL after
 /// them when fewer than `count`; returns the units stored, NUL not counted.
 /// A NULL `wcstr` returns the units the whole string needs, `count`
-/// ignored. A NULL `mbstr` is `(size_t)-1`.
+/// ignored. A NULL `mbstr` faults as any bad pointer does (native run E2).
 #[unsafe(no_mangle)]
-pub extern "C" fn mbstowcs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
-    let dst = nt_types::wide(dst);
-    let src = nt_types::wide(src);
-    let count = nt_types::wide(count);
-    if src == 0 {
-        return u64::MAX;
-    }
-    let len = u32::try_from(ptr::strlen(src)).unwrap_or(u32::MAX);
-    if dst == 0 {
+pub extern "C" fn mbstowcs(dst: GuestPtr<u16>, src: GuestPtr<u8>, count: usize) -> usize {
+    let len = u32::try_from(length(src, ALL)).unwrap_or(u32::MAX);
+    if dst.is_null() {
         let mut size = 0u32;
-        RtlMultiByteToUnicodeSize(GuestPtr::of(&mut size), GuestPtr::new(src), len);
-        return u64::from(size / 2);
+        RtlMultiByteToUnicodeSize(GuestPtr::of(&mut size), src, len);
+        return size as usize / 2;
     }
-    let cap = count.min(u64::from(u32::MAX / 2)) as u32;
+    let cap = u32::try_from(count).unwrap_or(u32::MAX).min(u32::MAX / 2);
     let mut written = 0u32;
-    RtlMultiByteToUnicodeN(GuestPtr::new(dst), cap * 2, GuestPtr::of(&mut written), GuestPtr::new(src), len);
-    let n = u64::from(written / 2);
+    RtlMultiByteToUnicodeN(dst, cap * 2, GuestPtr::of(&mut written), src, len);
+    let n = written as usize / 2;
     if n < count {
-        GuestPtr::<u16>::new(dst).add(n as usize).write(0);
+        dst.add(n).write(0);
     }
     n
 }
@@ -71,6 +48,6 @@ pub extern "C" fn mbstowcs(dst: Ptr, src: Ptr, count: Ptr) -> u64 {
 /// `ULONG_MAX`. A NULL `str` or a `base` other than 0 or 2 to 36 returns 0
 /// with `*end` the string.
 #[unsafe(no_mangle)]
-pub extern "C" fn wcstoul(s: Ptr, end: Ptr, base: i32) -> u32 {
-    crate::crtnum::integer::<u16>(s, end, base, false, 32) as u32
+pub extern "C" fn wcstoul(s: GuestPtr<u16>, end: GuestPtr<GuestPtr<u16>>, base: i32) -> u32 {
+    crate::crtnum::integer(s, end, base, false, 32) as u32
 }

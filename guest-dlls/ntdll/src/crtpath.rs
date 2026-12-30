@@ -1,61 +1,71 @@
 //! ntdll's `_splitpath`, `_splitpath_s`, `_wsplitpath_s`, `_makepath_s`
-//! and `_wmakepath_s` (M11, D1271) over `crt::splitpath`, by Learn's error
-//! tables (D780, D865).
+//! and `_wmakepath_s` (M11, D1271), by Learn's error tables (D780, D865) and
+//! what native run E2 shows of failures (D1436).
 
-use crt::cstring::{self, Char, Mem};
 use crt::secure::{EINVAL, ERANGE};
-use crt::splitpath::{self, Split};
-use nt_types::{Ptr, wide};
+use crt::splitpath;
 
-use crate::crtmem::Guest;
+use crate::crtmem::{ALL, length, nul};
+use crate::ptr::{GuestPtr, Text};
 
-fn split<C: Char>(path: u64) -> Split {
-    splitpath::split_by(cstring::len::<C>(&Guest, path), |i| Guest.get::<C>(path, i).into())
+/// A caller's buffer for one component, and its size in units; none is NULL.
+#[derive(Clone, Copy)]
+struct Buffer<C> {
+    at: GuestPtr<C>,
+    size: usize,
 }
 
-/// Each component into its buffer, where there is one.
-fn store<C: Char>(path: u64, s: &Split, buffers: [u64; 4]) {
-    for (d, (from, to)) in buffers.into_iter().zip([s.drive, s.dir, s.fname, s.ext]) {
-        if d == 0 {
-            continue;
+impl<C: Text> Buffer<C> {
+    /// Store the units `from..to` of `path`; false when they do not fit.
+    fn store(&self, path: GuestPtr<C>, (from, to): (usize, usize)) -> bool {
+        if self.at.is_null() {
+            return true;
         }
-        for i in from..to {
-            let c: C = Guest.get(path, i);
-            Guest.put(d, i - from, c);
+        let n = to - from;
+        if n >= self.size {
+            return false;
         }
-        Guest.put(d, to - from, C::from_u32(0));
+        for i in 0..n {
+            self.at.add(i).write(path.add(from + i).read());
+        }
+        self.at.add(n).write(nul());
+        true
     }
 }
 
-/// The `_s` forms, `buffers` with their sizes: a NULL path or a buffer
-/// given without a size (or the reverse) is `EINVAL`; when one is too
-/// small, all are emptied and the result is `ERANGE`.
-fn split_s<C: Char>(path: Ptr, buffers: [(Ptr, Ptr); 4]) -> i32 {
-    let path = wide(path);
-    let given = buffers.map(|(p, n)| (p != 0, n as usize));
-    if path == 0 || !splitpath::arguments_ok(given) {
-        return EINVAL;
-    }
-    let s = split::<C>(path);
-    let at = buffers.map(|(p, _)| wide(p));
-    if !splitpath::fits(&s, given) {
-        for d in at.into_iter().filter(|&d| d != 0) {
-            Guest.put(d, 0, C::from_u32(0));
+/// The components into their buffers, in the order drive, directory, file name
+/// and extension: a NULL path or a buffer given without a size (or the reverse)
+/// is `EINVAL`, one that is too small `ERANGE`. After either every buffer
+/// is empty, those that were filled before with their text behind the NUL.
+fn split<C: Text>(path: GuestPtr<C>, buffers: [Buffer<C>; 4]) -> i32 {
+    let given = buffers.map(|b| (!b.at.is_null(), b.size));
+    let errno = if path.is_null() || !splitpath::arguments_ok(given) {
+        EINVAL
+    } else {
+        let s = splitpath::split_by(length(path, ALL), |i| path.add(i).read().into());
+        let parts = [s.drive, s.dir, s.fname, s.ext];
+        if buffers.iter().zip(parts).all(|(b, part)| b.store(path, part)) {
+            return 0;
         }
-        return ERANGE;
+        ERANGE
+    };
+    for b in buffers.iter().filter(|b| !b.at.is_null() && b.size != 0) {
+        b.at.write(nul());
     }
-    store::<C>(path, &s, at);
-    0
+    errno
 }
 
 /// `void _splitpath(const char *path, char *drive, char *dir, char *fname,
-/// char *ext)`: each buffer may be NULL.
+/// char *ext)`: each buffer may be NULL. A NULL path empties them.
 #[unsafe(no_mangle)]
-pub extern "C" fn _splitpath(path: Ptr, drive: Ptr, dir: Ptr, fname: Ptr, ext: Ptr) {
-    let path = wide(path);
-    if path != 0 {
-        store::<u8>(path, &split::<u8>(path), [drive, dir, fname, ext].map(wide));
-    }
+pub extern "C" fn _splitpath(
+    path: GuestPtr<u8>,
+    drive: GuestPtr<u8>,
+    dir: GuestPtr<u8>,
+    fname: GuestPtr<u8>,
+    ext: GuestPtr<u8>,
+) {
+    split(path, [drive, dir, fname, ext].map(|at| Buffer { at, size: if at.is_null() { 0 } else { ALL } }));
 }
 
 /// `errno_t _splitpath_s(const char *path, char *drive, size_t driveSize,
@@ -63,32 +73,109 @@ pub extern "C" fn _splitpath(path: Ptr, drive: Ptr, dir: Ptr, fname: Ptr, ext: P
 /// size_t extSize)`
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn _splitpath_s(path: Ptr, d: Ptr, dn: Ptr, r: Ptr, rn: Ptr, f: Ptr, fnn: Ptr, e: Ptr, en: Ptr) -> i32 {
-    split_s::<u8>(path, [(d, dn), (r, rn), (f, fnn), (e, en)])
+pub extern "C" fn _splitpath_s(
+    path: GuestPtr<u8>,
+    drive: GuestPtr<u8>,
+    drive_size: usize,
+    dir: GuestPtr<u8>,
+    dir_size: usize,
+    fname: GuestPtr<u8>,
+    fname_size: usize,
+    ext: GuestPtr<u8>,
+    ext_size: usize,
+) -> i32 {
+    let buffers = [(drive, drive_size), (dir, dir_size), (fname, fname_size), (ext, ext_size)];
+    split(path, buffers.map(|(at, size)| Buffer { at, size }))
 }
 
 /// `errno_t _wsplitpath_s(...)`: as [`_splitpath_s`], in UTF-16 units.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn _wsplitpath_s(path: Ptr, d: Ptr, dn: Ptr, r: Ptr, rn: Ptr, f: Ptr, fnn: Ptr, e: Ptr, en: Ptr) -> i32 {
-    split_s::<u16>(path, [(d, dn), (r, rn), (f, fnn), (e, en)])
+pub extern "C" fn _wsplitpath_s(
+    path: GuestPtr<u16>,
+    drive: GuestPtr<u16>,
+    drive_size: usize,
+    dir: GuestPtr<u16>,
+    dir_size: usize,
+    fname: GuestPtr<u16>,
+    fname_size: usize,
+    ext: GuestPtr<u16>,
+    ext_size: usize,
+) -> i32 {
+    let buffers = [(drive, drive_size), (dir, dir_size), (fname, fname_size), (ext, ext_size)];
+    split(path, buffers.map(|(at, size)| Buffer { at, size }))
 }
 
-/// A NULL path or a size of 0 is `EINVAL`; a path too long is `ERANGE`,
-/// the buffer emptied.
-fn make_s<C: Char>(path: Ptr, size: Ptr, parts: [Ptr; 4]) -> i32 {
-    let (path, parts) = (wide(path), parts.map(wide));
-    if path == 0 || size == 0 {
+/// The path that `_makepath_s` writes, one unit after the other: `None` from
+/// the unit on that leaves no room for the terminator.
+struct Path<C> {
+    at: GuestPtr<C>,
+    size: usize,
+    n: usize,
+}
+
+impl<C: Text> Path<C> {
+    fn put(&mut self, c: C) -> Option<()> {
+        if self.n + 1 >= self.size {
+            return None;
+        }
+        self.at.add(self.n).write(c);
+        self.n += 1;
+        Some(())
+    }
+
+    /// The text at `from`; NULL is an empty one. Its last unit, if it has any.
+    fn text(&mut self, from: GuestPtr<C>) -> Option<Option<C>> {
+        let mut last = None;
+        if !from.is_null() {
+            let mut at = from;
+            loop {
+                let c = at.read_once();
+                if c == nul() {
+                    break;
+                }
+                self.put(c)?;
+                last = Some(c);
+                at = at.add(1);
+            }
+        }
+        Some(last)
+    }
+
+    /// Learn: the drive gets a colon, the directory a `\` when it ends in
+    /// neither `\` nor `/`, the extension a leading `.` when it has none.
+    /// Inferred: the drive is its first unit, as a drive letter is one (D865).
+    fn compose(&mut self, [drive, dir, fname, ext]: [GuestPtr<C>; 4]) -> Option<()> {
+        let ascii = |b: u8| C::from_u32(b.into());
+        let first = |text: GuestPtr<C>| Some(text).filter(|t| !t.is_null()).map(GuestPtr::read_once);
+        if let Some(letter) = first(drive).filter(|&c| c != nul()) {
+            self.put(letter)?;
+            self.put(ascii(b':'))?;
+        }
+        if self.text(dir)?.is_some_and(|c| c != ascii(b'\\') && c != ascii(b'/')) {
+            self.put(ascii(b'\\'))?;
+        }
+        self.text(fname)?;
+        if let Some(c) = first(ext).filter(|&c| c != nul()) {
+            if c != ascii(b'.') {
+                self.put(ascii(b'.'))?;
+            }
+            self.put(c)?;
+            self.text(ext.add(1))?;
+        }
+        self.at.add(self.n).write(nul());
+        Some(())
+    }
+}
+
+/// A NULL path or a size of 0 is `EINVAL`; a path too long is `ERANGE`, what
+/// fits of it behind an empty string (native run E2).
+fn make_s<C: Text>(path: GuestPtr<C>, size: usize, parts: [GuestPtr<C>; 4]) -> i32 {
+    if path.is_null() || size == 0 {
         return EINVAL;
     }
-    let made = splitpath::make_by(
-        parts.map(|p| if p == 0 { 0 } else { cstring::len::<C>(&Guest, p) }),
-        |k, i| Guest.get::<C>(parts[k], i).into(),
-        size as usize,
-        |i, u| Guest.put(path, i, C::from_u32(u)),
-    );
-    if made.is_none() {
-        Guest.put(path, 0, C::from_u32(0));
+    if (Path { at: path, size, n: 0 }).compose(parts).is_none() {
+        path.write(nul());
         return ERANGE;
     }
     0
@@ -97,12 +184,26 @@ fn make_s<C: Char>(path: Ptr, size: Ptr, parts: [Ptr; 4]) -> i32 {
 /// `errno_t _makepath_s(char *path, size_t size, const char *drive, const
 /// char *dir, const char *fname, const char *ext)`
 #[unsafe(no_mangle)]
-pub extern "C" fn _makepath_s(path: Ptr, size: Ptr, drive: Ptr, dir: Ptr, fname: Ptr, ext: Ptr) -> i32 {
-    make_s::<u8>(path, size, [drive, dir, fname, ext])
+pub extern "C" fn _makepath_s(
+    path: GuestPtr<u8>,
+    size: usize,
+    drive: GuestPtr<u8>,
+    dir: GuestPtr<u8>,
+    fname: GuestPtr<u8>,
+    ext: GuestPtr<u8>,
+) -> i32 {
+    make_s(path, size, [drive, dir, fname, ext])
 }
 
 /// `errno_t _wmakepath_s(...)`: as [`_makepath_s`], in UTF-16 units.
 #[unsafe(no_mangle)]
-pub extern "C" fn _wmakepath_s(path: Ptr, size: Ptr, drive: Ptr, dir: Ptr, fname: Ptr, ext: Ptr) -> i32 {
-    make_s::<u16>(path, size, [drive, dir, fname, ext])
+pub extern "C" fn _wmakepath_s(
+    path: GuestPtr<u16>,
+    size: usize,
+    drive: GuestPtr<u16>,
+    dir: GuestPtr<u16>,
+    fname: GuestPtr<u16>,
+    ext: GuestPtr<u16>,
+) -> i32 {
+    make_s(path, size, [drive, dir, fname, ext])
 }
