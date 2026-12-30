@@ -17,7 +17,7 @@
 use crt::cstring;
 use crt::secure::{self, EINVAL, ERANGE, MemCopy, STRUNCATE};
 
-use crate::ptr::{self, GuestPtr, GuestSlice, Text, copy_until, difference, seek};
+use crate::ptr::{self, GuestPtr, GuestSlice, Set, Text, copy_until, difference, seek};
 
 /// A count that means the whole string, and `_TRUNCATE`.
 pub(crate) const ALL: usize = usize::MAX;
@@ -48,59 +48,6 @@ pub(crate) fn compare<C: Text, const FOLD: bool>(a: GuestPtr<C>, b: GuestPtr<C>,
         (x.into(), y.into())
     };
     x as i32 - y as i32
-}
-
-/// The set of `strspn`, `strtok_s` and their relatives: each unit of it is
-/// read when it is needed first.
-struct Set<C> {
-    text: GuestPtr<C>,
-    /// How many units are in `latin`, and whether that is all of them.
-    seen: usize,
-    ended: bool,
-    /// A bit for each unit up to 0xff seen.
-    latin: [u32; 8],
-}
-
-impl<C: Text> Set<C> {
-    fn new(text: GuestPtr<C>) -> Set<C> {
-        Set { text, seen: 0, ended: false, latin: [0; 8] }
-    }
-
-    /// Whether `c`, which is not NUL, is in the set.
-    fn holds(&mut self, c: C) -> bool {
-        let place = |v: u32| (v as usize / 32, 1u32 << (v % 32));
-        let wanted: u32 = c.into();
-        if wanted > 0xff {
-            return seek(self.text, [c, nul()], ALL).1;
-        }
-        let (word, bit) = place(wanted);
-        while self.latin[word] & bit == 0 {
-            if self.ended {
-                return false;
-            }
-            let unit: u32 = self.text.add(self.seen).read().into();
-            self.seen += 1;
-            self.ended = unit == 0;
-            if (1..=0xff).contains(&unit) {
-                let (word, bit) = place(unit);
-                self.latin[word] |= bit;
-            }
-        }
-        true
-    }
-
-    /// The first unit of `s` that is in the set or not in it, as `member` says,
-    /// or its NUL: where it is, and what.
-    fn first(&mut self, s: GuestPtr<C>, member: bool) -> (GuestPtr<C>, C) {
-        let mut at = s;
-        loop {
-            let c = at.read();
-            if c == nul() || self.holds(c) == member {
-                return (at, c);
-            }
-            at = at.add(1);
-        }
-    }
 }
 
 /// The length of the start of `s` whose units are all in `set` (`member`,

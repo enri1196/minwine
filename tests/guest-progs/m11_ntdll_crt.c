@@ -1,13 +1,14 @@
 // level: crt
+// cflags: -fms-extensions
 //
 // M11 (D987): ntdll's wcsncat, mbstowcs and wcstoul, which the PS PC SDK's
 // preloader.dll imports from ntdll, by the contracts Microsoft Learn gives
-// them (no native run). Each line names a value, what minwine gave and
+// them (no native run, but for a NULL text: E2, D1436). Each line names a value, what minwine gave and
 // what the contract says; the exit code counts the differences.
 //
 //   cat.*   wcsncat: at most count units, a NUL always written, dest back
 //   mbs.*   mbstowcs: ASCII text, the size with a NULL destination, a NUL
-//           only after fewer than count units, NULL text -1
+//           only after fewer than count units, NULL text raises
 //   ul.*    wcstoul: bases, prefixes, signs, the end pointer, overflow
 //
 // Observation only: values and comparisons, never an address.
@@ -92,7 +93,12 @@ static void mbstowcs_cases(void) {
     fill(b, 16);
     check("mbs.empty", Mbs(b, "", 4), 0);
     check_units("mbs.empty.text", b, 2, "0#");
-    check("mbs.null_text", Mbs(b, NULL, 4), (size_t)-1);
+    unsigned long raised = 0;
+    __try {
+        Mbs(b, NULL, 4);
+    } __except (raised = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    check("mbs.null_text", raised, EXCEPTION_ACCESS_VIOLATION);
 }
 
 static void ul_case(const char *tag, const wchar_t *s, int base, unsigned long want, int want_end) {

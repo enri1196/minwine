@@ -3,6 +3,8 @@
 # imports from ntdll, checked against the contracts Microsoft Learn gives
 # them (no native run): wcsncat's count and NUL, mbstowcs's count, NUL and
 # NULL destination, wcstoul's bases, prefixes, end pointer and overflow.
+# A NULL text raises in mbstowcs: native run E2 (52806587964, D1436,
+# docs/m11-evidence/typed/E2).
 # No golden: Wine is not the reference here.
 exe = m11_ntdll_crt.exe
 since = M11

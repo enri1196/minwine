@@ -120,8 +120,8 @@ pub extern "C" fn vsnprintf(buffer: GuestPtr<u8>, count: usize, format: GuestPtr
 /// [`vsnprintf`] with the arguments as `dbgprint.rs` and `ptr.rs` (for
 /// `_snprintf`) pass them; not an export.
 pub extern "C" fn _vsnprintf(buffer: Ptr, count: Ptr, format: Ptr, args: Ptr) -> i32 {
-    let [buffer, format] = [buffer, format].map(|p| GuestPtr::new(nt_types::wide(p)));
-    vsnprintf(buffer, count as usize, format, GuestPtr::new(nt_types::wide(args)))
+    let [buffer, format] = [buffer, format].map(|p| GuestPtr::new(nt_types::wide(p))); // raw-address: `DbgPrint` and `_snprintf` pass numbers
+    vsnprintf(buffer, count as usize, format, GuestPtr::new(nt_types::wide(args))) // raw-address: `DbgPrint` and `_snprintf` pass numbers
 }
 
 /// `int _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format,

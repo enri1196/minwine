@@ -502,7 +502,118 @@ static void scans(void) {
     Q("_snwscanf_s 2", I("_snwscanf_s", P, size_t, P, ...)(L"123", 2, L"%d", buf));
 }
 
-static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans};
+/// `n` bytes of `from` in a page that can only be read.
+static P read_only(const void *from, size_t n) {
+    DWORD old;
+    P p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    memcpy(p, from, n), VirtualProtect(p, 4096, PAGE_READONLY, &old);
+    return p;
+}
+/// What runs E1 and E2 left open.
+static void left_open(void) {
+    int i = 77;
+    Q("atol of NULL", F("atol", LONG, P)(NULL));
+    Q("_wtol of NULL", F("_wtol", LONG, P)(NULL));
+    Q("sscanf of NULL", I("sscanf", P, P, ...)(NULL, "%d", &i));
+    Q("sscanf of a NULL format", I("sscanf", P, P, ...)("1", NULL, &i));
+    Q("_snscanf_s of NULL, 0", I("_snscanf_s", P, size_t, P, ...)(NULL, 0, "%d", &i));
+    Q("_snscanf_s of NULL, 5", I("_snscanf_s", P, size_t, P, ...)(NULL, 5, "%d", &i));
+    Q("_snscanf_s of a NULL format", I("_snscanf_s", P, size_t, P, ...)("1", 1, NULL, &i));
+    Q("_snwscanf_s of NULL, 0", I("_snwscanf_s", P, size_t, P, ...)(NULL, 0, L"%d", &i));
+    Q("_snwscanf_s of NULL, 5", I("_snwscanf_s", P, size_t, P, ...)(NULL, 5, L"%d", &i));
+    Q("_snwscanf_s of a NULL format", I("_snwscanf_s", P, size_t, P, ...)(L"1", 1, NULL, &i));
+    static const size_t sizes[] = {0x3fffffff, 0x40000000, 0x7ffffffe, 0x7fffffff, 0x80000000u, 0xfffffffeu, 0xffffffffu};
+    for (int k = 0; k < 7; k++) {
+        char what[60];
+        sprintf(what, "_snscanf_s of %#x", (unsigned)sizes[k]); Q(what, I("_snscanf_s", P, size_t, P, ...)("ab c", sizes[k], "%s", buf, 9));
+        sprintf(what, "_snwscanf_s of %#x", (unsigned)sizes[k]); Q(what, I("_snwscanf_s", P, size_t, P, ...)(L"ab c", sizes[k], L"%s", wbuf, 9));
+    }
+    Q("sprintf_s 12", I("sprintf_s", P, size_t, P, ...)(buf, 12, "abc"));
+    Q("swprintf_s 12", I("swprintf_s", P, size_t, P, ...)(wbuf, 12, L"abc"));
+    Q("sprintf_s 12 full", I("sprintf_s", P, size_t, P, ...)(buf, 12, "%s", "0123456789abcdef"));
+    Q("swprintf_s 12 full", I("swprintf_s", P, size_t, P, ...)(wbuf, 12, L"%s", L"0123456789abcdef"));
+    Q("sprintf_s of a bad text", I("sprintf_s", P, size_t, P, ...)(buf, 20, "ab%.9s", at_end("abcdefgh", 8)));
+    Q("_strlwr of a text that can only be read", (F("_strlwr", P, P)(read_only("abc", 4)), 0));
+    Q("_strupr of a text that can only be read", (F("_strupr", P, P)(read_only("ABC", 4)), 0));
+    Q("_wcslwr of a text that can only be read", (F("_wcslwr", P, P)(read_only(L"abc", 8)), 0));
+    Q("_wcsupr of a text that can only be read", (F("_wcsupr", P, P)(read_only(L"ABC", 8)), 0));
+    Q("_strlwr_s of a text that can only be read", I("_strlwr_s", P, size_t)(read_only("abc", 4), 4));
+    Q("_strupr_s of a text that can only be read", I("_strupr_s", P, size_t)(read_only("ABC", 4), 4));
+    Q("_wcslwr_s of a text that can only be read", I("_wcslwr_s", P, size_t)(read_only(L"abc", 8), 4));
+    Q("_wcsupr_s of a text that can only be read", I("_wcsupr_s", P, size_t)(read_only(L"ABC", 8), 4));
+}
+
+/// Where printing stops once the buffer is full, what a bad text leaves in it, and counted
+/// strings of a wrong length. `NP` and `WP` print into the first `room` units.
+static void full(void) {
+    typedef struct { USHORT Length, Maximum; const void *Buffer; } STR;
+#define NP(room, f, ...) Q("_snprintf " #room " " f, I("_snprintf", P, size_t, P, ...)(buf, room, f, __VA_ARGS__))
+#define WP(room, f, ...) Q("_snwprintf " #room " " f, I("_snwprintf", P, size_t, P, ...)(wbuf, room, L##f, __VA_ARGS__))
+#define NS(size, count, f, ...) Q("_snprintf_s " #size " " #count " " f, I("_snprintf_s", P, size_t, size_t, P, ...)(buf, size, count, f, __VA_ARGS__))
+#define WS(size, count, f, ...) Q("_snwprintf_s " #size " " #count " " f, I("_snwprintf_s", P, size_t, size_t, P, ...)(wbuf, size, count, L##f, __VA_ARGS__))
+#define NA(size, f, ...) Q("sprintf_s " #size " " f, I("sprintf_s", P, size_t, P, ...)(buf, size, f, __VA_ARGS__))
+#define WA(size, f, ...) Q("swprintf_s " #size " " f, I("swprintf_s", P, size_t, P, ...)(wbuf, size, L##f, __VA_ARGS__))
+    static const size_t cut = (size_t)-1;
+    P none = no_page();
+    char *n = at_end("abcdefgh", 8);
+    WCHAR *w = at_end(L"abcdefgh", 16);
+    // Full, or exactly full, before a bad text, and a bad text behind something.
+    NP(4, "1234%s", none); WP(4, "1234%s", none); WP(4, "12345%s", none);
+    NP(4, "%d%s", 1234, none); NP(4, "%d%s", 12345, none); WP(4, "%d%s", 12345, none);
+    NP(4, "%s%s", "abcd", none); NP(4, "%s%s", "abcde", none); WP(4, "%s%s", L"abcde", none);
+    NP(4, "%5c%s", 'x', none); NP(4, "%-5c%s", 'x', none); NP(4, "%05d%s", 1, none);
+    NP(4, "%5d%s", 1, none); NP(4, "%.5d%s", 1, none); NP(4, "%-5d%s", 1, none);
+    NP(4, "1234%%%s", none); NP(4, "1234%y%s", none); NP(4, "1234%Z%s", NULL, none);
+    NP(40, "ab%s", none); WP(40, "ab%s", none); NP(40, "ab%d%s", 7, none); NP(40, "ab%9s", none);
+    // One text that is longer than the room, and has no end.
+    NP(4, "%s", n); WP(4, "%s", w); NP(4, "%S", w); WP(4, "%S", n);
+    NP(4, "%.8s", n); NP(4, "%.9s", n); WP(4, "%.9s", w); NP(4, "%.9S", w); WP(4, "%.9S", n);
+    NP(4, "%12s", n); NP(4, "%-12s", n); WP(4, "%12s", w); NP(4, "%12.9s", n);
+    NP(4, "%Z", (&(STR){8, 8, n})); NP(4, "%Z", (&(STR){9, 9, n})); WP(4, "%wZ", (&(STR){18, 18, w})); WP(4, "%Z", (&(STR){9, 9, n}));
+    // Is the format itself read on?
+    Q("_snprintf 4 of a format without an end, 6", I("_snprintf", P, size_t, P, ...)(buf, 4, at_end("123456", 6)));
+    Q("_snprintf 4 of a format without an end, 5", I("_snprintf", P, size_t, P, ...)(buf, 4, at_end("12345", 5)));
+    Q("_snprintf 4 of a format without an end, 4", I("_snprintf", P, size_t, P, ...)(buf, 4, at_end("1234", 4)));
+    Q("_snwprintf 4 of a format without an end, 6", I("_snwprintf", P, size_t, P, ...)(wbuf, 4, at_end(L"123456", 12)));
+    Q("_snwprintf 4 of a format without an end, 5", I("_snwprintf", P, size_t, P, ...)(wbuf, 4, at_end(L"12345", 10)));
+    Q("_snprintf 4 of a format that ends in a percent", I("_snprintf", P, size_t, P, ...)(buf, 4, at_end("12345%", 6)));
+    // No size, no buffer, no room.
+    Q("sprintf ab%s", I("sprintf", P, P, ...)(buf, "ab%s", none));
+    Q("swprintf ab%s", I("swprintf", P, P, ...)(wbuf, L"ab%s", none));
+    Q("_snprintf 0 1%s", I("_snprintf", P, size_t, P, ...)(buf, 0, "1%s", none));
+    Q("_snprintf 0 %s", I("_snprintf", P, size_t, P, ...)(buf, 0, "%s", none));
+    Q("_snwprintf 0 1%s", I("_snwprintf", P, size_t, P, ...)(wbuf, 0, L"1%s", none));
+    Q("_snprintf NULL 0 1%s", I("_snprintf", P, size_t, P, ...)(NULL, 0, "1%s", none));
+    P one[4] = {none, none, none, none};
+    Q("_vscprintf 1%s", I("_vscprintf", P, P)("1%s", one));
+    Q("_vscwprintf 1%s", I("_vscwprintf", P, P)(L"1%s", one));
+    // The secure ones.
+    NS(5, cut, "12345%s", none); WS(5, cut, "12345%s", none); NS(5, cut, "1234%s", none); NS(9, 3, "12345%s", none); WS(9, 3, "12345%s", none);
+    NS(9, 3, "123%s", none); NS(5, 9, "12345%s", none); WS(5, 9, "12345%s", none); NS(5, 5, "12345%s", none); NS(5, 4, "12345%s", none);
+    NS(9, 0, "1%s", none); NS(9, 0, "%s", none); WS(9, 0, "1%s", none);
+    NA(5, "12345%s", none); WA(5, "12345%s", none); NA(5, "1234%s", none); WA(5, "1234%s", none);
+    NS(5, cut, "12345%y", 1); WS(5, cut, "12345%y", 1); NS(9, 3, "12345%y", 1); WS(9, 3, "12345%y", 1); NS(5, 9, "12345%y", 1); NA(5, "12345%y", 1); WA(5, "12345%y", 1);
+    NS(5, cut, "1234%y", 1); NS(9, 3, "123%y", 1); NA(5, "1234%y", 1); NS(9, 0, "%y", 1); NS(20, cut, "ab%ycd", 1); WS(20, cut, "ab%ycd", 1); NA(20, "ab%ycd", 1); WA(20, "ab%ycd", 1);
+    NS(20, cut, "ab%s", none); WS(20, cut, "ab%s", none); NS(20, 9, "ab%s", none); NA(20, "ab%s", none); WA(20, "ab%s", none);
+    NS(5, cut, "%s", n); NS(9, 3, "%.9s", n); NS(5, cut, "%d", 1234567); WS(9, 3, "%d", 1234567); NS(5, 9, "%9d", 1);
+    NS(12, 12, "abc", 1); NS(12, 11, "abc", 1); NS(12, cut, "abc", 1); WS(12, 12, "abc", 1); WS(12, 11, "abc", 1); WS(12, cut, "abc", 1); NS(12, 3, "abc", 1);
+    // Counted strings of a wrong length.
+    STR odd = {5, 6, L"abcde"}, nul_odd = {5, 6, NULL}, unit = {1, 2, L"abcde"}, in_w = {10, 12, L"ab\0de"}, in_n = {5, 6, "ab\0de"}, wide = {10, 12, L"abcde"};
+#define ZZ(f, ...) do { NP(40, f, __VA_ARGS__); WP(40, f, __VA_ARGS__); } while (0)
+    ZZ("12%wZ34", &odd); ZZ("12%8wZ34", &odd); ZZ("12%wZ", &unit); ZZ("12%wZ34", &nul_odd); ZZ("12%lZ34", &wide); ZZ("12%lZ34", &odd);
+    ZZ("%Z|", &in_n); ZZ("%wZ|", &in_w); ZZ("%hZ|", &in_n); ZZ("%6Z|", &in_n); ZZ("%-6Z|", &in_n);
+    ZZ("%lwZ|", &wide); ZZ("%wlZ|", &wide); ZZ("%hwZ|", &wide); ZZ("%whZ|", &wide); ZZ("%llZ|", &wide); ZZ("%LZ|", &wide); ZZ("%IZ|", &wide); ZZ("%hlZ|", &wide); ZZ("%lhZ|", &wide);
+    ZZ("%S|", (P)NULL); ZZ("%lZ|", NULL);
+    NP(2, "12%wZ34", &odd); NP(1, "12%wZ34", &odd); WP(2, "12%wZ34", &odd);
+    NS(20, cut, "12%wZ34", &odd); WS(20, cut, "12%wZ34", &odd); NA(20, "12%wZ34", &odd); WA(20, "12%wZ34", &odd); WS(20, cut, "%Z|", &in_n); WS(20, 9, "%lZ|", &wide); NS(9, 3, "12%wZ34", &odd);
+    P string[4] = {&odd, &odd, &odd, &odd};
+    Q("_vscprintf 12%wZ34", I("_vscprintf", P, P)("12%wZ34", string));
+    Q("_vscwprintf 12%wZ34", I("_vscwprintf", P, P)(L"12%wZ34", string));
+    Q("sprintf 12%wZ34", I("sprintf", P, P, ...)(buf, "12%wZ34", &odd));
+    Q("swprintf 12%lZ34", I("swprintf", P, P, ...)(wbuf, L"12%lZ34", &wide));
+}
+
+static void (*const parts[])(void) = {ends_of_memory, nulls, searches, conversions, formats, scans, left_open, full};
 
 /// This program again, with `arguments`.
 static void part(const char *arguments) {
@@ -525,8 +636,8 @@ int main(int argc, char **argv) {
     }
     char arguments[40];
     const int first = argc > 1 ? atoi(argv[1]) : 0;
-    if (argc == 2) return parts[first % 6](), 0;
-    for (int i = 0; argc < 2 && i < 6; i++) sprintf(arguments, "%d", i), part(arguments);
+    if (argc == 2) return parts[first % 8](), 0;
+    for (int i = 0; argc < 2 && i < 8; i++) sprintf(arguments, "%d", i), part(arguments);
     for (int i = 0; argc < 2 && i < 6000; i += 500) sprintf(arguments, "%d 500", i), part(arguments);
     for (int i = first; argc > 2 && i < first + atoi(argv[2]); i++) random_call(i);
     if (argc < 2 || atoi(argv[2]) != 500) printf("end\n");

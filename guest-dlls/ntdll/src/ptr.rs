@@ -1190,6 +1190,9 @@ mod texts {
 
     const BLOCK: usize = 16;
     const PAGE: usize = 4096;
+    /// The first units are looked at alone: many texts have no more, and a program that has just
+    /// written them waits when it reads more at once than it wrote.
+    const ALONE: usize = 2;
 
     /// A unit of a text: a byte, or a UTF-16 unit.
     pub(crate) trait Text: Char + Pod {}
@@ -1216,10 +1219,13 @@ mod texts {
         /// The block at `at`, read once.
         #[inline(always)]
         fn at(at: usize) -> Block {
-            #[repr(C, packed)]
-            struct Anywhere(__m128i);
-            // SAFETY: the guest-pointer contract; `Anywhere` needs no alignment.
-            let Anywhere(block) = unsafe { core::ptr::read_volatile(at as *const Anywhere) };
+            let block;
+            // An instruction of its own, since a volatile read that need not be aligned becomes
+            // four of a register each.
+            // SAFETY: the guest-pointer contract; the load is unaligned.
+            unsafe {
+                core::arch::asm!("movdqu {}, [{}]", out(xmm_reg) block, in(reg) at, options(nostack, preserves_flags, readonly));
+            }
             Block(block)
         }
 
@@ -1265,52 +1271,63 @@ mod texts {
             })
         }
 
+        /// The eight bytes from `byte` on, at most 8; what is behind the block is zero.
+        #[inline(always)]
+        fn eight_at(self, byte: usize) -> Block {
+            let bits = (byte * 8) as i32;
+            // SAFETY: SSE2 is in both targets' baseline. A shift by 64 bits leaves zero.
+            Block(unsafe {
+                let low = _mm_srl_epi64(self.0, _mm_cvtsi32_si128(bits));
+                let high = _mm_sll_epi64(_mm_unpackhi_epi64(self.0, self.0), _mm_cvtsi32_si128(64 - bits));
+                _mm_or_si128(low, high)
+            })
+        }
+
+        /// The first four bytes.
+        #[inline(always)]
+        fn low(self) -> u32 {
+            // SAFETY: SSE2 is in both targets' baseline.
+            unsafe { _mm_cvtsi128_si32(self.0) as u32 }
+        }
+
         /// The unit whose first byte is `byte`.
         #[inline(always)]
         fn unit<C: Char>(self, byte: usize) -> C {
-            let mut bytes = [0u8; BLOCK];
-            self.store(&raw mut bytes as usize);
-            let low = u32::from(bytes[byte]);
-            C::from_u32(if C::WIDE { low | u32::from(bytes[byte + 1]) << 8 } else { low })
+            // SAFETY: SSE2 is in both targets' baseline.
+            let half = unsafe {
+                let half = if byte < 8 { self.0 } else { _mm_unpackhi_epi64(self.0, self.0) };
+                Block(_mm_srl_epi64(half, _mm_cvtsi32_si128((byte % 8 * 8) as i32)))
+            };
+            C::from_u32(half.low() & if C::WIDE { 0xffff } else { 0xff })
         }
 
-        /// Write the first `n` bytes, 1 to 16, at `at`.
+        /// Write the first `n` bytes, 1 to 16, at `at`: the first and the last ones, which may be
+        /// the same.
         #[inline(always)]
         fn store_first(self, at: usize, n: usize) {
-            let mut bytes = [0u8; BLOCK];
-            self.store(&raw mut bytes as usize);
-            small(at, &raw const bytes as usize, n);
+            // SAFETY: the guest-pointer contract; the store is unaligned.
+            let eight = |at: usize, b: Block| unsafe { _mm_storel_epi64(at as *mut __m128i, b.0) };
+            match n {
+                1 => save(at, self.low() as u8),
+                2 | 3 => {
+                    save(at, self.low() as u16);
+                    save(at + n - 2, (self.low() >> (8 * (n - 2))) as u16);
+                }
+                4..=7 => {
+                    save(at, self.low());
+                    save(at + n - 4, self.eight_at(n - 4).low());
+                }
+                _ => {
+                    eight(at, self);
+                    eight(at + n - 8, self.eight_at(n - 8));
+                }
+            }
         }
-    }
-
-    /// A `T` at `at`, wherever that is, read once.
-    #[inline(always)]
-    fn load<T: Pod>(at: usize) -> T {
-        GuestPtr::new(at as u64).read_once()
     }
 
     #[inline(always)]
     fn save<T: Pod>(at: usize, v: T) {
-        GuestPtr::new(at as u64).write(v);
-    }
-
-    /// Copy `n` bytes, at most 16, which may overlap: all are read before one is written.
-    #[inline(always)]
-    fn small(to: usize, from: usize, n: usize) {
-        #[inline(always)]
-        fn both<T: Pod>(to: usize, from: usize, n: usize) {
-            let last = n - size_of::<T>();
-            let (a, b) = (load::<T>(from), load::<T>(from + last));
-            save(to, a);
-            save(to + last, b);
-        }
-        match n {
-            0 => {}
-            1 => save(to, load::<u8>(from)),
-            2 | 3 => both::<u16>(to, from, n),
-            4..=7 => both::<u32>(to, from, n),
-            _ => both::<u64>(to, from, n),
-        }
+        GuestPtr::new(at as u64).write(v); // raw-address: a place in a block
     }
 
     /// The first unit among `max` that is one of `stop`: its index and whether it is the first of
@@ -1318,8 +1335,14 @@ mod texts {
     #[inline]
     pub(crate) fn seek<C: Text>(text: GuestPtr<C>, stop: [C; 2], max: usize) -> (usize, bool) {
         let start = text.addr() as usize; // raw-address: which block it is in
-        if max == 0 {
-            return (0, false);
+        for i in 0..ALONE {
+            if i == max {
+                return (max, false);
+            }
+            let c = text.add(i).read_once();
+            if c == stop[0] || c == stop[1] {
+                return (i, c == stop[0]);
+            }
         }
         if !start.is_multiple_of(size_of::<C>()) {
             return seek_odd(text, stop, max);
@@ -1356,7 +1379,7 @@ mod texts {
     fn seek_odd<C: Text>(text: GuestPtr<C>, stop: [C; 2], max: usize) -> (usize, bool) {
         for i in 0..max {
             let c = text.add(i).read_once();
-            if stop.contains(&c) {
+            if c == stop[0] || c == stop[1] {
                 return (i, c == stop[0]);
             }
         }
@@ -1380,6 +1403,66 @@ mod texts {
         }
     }
 
+    /// The set of `strspn`, `strtok_s` and their relatives. Its first units are in a register,
+    /// which is all of most sets; no more of it is touched than a unit that is looked for needs.
+    pub(crate) struct Set<C> {
+        text: GuestPtr<C>,
+        first: Option<First>,
+    }
+
+    /// The first units of a [`Set`].
+    #[derive(Clone, Copy)]
+    struct First {
+        block: Block,
+        /// The bytes of `block` that belong to the set, a bit for each.
+        members: u32,
+        /// How many units of the text are looked at, and whether its NUL is behind them.
+        seen: usize,
+        ended: bool,
+    }
+
+    impl<C: Text> Set<C> {
+        pub(crate) fn new(text: GuestPtr<C>) -> Set<C> {
+            Set { text, first: None }
+        }
+
+        fn load(text: GuestPtr<C>) -> First {
+            let start = text.addr() as usize; // raw-address: which block it is in
+            let nul = Block::all(C::from_u32(0));
+            if !is_in_page(start) {
+                return First { block: nul, members: 0, seen: 0, ended: false };
+            }
+            let block = Block::at(start);
+            match block.equal::<C>(nul) {
+                0 => First { block, members: 0xffff, seen: BLOCK / size_of::<C>(), ended: false },
+                end => First { block, members: (1 << end.trailing_zeros()) - 1, seen: 0, ended: true },
+            }
+        }
+
+        /// Whether `c`, which is not NUL, is in the set.
+        #[inline(always)]
+        fn holds(&mut self, c: C) -> bool {
+            let text = self.text;
+            let first = *self.first.get_or_insert_with(|| Set::load(text));
+            first.block.equal::<C>(Block::all(c)) & first.members != 0
+                || !first.ended && seek(text.add(first.seen), [c, C::from_u32(0)], usize::MAX).1
+        }
+
+        /// The first unit of `s` that is in the set or not in it, as `member` says, or its NUL:
+        /// where it is, and what.
+        #[inline]
+        pub(crate) fn first(&mut self, s: GuestPtr<C>, member: bool) -> (GuestPtr<C>, C) {
+            let mut at = s;
+            loop {
+                let c = at.read_once();
+                if c == C::from_u32(0) || self.holds(c) == member {
+                    return (at, c);
+                }
+                at = at.add(1);
+            }
+        }
+    }
+
     /// The first units of two texts that differ, or the NUL that both end at; two NULs when `max`
     /// are the same. With `FOLD`, A to Z are a to z; without `ENDS`, a NUL is a unit like any other.
     #[inline]
@@ -1390,7 +1473,15 @@ mod texts {
     ) -> (C, C) {
         let nul = C::from_u32(0);
         let (from_a, from_b) = (a.addr() as usize, b.addr() as usize); // raw-address: which pages they are in
+        let fold = |c: C| if FOLD { crt::cstring::ascii_lower(c) } else { c };
         let mut i = 0;
+        while i < max.min(ALONE) {
+            let (x, y) = (fold(a.add(i).read_once()), fold(b.add(i).read_once()));
+            if x != y || ENDS && x == nul {
+                return (x, y);
+            }
+            i += 1;
+        }
         while i < max {
             let (at_a, at_b) = (from_a.wrapping_add(i * size_of::<C>()), from_b.wrapping_add(i * size_of::<C>()));
             if is_in_page(at_a) && is_in_page(at_b) {
@@ -1407,7 +1498,6 @@ mod texts {
                 let byte = stops.trailing_zeros() as usize;
                 return if i + byte / size_of::<C>() < max { (x.unit(byte), y.unit(byte)) } else { (nul, nul) };
             }
-            let fold = |c: C| if FOLD { crt::cstring::ascii_lower(c) } else { c };
             let (x, y) = (fold(a.add(i).read_once()), fold(b.add(i).read_once()));
             if x != y || ENDS && x == nul {
                 return (x, y);
@@ -1424,6 +1514,14 @@ mod texts {
         let (start, target) = (from.addr() as usize, to.addr() as usize); // raw-address: which pages they are in
         let pattern = Block::all(stop);
         let mut i = 0;
+        while i < max.min(ALONE) {
+            let c = from.add(i).read_once();
+            to.add(i).write(c);
+            if c == stop {
+                return Some(i);
+            }
+            i += 1;
+        }
         while i < max {
             let (source, place) = (start.wrapping_add(i * size_of::<C>()), target.wrapping_add(i * size_of::<C>()));
             if is_in_page(source) && is_in_page(place) {
