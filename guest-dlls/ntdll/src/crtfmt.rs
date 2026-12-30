@@ -12,7 +12,7 @@ use crt::printf::Env;
 use crt::scanf::{self, Config, EOF, Scan};
 use nt_types::Ptr;
 
-use crate::crtmem::{ALL, nul};
+use crate::crtmem::{self, ALL, nul};
 use crate::message::Slots;
 use crate::ptr::{GuestPtr, Text};
 
@@ -244,12 +244,24 @@ impl<C: Text> Scan for Input<C> {
     }
 }
 
+/// The most units of a text whose end is looked for before a scan.
+const LOOKED_AT: usize = 256;
+
 /// A `sscanf` over at most `len` units of `text`; `EOF` for a NULL format. A
 /// NULL text faults as any bad pointer does (native runs E2 and E3).
+///
+/// Windows takes the length of the text first, so that one without an end raises
+/// with nothing stored (native run E5). Of the whole text that costs a program the
+/// square of its length when it reads a long one piece by piece; here the end is
+/// looked for near the start only, and the scan finds one further away (D1646).
+/// Within one page no end can be missing.
 fn read<C: Text>(text: GuestPtr<C>, len: usize, format: GuestPtr<C>, args: Arguments, secure: bool) -> i32 {
     if format.is_null() {
         return EOF;
     }
+    let in_page = text.addr() % 0x1000 + (LOOKED_AT * size_of::<C>()) as u64 <= 0x1000;
+    let ahead = if len == ALL && !in_page { crtmem::length(text, LOOKED_AT) } else { LOOKED_AT };
+    let len = if ahead < LOOKED_AT { ahead } else { len };
     let mut input = Input { format, format_end: Cell::new(ALL), text, len, args: slots(args) };
     scanf::scan_with(&mut input, Config { wide: C::WIDE, secure, legacy_wide: true }).result
 }

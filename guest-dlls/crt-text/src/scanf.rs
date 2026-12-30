@@ -9,7 +9,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice, VaList};
 
 use crate::block::Block;
 use crate::printf::VaPtr;
-use crate::unit::Unit;
+use crate::unit::{Unit, length_within};
 use crate::{Crt, errno, invalid, locale};
 
 /// The `va_list` and the stores, shared by every input.
@@ -188,22 +188,33 @@ pub fn common_vsscanf<S: Crt, U: Unit>(
     if input.is_null() || format.is_null() {
         return invalid::fail_in(st, EOF);
     }
-    scan_text(st, cfg, Text::new(input), count, Text::new(format), va)
-}
-
-fn scan_text<S: Crt>(st: S, cfg: Config, input: Text, count: usize, format: Text, va: VaPtr) -> i32 {
     if count == 0 {
         // No invalid parameter (native run C13).
         return EOF;
     }
-    let mut s = StrScan {
-        st,
-        format: Format::new(format),
-        input,
-        len: Cell::new(count),
-        nul_counts: S::LEGACY_TEXT && count != usize::MAX,
-        args: Args::new(va),
-    };
+    let nul_counts = S::LEGACY_TEXT && count != usize::MAX;
+    let count = if count == usize::MAX { length_ahead(input) } else { count };
+    scan_text(st, cfg, Text::new(input), count, nul_counts, Text::new(format), va)
+}
+
+/// The most units of a text whose end is looked for before a scan.
+const LOOKED_AT: usize = 256;
+
+/// The length of `text`, which Windows takes before it scans: a text without an end raises with
+/// nothing stored (native run E5). It takes that of the whole text, so that a long one that a
+/// program reads piece by piece takes the square of its length; here the end is looked for near
+/// the start only, and found by the scan if it is further away (`usize::MAX`, D1646). Within one
+/// page no end can be missing.
+fn length_ahead<U: Unit>(text: GuestPtr<U>) -> usize {
+    if text.addr() % 0x1000 + (LOOKED_AT * size_of::<U>()) as u64 <= 0x1000 {
+        return usize::MAX;
+    }
+    Some(length_within(text, LOOKED_AT)).filter(|&n| n < LOOKED_AT).unwrap_or(usize::MAX)
+}
+
+fn scan_text<S: Crt>(st: S, cfg: Config, input: Text, count: usize, nul_counts: bool, format: Text, va: VaPtr) -> i32 {
+    let mut s =
+        StrScan { st, format: Format::new(format), input, len: Cell::new(count), nul_counts, args: Args::new(va) };
     scanf::scan_with(&mut s, Config { wide: input.is_wide(), ..cfg }).result
 }
 
