@@ -3046,6 +3046,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Windows; the `_s` functions write nothing past their size when another thread changes the text; bad arguments are
   answered as native runs E2 to E4 show. `strcmp`, `strcpy` and `wcslen` take about half the time or less, `qsort` about
   a quarter. Cases `m11_ntdll_crt_bounds`, `m11_ntdll_crt_bounds_own` and their 32-bit twins.
+- The C runtimes of ntdll, ucrtbase and msvcrt where memory ends (D1646), in both widths: what `printf` and its forms
+  wrote before a pointer that cannot be read is in the buffer, or in the file; `scanf` answers a lone sign, `%%`, an open
+  set and a text without an end as native run E5 shows for each DLL; `memcmp` touches nothing behind the first
+  difference. The 32-bit `memcmp` and `strlen` take about a fifth of the time for 64 bytes.
 - .NET Framework programs (D1620 to D1625), 64-bit and 32-bit, from a clean prefix with no step before: the shipped Wine
   Mono runs them, started by minwine's own `mscoree.dll`. Console programs, their configuration files, libraries,
   threads, exceptions and P/Invoke work, and so do Windows Forms windows with their usual controls. DLLs of managed and

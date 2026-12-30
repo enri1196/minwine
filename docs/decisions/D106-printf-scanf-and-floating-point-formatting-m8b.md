@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** D312, D1463
+- **Amended by:** D312, D1463, D1646
 - **Superseded by:** —
 
 - **Entry points.** The engines implement `__stdio_common_vfprintf`,

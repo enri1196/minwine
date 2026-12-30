@@ -1,4 +1,4 @@
-# M11, D1436: ntdll's C runtime while another thread changes the text: nothing is written past the size the
+# M11, D1436 and D1646: ntdll's, ucrtbase's and msvcrt's C runtime while another thread changes the text: nothing is written past the size the
 # program gave (tests/guest-progs/m11_ntdll_crt_bounds.c). Self-checking, no golden, and not asked of Windows.
 exe = m11_ntdll_crt_bounds.exe
 args = own

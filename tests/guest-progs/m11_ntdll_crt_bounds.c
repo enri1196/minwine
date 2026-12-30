@@ -331,6 +331,14 @@ static void other_prints(void) {
     ASK("msvcrt.before_bad.exact", M("_vsnprintf")(room, 4, "1234%s", none), 0, RAISES, "1234....");
     ASKW("msvcrt.before_bad.wide", M("_vsnwprintf")(wroom, 40, L"ab%s", none), 0, RAISES, L"ab......");
     ASK("msvcrt.before_bad._s", MS("_vsnprintf_s")(room, 5, (size_t)-1, "12345%s", none), 0, RAISES, "12345...");
+    // Run E5: a text and a format without an end, and a text printed behind the start of itself.
+    static P end[2], first[2];
+    static char *form;
+    end[0] = at_end("abcdefgh", 8), form = at_end("abcd", 4), first[0] = room;
+    ASK("ucrtbase.endless", U("__stdio_common_vsprintf")(1, room, 40, "ab%12s", NULL, end), 0, RAISES, "ab......");
+    ASK("msvcrt.endless", M("_vsnprintf")(room, 40, "ab%12s", end), 0, RAISES, "ab......");
+    ASK("ucrtbase.endless.format", U("__stdio_common_vsprintf")(1, room, 40, form, NULL, none), 0, RAISES, "abcd....");
+    ASK("msvcrt.endless.format", M("_vsnprintf")(room, 40, form, none), 0, RAISES, "abcd....");
     ASK("msvcrt.full", M("_vsnprintf")(room, 4, "12345%s", none), -1, 0, "1234....");
 }
 
@@ -349,6 +357,45 @@ static void scanned(void) {
     SC("percent", 0, 0, "........", " %5", "%%%d", room);
     SC("sign", -1, 0, "........", "-", "%d", room);
     SC("end", 0, RAISES, "........", s, "%8s", room, 20);
+
+    // The other two (run E5), whose lone sign, set without an end and `%%` differ.
+    static int(__cdecl * uc)(unsigned __int64, const void *, size_t, const void *, P, P);
+    static int(__cdecl * vc)(const void *, const void *, ...);
+    static P place[1];
+    uc = (P)GetProcAddress(LoadLibraryA("ucrtbase.dll"), "__stdio_common_vsscanf"), vc = (P)GetProcAddress(LoadLibraryA("msvcrt.dll"), "sscanf");
+    place[0] = room;
+#define BOTH(what, u, m, code, text, format) do { \
+        ASK("scan.ucrtbase." what, uc(2, text, (size_t)-1, format, NULL, place), u, code, "........"); \
+        ASK("scan.msvcrt." what, vc(text, format, room), m, code, "........"); \
+    } while (0)
+    BOTH("percent", 0, 0, 0, " %5", "%%%d");
+    BOTH("sign", -1, -1, 0, "-", "%d");
+    BOTH("sign.full", -1, 0, 0, "-", "%1d");
+    BOTH("sign.space", 0, 0, 0, "- 1", "%d");
+    ASK("scan.ucrtbase.set.open", uc(2, "abc", (size_t)-1, "%[abc", NULL, place), 0, 0, "........");
+    ASK("scan.msvcrt.set.open", vc("abc", "%[abc", room), 1, 0, "abc\0....");
+    BOTH("end", 0, 0, RAISES, s, "%8s");
+    BOTH("end.literal", 0, 0, RAISES, s, "abcdefgh");
+    BOTH("empty", -1, -1, 0, "", "%s");
+}
+
+/// A file has what was formatted before a fault (run E5).
+static void files_printed(void) {
+    for (int k = 0; k < 2; k++) {
+        static HMODULE m;
+        static P f, print, none[1];
+        static int i;
+        i = k, m = LoadLibraryA(k ? "msvcrt.dll" : "ucrtbase.dll"), none[0] = no_page();
+        char path[MAX_PATH + 20], got[8] = "";
+        GetTempPathA(MAX_PATH, path), strcat(path, "m11crtbounds.tmp");
+        f = ((P(__cdecl *)(P, P))GetProcAddress(m, "fopen"))(path, "wb"), print = (P)GetProcAddress(m, k ? "vfprintf" : "__stdio_common_vfprintf");
+        CAUGHT(i ? ((int(__cdecl *)(P, P, P))print)(f, "ab%s", none) : ((int(__cdecl *)(unsigned __int64, P, P, P, P))print)(1, f, "ab%s", NULL, none));
+        ((int(__cdecl *)(P))GetProcAddress(m, "fclose"))(f);
+        HANDLE h = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+        DWORD read = 0;
+        ReadFile(h, got, sizeof got - 1, &read, NULL), CloseHandle(h), DeleteFileA(path);
+        check(raised && read == 2 && !strcmp(got, "ab"), k ? "msvcrt.file" : "ucrtbase.file");
+    }
 }
 
 /// The difference comes before the memory ends (run E4), at every place in a block, and both texts
@@ -524,6 +571,7 @@ int main(int argc, char **argv) {
         {"others", others, FALSE},
         {"other_prints", other_prints, FALSE},
         {"scanned", scanned, FALSE},
+        {"files_printed", files_printed, FALSE},
         {"memory_compared", memory_compared, FALSE},
         {"in_place", in_place, TRUE},
         {"copies", copies, TRUE},
