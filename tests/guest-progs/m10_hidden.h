@@ -21,6 +21,7 @@
 // without a drawn window no fewer than a second of them: noticing that it is not
 // drawn takes up to 0.5 s once. Windows' flip model does the same in every phase
 // (native run 51442191743, m10_dxgi_hidden_probe).
+#pragma once
 #include <stdio.h>
 #include <windows.h>
 

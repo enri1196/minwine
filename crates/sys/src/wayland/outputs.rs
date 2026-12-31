@@ -127,6 +127,11 @@ impl Outputs {
         self.list.iter().find(|o| o.proxy == *proxy).map(|o| o.id)
     }
 
+    /// The output of number `id`, which a request may name.
+    pub(super) fn proxy(&self, id: u32) -> Option<wl_output::WlOutput> {
+        self.list.iter().find(|o| o.id == id).map(|o| o.proxy.clone())
+    }
+
     /// Whether the monitors changed since the last call.
     pub(super) fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)

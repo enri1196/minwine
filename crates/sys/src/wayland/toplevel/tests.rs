@@ -72,7 +72,7 @@ impl World {
                     self.acked = true;
                     self.commit();
                 }
-                Step::Maximize(_) => {
+                Step::Maximize(_) | Step::Fullscreen(_) => {
                     assert!(self.show.is_some());
                     self.commit();
                 }
@@ -131,6 +131,10 @@ impl World {
 
     fn ask(&mut self, state: u32) -> Vec<Step> {
         self.run(|w, _, out| w.ask(state, out))
+    }
+
+    fn full(&mut self, on: Option<u32>) -> Vec<Step> {
+        self.run(|w, _, out| w.ask_fullscreen(on, out))
     }
 
     fn told(&mut self) -> Vec<Step> {
@@ -353,6 +357,37 @@ fn a_state_asked_of_a_hidden_window_comes_with_its_show() {
     assert_eq!(steps[steps.len() - 2..], [Step::Minimize, Step::TellState(1)], "after the first configure");
 }
 
+#[test]
+fn a_fullscreen_window_changes_its_output_and_comes_back() {
+    let mut w = World::new((800, 600));
+    assert_eq!(w.full(Some(2)), []);
+    assert_eq!(w.w.fullscreen(), Some(2), "with its show");
+    w.show();
+    w.send((1280, 800), FULL);
+    assert_eq!(w.full(Some(2)), [], "it is");
+    assert_eq!(w.full(Some(1)), [Step::Fullscreen(None)], "it leaves the one first");
+    w.send((1280, 800), States { activated: false, ..FULL });
+    assert_eq!(w.send((0, 0), FLOATS).last(), Some(&Step::Fullscreen(Some(1))));
+    w.send((1920, 1080), FULL);
+    assert_eq!(w.w.size(), (1920, 1080));
+    w.hide();
+    assert_eq!(w.w.fullscreen(), Some(1), "and is kept over a hide");
+    w.show();
+    w.send((1920, 1080), FULL);
+    // Back, to a size the program sets before the answer.
+    assert_eq!(w.full(None), [Step::Fullscreen(None)]);
+    w.resize((640, 480));
+    assert_eq!(w.w.size(), (1920, 1080), "the order still stands");
+    w.send((800, 600), FLOATS);
+    assert_eq!(w.w.size(), (640, 480));
+    assert_eq!(w.full(None), []);
+    // The user's word counts until the program's next.
+    w.full(Some(1));
+    w.send((1920, 1080), FULL);
+    w.send((0, 0), FLOATS);
+    assert_eq!(w.full(Some(1)), [Step::Fullscreen(Some(1))]);
+}
+
 /// xdg-shell has no minimized state: it lasts until the window has the focus.
 #[test]
 fn a_minimized_window_is_so_until_it_has_the_focus() {
@@ -472,7 +507,9 @@ fn no_order_of_events_breaks_the_protocol() {
         let mut w = World::new((800, 600));
         for _ in 0..40 {
             let size = sizes[below(5) as usize];
-            match below(12) {
+            match below(14) {
+                12 => drop(w.full(Some(below(3) as u32))),
+                13 => drop(w.full(None)),
                 10 => drop(w.ask(below(3) as u32)),
                 11 => drop(w.ask(0)),
                 0 => w.show(),

@@ -32,6 +32,9 @@ struct Window {
     role: Option<(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel)>,
     /// The compositor's title bar, for as long as the role.
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
+    /// The output it is to be fullscreen on; `None` leaves the choice to the
+    /// compositor.
+    full: Option<wl_output::WlOutput>,
     /// The window has a caption (D824).
     decorated: bool,
     /// Fits a buffer of any size to the window's logical size.
@@ -65,6 +68,11 @@ impl Window {
         if let Some(d) = &self.decoration {
             d.set_mode(if self.decorated { Mode::ServerSide } else { Mode::ClientSide });
         }
+    }
+
+    /// The output to name to the compositor, unless it is gone.
+    fn full(&self) -> Option<&wl_output::WlOutput> {
+        self.full.as_ref().filter(|o| o.is_alive())
     }
 
     /// The event that tells the program its size.
@@ -137,6 +145,7 @@ impl Windows {
             surface,
             role: None,
             decoration: None,
+            full: None,
             decorated: true,
             viewport,
             fractional,
@@ -183,6 +192,9 @@ impl Windows {
                     if w.top.maximize() {
                         toplevel.set_maximized();
                     }
+                    if w.top.fullscreen().is_some() {
+                        toplevel.set_fullscreen(w.full());
+                    }
                     w.decoration = self.decorations.as_ref().map(|d| d.get_toplevel_decoration(&toplevel, qh, ()));
                     w.decorate();
                     w.surface.commit();
@@ -218,6 +230,15 @@ impl Windows {
                     match &w.role {
                         Some((_, toplevel)) if on => toplevel.set_maximized(),
                         Some((_, toplevel)) => toplevel.unset_maximized(),
+                        None => {}
+                    }
+                }
+                Step::Fullscreen(on) => {
+                    held = held.or_else(|| Some(present_gate::changing(id)));
+                    w.surface.commit();
+                    match &w.role {
+                        Some((_, toplevel)) if on.is_some() => toplevel.set_fullscreen(w.full()),
+                        Some((_, toplevel)) => toplevel.unset_fullscreen(),
                         None => {}
                     }
                 }
@@ -302,6 +323,19 @@ impl Windows {
             toplevel.set_title(w.title.clone());
         }
         Ok(())
+    }
+
+    /// Window `id` is fullscreen on `output`, or no more.
+    pub(super) fn set_fullscreen(
+        &mut self,
+        id: u64,
+        on: bool,
+        output: Option<(u32, wl_output::WlOutput)>,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        let (number, proxy) = output.unzip();
+        self.list.get_mut(&id).ok_or("unknown native window")?.full = proxy;
+        self.run(id, qh, |top, out| top.ask_fullscreen(on.then_some(number.unwrap_or(0)), out))
     }
 
     /// The compositor's title bar and border for window `id`, or none.

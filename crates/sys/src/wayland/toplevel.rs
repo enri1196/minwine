@@ -101,6 +101,9 @@ pub(super) enum Step {
     /// Commit what the surface has, then ask for the window to be maximized or
     /// to be so no more: the compositor returns it to the size it has now.
     Maximize(bool),
+    /// The same for a fullscreen window: on output `.0`, 0 for one the
+    /// compositor chooses, or on none.
+    Fullscreen(Option<u32>),
     /// Ask for the window to be minimized.
     Minimize,
     /// Tell the program its size.
@@ -143,6 +146,10 @@ pub(super) struct Toplevel {
     maximize: bool,
     /// The size of its own it had when the program asked for that.
     normal: Option<Size>,
+    /// The output the program wants the window fullscreen on, 0 for any.
+    full: Option<u32>,
+    /// It leaves another output's fullscreen state first.
+    moves: bool,
     /// The size the program set after it asked for the window's own size back,
     /// until the compositor's answer.
     after: Option<Size>,
@@ -179,6 +186,8 @@ impl Toplevel {
             states: States::default(),
             maximize: false,
             normal: None,
+            full: None,
+            moves: false,
             after: None,
             minimized: false,
             minimizes: true,
@@ -203,6 +212,11 @@ impl Toplevel {
     /// To be asked for before the first commit of a show.
     pub(super) fn maximize(&self) -> bool {
         self.maximize
+    }
+
+    /// As [`Toplevel::maximize`].
+    pub(super) fn fullscreen(&self) -> Option<u32> {
+        self.full
     }
 
     pub(super) fn minimized(&self) -> bool {
@@ -238,6 +252,7 @@ impl Toplevel {
             show: self.show,
             size: self.size,
             maximize: self.maximize,
+            full: self.full,
             minimized: self.minimized,
             told: self.told,
             ..Toplevel::new(self.floating)
@@ -250,7 +265,8 @@ impl Toplevel {
     pub(super) fn resize(&mut self, size: Size, out: &mut Vec<Step>) {
         let size = at_least_one(size);
         if self.states.bound() {
-            if self.states.maximized && !self.maximize {
+            let asked = if self.states.fullscreen { self.full.is_none() } else { !self.maximize };
+            if asked {
                 self.after = Some(size);
             }
             return;
@@ -295,6 +311,32 @@ impl Toplevel {
                 self.minimized &= shown;
             }
         }
+    }
+
+    /// The program makes the window fullscreen on output `on`, 0 for one the
+    /// compositor chooses, or no more. A hidden one waits for its show.
+    pub(super) fn ask_fullscreen(&mut self, on: Option<u32>, out: &mut Vec<Step>) {
+        let was = std::mem::replace(&mut self.full, on);
+        if on.is_some() {
+            self.after = None;
+        }
+        if self.phase != Phase::Shown {
+            return;
+        }
+        let is = self.states.fullscreen;
+        if on.is_none() {
+            if is || was.is_some() {
+                out.push(Step::Fullscreen(None));
+            }
+        } else if is && was != on {
+            // Compositors do not move a window that is fullscreen already: it
+            // leaves the one output first, and asks for the other when that is
+            // answered. sway takes the two at once for one of no size (D1020).
+            out.push(Step::Fullscreen(None));
+        } else if !is {
+            out.push(Step::Fullscreen(on));
+        }
+        self.moves = on.is_some() && is && (self.moves || was != on);
     }
 
     /// Ask for the shown window to be minimized. The program is told now, as
@@ -422,7 +464,7 @@ impl Toplevel {
                 self.floating = size;
             }
         }
-        let after = if states.maximized { None } else { self.after.take() };
+        let after = if states.bound() { None } else { self.after.take() };
         let size = if let Some(size) = after.filter(|_| states.floating()) {
             size
         } else if c.size.0 > 0 && c.size.1 > 0 {
@@ -453,6 +495,10 @@ impl Toplevel {
         }
         if was.suspended && !states.suspended && out.last() != Some(&Step::Expose) {
             out.push(Step::Expose);
+        }
+        if self.moves && !states.fullscreen {
+            self.moves = false;
+            out.push(Step::Fullscreen(self.full));
         }
         if first && self.minimized {
             self.minimized = self.minimizes;

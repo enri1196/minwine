@@ -439,6 +439,15 @@ impl Owner {
         link.state.windows.run(id, &qh, |top, out| top.ask(state, out))
     }
 
+    /// Fullscreen on or off for window `id`, on monitor `display` when it is
+    /// not 0 (D824).
+    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32) -> Result<(), String> {
+        let link = self.link()?;
+        let qh = link.queue.handle();
+        let output = link.state.outputs.proxy(display).map(|o| (display, o));
+        link.state.windows.set_fullscreen(id, on, output, &qh)
+    }
+
     /// Where window `id` is: its display, the scale in thousandths, its
     /// logical and its pixel size, and its state (1 minimized, 2 maximized, 4
     /// fullscreen).
