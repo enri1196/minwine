@@ -1433,6 +1433,8 @@ SetCommTimeouts
 SetupComm
 TransmitCommChar
 WaitCommEvent
+; D1453: private: ws2_32 gives what CancelIo and CancelIoEx ask it with.
+minwine_cancel_on_socket
 ; D1449: private: shlwapi asks for what an HUSKEY has, and gives it a key it has made.
 minwine_uskey_adopt
 minwine_uskey_read

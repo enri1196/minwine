@@ -207,6 +207,11 @@ impl Ending {
         }
     }
 
+    /// Whether the call was given the block `at`, which is only compared.
+    pub fn is_of(&self, at: GuestPtr<Overlapped>) -> bool {
+        self.block == at
+    }
+
     /// The thread of the call is gone, and with it who would run a routine.
     pub fn without_routine(self) -> Ending {
         let notify = if let Later::Routine(..) = self.notify { Later::Nobody } else { self.notify };

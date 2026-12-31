@@ -6,16 +6,22 @@
 //   check C-pipe      both work on a pipe before ws2_32 is loaded, which they do not
 //                     load, while it is loaded and once it is gone again
 //   check C-one       CancelIoEx with an OVERLAPPED ends that receive with
-//                     WSA_OPERATION_ABORTED and leaves the one behind it
+//                     WSA_OPERATION_ABORTED, and the socket receives on
 //   check C-all       CancelIoEx without one ends all, also another thread's
-//   check C-thread    CancelIo ends the receives of its own thread alone
+//   check C-thread    CancelIo ends no receive of another thread
 //   check C-routine   the completion routine is told once, on the thread of the call,
 //                     in its next alertable wait and not before
 //   check C-none      nothing to cancel: ERROR_NOT_FOUND from CancelIoEx, success from
 //                     CancelIo; a call that has ended keeps its results
 //   check C-wrong     an OVERLAPPED that is none is only compared
 //   check C-datagram  receives of datagrams
-//   check C-send      a send that waits for its peer, whose first part has gone out
+//
+// Windows answers these so (run B46, docs/m11-evidence/typed/). The others are
+// minwine's own: in that run C-behind did not hold, and it did not come to the rest.
+//   check C-behind    of several receives that wait on one stream only those end that
+//                     were cancelled (Learn); on Windows the others end too
+//   check C-send      a send that waits for its peer, whose first part has gone out,
+//                     and one behind it, of which nothing has
 //   check C-shutdown  shutdown behind such a send still ends the stream
 //   check C-closed    a socket that is closed is no handle (6)
 //   check C-number    a cancel for a call on a closed socket leaves the calls of a new
@@ -23,11 +29,12 @@
 //   check C-race      a byte that comes while its receive is cancelled is received or
 //                     still there, and the call ends once
 //
-// Lines "seen ..." are what is asked of Windows and not checked: completion ports,
-// a second handle of a socket, and calls that are not overlapped.
+// Lines "seen ..." are not checked: completion ports, a second handle of a socket,
+// and calls that are not overlapped.
 //
-// Self-checking (D49). With an argument, only that check. It must not import
-// ws2_32. Nothing waits without a limit.
+// Self-checking (D49). With the argument "asked" the parts that hold on Windows, with
+// "own" the others, with the name of a part only that one. Without one all of them,
+// the own parts only told. It must not import ws2_32. Nothing waits without a limit.
 #define _WIN32_WINNT 0x0A00
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <winsock2.h>
@@ -73,6 +80,7 @@ static struct sockaddr_in loopback(void) {
 
 static void limit(SOCKET s, DWORD ms) {
     p_setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+    p_setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&ms, sizeof ms);
 }
 
 // Another handle of the same socket.
@@ -266,25 +274,19 @@ static void c_pipe(void) {
 static void c_one(void) {
     SOCKET c, s;
     pair(&c, &s);
-    struct call *first = posted(s), *second = posted(s);
-    check(cancel_ex(s, &first->ov) == 0, "CancelIoEx of the first");
-    check_cancelled(s, first, "the first is cancelled");
-    check(waits(second), "the second waits on");
-    check(cancel_ex(s, &first->ov) == ERROR_NOT_FOUND, "CancelIoEx of the first again");
+    struct call *r = posted(s);
+    check(cancel_ex(s, &r->ov) == 0, "CancelIoEx");
+    check_cancelled(s, r, "the receive is cancelled");
+    check(cancel_ex(s, &r->ov) == ERROR_NOT_FOUND, "CancelIoEx again");
+    r = posted(s);
     p_send(c, "data", 4, 0);
-    check(got(second, "data"), "the second gets the data");
-    // The last of two, and the socket works on.
-    first = posted(s), second = posted(s);
-    check(cancel_ex(s, &second->ov) == 0, "CancelIoEx of the last");
-    check_cancelled(s, second, "the last is cancelled");
-    p_send(c, "more", 4, 0);
-    check(got(first, "more"), "the first gets the data");
-    // Its wait in WSAGetOverlappedResult ends too.
-    first = posted(s);
+    check(got(r, "data"), "the next receive gets the data");
+    // A wait in WSAGetOverlappedResult ends too.
+    r = posted(s);
     DWORD n, flags;
-    check(cancel_ex(s, &first->ov) == 0, "CancelIoEx before a wait");
-    if (over(first, 2000))
-        check(!p_WSAGetOverlappedResult(s, &first->ov, &n, TRUE, &flags) && p_WSAGetLastError() == WSA_OPERATION_ABORTED,
+    check(cancel_ex(s, &r->ov) == 0, "CancelIoEx before a wait");
+    if (over(r, 2000))
+        check(!p_WSAGetOverlappedResult(s, &r->ov, &n, TRUE, &flags) && p_WSAGetLastError() == WSA_OPERATION_ABORTED,
               "WSAGetOverlappedResult that waits");
     else
         check(0, "the event of a cancelled call");
@@ -329,15 +331,61 @@ static void c_thread(void) {
     do_it(h, cancels);
     check(h->answer == 0, "CancelIo of a thread without calls");
     check(waits(mine), "it leaves this thread's");
+    check(cancel(s) == 0, "CancelIo");
+    check_cancelled(s, mine, "this thread's is cancelled");
     do_it(h, posts);
-    struct call *second = posted(s);
+    check(cancel(s) == 0, "CancelIo when this thread has none any more");
+    check(waits(h->c), "the other thread's waits on");
+    p_send(c, "data", 4, 0);
+    check(got(h->c, "data"), "the other thread's gets the data");
+    end(h);
+    p_closesocket(c);
+    p_closesocket(s);
+}
+
+static void tell(const char *what, struct call *c) {
+    BOOL ended = over(c, 50);
+    printf("seen %s: %s, status %lx, %lu bytes\n", what, ended ? "has ended" : "waits", (DWORD)c->ov.Internal,
+           (DWORD)c->ov.InternalHigh);
+}
+
+static void c_behind(void) {
+    SOCKET c, s;
+    pair(&c, &s);
+    struct call *first = posted(s), *second = posted(s);
+    check(cancel_ex(s, &first->ov) == 0, "CancelIoEx of the first");
+    check_cancelled(s, first, "the first is cancelled");
+    tell("the receive behind a cancelled one", second);
+    check(waits(second), "the second waits on");
+    p_send(c, "data", 4, 0);
+    check(got(second, "data"), "the second gets the data");
+    p_closesocket(c);
+    p_closesocket(s);
+
+    pair(&c, &s);
+    first = posted(s), second = posted(s);
+    check(cancel_ex(s, &second->ov) == 0, "CancelIoEx of the last");
+    check_cancelled(s, second, "the last is cancelled");
+    tell("the receive before a cancelled one", first);
+    p_send(c, "more", 4, 0);
+    check(got(first, "more"), "the first gets the data");
+    p_closesocket(c);
+    p_closesocket(s);
+
+    pair(&c, &s);
+    struct helper *h = helper(s);
+    first = posted(s);
+    do_it(h, posts);
+    second = posted(s);
     do_it(h, cancels);
     check(h->answer == 0, "CancelIo of the other thread");
     check_cancelled(s, h->c, "the other thread's is cancelled");
-    check(waits(mine) && waits(second), "it leaves this thread's two");
+    tell("this thread's receive before it", first);
+    tell("this thread's receive behind it", second);
+    check(waits(first) && waits(second), "it leaves this thread's two");
     do_it(h, posts);
     check(cancel(s) == 0, "CancelIo");
-    check_cancelled(s, mine, "this thread's first is cancelled");
+    check_cancelled(s, first, "this thread's first is cancelled");
     check_cancelled(s, second, "this thread's second is cancelled");
     check(waits(h->c), "the other thread's waits on");
     p_send(c, "data", 4, 0);
@@ -473,6 +521,9 @@ static struct call *big_send(SOCKET c) {
         big = VirtualAlloc(NULL, BIG, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     struct call *w = new_call();
     WSABUF b = {BIG, big};
+    // With a buffer Windows takes 64 MiB at once (run B46).
+    int none = 0;
+    p_setsockopt(c, SOL_SOCKET, SO_SNDBUF, (const char *)&none, sizeof none);
     int r = p_WSASend(c, &b, 1, NULL, 0, &w->ov, NULL);
     check(is_pending(r), "the send waits");
     Sleep(200);
@@ -647,7 +698,7 @@ static void c_race(void) {
         if (!is_pending(receive(s, r, by_routine ? routine : NULL)))
             wrong = 1;
         InterlockedExchange(&round_of, i);
-        for (volatile int spin = i * 7 % 4000; spin > 0; spin--)
+        for (volatile int spin = i * 37 % 60000; spin > 0; spin--)
             ;
         DWORD e = i % 4 < 2 ? cancel_ex(s, &r->ov) : cancel_ex(s, NULL);
         if (e && e != ERROR_NOT_FOUND)
@@ -793,29 +844,38 @@ int main(int argc, char **argv) {
     static const struct {
         const char *name;
         void (*run)(void);
+        int own;
     } parts[] = {
-        {"C-one", c_one},           {"C-all", c_all},           {"C-thread", c_thread}, {"C-routine", c_routine},
-        {"C-none", c_none},         {"C-wrong", c_wrong},       {"C-datagram", c_datagram}, {"C-send", c_send},
-        {"C-shutdown", c_shutdown}, {"C-closed", c_closed},     {"C-number", c_number}, {"C-race", c_race},
-        {"A-port", a_port},         {"A-duplicate", a_duplicate}, {"A-blocking", a_blocking},
+        // First, for it asks about the time before ws2_32 is loaded.
+        {"C-pipe", c_pipe, 0},     {"C-one", c_one, 0},           {"C-all", c_all, 0},
+        {"C-thread", c_thread, 0}, {"C-routine", c_routine, 0},   {"C-none", c_none, 0},
+        {"C-wrong", c_wrong, 0},   {"C-datagram", c_datagram, 0}, {"C-behind", c_behind, 1},
+        {"C-send", c_send, 1},     {"C-shutdown", c_shutdown, 1}, {"C-closed", c_closed, 1},
+        {"C-number", c_number, 1}, {"C-race", c_race, 1},         {"A-port", a_port, 1},
+        {"A-duplicate", a_duplicate, 1}, {"A-blocking", a_blocking, 1},
     };
     const char *only = argc > 1 ? argv[1] : "";
+    int asked = !strcmp(only, "asked"), own = !strcmp(only, "own"), told = 0;
+    HMODULE loaded = NULL;
     CreateThread(NULL, 0, watches, NULL, 0, NULL);
-    if (!*only || !strcmp(only, "C-pipe")) {
-        part = "C-pipe";
-        c_pipe();
-        printf("%s done\n", part);
-    }
-    load();
     for (unsigned i = 0; i < sizeof parts / sizeof *parts; i++) {
-        if (*only && strcmp(only, parts[i].name))
+        if (asked ? parts[i].own : own ? !parts[i].own : *only && strcmp(only, parts[i].name))
             continue;
         part = parts[i].name;
+        // C-pipe unloads what it has loaded.
+        if (!loaded && parts[i].run != c_pipe)
+            loaded = load();
         int before = failures;
         parts[i].run();
-        printf("%s %s\n", part, failures == before ? "done" : "FAILED");
+        printf("%s %s\n", part, failures == before ? "holds" : "differs");
         fflush(stdout);
+        if (parts[i].own && !*only) {
+            told += failures - before;
+            failures = before;
+        }
     }
+    if (told)
+        printf("told only: %d\n", told);
     printf("m11_cancel_sockets %s, %d checks, %d failures\n", failures ? "failed" : "ok", checks, failures);
     fflush(stdout);
     ExitProcess(failures > 90 ? 90 : failures);

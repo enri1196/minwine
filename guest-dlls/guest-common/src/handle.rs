@@ -154,6 +154,11 @@ impl Socket {
     /// `INVALID_SOCKET`.
     pub const INVALID: Socket = Socket::from_wide(u64::MAX);
 
+    /// `h` as a socket, whatever it names: the call it is given to finds out.
+    pub const fn of(h: Handle) -> Socket {
+        Socket(h.0)
+    }
+
     /// A socket in the `u64` form of the imports and the host crates.
     pub const fn from_wide(s: u64) -> Socket {
         Socket(narrow(s))
