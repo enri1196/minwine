@@ -311,7 +311,7 @@ a measurement.
 ## 10. Proposed decisions
 
 The user called the plan sound on 2026-12-30. Each decision is recorded with the task that builds it: A is
-D1647, B is D1648, C is D1649, D is D1650 and F is D1652. E, G and H are not recorded yet.
+D1647, B is D1648, C is D1649, D is D1650, E is D1654 and F is D1652. G and H are not recorded yet.
 
 | | proposed decision | touches |
 |---|---|---|

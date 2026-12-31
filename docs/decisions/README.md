@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1424 entries: 1411 active, 13 superseded.
+1425 entries: 1412 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -423,7 +423,7 @@ is in `claude.md`, section "Decisions".
 | D407 | M9 Task 27: keyboard layouts, TranslateMessage and the character queries (amends D405) | active | M9 | D413, D414, D419, D1650 | — | [D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md](D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md) |
 | D408 | M9 Task 27: character messages convert through the system code page (amends D332) | active | M9 | D420 | — | [D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md](D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md) |
 | D409 | M9 Task 27: accelerator tables and TranslateAccelerator | active | M9 | D416 | — | [D409-m9-task-27-accelerator-tables-and-translateaccelerator.md](D409-m9-task-27-accelerator-tables-and-translateaccelerator.md) |
-| D410 | M9 Task 27: input contexts, the imm32 guest DLL, composition from SDL and the candidate area (amends D394) | active | M9 | D417, D418, D419 | — | [D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md](D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md) |
+| D410 | M9 Task 27: input contexts, the imm32 guest DLL, composition from SDL and the candidate area (amends D394) | active | M9 | D417, D418, D419, D1654 | — | [D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md](D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md) |
 | D411 | M9 Task 27: keys in the Task 26 controls, dialogs and the menu bar (amends D370, D386, D394, D396, D402) | active | M9 | D412 | — | [D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md](D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md) |
 | D412 | M9 Task 27: the menu bar loop, popup mnemonics and the controls' keys from run r3 (amends D411) | active | M9 | D415, D442, D446, D713 | — | [D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md](D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md) |
 | D413 | M9 Task 27: matching SDL's keymap to a layout table (amends D407) | active | M9 | D1650 | — | [D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md](D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md) |
@@ -431,7 +431,7 @@ is in `claude.md`, section "Decisions".
 | D415 | M9 Task 27: DefWindowProc's keys and how the menu loops read them (amends D412) | active | M9 | D446, D1206, D1235 | — | [D415-m9-task-27-defwindowprocs-keys-and-how-the-menu-loops-read-them-amends-d412.md](D415-m9-task-27-defwindowprocs-keys-and-how-the-menu-loops-read-them-amends-d412.md) |
 | D416 | M9 Task 27: accelerator tables as built (amends D409) | active | M9 | — | — | [D416-m9-task-27-accelerator-tables-as-built-amends-d409.md](D416-m9-task-27-accelerator-tables-as-built-amends-d409.md) |
 | D417 | M9 Task 27: input contexts as built (amends D410) | active | M9 | — | — | [D417-m9-task-27-input-contexts-as-built-amends-d410.md](D417-m9-task-27-input-contexts-as-built-amends-d410.md) |
-| D418 | M9 Task 27: composition, text input and the candidate area as built (amends D410) | active | M9 | — | — | [D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md](D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md) |
+| D418 | M9 Task 27: composition, text input and the candidate area as built (amends D410) | active | M9 | D1654 | — | [D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md](D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md) |
 | D419 | M9 Task 27: lock toggles from the compositor and an unknown layout's characters (amends D407, D410, D414) | active | M9 | D1650 | — | [D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md](D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md) |
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
 | D421 | A guest-side fast path for process-local events and semaphores (amends D69) (M9) | active | M9 | — | — | [D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md](D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md) |
@@ -1449,5 +1449,6 @@ is in `claude.md`, section "Decisions".
 | D1651 | M11: a menu over a smaller mode's picture is scaled with it, in minwine's own windows (amends D1228) | active | M11 | — | — | [D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md](D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md) |
 | D1652 | M11: minwine draws a small title bar where the compositor draws none (amends D341, D1228) | active | M11 | — | — | [D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md](D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md) |
 | D1653 | M11: a cursor of which nothing can be seen counts as hidden (amends D432) | active | M11 | — | — | [D1653-m11-a-cursor-of-which-nothing-can-be-seen-counts-as-hidden.md](D1653-m11-a-cursor-of-which-nothing-can-be-seen-counts-as-hidden.md) |
+| D1654 | M11: input methods write in minwine's windows through text-input-v3 only (amends D410, D418) | active | M11 | — | — | [D1654-m11-input-methods-write-in-minwines-windows-through-text-input-v3-only.md](D1654-m11-input-methods-write-in-minwines-windows-through-text-input-v3-only.md) |
 
 <!-- index:end -->

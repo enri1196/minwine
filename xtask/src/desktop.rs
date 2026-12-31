@@ -4,7 +4,7 @@
 //! `scripted_desktop.exe` runs on a headless sway of its own and prints what
 //! reaches it. Here a virtual keyboard and pointer type, hold keys, click, turn
 //! the wheel, open menus and copy text, also from and to another program
-//! (`peer.rs`), a finger and a pen (`hands.rs`) touch,
+//! (`peer.rs`), an input method (`ime.rs`) composes, a finger and a pen (`hands.rs`) touch,
 //! and the focus goes and comes back. After each step the program must have
 //! printed exactly the step's lines, so an event that comes twice, or late,
 //! fails too.
@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use crate::hands::{Does, Hands};
+use crate::ime::InputMethod;
 use crate::peer::Peer;
 use crate::probe::Probe;
 use crate::util::Result;
@@ -74,6 +75,8 @@ enum Act {
     Copies(Option<&'static str>),
     /// Another program pastes, which is the answer's first line.
     Pastes,
+    /// An input method puts in the first text, and composes the second.
+    Writes(&'static str, &'static str),
 }
 
 use Act::*;
@@ -249,6 +252,43 @@ const STEPS: &[Step] = &[
         lines: &["left button down 510,100 by pen", "left button up 510,100 by pen"],
     },
     Step {
+        name: "an input method composes",
+        acts: &[Writes("", "ni"), Writes("", "nih"), Writes("\u{4f60}", "")],
+        lines: &[
+            "composition begins",
+            "composition \"ni\"",
+            "cursor 2",
+            "composition \"nih\"",
+            "cursor 3",
+            "composed \"<4F60>\"",
+            "composition ends",
+        ],
+    },
+    Step {
+        name: "it gives up",
+        acts: &[Writes("", "ni"), Writes("", "")],
+        lines: &["composition begins", "composition \"ni\"", "cursor 2", "composition gone", "composition ends"],
+    },
+    // The program takes what is composed as it is.
+    Step {
+        name: "a click while it composes",
+        acts: &[Writes("", "ni"), Move(500.0, 300.0), Click(LEFT), Writes("", "h"), Writes("ha", "")],
+        lines: &[
+            "composition begins",
+            "composition \"ni\"",
+            "cursor 2",
+            "left button down 500,280",
+            "composed \"ni\"",
+            "composition ends",
+            "left button up 500,280",
+            "composition begins",
+            "composition \"h\"",
+            "cursor 1",
+            "composed \"ha\"",
+            "composition ends",
+        ],
+    },
+    Step {
         name: "a menu by keys",
         acts: &[Key("alt+f"), Key("n")],
         lines: &["menu opens", "menus closed", "command 101", "key up 78"],
@@ -285,6 +325,11 @@ const STEPS: &[Step] = &[
         acts: &[Move(100.0, 234.0), Click(LEFT), Type("Hi 5")],
         lines: &["edit \"H\"", "edit \"Hi\"", "edit \"Hi \"", "edit \"Hi 5\""],
     },
+    Step {
+        name: "composing in a control",
+        acts: &[Writes("", "ni"), Writes("\u{4f60}", ""), Key("BackSpace")],
+        lines: &["edit \"Hi 5<4F60>\"", "edit \"Hi 5\""],
+    },
     Step { name: "copying", acts: &[Key("shift+Home"), Key("ctrl+c")], lines: &["clipboard \"Hi 5\""] },
     Step { name: "another program pastes", acts: &[Pastes], lines: &["pasted \"Hi 5\""] },
     Step { name: "pasting", acts: &[Key("End"), Key("ctrl+v")], lines: &["edit \"Hi 5Hi 5\""] },
@@ -320,6 +365,7 @@ struct Person<'a> {
     pointer: PointerHold,
     hands: Hands,
     peer: Peer,
+    method: InputMethod,
 }
 
 impl Person<'_> {
@@ -361,6 +407,7 @@ impl Person<'_> {
             Finger(n, does) => self.hands.finger(n, does)?,
             Pen(does) => self.hands.pen(does)?,
             Copies(text) => self.peer.copy(text)?,
+            Writes(text, preedit) => self.method.write(text, preedit, LIMIT)?,
             Pastes => return Ok(Some(self.peer.paste(LIMIT).map_or_else(|e| e, |text| format!("pasted {text:?}")))),
         }
         std::thread::sleep(PAUSE);
@@ -395,6 +442,7 @@ pub fn run(root: &Path, repeat: u32) -> Result<()> {
         pointer: wayland::hold_pointer(&socket, LIMIT)?,
         hands: Hands::new(socket.with_file_name("hands"), &socket)?,
         peer: Peer::new(&socket, LIMIT)?,
+        method: InputMethod::new(&socket, LIMIT)?,
     };
     let mut text = String::new();
     let mut failed = 0;

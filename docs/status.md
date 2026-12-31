@@ -244,7 +244,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     D415);
   - accelerator tables and TranslateAccelerator (D409, D416);
   - a new `imm32.dll` with input contexts; composition from the input
-    method through SDL's text input, with the candidate area at the caret
+    method through text-input-v3 (D1654), with the candidate area at the caret
     (D410, D417, D418);
   - Caps Lock and Num Lock from the compositor, shared between threads as
     on Windows (D419);

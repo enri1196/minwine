@@ -3,12 +3,13 @@
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
 //! the monitors, makes the windows, hears the keyboards and mice, shows the
-//! cursors and shares the clipboard. What it does not do yet it refuses by name.
+//! cursors, shares the clipboard and has the input methods. What it does not do yet it refuses by name.
 
 mod clipboard;
 mod cursor;
 mod extras;
 mod hold;
+mod ime;
 mod keyboard;
 mod outputs;
 mod pointer;
@@ -136,6 +137,7 @@ struct State {
     windows: windows::Windows,
     seats: seat::Seats,
     clipboard: clipboard::Clipboard,
+    methods: ime::InputMethods,
     cursors: cursor::Cursors,
 }
 
@@ -156,6 +158,7 @@ impl State {
     fn add_seat(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<Self>) {
         let seat = self.seats.add(registry, g, qh);
         self.clipboard.add(g.name, &seat, qh);
+        self.methods.add(g.name, &seat, qh);
     }
 
     /// Bind output `g`; its events follow.
@@ -233,6 +236,7 @@ impl Link {
         state.cursors.bind(&registry, &globals, &qh);
         state.seats.bind(&registry, &globals, &qh);
         state.clipboard.bind(&registry, &globals, &qh);
+        state.methods.bind(&registry, &globals, &qh);
         for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
             state.add_seat(&registry, g, &qh);
         }
@@ -258,6 +262,13 @@ impl Link {
     fn cursor_changed(&mut self) {
         let State { seats, cursors, windows, .. } = &mut self.state;
         seats.cursor_changed(cursors, windows, &self.queue.handle());
+    }
+
+    /// The input methods are on and off, and know the text's place, as the
+    /// program wants it.
+    fn settle_methods(&mut self) {
+        let State { methods, windows, .. } = &mut self.state;
+        methods.settle(windows, &self.conn, &self.queue.handle());
     }
 
     /// Send what is queued, read what has come and run it, without waiting.
@@ -629,6 +640,31 @@ impl Owner {
         Ok(Reading(pipe))
     }
 
+    /// Input methods write in window `id` while it has the keyboard, or no more
+    /// (D410). Without the protocol there are none, which `offer` has named.
+    pub fn text_input(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.methods.want(id, on);
+        link.settle_methods();
+        Ok(())
+    }
+
+    /// The place of the text in window `id`, which an input method's own
+    /// window must not cover: x, y, width and height in its logical units.
+    pub fn text_area(&mut self, id: u64, area: (i32, i32, i32, i32)) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.methods.place(id, area);
+        link.settle_methods();
+        Ok(())
+    }
+
+    /// Drop the input method's composition in window `id` (D418).
+    pub fn clear_composition(&mut self, id: u64) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.methods.clear(id, &link.conn, &link.queue.handle());
+        Ok(())
+    }
+
     /// The program destroyed its cursor `key`.
     pub fn free_cursor(&mut self, key: u64) {
         if let Some(link) = &mut self.link
@@ -656,6 +692,7 @@ impl Owner {
         if let Some(link) = &mut self.link {
             let _changing = present_gate::changing(id);
             link.state.seats.forget(id, &mut link.state.windows.events);
+            link.state.methods.forget(id);
             link.state.windows.destroy(id, &link.queue.handle());
         }
     }
@@ -771,6 +808,7 @@ impl Owner {
         // After what has come: a key that went up repeats no more.
         let State { seats, cursors, windows, .. } = &mut link.state;
         seats.tick(now, cursors, windows, &link.queue.handle());
+        link.settle_methods();
         let changed = link.state.outputs.take_changed();
         if changed {
             let displays = link.displays();
@@ -868,6 +906,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     s.windows.output_gone(id);
                 }
                 s.clipboard.remove(name);
+                s.methods.remove(name, &mut s.windows.events);
                 s.seats.remove(name, &mut s.windows.events);
             }
             _ => {}

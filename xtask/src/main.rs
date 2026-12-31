@@ -23,6 +23,7 @@ mod gamepad_db;
 mod guest;
 mod hands;
 mod idle;
+mod ime;
 mod keyboard;
 mod loopback;
 mod m9;

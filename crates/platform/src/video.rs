@@ -293,6 +293,12 @@ impl Command {
             Self::MouseRect { id, rect } => return own.mouse_rect(id, rect).map(|()| Vec::new()),
             Self::RelativeMouse { id, on } => return own.relative_mouse(id, on).map(|()| Vec::new()),
             Self::ClipboardOffer { mimes } => return own.offer_clipboard(&mimes).map(|()| Vec::new()),
+            Self::TextInput { id, on } => return own.text_input(id, on).map(|()| Vec::new()),
+            // The place is a rectangle, and D418's cursor in it is always 0.
+            Self::TextArea { id, x, y, width, height, cursor: _ } => {
+                return own.text_area(id, (x, y, width, height)).map(|()| Vec::new());
+            }
+            Self::ClearComposition { id } => return own.clear_composition(id).map(|()| Vec::new()),
             Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }

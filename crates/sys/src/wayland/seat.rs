@@ -400,7 +400,7 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
 }
 
 /// The window of `surface`, unless it is destroyed.
-fn window(windows: &Windows, surface: &wl_surface::WlSurface) -> Option<u64> {
+pub(super) fn window(windows: &Windows, surface: &wl_surface::WlSurface) -> Option<u64> {
     surface.data::<u64>().copied().filter(|id| windows.surface(*id).is_ok_and(|own| own == surface))
 }
 

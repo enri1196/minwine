@@ -1,14 +1,16 @@
 // level: kernel32-only
-// link: user32
+// link: user32 imm32
 // cflags: -ffreestanding -fno-builtin
 // A window with a menu bar that has a menu in a menu, a context menu and an edit control that prints
 // what a person at the desktop does to it, one line for each: a key, a click
 // with its place and whether a finger or a pen made it, the wheel, a menu and
-// its command, the edit control's text, the clipboard's, and when the program
+// its command, what an input method composes, the edit control's text, the
+// clipboard's, and when the program
 // is active. `cargo xtask scripted-desktop` is the person. It ends with File,
 // Quit.
 
 #include "k32.h"
+#include <imm.h>
 
 enum { NEW = 101, QUIT = 102, FIRST = 103, INNER = 104, SOMETHING = 201, EDIT = 301 };
 static HWND edit;
@@ -16,10 +18,19 @@ static HMENU context;
 static int in_use; // from "ready" to File, Quit
 
 static void text(const char *label, const WCHAR *w) {
-    char b[128];
+    // A character that is not ASCII is <its code>.
+    char b[256];
     int n = 0;
-    for (; w[n] && n < 127; n++)
-        b[n] = w[n] < 128 ? (char)w[n] : '?';
+    for (; *w && n < 249; w++) {
+        if (*w < 128) {
+            b[n++] = (char)*w;
+            continue;
+        }
+        b[n++] = '<';
+        for (int shift = 12; shift >= 0; shift -= 4)
+            b[n++] = "0123456789ABCDEF"[*w >> shift & 15];
+        b[n++] = '>';
+    }
     b[n] = 0;
     str(label, b);
 }
@@ -60,6 +71,22 @@ static void clipboard(HWND h) {
     CloseClipboard();
 }
 
+static void composition(HWND h, LPARAM l) {
+    WCHAR w[64];
+    HIMC c = ImmGetContext(h);
+    DWORD which = l & GCS_RESULTSTR ? GCS_RESULTSTR : l & GCS_COMPSTR ? GCS_COMPSTR : 0;
+    LONG n = which ? ImmGetCompositionStringW(c, which, w, sizeof w - sizeof *w) : 0;
+    if (n > 0) {
+        w[n / sizeof *w] = 0;
+        text(which == GCS_RESULTSTR ? "composed" : "composition", w);
+        if (which == GCS_COMPSTR)
+            number("cursor", ImmGetCompositionStringW(c, GCS_CURSORPOS, 0, 0));
+    } else {
+        out("composition gone\n");
+    }
+    ImmReleaseContext(h, c);
+}
+
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     static WCHAR now[128];
     switch (m) {
@@ -73,6 +100,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN:
         SetFocus(h);
         at("left button down", l);
+        HIMC c = ImmGetContext(h);
+        ImmNotifyIME(c, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+        ImmReleaseContext(h, c);
         return 0;
     case WM_LBUTTONUP: at("left button up", l); return 0;
     case WM_LBUTTONDBLCLK: at("double click", l); return 0;
@@ -84,6 +114,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_INITMENUPOPUP: out("menu opens\n"); break;
     case WM_EXITMENULOOP: out("menus closed\n"); break;
     case WM_CLIPBOARDUPDATE: clipboard(h); return 0;
+    case WM_IME_STARTCOMPOSITION: out("composition begins\n"); return 0;
+    case WM_IME_COMPOSITION: composition(h, l); return 0;
+    case WM_IME_ENDCOMPOSITION: out("composition ends\n"); return 0;
     case WM_COMMAND:
         if (LOWORD(w) == EDIT) {
             if (HIWORD(w) == EN_CHANGE) {
