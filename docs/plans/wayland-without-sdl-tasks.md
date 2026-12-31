@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T23 are done. Next: **T24**.
+- **Status:** T01 to T24 are done. Next: **T25**.
 
 ## How to use this list
 
@@ -70,7 +70,7 @@ After T18, Notepad++ can be used with our backend.
 | **T21** **[DONE]** aa60ed14 | **Smaller modes.** The picture scaled to the output, with the black bars of D1228. | `m11_d3d9_fullscreen` passes on both, under sway and COSMIC |
 | **T22** **[DONE]** 1287a40a | **Menus and tooltips** as popups, also over a fullscreen game. | the script opens nested menus and picks an entry on both, and SumatraPDF's menus open at the right place |
 | **T23** **[DONE]** 8e8912ee | **Opacity, icon, screen saver.** | `m9_shape` passes on both; the icon shows where the compositor takes it |
-| **T24** | **Our title bar, drawn.** Caption and buttons where the compositor draws none. Records **F**. | with `xdg-decoration` turned off, a window shows it at scale 1 and 1.5, and the client keeps its size |
+| **T24** **[DONE]** 9b06e200 | **Our title bar, drawn.** Caption and buttons where the compositor draws none. Records **F**. | with `xdg-decoration` turned off, a window shows it at scale 1 and 1.5, and the client keeps its size |
 | **T25** | **Our title bar, used.** Move, resize edges, close, maximize, minimize, double click. | a scripted mouse does each of them. **You:** once on GNOME |
 | **T26** | **Trial: games on a child surface,** as Wine does it. Under gamescope 3.17.1 too. | frame times and the hide, show and fullscreen loops are compared with T13's way. **The user chooses**, and only then is D754 changed |
 
