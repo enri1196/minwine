@@ -321,7 +321,7 @@ D1647, B is D1648, C is D1649, D is D1650, E is D1654 and F is D1652. G is D1655
 | D | Keymaps, repeat, dead keys and text come from libxkbcommon | amends D406, D407, D413, D419 |
 | E | Input methods use `text-input-v3` only | amends D410, D418 |
 | F | minwine draws a small title bar of its own where the compositor draws none (agreed by the user, 2026-12-30) | amends D341, D1228 |
-| G | The main thread sleeps on the connection, commands and the bell. It does not poll | amends D220, D231, D454, D1326 |
+| G (D1655) | The main thread sleeps on the connection, commands and the bell. It does not poll | amends D220, D231, D454, D1326 |
 | H | SDL is built without video, and all its calls are on one gamepad thread | amends D225, D454, D497; supersedes D1100 and D1105 |
 
 ## 11. What was checked, and how

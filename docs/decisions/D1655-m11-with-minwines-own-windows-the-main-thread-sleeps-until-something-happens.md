@@ -49,4 +49,9 @@ read outside libwayland's own waits looks first whether something has come.
 **Measured** in the container of the baselines, with the same tools
 (`docs/m11-evidence/own-wayland/t32-sleeping-loop/`):
 
-MEASURED
+- An idle window: the main thread wakes once a second instead of 124 times,
+  all threads together 72 times instead of 195, and the CPU time is a
+  quarter.
+- A key takes 0.6 ms at the median to reach the program instead of 4.65 ms,
+  a button 0.7 to 0.8 ms and a motion 0.7 to 0.8 ms.
+- With a gamepad open nothing changes: it still polls.
