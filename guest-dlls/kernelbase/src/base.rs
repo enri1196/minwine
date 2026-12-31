@@ -1,8 +1,8 @@
 //! What every kernelbase function shares: last-error handling, the PEB
-//! and process parameters, object attributes and the answers of the `*A` functions.
+//! and process parameters, and object attributes.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
@@ -14,8 +14,6 @@ pub mod err {
     pub const INVALID_HANDLE: u32 = 6;
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const INVALID_PARAMETER: u32 = 87;
-    pub const INSUFFICIENT_BUFFER: u32 = 122;
-    pub const MR_MID_NOT_FOUND: u32 = 317;
     pub const NOACCESS: u32 = 998;
 }
 
@@ -74,24 +72,6 @@ pub const CURRENT_PROCESS: u64 = Handle::CURRENT_PROCESS.0;
 /// Are the `*A` file functions ANSI (TRUE) or OEM? The OEM code page is
 /// M8; both convert through code page 1252 until then.
 pub static FILE_APIS_ANSI: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
-
-/// Copy the `n` UTF-16 units at `src` to `dst` in the ANSI code page (D314)
-/// with a NUL, if it fits in `size` bytes. Returns the bytes written
-/// without the NUL, or the size needed with it.
-pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
-    let units = || GuestSlice::new(GuestPtr::<u16>::new(src), n).iter();
-    let len = crate::ansi::encode_len(units());
-    if len + 1 > size {
-        return len + 1;
-    }
-    let mut at = dst;
-    crate::ansi::encode(units(), |b| {
-        ptr::write_u8(at, b);
-        at += 1;
-    });
-    GuestPtr::<u8>::new(dst).add(len).write(0);
-    len
-}
 
 /// The `std` and `dir` fields of the process parameters.
 pub fn std_handle_slot(which: u32) -> Option<GuestPtr<nt_types::SPtr>> {

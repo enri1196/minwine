@@ -1,0 +1,459 @@
+[ "%1!p!"] 0 300: W 16 e777 x0 "0000000000000041<0>" A 16 e777 x0 "0000000000000041<0>"
+[ "%1!16p!"] 0 300: W 16 e777 x0 "0000000000000041<0>" A 16 e777 x0 "0000000000000041<0>"
+[ "%1!016p!"] 0 300: W 16 e777 x0 "0000000000000041<0>" A 16 e777 x0 "0000000000000041<0>"
+[ "%1!#p!"] 0 300: W 18 e777 x0 "0X0000000000000041<0>" A 18 e777 x0 "0X0000000000000041<0>"
+[ "%1!d! %2!d!"] 0 300: W 4 e777 x0 "65 7<0>" A 4 e777 x0 "65 7<0>"
+[ "%1!ld!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!hd!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!hhd!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!I64d!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!I64x! %2!x!"] 0 300: W 4 e777 x0 "41 7<0>" A 4 e777 x0 "41 7<0>"
+[ "%1!I32x!"] 0 300: W 2 e777 x0 "41<0>" A 2 e777 x0 "41<0>"
+[ "%1!Ix!"] 0 300: W 2 e777 x0 "41<0>" A 2 e777 x0 "41<0>"
+[ "%1!lld! %2!d!"] 0 300: W 4 e777 x0 "65 7<0>" A 4 e777 x0 "65 7<0>"
+[ "%1!zd!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!#x!"] 0 300: W 4 e777 x0 "0x41<0>" A 4 e777 x0 "0x41<0>"
+[ "%1!#X!"] 0 300: W 4 e777 x0 "0X41<0>" A 4 e777 x0 "0X41<0>"
+[ "%1!#o!"] 0 300: W 4 e777 x0 "0101<0>" A 4 e777 x0 "0101<0>"
+[ "%1!+d!"] 0 300: W 3 e777 x0 "+65<0>" A 3 e777 x0 "+65<0>"
+[ "%1! d!"] 0 300: W 3 e777 x0 " 65<0>" A 3 e777 x0 " 65<0>"
+[ "%1!05d!|"] 0 300: W 6 e777 x0 "00065|<0>" A 6 e777 x0 "00065|<0>"
+[ "%1!-5d!|"] 0 300: W 6 e777 x0 "65   |<0>" A 6 e777 x0 "65   |<0>"
+[ "%1!.3d!"] 0 300: W 3 e777 x0 "065<0>" A 3 e777 x0 "065<0>"
+[ "%1!8.3d!"] 0 300: W 8 e777 x0 "     065<0>" A 8 e777 x0 "     065<0>"
+[ "%1!.0d!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!*d! %3!d!"] 0 300: W 67 e777 x0 "                                                                7 3<0>" A 67 e777 x0 "                                                                7 3<0>"
+[ "%1!*d! %2!d!"] 0 300: W 67 e777 x0 "                                                                7 7<0>" A 67 e777 x0 "                                                                7 7<0>"
+[ "%1!*.*d! %4!d!"] 0 300: W 67 e777 x0 "                                                          0000003 4<0>" A 67 e777 x0 "                                                          0000003 4<0>"
+[ "%1!c!"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%1!C!"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%1!5c!"] 0 300: W 5 e777 x0 "    A<0>" A 5 e777 x0 "    A<0>"
+[ "%1!-5c!|"] 0 300: W 6 e777 x0 "A    |<0>" A 6 e777 x0 "A    |<0>"
+[ "%1!hc!"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%1!lc!"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%1!wc!"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%1!e!"] 0 300: W 1 e777 x0 "e<0>" A 1 e777 x0 "e<0>"
+[ "%1!f!"] 0 300: W 1 e777 x0 "f<0>" A 1 e777 x0 "f<0>"
+[ "%1!g!"] 0 300: W 1 e777 x0 "g<0>" A 1 e777 x0 "g<0>"
+[ "%1!a!"] 0 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "%1!n!"] 0 300: W 1 e777 x0 "n<0>" A 1 e777 x0 "n<0>"
+[ "%1!q!"] 0 300: W 1 e777 x0 "q<0>" A 1 e777 x0 "q<0>"
+[ "%1!k!"] 0 300: W 1 e777 x0 "k<0>" A 1 e777 x0 "k<0>"
+[ "%1!%!"] 0 300: W 1 e777 x0 "%<0>" A 1 e777 x0 "%<0>"
+[ "%1!!"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%1!!!"] 0 300: W 1 e777 x0 "!<0>" A 1 e777 x0 "!<0>"
+[ "%1!5!"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%1!d"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%1!"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%1!%d!"] 0 300: W 2 e777 x0 "%d<0>" A 2 e777 x0 "%d<0>"
+[ "%1!dx!"] 0 300: W 3 e777 x0 "65x<0>" A 3 e777 x0 "65x<0>"
+[ "%1!xd!"] 0 300: W 3 e777 x0 "41d<0>" A 3 e777 x0 "41d<0>"
+[ "%3!d! %2!d! %1!d!"] 0 300: W 6 e777 x0 "3 7 65<0>" A 6 e777 x0 "3 7 65<0>"
+[ "%01!d!"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%10!d!"] 0 300: W 2 e777 x0 "10<0>" A 2 e777 x0 "10<0>"
+[ "%12!d!3"] 0 300: W 3 e777 x0 "123<0>" A 3 e777 x0 "123<0>"
+[ "%1!u!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!i!"] 0 300: W 2 e777 x0 "65<0>" A 2 e777 x0 "65<0>"
+[ "%1!B!"] 0 300: W 1 e777 x0 "B<0>" A 1 e777 x0 "B<0>"
+[ "%1!Z!"] 0 300: W 0 e777 xc0000005 "z" A 0 e777 xc0000005 "z"
+[ "%1! 5d!"] 0 300: W 5 e777 x0 "   65<0>" A 5 e777 x0 "   65<0>"
+[ "%1!'5d!"] 0 300: W 3 e777 x0 "'5d<0>" A 3 e777 x0 "'5d<0>"
+[ "%1!300d!"] 0 300: W 0 e122 x0 " " A 0 e122 x0 "z"
+[ "%1!12345678901234567890123456789012345d!"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%1"] 0 300: W 3 e777 x0 "abc<0>" A 1 e777 x0 "a<0>"
+[ "%1!s!"] 0 300: W 3 e777 x0 "abc<0>" A 1 e777 x0 "a<0>"
+[ "%1!S!"] 0 300: W 1 e777 x0 "a<0>" A 3 e777 x0 "abc<0>"
+[ "%1!hs!"] 0 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "%1!ls!"] 0 300: W 3 e777 x0 "abc<0>" A 3 e777 x0 "abc<0>"
+[ "%1!ws!"] 0 300: W 3 e777 x0 "abc<0>" A 3 e777 x0 "abc<0>"
+[ "%1!hS!"] 0 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "%1!lS!"] 0 300: W 3 e777 x0 "abc<0>" A 3 e777 x0 "abc<0>"
+[ "%1!8s!|"] 0 300: W 9 e777 x0 "     abc|<0>" A 9 e777 x0 "       a|<0>"
+[ "%1!-8s!|"] 0 300: W 9 e777 x0 "abc     |<0>" A 9 e777 x0 "a       |<0>"
+[ "%1!.2s!|"] 0 300: W 3 e777 x0 "ab|<0>" A 2 e777 x0 "a|<0>"
+[ "%1!8.2s!|"] 0 300: W 9 e777 x0 "      ab|<0>" A 9 e777 x0 "       a|<0>"
+[ "%1!08s!|"] 0 300: W 9 e777 x0 "00000abc|<0>" A 9 e777 x0 "0000000a|<0>"
+[ "%1!0.2s!"] 0 300: W 2 e777 x0 "ab<0>" A 1 e777 x0 "a<0>"
+[ "%1!tS!"] 0 300: W 2 e777 x0 "tS<0>" A 2 e777 x0 "ts<0>"
+[ "%1!s%!"] 0 300: W 3 e777 x0 "abc<0>" A 3 e777 x0 "abc<0>"
+[ "a%1b%2c"] 0 300: W 9 e777 x0 "aabcbabcc<0>" A 5 e777 x0 "aabac<0>"
+[ "%2%1"] 0 300: W 6 e777 x0 "abcabc<0>" A 2 e777 x0 "aa<0>"
+[ "%1"] 0 300: W 6 e777 x0 "(null)<0>" A 6 e777 x0 "(null)<0>"
+[ "%1!S!"] 0 300: W 6 e777 x0 "(null)<0>" A 6 e777 x0 "(null)<0>"
+[ "%1!10s!|"] 0 300: W 11 e777 x0 "    (null)|<0>" A 11 e777 x0 "    (null)|<0>"
+[ "%1!.3s!|"] 0 300: W 4 e777 x0 "(nu|<0>" A 4 e777 x0 "(nu|<0>"
+[ "%1"] 0 300: W 0 e777 xc0000005 "z" A 0 e777 xc0000005 "z"
+[ "%1!.0s!"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "<e9> %1"] 0 300: W 5 e777 x0 "<e9> <e9><416><20ac><0>" A 5 e777 x0 "<e9> <e9><80><81><0>"
+list [%1!I64d! %2!d!] W 12 e777 "4294967298 7<0>" A 12 e777 "4294967298 7<0>"
+list [%1!I64d! %3!d!] W 12 e777 "4294967298 8<0>" A 12 e777 "4294967298 8<0>"
+list [%2!d! %1!I64x!] W 11 e777 "7 100000002<0>" A 11 e777 "7 100000002<0>"
+list [%1!*d! %2!d! %3!d!] W 9 e777 "    6 7 8<0>" A 9 e777 "    6 7 8<0>"
+list [%1!*.*d! %2!d! %3!d!] W 9 e777 "  006 6 7<0>" A 9 e777 "  006 6 7<0>"
+list [%2!d! %1!*d! %2!d!] W 9 e777 "6     7 6<0>" A 9 e777 "6     7 6<0>"
+list [%3!d! %1!d! %2!d!] W 5 e777 "7 5 6<0>" A 5 e777 "7 5 6<0>"
+[ ""] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ ""] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ ""] ff 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%"] ff 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "a%"] 0 300: W 0 e87 x0 "a" A 0 e87 x0 "z"
+[ "a%"] 0 300: W 0 e87 x0 "a" A 0 e87 x0 "z"
+[ "a%"] ff 300: W 0 e87 x0 "a" A 0 e87 x0 "z"
+[ "%%"] 0 300: W 1 e777 x0 "%<0>" A 1 e777 x0 "%<0>"
+[ "%%"] 0 300: W 2 e777 x0 "%%<0>" A 2 e777 x0 "%%<0>"
+[ "%%"] ff 300: W 2 e777 x0 "%%<0>" A 2 e777 x0 "%%<0>"
+[ "%."] 0 300: W 1 e777 x0 ".<0>" A 1 e777 x0 ".<0>"
+[ "%."] 0 300: W 2 e777 x0 "%.<0>" A 2 e777 x0 "%.<0>"
+[ "%."] ff 300: W 2 e777 x0 "%.<0>" A 2 e777 x0 "%.<0>"
+[ "%!"] 0 300: W 1 e777 x0 "!<0>" A 1 e777 x0 "!<0>"
+[ "%!"] 0 300: W 2 e777 x0 "%!<0>" A 2 e777 x0 "%!<0>"
+[ "%!"] ff 300: W 2 e777 x0 "%!<0>" A 2 e777 x0 "%!<0>"
+[ "% x"] 0 300: W 2 e777 x0 " x<0>" A 2 e777 x0 " x<0>"
+[ "% x"] 0 300: W 3 e777 x0 "% x<0>" A 3 e777 x0 "% x<0>"
+[ "% x"] ff 300: W 3 e777 x0 "% x<0>" A 3 e777 x0 "% x<0>"
+[ "%t|"] 0 300: W 2 e777 x0 "<9>|<0>" A 2 e777 x0 "<9>|<0>"
+[ "%t|"] 0 300: W 2 e777 x0 "<9>|<0>" A 2 e777 x0 "<9>|<0>"
+[ "%t|"] ff 300: W 2 e777 x0 "<9>|<0>" A 2 e777 x0 "<9>|<0>"
+[ "%r|"] 0 300: W 2 e777 x0 "<d>|<0>" A 2 e777 x0 "<d>|<0>"
+[ "%r|"] 0 300: W 2 e777 x0 "<d>|<0>" A 2 e777 x0 "<d>|<0>"
+[ "%r|"] ff 300: W 2 e777 x0 "<d>|<0>" A 2 e777 x0 "<d>|<0>"
+[ "%b|"] 0 300: W 2 e777 x0 " |<0>" A 2 e777 x0 " |<0>"
+[ "%b|"] 0 300: W 2 e777 x0 " |<0>" A 2 e777 x0 " |<0>"
+[ "%b|"] ff 300: W 2 e777 x0 " |<0>" A 2 e777 x0 " |<0>"
+[ "%z"] 0 300: W 1 e777 x0 "z<0>" A 1 e777 x0 "z<0>"
+[ "%z"] 0 300: W 2 e777 x0 "%z<0>" A 2 e777 x0 "%z<0>"
+[ "%z"] ff 300: W 2 e777 x0 "%z<0>" A 2 e777 x0 "%z<0>"
+[ "%<e9>"] 0 300: W 1 e777 x0 "<e9><0>" A 1 e777 x0 "<e9><0>"
+[ "%<e9>"] 0 300: W 2 e777 x0 "%<e9><0>" A 2 e777 x0 "%<e9><0>"
+[ "%<e9>"] ff 300: W 2 e777 x0 "%<e9><0>" A 2 e777 x0 "%<e9><0>"
+[ "a%0b"] 0 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "a%0b"] 0 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "a%0b"] ff 300: W 1 e777 x0 "a<0>" A 1 e777 x0 "a<0>"
+[ "%0"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%0"] 0 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "%0"] ff 300: W 0 e235 x0 "<0>" A 0 e235 x0 "z"
+[ "a%n b"] 0 300: W 5 e777 x0 "a<d><a> b<0>" A 5 e777 x0 "a<d><a> b<0>"
+[ "a%n b"] 0 300: W 5 e777 x0 "a<d><a> b<0>" A 5 e777 x0 "a<d><a> b<0>"
+[ "a%n b"] ff 300: W 5 e777 x0 "a<d><a> b<0>" A 5 e777 x0 "a<d><a> b<0>"
+[ "a%n"] 0 300: W 3 e777 x0 "a<d><a><0>" A 3 e777 x0 "a<d><a><0>"
+[ "a%n"] 0 300: W 3 e777 x0 "a<d><a><0>" A 3 e777 x0 "a<d><a><0>"
+[ "a%n"] ff 300: W 3 e777 x0 "a<d><a><0>" A 3 e777 x0 "a<d><a><0>"
+[ "%n%n"] 0 300: W 4 e777 x0 "<d><a><d><a><0>" A 4 e777 x0 "<d><a><d><a><0>"
+[ "%n%n"] 0 300: W 4 e777 x0 "<d><a><d><a><0>" A 4 e777 x0 "<d><a><d><a><0>"
+[ "%n%n"] ff 300: W 4 e777 x0 "<d><a><d><a><0>" A 4 e777 x0 "<d><a><d><a><0>"
+[ "a<a>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<a>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<a>b"] ff 300: W 3 e777 x0 "a b<0>" A 3 e777 x0 "a b<0>"
+[ "a<d><a>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<d><a>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<d><a>b"] ff 300: W 3 e777 x0 "a b<0>" A 3 e777 x0 "a b<0>"
+[ "a<d>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<d>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<d>b"] ff 300: W 3 e777 x0 "a b<0>" A 3 e777 x0 "a b<0>"
+[ "a<a><d>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<a><d>b"] 0 300: W 4 e777 x0 "a<d><a>b<0>" A 4 e777 x0 "a<d><a>b<0>"
+[ "a<a><d>b"] ff 300: W 3 e777 x0 "a b<0>" A 3 e777 x0 "a b<0>"
+[ "a<a>"] 0 300: W 3 e777 x0 "a<d><a><0>" A 3 e777 x0 "a<d><a><0>"
+[ "a<a>"] 0 300: W 3 e777 x0 "a<d><a><0>" A 3 e777 x0 "a<d><a><0>"
+[ "a<a>"] ff 300: W 2 e777 x0 "a <0>" A 2 e777 x0 "a <0>"
+[ "<a><a>"] 0 300: W 4 e777 x0 "<d><a><d><a><0>" A 4 e777 x0 "<d><a><d><a><0>"
+[ "<a><a>"] 0 300: W 4 e777 x0 "<d><a><d><a><0>" A 4 e777 x0 "<d><a><d><a><0>"
+[ "<a><a>"] ff 300: W 2 e777 x0 "  <0>" A 2 e777 x0 "  <0>"
+[ "a<9>b"] 0 300: W 3 e777 x0 "a<9>b<0>" A 3 e777 x0 "a<9>b<0>"
+[ "a<9>b"] 0 300: W 3 e777 x0 "a<9>b<0>" A 3 e777 x0 "a<9>b<0>"
+[ "a<9>b"] ff 300: W 3 e777 x0 "a<9>b<0>" A 3 e777 x0 "a<9>b<0>"
+[ "%1"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%1"] 0 300: W 2 e777 x0 "%1<0>" A 2 e777 x0 "%1<0>"
+[ "%1"] ff 300: W 2 e777 x0 "%1<0>" A 2 e777 x0 "%1<0>"
+[ "%99"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "%99"] 0 300: W 3 e777 x0 "%99<0>" A 3 e777 x0 "%99<0>"
+[ "%99"] ff 300: W 3 e777 x0 "%99<0>" A 3 e777 x0 "%99<0>"
+[ "%-1"] 0 300: W 2 e777 x0 "-1<0>" A 2 e777 x0 "-1<0>"
+[ "%-1"] 0 300: W 3 e777 x0 "%-1<0>" A 3 e777 x0 "%-1<0>"
+[ "%-1"] ff 300: W 3 e777 x0 "%-1<0>" A 3 e777 x0 "%-1<0>"
+[ "%A"] 0 300: W 1 e777 x0 "A<0>" A 1 e777 x0 "A<0>"
+[ "%A"] 0 300: W 2 e777 x0 "%A<0>" A 2 e777 x0 "%A<0>"
+[ "%A"] ff 300: W 2 e777 x0 "%A<0>" A 2 e777 x0 "%A<0>"
+[ "%1!d! %2!s!|%1!"] 0 300: W 0 e87 x0 "%" A 0 e87 x0 "z"
+[ "%1!d"] 0 300: W 0 e87 x0 "z" A 0 e87 x0 "z"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] 0 300: W 88 e777 x0 "one two three four<d><a>five six seven<d><a>eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>" A 88 e777 x0 "one two three four<d><a>five six seven<d><a>eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] 1 300: W 226 e777 x0 "o<d><a>n<d><a>e<d><a><d><a>t<d><a>w<d><a>o<d><a><d><a>t<d><a>h<d><a>r<d><a>e<d><a>e<d><a><d><a>f<d><a>o<d><a>u<d><a>r<d><a><d><a>f<d><a>i<d><a>v<d><a>e<d><a><d><a>s<d><a>i<d><a>x<d><a><d><a>s<d><a>e<d><a>v<d><a>e<d><a>n<d><a><d><a>e<d><a>i<d><a>g<d><a>h<d><a>t<d><a><d><a>n<d><a>i<d><a>n<d><a>e<d><a>-<d><a>t<d><a>e<d><a>n<d><a><d><a>e<d><a>l<d><a>e<d><a>v<d><a>e<d><a>n<d><a>t<d><a>w<d><a>e<d><a>l<d><a>v<d><a>e<d><a>t<d><a>h<d><a>i<d><a>r<d><a>t<d><a>e<d><a>e<d><a>n<d><a><d><a>" A 226 e777 x0 "o<d><a>n<d><a>e<d><a><d><a>t<d><a>w<d><a>o<d><a><d><a>t<d><a>h<d><a>r<d><a>e<d><a>e<d><a><d><a>f<d><a>o<d><a>u<d><a>r<d><a><d><a>f<d><a>i<d><a>v<d><a>e<d><a><d><a>s<d><a>i<d><a>x<d><a><d><a>s<d><a>e<d><a>v<d><a>e<d><a>n<d><a><d><a>e<d><a>i<d><a>g<d><a>h<d><a>t<d><a><d><a>n<d><a>i<d><a>n<d><a>e<d><a>-<d><a>t<d><a>e<d><a>n<d><a><d><a>e<d><a>l<d><a>e<d><a>v<d><a>e<d><a>n<d><a>t<d><a>w<d><a>e<d><a>l<d><a>v<d><a>e<d><a>t<d><a>h<d><a>i<d><a>r<d><a>t<d><a>e<d><a>e<d><a>n<d><a><d><a>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] 2 300: W 154 e777 x0 "on<d><a>e<d><a>tw<d><a>o<d><a>th<d><a>re<d><a>e<d><a>fo<d><a>ur<d><a><d><a>fi<d><a>ve<d><a><d><a>si<d><a>x<d><a>se<d><a>ve<d><a>n<d><a>ei<d><a>gh<d><a>t<d><a>ni<d><a>ne<d><a>-t<d><a>en<d><a><d><a>el<d><a>ev<d><a>en<d><a>tw<d><a>el<d><a>ve<d><a>th<d><a>ir<d><a>te<d><a>en<d><a><d><a>in sert ed<d><a><d><a>x<d><a><d><a>y<0>" A 154 e777 x0 "on<d><a>e<d><a>tw<d><a>o<d><a>th<d><a>re<d><a>e<d><a>fo<d><a>ur<d><a><d><a>fi<d><a>ve<d><a><d><a>si<d><a>x<d><a>se<d><a>ve<d><a>n<d><a>ei<d><a>gh<d><a>t<d><a>ni<d><a>ne<d><a>-t<d><a>en<d><a><d><a>el<d><a>ev<d><a>en<d><a>tw<d><a>el<d><a>ve<d><a>th<d><a>ir<d><a>te<d><a>en<d><a><d><a>in sert ed<d><a><d><a>x<d><a><d><a>y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] 5 300: W 114 e777 x0 "one<d><a>two<d><a>three<d><a><d><a>four<d><a>five<d><a>six<d><a>seven<d><a><d><a>eight<d><a><d><a>nine-<d><a>ten<d><a>eleve<d><a>ntwel<d><a>vethi<d><a>rteen<d><a><d><a>in sert ed<d><a><d><a>x  y<0>" A 114 e777 x0 "one<d><a>two<d><a>three<d><a><d><a>four<d><a>five<d><a>six<d><a>seven<d><a><d><a>eight<d><a><d><a>nine-<d><a>ten<d><a>eleve<d><a>ntwel<d><a>vethi<d><a>rteen<d><a><d><a>in sert ed<d><a><d><a>x  y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] a 300: W 100 e777 x0 "one two<d><a>three<d><a>four<d><a>five six<d><a>seven<d><a>eight<d><a>nine-ten<d><a>eleventwel<d><a>vethirteen<d><a><d><a>in sert ed<d><a><d><a>x  y<0>" A 100 e777 x0 "one two<d><a>three<d><a>four<d><a>five six<d><a>seven<d><a>eight<d><a>nine-ten<d><a>eleventwel<d><a>vethirteen<d><a><d><a>in sert ed<d><a><d><a>x  y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] d 300: W 94 e777 x0 "one two<d><a>three four<d><a>five six<d><a>seven eight<d><a>nine-ten<d><a>eleventwelvet<d><a>hirteen<d><a>in sert ed<d><a>x  y<0>" A 94 e777 x0 "one two<d><a>three four<d><a>five six<d><a>seven eight<d><a>nine-ten<d><a>eleventwelvet<d><a>hirteen<d><a>in sert ed<d><a>x  y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] 14 300: W 91 e777 x0 "one two three four<d><a>five six seven<d><a>eight nine-ten<d><a>eleventwelvethirteen<d><a> in sert ed <9>x<d><a>y<0>" A 91 e777 x0 "one two three four<d><a>five six seven<d><a>eight nine-ten<d><a>eleventwelvethirteen<d><a> in sert ed <9>x<d><a>y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] fe 300: W 87 e777 x0 "one two three four<d><a>five six seven eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>" A 87 e777 x0 "one two three four<d><a>five six seven eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>"
+[ "one two three four%nfive six seven<d><a>eight nine-ten eleventwelvethirteen %1 %tx  y"] ff 300: W 87 e777 x0 "one two three four<d><a>five six seven eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>" A 87 e777 x0 "one two three four<d><a>five six seven eight nine-ten eleventwelvethirteen in sert ed <9>x  y<0>"
+[ "abcd"] 0 0: W 0 e122 x0 "z" A 0 e122 x0 "z"
+[ "abcd"] 0 1: W 0 e122 x0 "<0>" A 0 e122 x0 "z"
+[ "abcd"] 0 3: W 0 e122 x0 "a" A 0 e122 x0 "z"
+[ "abcd"] 0 4: W 0 e122 x0 "a" A 0 e122 x0 "z"
+[ "abcd"] 0 5: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 32767: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 32768: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 32769: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 65535: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 65536: W 4 e777 x0 "abcd<0>" A 0 e122 x0 "z"
+[ "abcd"] 0 65537: W 4 e777 x0 "abcd<0>" A 0 e122 x0 "<0>"
+[ "abcd"] 0 2147483647: W 4 e777 x0 "abcd<0>" A 4 e777 x0 "abcd<0>"
+[ "abcd"] 0 4294967295: W 4 e777 x0 "abcd<0>" A 0 e87 x0 "z"
+[ "ab<e9>"] 0 4: W 3 e777 x0 "ab<e9><0>" A 3 e777 x0 "ab<e9><0>"
+[ "ab<e9>"] 0 3: W 0 e122 x0 "a" A 0 e122 x0 "z"
+long 32000: W 32000 e777 x0, A 0 e122 x0, allocated W 32000 e777 there, A 32000 e777 there
+long 32765: W 32765 e777 x0, A 0 e122 x0, allocated W 32765 e777 there, A 32765 e777 there
+long 32766: W 32766 e777 x0, A 0 e122 x0, allocated W 32766 e777 there, A 32766 e777 there
+long 32767: W 32767 e777 x0, A 0 e87 x0, allocated W 32767 e777 there, A 0 e87 as it was
+long 32768: W 32768 e777 x0, A 0 e87 x0, allocated W 32768 e777 there, A 0 e87 as it was
+long 33000: W 33000 e777 x0, A 0 e87 x0, allocated W 33000 e777 there, A 0 e87 as it was
+long 40000: W 40000 e777 x0, A 0 e87 x0, allocated W 40000 e777 there, A 0 e87 as it was
+long 65534: W 65534 e777 x0, A 0 e87 x0, allocated W 65534 e777 there, A 0 e87 as it was
+long 65535: W 65535 e777 x0, A 0 e87 x0, allocated W 65535 e777 there, A 0 e87 as it was
+long 65536: W 65536 e777 x0, A 0 e87 x0, allocated W 65536 e777 there, A 0 e87 as it was
+long 69990: W 69990 e777 x0, A 0 e87 x0, allocated W 69990 e777 there, A 0 e87 as it was
+least 0: W 3 e777, 8 bytes, flags 0, A 3 e777, 4 bytes
+least 1: W 3 e777, 8 bytes, flags 0, A 3 e777, 4 bytes
+least 3: W 3 e777, 8 bytes, flags 0, A 3 e777, 4 bytes
+least 4: W 3 e777, 10 bytes, flags 0, A 3 e777, 4 bytes
+least 64: W 3 e777, 202 bytes, flags 0, A 3 e777, 4 bytes
+least 9c40: W 3 e777, 80002 bytes, flags 0, A 3 e777, 4 bytes
+least 10000: W 3 e777, 131074 bytes, flags 0, A 3 e777, 4 bytes
+least 7fffffff: W 0 e8, 0 bytes, flags 0, A 0 e8, 0 bytes
+least ffffffff: W 3 e777, 8 bytes, flags 0, A 3 e777, 4 bytes
+an empty text: W 0 e235 x0 NULL, A 0 e235 x0 NULL
+an insert without arguments: W 0 e87 x0 NULL, A 0 e87 x0 NULL
+no source is named: W 0 e87 x0 NULL, A 0 e87 x0 NULL
+arguments that are nowhere: W 0 e777 xc0000005 NULL, A 0 e777 xc0000005 NULL
+an array that is nowhere: W 0 e777 xc0000005 NULL, A 0 e777 xc0000005 NULL
+two sources: W 3 e777 x0 there, A 3 e777 x0 there
+three sources: W 3 e777 x0 there, A 3 e777 x0 there
+an unknown flag: W 3 e777 x0 there, A 3 e777 x0 there
+a flag above: W 3 e777 x0 there, A 3 e777 x0 there
+a module that is none: W 0 e1812 x0 NULL, A 0 e1812 x0 NULL
+a system message that is none: W 0 e317 x0 NULL, A 0 e317 x0 NULL
+W, text NULL: exception 0xC0000005
+A, text NULL: exception 0xC0000005
+W, text nowhere: exception 0xC0000005
+A, text nowhere: exception 0xC0000005
+W, room NULL: 0x0, error 87
+A, room NULL: exception 0xC0000005
+W, room NULL, size 0: 0x0, error 87
+W, room nowhere: exception 0xC0000005
+A, room nowhere: exception 0xC0000005
+W, room nowhere, too small: exception 0xC0000005
+A, room nowhere, too small: 0x0, error 122
+W, place NULL: 0x0, error 87
+W, place nowhere: exception 0xC0000005
+A, place nowhere: exception 0xC0000005
+W, module nowhere: 0x0, error 1812
+too small: W 0 e122 "abc<0>zz" A 0 e122 "zzzzzz"
+text "yes": W 1 1 1, A 1 1 1
+expanded "yes": W 1 1 1, A 1 1 1
+text "no": W 0 0 0, A 0 0 0
+expanded "no": W 0 0 0, A 0 0 0
+text "true": W 1 1 1, A 1 1 1
+expanded "true": W 1 1 1, A 1 1 1
+text "false": W 0 0 0, A 0 0 0
+expanded "false": W 0 0 0, A 0 0 0
+text "TRUE": W 1 1 1, A 1 1 1
+expanded "TRUE": W 1 1 1, A 1 1 1
+text "1": W 1 1 1, A 1 1 1
+expanded "1": W 1 1 1, A 1 1 1
+text "0": W 0 0 0, A 0 0 0
+expanded "0": W 0 0 0, A 0 0 0
+text "y": W 0 1 5, A 0 1 5
+expanded "y": W 0 1 5, A 0 1 5
+text "n": W 0 1 5, A 0 1 5
+expanded "n": W 0 1 5, A 0 1 5
+text "": W 0 1 5, A 0 1 5
+expanded "": W 0 1 5, A 0 1 5
+text "perhaps": W 0 1 5, A 0 1 5
+expanded "perhaps": W 0 1 5, A 0 1 5
+text "YES": W 1 1 1, A 1 1 1
+expanded "YES": W 1 1 1, A 1 1 1
+text "noon": W 0 1 5, A 0 1 5
+expanded "noon": W 0 1 5, A 0 1 5
+text "00": W 0 1 5, A 0 1 5
+expanded "00": W 0 1 5, A 0 1 5
+text "-1": W 0 1 5, A 0 1 5
+expanded "-1": W 0 1 5, A 0 1 5
+text "2": W 0 1 5, A 0 1 5
+expanded "2": W 0 1 5, A 0 1 5
+text "01": W 0 1 5, A 0 1 5
+expanded "01": W 0 1 5, A 0 1 5
+text "10": W 0 1 5, A 0 1 5
+expanded "10": W 0 1 5, A 0 1 5
+text " 1": W 0 1 5, A 0 1 5
+expanded " 1": W 0 1 5, A 0 1 5
+text "on": W 0 1 5, A 0 1 5
+expanded "on": W 0 1 5, A 0 1 5
+text "off": W 0 1 5, A 0 1 5
+expanded "off": W 0 1 5, A 0 1 5
+type 4, 4 bytes, 0: 0 0 0
+type 4, 4 bytes, 1: 1 1 1
+type 4, 4 bytes, 100: 1 1 1
+type 4, 2 bytes, 1: 1 1 1
+type 4, 8 bytes, 1: 1 1 1
+type 3, 4 bytes, 0: 0 0 0
+type 3, 4 bytes, 7: 1 1 1
+type 3, 1 bytes, 1: 1 1 1
+type 3, 1 bytes, 0: 0 0 0
+type 3, 2 bytes, 100: 1 1 1
+type 3, 0 bytes, 0: 0 0 0
+type 3, 8 bytes, 1: 1 1 1
+type 3, 8 bytes, 0: 0 0 0
+type 3, 8 bytes, 100000000: 0 0 0
+type 11, 8 bytes, 1: 0 1 5
+type 11, 8 bytes, 0: 0 1 5
+type 11, 8 bytes, 100000000: 0 1 5
+type 0, 4 bytes, 1: 0 1 5
+type 0, 4 bytes, 0: 0 1 5
+type 7, 6 bytes, 31: 0 1 5
+type 5, 4 bytes, 1: 0 1 5
+type 77, 4 bytes, 1: 0 1 5
+the machine's behind another: 5, without the user's 1
+no key: 0x1, error 777
+key NULL: exception 0xC0000005
+key nowhere: exception 0xC0000005
+delete, flags 0, there 0: 2 user- machine-
+delete, flags 0, there 1: 0 user- machine-
+delete, flags 0, there 2: 0 user- machine-
+delete, flags 0, there 3: 0 user- machine+
+delete, flags 1, there 0: 2 user- machine-
+delete, flags 1, there 1: 0 user- machine-
+delete, flags 1, there 2: 0 user- machine-
+delete, flags 1, there 3: 0 user- machine+
+delete, flags 2, there 0: 87 user- machine-
+delete, flags 2, there 1: 87 user+ machine-
+delete, flags 2, there 2: 87 user- machine+
+delete, flags 2, there 3: 87 user+ machine+
+delete, flags 10, there 0: 2 user- machine-
+delete, flags 10, there 1: 2 user+ machine-
+delete, flags 10, there 2: 0 user- machine-
+delete, flags 10, there 3: 0 user+ machine-
+delete, flags 11, there 0: 2 user- machine-
+delete, flags 11, there 1: 2 user- machine-
+delete, flags 11, there 2: 0 user- machine-
+delete, flags 11, there 3: 0 user- machine-
+delete, flags 12, there 0: 2 user- machine-
+delete, flags 12, there 1: 2 user+ machine-
+delete, flags 12, there 2: 0 user- machine-
+delete, flags 12, there 3: 0 user+ machine-
+delete, flags 20, there 0: 87 user- machine-
+delete, flags 20, there 1: 87 user+ machine-
+delete, flags 20, there 2: 87 user- machine+
+delete, flags 20, there 3: 87 user+ machine+
+delete, flags 21, there 0: 2 user- machine-
+delete, flags 21, there 1: 0 user- machine-
+delete, flags 21, there 2: 0 user- machine-
+delete, flags 21, there 3: 0 user- machine+
+delete, flags 3, there 0: 2 user- machine-
+delete, flags 3, there 1: 0 user- machine-
+delete, flags 3, there 2: 0 user- machine-
+delete, flags 3, there 3: 0 user- machine+
+delete, flags 100, there 0: 87 user- machine-
+delete, flags 100, there 1: 87 user+ machine-
+delete, flags 100, there 2: 87 user- machine+
+delete, flags 100, there 3: 87 user+ machine+
+value 0: W 0, name 1 type 1 size 8 "v<0>q" "abc<0>", A 0, name 1 type 1 size 4 "v<0>q" "abc<0>", size alone 0 8, key 259, name 10 class 0 time 7
+value 1: W 259, name 10 type 0 size 20 "qqq" "qqqq", A 259, name 10 type 77 size 20 "qqq" "qqqq", size alone 259 0, key 259, name 10 class 0 time 7
+value 2: W 259, name 10 type 0 size 20 "qqq" "qqqq", A 259, name 10 type 77 size 20 "qqq" "qqqq", size alone 259 0, key 259, name 10 class 0 time 7
+value ffffffff: W 259, name 10 type 0 size 20 "qqq" "qqqq", A 259, name 10 type 77 size 20 "qqq" "qqqq", size alone 259 0, key 259, name 10 class 0 time 7
+GetConsoleMode NULL: exception 0xC0000005
+GetConsoleMode nowhere: exception 0xC0000005
+GetConsoleTitleW NULL: 0x0, error 998
+GetConsoleTitleW nowhere: 0x0, error 998
+GetConsoleTitleA NULL: 0x0, error 998
+GetConsoleTitleA nowhere: 0x0, error 998
+SetConsoleTitleW NULL: 0x0, error 12
+SetConsoleTitleW nowhere: 0x0, error 12
+SetConsoleTitleA NULL: 0x0, error 12
+SetConsoleTitleA nowhere: 0x0, error 12
+GetConsoleScreenBufferInfo NULL: exception 0xC0000005
+GetConsoleScreenBufferInfo nowhere: exception 0xC0000005
+GetConsoleScreenBufferInfoEx NULL: exception 0xC0000005
+GetConsoleScreenBufferInfoEx nowhere: exception 0xC0000005
+GetConsoleCursorInfo NULL: exception 0xC0000005
+GetConsoleCursorInfo nowhere: exception 0xC0000005
+SetConsoleCursorInfo NULL: exception 0xC0000005
+SetConsoleCursorInfo nowhere: exception 0xC0000005
+SetConsoleWindowInfo NULL: exception 0xC0000005
+SetConsoleWindowInfo nowhere: exception 0xC0000005
+WriteConsoleW NULL: 0x0, error 998
+WriteConsoleW nowhere: 0x0, error 998
+WriteConsoleW, count NULL: 0x1, error 777
+WriteConsoleW, count nowhere: exception 0xC0000005
+WriteConsoleA NULL: 0x0, error 998
+WriteConsoleA nowhere: 0x0, error 998
+ReadConsoleOutputCharacterW NULL: 0x0, error 998
+ReadConsoleOutputCharacterW nowhere: 0x0, error 998
+ReadConsoleOutputCharacterW, count NULL: exception 0xC0000005
+ReadConsoleOutputCharacterW, count nowhere: exception 0xC0000005
+ReadConsoleOutputAttribute NULL: 0x0, error 998
+ReadConsoleOutputAttribute nowhere: 0x0, error 998
+WriteConsoleOutputCharacterW NULL: 0x0, error 998
+WriteConsoleOutputCharacterW nowhere: 0x0, error 998
+WriteConsoleOutputCharacterW, count NULL: exception 0xC0000005
+WriteConsoleOutputCharacterW, count nowhere: exception 0xC0000005
+WriteConsoleOutputAttribute NULL: 0x0, error 998
+WriteConsoleOutputAttribute nowhere: 0x0, error 998
+FillConsoleOutputCharacterW NULL: exception 0xC0000005
+FillConsoleOutputCharacterW nowhere: exception 0xC0000005
+ReadConsoleOutputW NULL: exception 0xC0000005
+ReadConsoleOutputW nowhere: exception 0xC0000005
+ReadConsoleOutputW, region NULL: exception 0xC0000005
+ReadConsoleOutputW, region nowhere: exception 0xC0000005
+WriteConsoleOutputW NULL: exception 0xC0000005
+WriteConsoleOutputW nowhere: exception 0xC0000005
+WriteConsoleOutputW, region NULL: exception 0xC0000005
+WriteConsoleOutputW, region nowhere: exception 0xC0000005
+ScrollConsoleScreenBufferW NULL: exception 0xC0000005
+ScrollConsoleScreenBufferW nowhere: exception 0xC0000005
+ScrollConsoleScreenBufferW, clip NULL: 0x1, error 777
+ScrollConsoleScreenBufferW, clip nowhere: exception 0xC0000005
+ScrollConsoleScreenBufferW, fill NULL: exception 0xC0000005
+ScrollConsoleScreenBufferW, fill nowhere: exception 0xC0000005
+PeekConsoleInputW NULL: 0x0, error 998
+PeekConsoleInputW nowhere: 0x0, error 998
+PeekConsoleInputW of one NULL: 0x0, error 998
+PeekConsoleInputW of one nowhere: 0x0, error 998
+PeekConsoleInputW, count NULL: exception 0xC0000005
+PeekConsoleInputW, count nowhere: exception 0xC0000005
+still there: 1
+ReadConsoleInputW nowhere: 0x0, error 998
+still there: 1
+GetNumberOfConsoleInputEvents NULL: exception 0xC0000005
+GetNumberOfConsoleInputEvents nowhere: exception 0xC0000005
+WriteConsoleInputW NULL: 0x0, error 998
+WriteConsoleInputW nowhere: 0x0, error 998
+WriteConsoleInputW, count NULL: exception 0xC0000005
+WriteConsoleInputW, count nowhere: exception 0xC0000005
+GetConsoleProcessList NULL: 0x0, error 87
+GetConsoleProcessList nowhere: 0x0, error 998
+GetConsoleProcessList, 0: 0x0, error 87
+CreatePseudoConsole NULL: 0x80070057, error 777
+CreatePseudoConsole nowhere: exception 0xC0000005
+ReadConsoleW, a control: 1 e0 x0, 2 units, state 0, "<d><a>qqqq"
+ReadConsoleW, its length 0: 1 e0 x0, 2 units, state 4d, "<d><a>qqqq"
+ReadConsoleW, its length 1: 1 e0 x0, 2 units, state 4d, "<d><a>qqqq"
+ReadConsoleW, 2 units before: 1 e0 x0, 4 units, state 0, "qq<d><a>qq"
+ReadConsoleW, more units than room: 0 e87 x0, 77 units, state 4d, "qqqqqq"
+ReadConsoleW, no buffer: 0 e998 x0, 77 units, state 4d, "qqqqqq"
+title in 0: A 0 e777 "qqqqqqqq", W 0 e777 "qqqqqqqq"
+title in 1: A 0 e777 "<0>qqqqqqq", W 6 e777 "<0>qqqqqqq"
+title in 2: A 0 e777 "<0>qqqqqqq", W 6 e777 "a<0>qqqqqq"
+title in 3: A 0 e777 "<0>qqqqqqq", W 6 e777 "ab<0>qqqqq"
+title in 4: A 0 e777 "<0>qqqqqqq", W 6 e777 "abc<0>qqqq"
+title in 5: A 0 e777 "<0>qqqqqqq", W 6 e777 "abcd<0>qqq"
+title in 6: A 6 e777 "abcdefqq", W 6 e777 "abcde<0>qq"
+title in 7: A 6 e777 "abcdef<0>q", W 6 e777 "abcdef<0>q"
+title in 8: A 6 e777 "abcdef<0>q", W 6 e777 "abcdef<0>q"
+of 300 handlers 300 are added and 300 removed
+one more removed: 0x0, error 87
+ctrl+break: 0x1, error 777
+handlers said 30202
+ctrl+break: 0x1, error 777
+handlers said 202
+m11_kernelbase_rest_probe asked ok, 5 of 5 parts
