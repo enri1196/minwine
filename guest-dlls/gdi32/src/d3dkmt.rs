@@ -497,13 +497,14 @@ fn umd_private(a: &kmt::Adapter<'_>, data: GuestPtr<u8>, size: usize) -> Result<
     write_bytes(data.add(kmt::AMD_UMD_PRIVATE_IDS), &b)
 }
 
-/// The calls that would make an object minwine does not have.
+/// The calls that would make an object minwine does not have; NULL and a bad pointer
+/// are seen first (run C50).
 macro_rules! not_supported {
     ($($(#[$m:meta])* $name:ident;)*) => {$(
         $(#[$m])*
         #[unsafe(no_mangle)]
-        pub extern "system" fn $name(_desc: GuestPtr<Unread>) -> u32 {
-            NOT_SUPPORTED
+        pub extern "system" fn $name(desc: GuestPtr<u32>) -> u32 {
+            if read(desc).is_ok() { NOT_SUPPORTED } else { INVALID_PARAMETER }
         }
     )*};
 }

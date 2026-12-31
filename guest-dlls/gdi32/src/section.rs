@@ -152,27 +152,32 @@ impl Info {
     /// caller, masks or colours that are cut off are ERROR_INVALID_PARAMETER
     /// (run C50). A header the host refuses for its size is there with no more
     /// than that.
-    fn read(info: GuestPtr<BitmapInfo>) -> Result<Info, Win32> {
+    fn read(info: GuestPtr<BitmapInfo>, usage: u32) -> Result<Info, Win32> {
         const BI_BITFIELDS: u32 = 3;
         const WITH_MASKS: usize = 52;
+        const DIB_PAL_COLORS: u32 = 1;
+        const FIXED: usize = size_of::<BitmapInfo>();
         let mut b = [0u8; Info::HEADER + Info::BEHIND];
+        let own = ptr::start_of_mut(&mut b).cast::<BitmapInfo>();
         let from = info.cast::<u8>();
         let size = info.cast::<u32>().read_once();
-        b[..4].copy_from_slice(&size.to_le_bytes());
-        if size < size_of::<BitmapInfo>() as u32 {
+        if size < FIXED as u32 {
+            own.write(BitmapInfo { size, ..BitmapInfo::default() });
             return Ok(Info { bytes: b });
         }
+        // The copy's header ends where the masks and the colours begin, whatever size
+        // the program's has by now.
         let head = (size as usize).min(Info::HEADER);
-        ptr::read_bytes_into(from.add(4), &mut b[4..head]);
-        let field = |b: &[u8], at| metafile::Fields(b).u32(at).unwrap_or(0);
-        let (bpp, compression, used) = (field(&b, 12) >> 16, field(&b, 16), field(&b, 32));
-        let mut behind = if compression == BI_BITFIELDS && head < WITH_MASKS { 12 } else { 0 };
-        if (1..=8).contains(&bpp) {
-            let all = 1u32 << bpp;
-            behind += 4 * if used == 0 || used > all { all } else { used } as usize;
+        let header = BitmapInfo { size: head as u32, ..info.read() };
+        own.write(header);
+        ptr::read_bytes_into(from.add(FIXED), &mut b[FIXED..head]);
+        let mut behind = if header.compression == BI_BITFIELDS && head < WITH_MASKS { 12 } else { 0 };
+        if (1..=8).contains(&header.bit_count) {
+            let (all, used) = (1u32 << header.bit_count, header.clr_used);
+            // A colour, or the number of one of the palette's.
+            let entry = if usage == DIB_PAL_COLORS { 2 } else { 4 };
+            behind += entry * if used == 0 || used > all { all } else { used } as usize;
         }
-        // The copy's header ends where the masks and the colours begin.
-        b[..4].copy_from_slice(&(head as u32).to_le_bytes());
         if behind != 0 {
             let to = ptr::start_of_mut(&mut b[head..head + behind]);
             let at = from.add(size as usize);
@@ -216,7 +221,7 @@ pub extern "system" fn CreateDIBSection(
     if !section.is_null() && !offset.is_multiple_of(4) {
         return none(Win32::INVALID_PARAMETER);
     }
-    let mut info = if info.is_null() { None } else { Some(Info::read(info)) };
+    let mut info = if info.is_null() { None } else { Some(Info::read(info, usage)) };
     let info = match &mut info {
         None => GuestPtr::null(),
         Some(Ok(i)) => ptr::start_of_mut(&mut i.bytes),

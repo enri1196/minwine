@@ -27,7 +27,7 @@ use crate::font::File;
 use crate::handle::*;
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
 use crate::picture::{Bytes, List, Mask, Pattern, append, grab, list, push, round, transform, zeroed};
-use crate::ptr::{self, Building, GuestPtr, building};
+use crate::ptr::{self, Building, GuestPtr, GuestSlice, building};
 
 /// GetObjectType's answers.
 pub const OBJ_PEN: u32 = 1;
@@ -368,11 +368,13 @@ fn dib(
     if info.is_null() || bits.is_null() {
         return Ok(none);
     }
-    let mut head = [0u8; 40];
-    let size = info.cast::<u32>().read_once();
-    head[..4].copy_from_slice(&size.to_le_bytes());
-    let head = &mut head[..if size == 12 { 12 } else { 40 }];
-    ptr::read_bytes_into(info.add(4), &mut head[4..]);
+    // A BITMAPCOREHEADER or a BITMAPINFOHEADER, whose first word says which.
+    let words = info.cast::<u32>();
+    let mut head = [words.read_once(), 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let n = if head[0] == 12 { 3 } else { 10 };
+    let head = &mut head[..n];
+    GuestSlice::new(words.add(1), head.len() - 1).read_into(&mut head[1..]);
+    let head = ptr::bytes(ptr::start_of_mut(head).addr(), 4 * head.len());
     let Some((len, size)) = metafile::dib::sizes(head, usage, lines) else { return Ok(none) };
     let own = copied(c, info, len as u64)?;
     // The sizes are of this header, whatever is there now.
