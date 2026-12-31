@@ -17,7 +17,13 @@ fn native_wrapping_matrix() {
         let mut out = Buffer(Vec::new());
         message::format(
             |i| input.get(i).copied().unwrap_or(0),
-            Options { width: f[1].parse().unwrap(), ignore_inserts: false, array: true, has_args: false },
+            Options {
+                width: f[1].parse().unwrap(),
+                ignore_inserts: false,
+                array: true,
+                has_args: false,
+                narrow: false,
+            },
             &mut out,
             |_, _| Err(message::Error::Invalid),
         )

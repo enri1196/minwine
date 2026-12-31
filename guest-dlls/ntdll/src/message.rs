@@ -128,7 +128,6 @@ struct Request {
 fn format_message(request: Request, buffer: GuestPtr<u16>, size: u32, returned: GuestPtr<u32>) -> NtStatus {
     let Request { format, options, ansi, args } = request;
     let slots = if args.is_null() || options.array { args } else { args.cast::<GuestPtr<c_void>>().read() };
-    let base = slots.addr(); // raw-address: `crt::printf` has numbers
     let cfg = Config {
         options: if ansi { 0 } else { LEGACY_WIDE_SPECIFIERS },
         mxcsr: 0,
@@ -155,7 +154,16 @@ fn format_message(request: Request, buffer: GuestPtr<u16>, size: u32, returned: 
         let mut f = [0u16; message::MAX_SPEC + 2];
         f[0] = u16::from(b'%');
         f[1..=spec.len()].copy_from_slice(spec);
-        let mut env = Slots { next: base + crate::ptr::PTR_BYTES * ins.slot as u64 };
+        // The values of the format, one after the other, as `printf` takes them.
+        let mut values = [GuestPtr::<c_void>::null(); 3];
+        let slot = |i: usize| slots.cast::<GuestPtr<c_void>>().add(i).read();
+        for (value, &i) in values.iter_mut().zip(&ins.slots[..=ins.stars]) {
+            *value = slot(i);
+        }
+        if ins.double {
+            values[1] = slot(ins.slots[0] + 1);
+        }
+        let mut env = Slots { next: ptr::start_of(&values).addr() }; // raw-address: `crt::printf` has numbers
         let f = ptr::start_of(&f).addr(); // raw-address: as above
         printf::format::<u16, _, _>(f, &mut env, &mut Put { f: put }, &cfg).map(|_| ()).map_err(|_| Error::Invalid)
     };
@@ -192,7 +200,8 @@ pub extern "system" fn RtlFormatMessage(
     returned: GuestPtr<u32>,
 ) -> NtStatus {
     let (array, has_args) = (array != 0, !args.is_null());
-    let options = Options { width, ignore_inserts: ignore_inserts != 0, array, has_args };
+    let narrow = cfg!(target_arch = "x86");
+    let options = Options { width, ignore_inserts: ignore_inserts != 0, array, has_args, narrow };
     format_message(Request { format, options, ansi: ansi != 0, args }, buffer, size, returned)
 }
 
