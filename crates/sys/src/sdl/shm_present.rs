@@ -389,6 +389,17 @@ impl<W: Wire> Presenter<W> {
         self.broken.is_none() && self.windows.get(&id).is_some_and(|w| !w.suspended && w.pace.gate(now) == Gate::Wait)
     }
 
+    /// When a present of window `id` waits no longer for the frame callback
+    /// (D1034).
+    pub(crate) fn wait_ends(&self, id: u64) -> Option<Instant> {
+        self.windows.get(&id)?.pace.end()
+    }
+
+    /// The wire, once a present has opened it.
+    pub(crate) fn wire(&self) -> Option<&W> {
+        self.wire.as_ref()
+    }
+
     /// Collect the compositor's releases and frame callbacks (never blocks):
     /// released slots are free again, released retired ones destroyed, a
     /// window whose callback is done may commit. A connection failure is

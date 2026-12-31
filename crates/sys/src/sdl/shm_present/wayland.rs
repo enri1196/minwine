@@ -186,6 +186,11 @@ impl Wayland {
         }
         Ok(Wayland { link, shm })
     }
+
+    /// The connection whose queue has the releases and the frame callbacks.
+    pub(crate) fn connection(&self) -> Connection {
+        self.link.conn.clone()
+    }
 }
 
 impl Wire for Wayland {

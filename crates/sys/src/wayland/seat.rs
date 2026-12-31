@@ -359,6 +359,17 @@ impl Seats {
             }
         }
     }
+
+    /// When [`Seats::tick`] has something to do next, if nothing comes before.
+    pub(super) fn due(&self, now: Instant) -> Option<Instant> {
+        let one = |s: &Seat| {
+            let mouse = s.pointer.as_ref().filter(|_| s.mouse.focus().is_some());
+            let pens = s.pens.iter().filter(|(_, pen, _)| pen.focus().is_some()).map(|(hand, ..)| hand);
+            let cursor = mouse.into_iter().chain(pens).filter_map(Hand::due).min();
+            [s.keys.due(), s.mouse.due(now), cursor].into_iter().flatten().min()
+        };
+        self.list.iter().filter_map(one).min()
+    }
 }
 
 impl Dispatch<wl_seat::WlSeat, u32> for State {

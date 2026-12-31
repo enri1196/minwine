@@ -15,6 +15,7 @@ mod ime;
 mod keyboard;
 mod outputs;
 mod pointer;
+mod reader;
 mod scale;
 mod seat;
 mod titlebar;
@@ -23,6 +24,7 @@ mod touch;
 mod windows;
 mod xkb;
 
+use wayland_client::backend::WaylandError;
 use wayland_client::protocol::{
     wl_compositor, wl_data_device_manager, wl_output, wl_registry, wl_seat, wl_shm, wl_subcompositor,
 };
@@ -49,7 +51,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::sdl::{frame_pace, present_gate, shm_present};
-use crate::window::{CursorShape, DisplayInfo, Presented, Titler, WindowEvent, WsiSize, WsiWindow};
+use crate::window::{CursorShape, DisplayInfo, Presented, Ring, Titler, WindowEvent, WsiSize, WsiWindow};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -201,7 +203,18 @@ fn offer(globals: &[Global]) -> (Vec<String>, Result<(), String>) {
 /// configure comes later gets its picture then.
 const CONFIGURE_LIMIT: Duration = Duration::from_secs(5);
 
+/// When what a full socket did not take is sent again.
+const FULL: Duration = Duration::from_millis(8);
+
 pub use clipboard::Reading;
+
+fn blocked(e: &WaylandError) -> bool {
+    matches!(e, WaylandError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+fn lost(e: impl std::fmt::Display) -> String {
+    format!("own windows: the connection to the compositor is lost: {e}")
+}
 
 /// The live connection.
 #[derive(Debug)]
@@ -275,22 +288,30 @@ impl Link {
         methods.settle(windows, &self.conn, &self.queue.handle());
     }
 
+    /// Send what is queued; whether the socket took it all.
+    fn flush(&self) -> Result<bool, String> {
+        match self.conn.flush() {
+            Err(e) if blocked(&e) => Ok(false),
+            r => r.map(|()| true).map_err(lost),
+        }
+    }
+
     /// Send what is queued, read what has come and run it, without waiting.
     fn dispatch(&mut self) -> Result<(), String> {
-        use wayland_client::backend::WaylandError;
-        let blocked = |e: &WaylandError| matches!(e, WaylandError::Io(e) if e.kind() == std::io::ErrorKind::WouldBlock);
-        let failed = |e: &dyn std::fmt::Display| format!("own windows: the connection to the compositor is lost: {e}");
-        match self.conn.flush() {
-            Err(e) if !blocked(&e) => return Err(failed(&e)),
-            _ => {}
-        }
+        self.flush()?;
         if let Some(read) = self.queue.prepare_read() {
-            match read.read() {
-                Err(e) if !blocked(&e) => return Err(failed(&e)),
-                _ => {}
+            // A read of an empty socket waits for the other threads that wait
+            // for the socket.
+            let mut fds = [PollFd::from_borrowed_fd(read.connection_fd(), PollFlags::IN)];
+            let come = rustix::event::poll(&mut fds, Some(&rustix::event::Timespec::default()));
+            if come.is_ok_and(|n| n > 0) {
+                match read.read() {
+                    Err(e) if !blocked(&e) => return Err(lost(e)),
+                    _ => {}
+                }
             }
         }
-        self.queue.dispatch_pending(&mut self.state).map(|_| ()).map_err(|e| failed(&e))
+        self.queue.dispatch_pending(&mut self.state).map(|_| ()).map_err(lost)
     }
 
     /// Run events until window `id`'s show has its first configure, for
@@ -317,6 +338,9 @@ impl Link {
 #[derive(Debug, Default)]
 pub struct Owner {
     link: Option<Link>,
+    /// Reads the connection while the owner sleeps, and wakes it with `ring`.
+    reader: Option<reader::Reader>,
+    ring: Option<Ring>,
     /// Why there is no connection any more, or no window: it stays so.
     failed: Option<String>,
     events: Vec<WindowEvent>,
@@ -348,6 +372,12 @@ impl Owner {
         self.titler = Some(titler);
     }
 
+    /// What wakes the owner's thread when [`Owner::pump`] has something to do:
+    /// to be given before the first window. Without it nothing does.
+    pub fn set_ring(&mut self, ring: Ring) {
+        self.ring = Some(ring);
+    }
+
     /// Connect, the first time it is called.
     pub fn initialize_video(&mut self) -> Result<String, String> {
         if let Some(e) = &self.failed {
@@ -356,13 +386,15 @@ impl Owner {
         if self.link.is_none() {
             let opened = Link::open().map_err(|e| (vec![e.clone()], e)).and_then(|link| {
                 let (lines, usable) = offer(&link.state.globals);
-                match usable {
-                    Ok(()) => Ok((lines, link)),
+                let start = |ring: &Ring| reader::Reader::start(link.conn.clone(), ring.clone());
+                match usable.and_then(|()| self.ring.as_ref().map(start).transpose()) {
+                    Ok(reader) => Ok((lines, link, reader)),
                     Err(e) => Err((lines, e)),
                 }
             });
             match opened {
-                Ok((lines, link)) => {
+                Ok((lines, link, reader)) => {
+                    self.reader = reader;
                     self.events.extend(lines.into_iter().map(WindowEvent::Report));
                     let link = self.link.insert(link);
                     link.state.windows.by.titles.titler = self.titler.clone();
@@ -818,6 +850,7 @@ impl Owner {
         };
         let source = shm_present::copy::Source { pixels, width, height };
         let frame = shm_present::Frame { source, dirty: r, fit, alpha };
+        let first = self.shm.wire().is_none();
         let now = Instant::now();
         // SAFETY: the link's live display; the presenter is torn down before
         // the link goes (`disconnect`).
@@ -825,7 +858,11 @@ impl Owner {
         // SAFETY: window `id`'s live surface on that display; `destroy_window`
         // forgets the window before it destroys the surface, and `disconnect`
         // tears the presenter down before the link goes.
-        let shown = unsafe { self.shm.present(id, open, surface, frame, now) }?;
+        let shown = unsafe { self.shm.present(id, open, surface, frame, now) };
+        if let (true, Some(reader), Some(wire)) = (first, &self.reader, self.shm.wire()) {
+            reader.add(wire.connection());
+        }
+        let shown = shown?;
         if shown == Presented::Shown {
             link.state.windows.committed(id, now);
         }
@@ -856,6 +893,9 @@ impl Owner {
         }
         // A broken connection is reported by the next present.
         let _ = self.shm.dispatch();
+        if let Some(reader) = &self.reader {
+            reader.ran();
+        }
         link.state.windows.dispatch_bars();
         let qh = link.queue.handle();
         link.state.windows.frames(&qh, now, |id| self.shm.waiting(id, now));
@@ -864,6 +904,22 @@ impl Owner {
                 frame_pace::refresh(id, self.refresh_of(id));
             }
         }
+    }
+
+    /// Send what is queued, before the owner sleeps: how long it may, while
+    /// presents of the windows `deferred` wait. Until it is woken for `None`.
+    pub fn rest(&mut self, deferred: &std::collections::BTreeSet<u64>) -> Option<Duration> {
+        let link = self.link.as_ref()?;
+        let sent = match link.flush() {
+            Ok(sent) => sent,
+            // The next pump finds it too, and tells.
+            Err(_) => return Some(Duration::ZERO),
+        };
+        let now = Instant::now();
+        let presents = deferred.iter().filter_map(|&id| self.shm.wait_ends(id)).min();
+        let again = (!sent).then(|| now + FULL);
+        let due = [link.state.seats.due(now), link.state.windows.due(), presents, again];
+        due.into_iter().flatten().min().map(|t| t.saturating_duration_since(now))
     }
 
     pub fn drain_window_events(&mut self) -> Vec<WindowEvent> {
@@ -893,6 +949,8 @@ impl Owner {
     }
 
     fn disconnect(&mut self) {
+        // It uses the queues of the presenter and the link.
+        self.reader = None;
         frame_pace::close_all();
         self.shm.teardown();
         let mut link = self.link.take();

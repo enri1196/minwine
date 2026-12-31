@@ -200,6 +200,16 @@ impl std::fmt::Debug for Titler {
     }
 }
 
+/// Wakes the thread that owns the windows: it has something to look at.
+#[derive(Clone)]
+pub struct Ring(pub std::sync::Arc<dyn Fn() + Send + Sync>);
+
+impl std::fmt::Debug for Ring {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ring")
+    }
+}
+
 /// One unit of the pointer's fixed-point values (D429).
 pub const FIXED_ONE: i32 = 256;
 

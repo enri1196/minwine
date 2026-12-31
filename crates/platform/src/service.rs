@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const MAX_PENDING: usize = 64;
 pub const MAX_PAYLOAD: usize = 4096;
@@ -79,6 +79,8 @@ struct State {
     /// changed since the owner last presented it.
     frames: BTreeMap<u64, crate::video::SharedFrame>,
     presents: BTreeSet<u64>,
+    /// The backend or a frame has something for the owner to look at.
+    rung: bool,
 }
 #[derive(Debug)]
 struct Shared {
@@ -89,6 +91,9 @@ struct Shared {
     /// takes no lock (every message retrieval drains, D600).
     events_queued: AtomicBool,
     wake: Condvar,
+    /// The owner sleeps, or is about to, with no frame dirty: the next one
+    /// that becomes so rings.
+    frames_clean: AtomicBool,
     /// The owner sleeps here instead of on `wake`, if one is given
     /// ([`Client::set_bell`]).
     bell: OnceLock<BellSlot>,
@@ -111,6 +116,9 @@ struct Shared {
 /// (D426): longer than a slow redraw takes, short enough for a program that
 /// never retrieves messages.
 pub const STALE: Duration = Duration::from_millis(100);
+
+/// How often SDL is asked for its events, which wake nobody (D454, D467).
+const POLL: Duration = Duration::from_millis(8);
 
 /// A doorbell other processes can ring too (D1326): the owner thread, the one
 /// thread every process has with nothing to do, sleeps on it and serves whoever
@@ -137,6 +145,20 @@ impl Shared {
         match self.bell.get() {
             Some(b) => b.0.ring(),
             None => self.wake.notify_all(),
+        }
+    }
+
+    /// Something other than a command waits for the owner.
+    fn ring(&self) {
+        lock(&self.state).rung = true;
+        self.wake_owner();
+    }
+
+    /// A frame is dirty. Its caller holds the frame, so the owner either sees
+    /// it when it looks at the frames or has said before that it does not.
+    fn frame_dirty(&self) {
+        if self.frames_clean.swap(false, Ordering::SeqCst) {
+            self.ring();
         }
     }
 }
@@ -192,7 +214,15 @@ impl Client {
     /// Give window `id` its frame: the owner presents it when it is shown,
     /// exposed or asked to.
     pub fn attach_frame(&self, id: u64, frame: crate::video::SharedFrame) {
+        let owner = Arc::downgrade(&self.shared);
+        lock(&frame).ring = Some(sys::window::Ring(Arc::new(move || {
+            if let Some(owner) = owner.upgrade() {
+                owner.frame_dirty();
+            }
+        })));
         lock(&self.shared.state).frames.insert(id, frame);
+        // It may be dirty already.
+        self.shared.frame_dirty();
     }
 
     pub fn detach_frame(&self, id: u64) {
@@ -364,6 +394,14 @@ pub trait Backend {
     fn tid(&self) -> u32;
     fn initialize_video(&mut self) -> Result<String, String>;
     fn pump(&mut self);
+    /// What ends the owner's sleep when a pump has something to do.
+    fn set_ring(&mut self, _ring: sys::window::Ring) {}
+    /// How long the owner may sleep before the next pump, with `video` or
+    /// without, while presents of the windows `deferred` wait; `None` when the
+    /// backend rings for all that happens.
+    fn rest(&mut self, _video: bool, _deferred: &BTreeSet<u64>) -> Option<Duration> {
+        Some(POLL)
+    }
     fn shutdown(&mut self);
     fn window(&mut self, _command: crate::video::Command) -> Result<Vec<u8>, String> {
         Err("window backend unavailable".into())
@@ -427,6 +465,7 @@ pub struct SdlBackend {
     owner: sys::sdl::Owner,
     /// minwine's own windows, in SDL's place ([`WINDOWS_VAR`]).
     own: Option<sys::wayland::Owner>,
+    ring: Option<sys::window::Ring>,
     /// The started audio part (D1600).
     audio: Option<sys::audio::Audio>,
     /// The gamepad test script (D454), when one was given.
@@ -436,7 +475,7 @@ pub struct SdlBackend {
 }
 impl SdlBackend {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { owner: sys::sdl::Owner::new()?, own: None, audio: None, script: None, follow: None })
+        Ok(Self { owner: sys::sdl::Owner::new()?, own: None, ring: None, audio: None, script: None, follow: None })
     }
 
     /// With the windows [`WINDOWS_VAR`] asks for.
@@ -533,7 +572,7 @@ impl Backend for SdlBackend {
         use crate::audio::{AudioEvent, Command as A, Direction};
         match command {
             A::Start { stream_name } => {
-                let audio = sys::audio::Audio::start(&stream_name)?;
+                let audio = sys::audio::Audio::start(&stream_name, self.ring.clone())?;
                 let mut records: Vec<_> = audio.devices().into_iter().map(AudioEvent::Added).collect();
                 for direction in [Direction::Playback, Direction::Recording] {
                     records.push(AudioEvent::DefaultChanged { direction, name: audio.default_name(direction) });
@@ -603,6 +642,18 @@ impl Backend for SdlBackend {
         // The gamepads', and the windows' when they are SDL's.
         self.owner.pump();
     }
+    fn set_ring(&mut self, ring: sys::window::Ring) {
+        if let Some(own) = &mut self.own {
+            own.set_ring(ring.clone());
+        }
+        self.ring = Some(ring);
+    }
+    fn rest(&mut self, video: bool, deferred: &BTreeSet<u64>) -> Option<Duration> {
+        match &mut self.own {
+            Some(own) => own.rest(deferred),
+            None => video.then_some(POLL),
+        }
+    }
     fn shutdown(&mut self) {
         self.follow = None;
         if let Some(own) = &mut self.own {
@@ -638,6 +689,8 @@ pub struct Owner<B: Backend> {
     /// Windows whose last present waited for a buffer (D1031): presented
     /// again after the next pump, which reads the compositor's releases.
     deferred: BTreeSet<u64>,
+    /// When a frame was presented last.
+    presented: Option<Instant>,
 }
 impl<B: Backend> Owner<B> {
     pub fn new(backend: B) -> (Self, Client) {
@@ -655,9 +708,11 @@ impl<B: Backend> Owner<B> {
                 pads: VecDeque::new(),
                 frames: BTreeMap::new(),
                 presents: BTreeSet::new(),
+                rung: false,
             }),
             events_queued: AtomicBool::new(false),
             wake: Condvar::new(),
+            frames_clean: AtomicBool::new(false),
             bell: OnceLock::new(),
             waker: Mutex::new(None),
             pad_waker: Mutex::new(None),
@@ -675,16 +730,22 @@ impl<B: Backend> Owner<B> {
                 pumps: 0,
                 snapshot: Default::default(),
                 deferred: BTreeSet::new(),
+                presented: None,
             },
             client,
         )
     }
 
-    /// Run on the original main thread. No polling or SDL calls before video,
-    /// gamepads or audio; once active pump at least every 8 ms, and every
-    /// 4 ms while a pad is open (D454, D467), while command/stop wakes are
-    /// immediate.
+    /// Run on the original main thread. It sleeps until a command, the stop,
+    /// the backend's ring, a dirty frame or the bell ends its sleep, or until
+    /// something is due ([`Owner::interval`]).
     pub fn run(&mut self, detach_workers: impl FnOnce()) {
+        let shared = Arc::downgrade(&self.client.shared);
+        self.backend.set_ring(sys::window::Ring(Arc::new(move || {
+            if let Some(shared) = shared.upgrade() {
+                shared.ring();
+            }
+        })));
         loop {
             let interval = self.interval();
             let bell = self.client.shared.bell.get().map(|b| b.0.clone());
@@ -695,7 +756,11 @@ impl<B: Backend> Owner<B> {
             }
             let job = {
                 let mut state = lock(&self.client.shared.state);
-                while state.phase == Phase::Running && state.queue.is_empty() && state.presents.is_empty() {
+                while state.phase == Phase::Running
+                    && state.queue.is_empty()
+                    && state.presents.is_empty()
+                    && !state.rung
+                {
                     if let Some(bell) = &bell {
                         drop(state);
                         bell.wait(seen, interval);
@@ -718,6 +783,7 @@ impl<B: Backend> Owner<B> {
                 if state.phase != Phase::Running {
                     break;
                 }
+                state.rung = false;
                 state.queue.pop_front()
             };
             if let Some(Job { id, command }) = job {
@@ -830,21 +896,44 @@ impl<B: Backend> Owner<B> {
         self.audio == Audio::On && self.backend.audio_on()
     }
 
-    /// Something needs SDL's events pumped.
+    /// Something may have events to pump.
     fn active(&self) -> bool {
         self.video || self.gamepads || self.audio_on()
     }
 
-    /// How long the loop may sleep: forever before video, gamepads and
-    /// audio, 4 ms while a pad is open, else 8 ms (D454, D467).
-    fn interval(&self) -> Option<Duration> {
-        if self.gamepads && self.backend.pads_open() {
-            Some(Duration::from_millis(4))
-        } else if self.active() {
-            Some(Duration::from_millis(8))
-        } else {
-            None
+    /// How long the loop may sleep: forever before video, gamepads and audio.
+    /// The gamepads are polled, every 4 ms while one is open, else every 8 ms
+    /// (D454). Without them the backend and the frames say what is due.
+    fn interval(&mut self) -> Option<Duration> {
+        if self.gamepads {
+            return Some(if self.backend.pads_open() { POLL / 2 } else { POLL });
         }
+        if !self.active() {
+            return None;
+        }
+        let rest = self.backend.rest(self.video, &self.deferred);
+        if !self.video || rest.is_some_and(|r| r <= POLL) {
+            return rest;
+        }
+        [rest, self.frames_rest()].into_iter().flatten().min()
+    }
+
+    /// How long until a frame may be [`STALE`]; `None` when none is dirty and
+    /// the next that becomes so rings.
+    fn frames_rest(&self) -> Option<Duration> {
+        let shared = &self.client.shared;
+        shared.frames_clean.store(true, Ordering::SeqCst);
+        let frames: Vec<crate::video::SharedFrame> = {
+            let state = lock(&shared.state);
+            // What is due for a deferred one the backend knows.
+            state.frames.iter().filter(|(id, _)| !self.deferred.contains(id)).map(|(_, f)| f.clone()).collect()
+        };
+        let now = Instant::now();
+        let dirty = frames.iter().filter_map(|f| lock(f).dirty_since).min();
+        // A program that draws all the time need not ring for every frame.
+        let since = dirty.or(self.presented.filter(|&at| now.saturating_duration_since(at) < STALE))?;
+        shared.frames_clean.store(false, Ordering::SeqCst);
+        Some((since + STALE).saturating_duration_since(now))
     }
 
     /// An audio command. A start fills the table with the endpoints present
@@ -926,6 +1015,7 @@ impl<B: Backend> Owner<B> {
         f.clean();
         drop(f);
         let r = self.backend.present(id, &self.snapshot);
+        self.presented = Some(Instant::now());
         if let Ok(crate::video::Presented::Deferred) = r {
             // Not shown: the rectangle stays dirty, since its first mark,
             // with what was drawn meanwhile (D1031).
@@ -1373,6 +1463,77 @@ mod tests {
         assert_eq!(got.len(), 1, "one present, unasked");
         let at = lock(&marked).expect("marked");
         assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
+    }
+
+    /// A backend that rings is pumped when it does and when something is due,
+    /// and a frame that nobody asks for still ends the owner's sleep (D426).
+    #[test]
+    fn an_owner_with_a_ring_sleeps_until_something_happens() {
+        #[derive(Default)]
+        struct Seen {
+            ring: Option<sys::window::Ring>,
+            pumps: u32,
+            presents: Vec<Instant>,
+        }
+        struct Rings(Arc<Mutex<Seen>>);
+        impl Backend for Rings {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {
+                lock(&self.0).pumps += 1;
+            }
+            fn set_ring(&mut self, ring: sys::window::Ring) {
+                lock(&self.0).ring = Some(ring);
+            }
+            fn rest(&mut self, _: bool, _: &BTreeSet<u64>) -> Option<Duration> {
+                None
+            }
+            fn shutdown(&mut self) {}
+            fn present(&mut self, _: u64, _: &crate::video::Frame) -> Result<crate::video::Presented, String> {
+                lock(&self.0).presents.push(Instant::now());
+                Ok(crate::video::Presented::Shown)
+            }
+        }
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let (mut owner, c) = Owner::new(Rings(seen.clone()));
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(4, 3)));
+        c.attach_frame(7, frame.clone());
+        let user = std::thread::spawn(move || {
+            let wait_for = |what: &dyn Fn(&Seen) -> bool| {
+                let end = Instant::now() + Duration::from_secs(10);
+                while !what(&lock(&seen)) {
+                    assert!(Instant::now() < end);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            };
+            c.submit(c.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(10)).unwrap();
+            // Asleep for good.
+            std::thread::sleep(STALE);
+            let before = lock(&seen).pumps;
+            std::thread::sleep(STALE);
+            assert_eq!(lock(&seen).pumps, before, "nothing happens");
+            let ring = lock(&seen).ring.clone().unwrap();
+            (ring.0)();
+            wait_for(&|s| s.pumps > before);
+            // The second is drawn while the first keeps the owner awake.
+            for n in 1..=2 {
+                let marked = Instant::now();
+                lock(&frame).mark([0, 0, 1, 1]);
+                wait_for(&|s| s.presents.len() == n);
+                assert!(lock(&seen).presents[n - 1] - marked >= STALE);
+            }
+            // A new size is told of too.
+            std::thread::sleep(STALE * 2);
+            lock(&frame).resize(5, 5);
+            wait_for(&|s| s.presents.len() == 3);
+            c.stop();
+        });
+        owner.run(|| {});
+        user.join().unwrap();
     }
 
     /// D1034: while the backend waits for the window's last present to be

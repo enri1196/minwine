@@ -457,6 +457,13 @@ impl Hand {
         }
     }
 
+    /// When the next image of an animation is due.
+    pub(super) fn due(&self) -> Option<Instant> {
+        let (p, at, since) = self.shows.as_ref()?;
+        let delay = p.images[*at].delay;
+        (p.images.len() > 1 && !delay.is_zero()).then(|| *since + delay)
+    }
+
     pub(super) fn destroy(self) {
         if let Some(d) = &self.device {
             d.destroy();

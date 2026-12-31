@@ -706,6 +706,12 @@ impl Windows {
         }
     }
 
+    /// When [`Windows::frames`] has something to do, if no frame is drawn
+    /// before.
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.list.values().filter(|w| w.frame).filter_map(|w| w.top.due()).min()
+    }
+
     pub(super) fn set_title(&mut self, id: u64, title: &str, qh: &QueueHandle<State>) -> Result<(), String> {
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         // The protocol's strings end at a NUL.

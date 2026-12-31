@@ -304,6 +304,8 @@ enum Command {
 /// A started part's side that streams hold.
 struct Link {
     commands: pw::channel::Sender<Command>,
+    /// Told of new events.
+    ring: Option<crate::window::Ring>,
     table: Mutex<Table>,
     keys: AtomicU32,
     /// Until the part stops: a stream that outlives it fails every call.
@@ -338,14 +340,20 @@ impl std::fmt::Debug for Audio {
 
 impl Audio {
     /// Connect to PipeWire and list its devices. `stream_name` names the
-    /// streams in mixers. One part at a time.
-    pub fn start(stream_name: &str) -> Result<Self, String> {
+    /// streams in mixers. `ring` is called when [`Audio::drain_events`] has
+    /// something. One part at a time.
+    pub fn start(stream_name: &str, ring: Option<crate::window::Ring>) -> Result<Self, String> {
         if CURRENT.read().unwrap_or_else(PoisonError::into_inner).is_some() {
             return Err("audio is already started".into());
         }
         let (commands, receiver) = pw::channel::channel();
-        let link =
-            Arc::new(Link { commands, table: Mutex::default(), keys: AtomicU32::new(0), up: AtomicBool::new(true) });
+        let link = Arc::new(Link {
+            commands,
+            ring,
+            table: Mutex::default(),
+            keys: AtomicU32::new(0),
+            up: AtomicBool::new(true),
+        });
         let (ready, listed) = mpsc::sync_channel(1);
         let name = stream_name.replace('\0', "");
         let its = link.clone();

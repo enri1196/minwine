@@ -109,6 +109,11 @@ impl Pointer {
         self.asked.is_some_and(|at| now.saturating_duration_since(at) < MOVE_LIMIT)
     }
 
+    /// When it counts as moved without a word from the compositor.
+    pub(super) fn due(&self, now: Instant) -> Option<Instant> {
+        self.asked.filter(|_| self.moving(now)).map(|at| at + MOVE_LIMIT)
+    }
+
     /// It came into window `id`.
     pub(super) fn enter(&mut self, id: u64, to: (f64, f64), out: &mut Vec<WindowEvent>) {
         self.leave(out);

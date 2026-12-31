@@ -183,6 +183,12 @@ impl Keyboard {
         }
     }
 
+    /// When the next repeat is due.
+    pub(super) fn due(&self) -> Option<Instant> {
+        let r = self.repeat.as_ref().filter(|_| self.focus.is_some() && self.rate.is_some())?;
+        Some(r.at + r.next)
+    }
+
     fn repeat_until(&mut self, held: Duration, map: &impl Keys, out: &mut Vec<WindowEvent>) {
         let (Some(id), Some(r), Some((_, every))) = (self.focus, &mut self.repeat, self.rate) else { return };
         while r.next <= held {

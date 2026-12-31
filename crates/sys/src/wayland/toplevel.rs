@@ -482,6 +482,11 @@ impl Toplevel {
         }
     }
 
+    /// When [`Toplevel::tick`] has something to do.
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.held.and(self.frame).map(|at| at + FRAME_LIMIT)
+    }
+
     /// `wl_surface.enter`. `None` is an output released before the event was
     /// read (D1100).
     pub(super) fn entered(&mut self, output: Option<u32>) {

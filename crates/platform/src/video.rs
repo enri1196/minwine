@@ -483,6 +483,8 @@ pub struct Frame {
     /// What of the frame is transparent at the compositor (a layered or
     /// shaped window with an alpha channel, M9 Task 46, D443).
     pub shape: Option<Shape>,
+    /// Told that the frame is dirty now: the owner may be asleep.
+    pub(crate) ring: Option<sys::window::Ring>,
 }
 
 /// A layered or shaped window's buffer transparency (D443).
@@ -584,15 +586,11 @@ pub fn marks() -> u64 {
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
-        Frame {
-            width,
-            height,
-            pixels: vec![0; width as usize * height as usize * 4],
-            dirty: None,
-            dirty_since: None,
-            fit: false,
-            shape: None,
-        }
+        Frame::sized(width, height, vec![0; width as usize * height as usize * 4])
+    }
+
+    fn sized(width: u32, height: u32, pixels: Vec<u8>) -> Frame {
+        Frame { width, height, pixels, dirty: None, dirty_since: None, fit: false, shape: None, ring: None }
     }
 
     /// A new size: the old pixels stay at the top left, the rest is black.
@@ -608,7 +606,7 @@ impl Frame {
             p[dst..dst + cw].copy_from_slice(&self.pixels[src..src + cw]);
         }
         *self =
-            Frame { width, height, pixels: p, dirty: None, dirty_since: None, fit: self.fit, shape: self.shape.take() };
+            Frame { shape: self.shape.take(), ring: self.ring.take(), fit: self.fit, ..Frame::sized(width, height, p) };
         self.mark_all();
     }
 
@@ -617,6 +615,7 @@ impl Frame {
         if r[0] >= r[2] || r[1] >= r[3] {
             return;
         }
+        let clean = self.dirty.is_none();
         self.dirty = Some(match self.dirty {
             None => {
                 self.dirty_since = Some(std::time::Instant::now());
@@ -627,6 +626,9 @@ impl Frame {
         // After the mark: a reader that sees the count and then locks the
         // frame sees the mark too.
         MARKS.fetch_add(1, std::sync::atomic::Ordering::Release);
+        if let Some(ring) = self.ring.as_ref().filter(|_| clean) {
+            (ring.0)();
+        }
     }
 
     pub fn mark_all(&mut self) {
