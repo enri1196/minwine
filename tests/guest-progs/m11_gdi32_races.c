@@ -556,12 +556,89 @@ static void faulting(void) {
     SHARED("an escape of nothing", stuck_after(escape));
 }
 
+// ------------------------------------------------------------------- what Windows does
+
+/// A metafile that was given no frame has one that ends at its last pixel (run C50): in a
+/// rectangle of 40 pixels it draws on the 41st, too.
+static int frame_wrong(void) {
+    HDC e = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+    PatBlt(e, 0, 0, 40, 40, BLACKNESS);
+    HENHMETAFILE h = CloseEnhMetaFile(e);
+    RECT to = {10, 10, 50, 50};
+    PatBlt(memory, 0, 0, 100, 100, WHITENESS);
+    int wrong = !PlayEnhMetaFile(memory, h, &to);
+    for (int i = 0; i < 100; i++) {
+        COLORREF in = i >= 10 && i <= 50 ? 0 : 0xFFFFFF;
+        wrong += GetPixel(memory, i, 30) != in, wrong += GetPixel(memory, 30, i) != in;
+    }
+    DeleteEnhMetaFile(h);
+    return wrong;
+}
+
+/// A palette stays while a DC has it (run C50).
+static int palette_wrong(void) {
+    LOGPALETTE l = {0x300, 1, {{1, 2, 3, 0}}};
+    HPALETTE p = CreatePalette(&l), was = SelectPalette(memory, p, FALSE);
+    PALETTEENTRY e;
+    int wrong = DeleteObject(p) || GetPaletteEntries(p, 0, 1, &e) != 1 || e.peGreen != 2;
+    SelectPalette(memory, was, FALSE);
+    return wrong || !DeleteObject(p);
+}
+
+/// The DC of a Windows metafile stays while the metafile is made, that of an enhanced one
+/// goes with it (run C50).
+static int deleted_wrong(void) {
+    HDC w = CreateMetaFileW(NULL), e = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+    int wrong = DeleteDC(w) || !DeleteDC(e);
+    HMETAFILE h = CloseMetaFile(w);
+    wrong |= !h || CloseEnhMetaFile(e) != NULL;
+    DeleteMetaFile(h);
+    return wrong;
+}
+
+static HANDLE mapping;
+static DWORD WINAPI views(void *data) {
+    (void)data;
+    BITMAPINFO i = {.bmiHeader = {sizeof(BITMAPINFOHEADER), 64, 64, 1, 32, BI_RGB}};
+    for (int n = 0; n < 3000; n++) {
+        DWORD *bits;
+        HBITMAP b = CreateDIBSection(NULL, &i, DIB_RGB_COLORS, (void **)&bits, mapping, 0);
+        if (!b) return 1;
+        bits[64 * 64 - 1] = n;
+        DeleteObject(b);
+    }
+    return 0;
+}
+
+/// Two threads with bitmaps in a file mapping: none is without its memory, and every view
+/// goes with its bitmap.
+static int views_wrong(void) {
+    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 1 << 16, NULL);
+    HANDLE t[2] = {CreateThread(NULL, 0, views, NULL, 0, NULL), CreateThread(NULL, 0, views, NULL, 0, NULL)};
+    WaitForMultipleObjects(2, t, TRUE, INFINITE);
+    int wrong = 0;
+    for (int i = 0; i < 2; i++) {
+        DWORD code = 1;
+        GetExitCodeThread(t[i], &code);
+        wrong += code != 0;
+    }
+    MEMORY_BASIC_INFORMATION m;
+    for (char *at = NULL; VirtualQuery(at, &m, sizeof m) == sizeof m && (char *)m.BaseAddress + m.RegionSize > at;
+         at = (char *)m.BaseAddress + m.RegionSize)
+        wrong += m.Type == MEM_MAPPED && m.RegionSize == 1 << 16 && m.Protect == PAGE_READWRITE;
+    return wrong;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) chosen = argv[1];
     (void)other_record, (void)packed;
     memory = CreateCompatibleDC(NULL);
     SelectObject(memory, CreateCompatibleBitmap(memory, 100, 100));
     SelectObject(memory, CreateFontW(-20, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial"));
+    SHARED("a metafile without a frame", frame_wrong());
+    SHARED("a palette that a dc has", palette_wrong());
+    SHARED("the dc of an open metafile deleted", deleted_wrong());
+    SHARED("bitmaps of two threads in a mapping", views_wrong());
     changing();
     sharing();
     faulting();
