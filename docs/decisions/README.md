@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1421 entries: 1408 active, 13 superseded.
+1422 entries: 1409 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1378,7 +1378,8 @@ is in `claude.md`, section "Decisions".
 | D1450 | M11: kernelbase's shell functions are typed, and answer as Windows does | active | M11 | D1452 | — | [D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md](D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md) |
 | D1451 | M11: the rest of kernelbase is typed, and answers as Windows does | active | M11 | D1453 | — | [D1451-m11-the-rest-of-kernelbase-is-typed-and-answers-as-windows-does.md](D1451-m11-the-rest-of-kernelbase-is-typed-and-answers-as-windows-does.md) |
 | D1452 | M11: searches without case are fast again, and the hashes are Windows' | active | M11 | — | — | [D1452-m11-searches-without-case-are-fast-and-hashes-are-windows.md](D1452-m11-searches-without-case-are-fast-and-hashes-are-windows.md) |
-| D1453 | M11: CancelIo and CancelIoEx end a socket's overlapped calls | active | M11 | — | — | [D1453-m11-cancelio-and-cancelioex-end-a-sockets-overlapped-calls.md](D1453-m11-cancelio-and-cancelioex-end-a-sockets-overlapped-calls.md) |
+| D1453 | M11: CancelIo and CancelIoEx end a socket's overlapped calls | active | M11 | D1454 | — | [D1453-m11-cancelio-and-cancelioex-end-a-sockets-overlapped-calls.md](D1453-m11-cancelio-and-cancelioex-end-a-sockets-overlapped-calls.md) |
+| D1454 | M11: a cancelled send resets its stream, and CancelIoEx ends blocked socket calls | active | M11 | — | — | [D1454-m11-a-cancelled-send-resets-its-stream-and-cancelioex-ends-blocked-socket-calls.md](D1454-m11-a-cancelled-send-resets-its-stream-and-cancelioex-ends-blocked-socket-calls.md) |
 | D1460 | The C++ exception runtime is typed, and an exception object lives until its last handler ends | active | M11 | D1462 | — | [D1460-the-c-exception-runtime-is-typed-and-an-exception-object-lives-until-its-last-handler-ends.md](D1460-the-c-exception-runtime-is-typed-and-an-exception-object-lives-until-its-last-handler-ends.md) |
 | D1461 | The C runtimes' shared functions are typed, and their shared state is locked | active | M11 | D1463 | — | [D1461-the-c-runtimes-shared-functions-are-typed-and-their-shared-state-is-locked.md](D1461-the-c-runtimes-shared-functions-are-typed-and-their-shared-state-is-locked.md) |
 | D1462 | Exceptions leave the program's code as on Windows | active | M11 | — | — | [D1462-exceptions-leave-the-programs-code-as-on-windows.md](D1462-exceptions-leave-the-programs-code-as-on-windows.md) |

@@ -65,7 +65,8 @@ pub mod op {
     pub const ACCEPT: u32 = 5;
     /// Input [`super::Addr`]. Waits on a blocking socket.
     pub const CONNECT: u32 = 6;
-    /// Input `u32`: [`super::SHUT_RECV`], `SHUT_SEND` or `SHUT_BOTH`.
+    /// Input `u32`: [`super::SHUT_RECV`], `SHUT_SEND`, `SHUT_BOTH` or
+    /// `SHUT_ABORT`.
     pub const SHUTDOWN: u32 = 7;
     /// Input [`super::SendHeader`] then the bytes. `ReturnLength` gets the
     /// count sent. Waits on a blocking socket.
@@ -115,6 +116,8 @@ pub mod op {
 pub const SHUT_RECV: u32 = 0;
 pub const SHUT_SEND: u32 = 1;
 pub const SHUT_BOTH: u32 = 2;
+/// The connection is reset, and what it still had to send is lost (D1454).
+pub const SHUT_ABORT: u32 = 3;
 
 /// An address family: none, IPv4 or IPv6.
 pub mod family {

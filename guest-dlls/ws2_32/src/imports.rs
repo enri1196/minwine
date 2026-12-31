@@ -17,6 +17,10 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtResetEvent(
         handle: (crate::handle::Handle), previous: (crate::ptr::GuestPtr<i32>),
     ) -> (nt_types::NtStatus);
+    // D1454: whether two handles are of one socket.
+    fn NtCompareObjects(
+        first: (crate::handle::Handle), second: (crate::handle::Handle),
+    ) -> (nt_types::NtStatus);
     fn NtClose(handle: (crate::handle::Handle)) -> (nt_types::NtStatus);
     fn NtWaitForMultipleObjects(
         count: u32, handles: (crate::ptr::GuestPtr<crate::handle::Handle>), wait_type: u32, alertable: u8,

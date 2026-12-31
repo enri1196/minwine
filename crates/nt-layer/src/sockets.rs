@@ -82,6 +82,9 @@ struct State {
     /// The sending side was shut down here: a send is `WSAESHUTDOWN`
     /// (D1203), not the reset that the host's `EPIPE` means otherwise.
     shut_send: bool,
+    /// Its connection was reset here (D1454): data calls are
+    /// `WSAECONNABORTED`.
+    aborted: bool,
     rcvtimeo: u32,
     sndtimeo: u32,
     exclusive: bool,
@@ -89,9 +92,28 @@ struct State {
     linger_seconds: u16,
     /// Its last handle closed: waits end with `WSAEINTR`.
     closed: bool,
-    /// The sources of the calls waiting on it.
-    waiters: Vec<ReadySource>,
+    waiters: Vec<Waiter>,
     select: Option<Selection>,
+}
+
+/// A call that waits on a socket.
+#[derive(Debug)]
+struct Waiter {
+    source: ReadySource,
+    of: Waits,
+    /// `CancelIoEx` ended it.
+    cancelled: bool,
+}
+
+/// What a wait is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Waits {
+    /// `accept` or a receive, which `CancelIoEx` ends (D1454).
+    Taking,
+    /// `connect` or a send.
+    Giving,
+    /// `select`, which looks itself at what has happened to its sockets.
+    Look,
 }
 
 /// `WSAEventSelect`'s state.
@@ -127,6 +149,7 @@ impl Socket {
                 stale: false,
                 bound: false,
                 shut_send: false,
+                aborted: false,
                 rcvtimeo: 0,
                 sndtimeo: 0,
                 exclusive: false,
@@ -142,6 +165,11 @@ impl Socket {
     /// The host descriptor, for inheritance (D271).
     pub fn descriptor(&self) -> &Arc<OwnedFd> {
         &self.fd
+    }
+
+    /// A data call's host error as its status.
+    fn error(&self, errno: i32) -> NtStatus {
+        if lock(&self.st).aborted { wsa(we::WSAECONNABORTED) } else { host(errno) }
     }
 
     /// Whether it listens, for inheritance.
@@ -186,8 +214,21 @@ pub(crate) fn closing(s: &Arc<Socket>) {
     st.closed = true;
     st.select = None;
     for w in st.waiters.drain(..) {
-        w.notify();
+        w.source.notify();
     }
+}
+
+/// End the blocked `accept`s and receives of `s` with `WSAEINTR`, as
+/// `CancelIoEx` for all calls does (D1454): whether there was one.
+pub(crate) fn cancel(s: &Socket) -> bool {
+    let mut st = lock(&s.st);
+    let mut any = false;
+    for w in st.waiters.iter_mut().filter(|w| w.of == Waits::Taking) {
+        w.cancelled = true;
+        w.source.notify();
+        any = true;
+    }
+    any
 }
 
 /// What a request comes to under the lock.
@@ -348,6 +389,15 @@ pub(crate) fn request(
         }
         op::SHUTDOWN => {
             let how: u32 = record(&input)?;
+            if how == ns::SHUT_ABORT {
+                let mut st = lock(&s.st);
+                if st.phase != Phase::Connected {
+                    return Err(wsa(we::WSAENOTCONN));
+                }
+                st.aborted = true;
+                sys::ip::abort(s.fd.as_fd()).map_err(host)?;
+                return ok();
+            }
             sys::ip::shutdown(s.fd.as_fd(), how).map_err(host)?;
             if how != ns::SHUT_RECV {
                 lock(&s.st).shut_send = true;
@@ -813,20 +863,15 @@ enum Ended {
 impl WaitCtx {
     /// Wait until any of `targets` (`(socket, interest)`) may be ready,
     /// the deadline passes (`Err(WSAETIMEDOUT)`), one of them is closed
-    /// (`Ok`, the caller looks), or the owner is cancelled.
-    fn wait(
-        &self,
-        targets: &[(&Arc<Socket>, u32)],
-        deadline: Option<Instant>,
-        closed_is_error: bool,
-    ) -> Result<(), Ended> {
+    /// (`Ok` for a [`Waits::Look`]), the call is cancelled, or the owner is.
+    fn wait(&self, targets: &[(&Arc<Socket>, u32)], deadline: Option<Instant>, of: Waits) -> Result<(), Ended> {
         let src = self.engine.ready_source();
         for (s, _) in targets {
             let mut st = lock(&s.st);
             if st.closed {
-                return if closed_is_error { Err(Ended::Error(we::WSAEINTR)) } else { Ok(()) };
+                return if of == Waits::Look { Ok(()) } else { Err(Ended::Error(we::WSAEINTR)) };
             }
-            st.waiters.push(src.clone());
+            st.waiters.push(Waiter { source: src.clone(), of, cancelled: false });
         }
         let mut keys = Vec::new();
         let mut fallback = self.executor.is_none();
@@ -866,15 +911,19 @@ impl WaitCtx {
                 exec.remove_poll(k);
             }
         }
-        let mut closed = false;
+        let mut interrupted = false;
         for (s, _) in targets {
             let mut st = lock(&s.st);
-            st.waiters.retain(|w| w.generation() != src.generation());
-            closed |= st.closed;
+            interrupted |= st.closed && of != Waits::Look;
+            st.waiters.retain(|w| {
+                let own = w.source.generation() == src.generation();
+                interrupted |= own && w.cancelled;
+                !own
+            });
         }
         match r {
             Err(SyncError::Cancelled) => Err(Ended::Cancelled),
-            _ if closed && closed_is_error => Err(Ended::Error(we::WSAEINTR)),
+            _ if interrupted => Err(Ended::Error(we::WSAEINTR)),
             Err(SyncError::Timeout) if deadline.is_some_and(|d| Instant::now() >= d) => {
                 Err(Ended::Error(we::WSAETIMEDOUT))
             }
@@ -1083,10 +1132,12 @@ impl SendOp {
                 Err(e) if e == we::errno::EDESTADDRREQ && self.to.is_none() => {
                     return Step::Done(Err(wsa(we::WSAENOTCONN)));
                 }
-                Err(e) if e == we::errno::EPIPE && lock(&self.sock.st).shut_send => {
-                    return Step::Done(Err(wsa(we::WSAESHUTDOWN)));
+                Err(e) => {
+                    let st = lock(&self.sock.st);
+                    let shut = e == we::errno::EPIPE && st.shut_send && !st.aborted;
+                    drop(st);
+                    return Step::Done(Err(if shut { wsa(we::WSAESHUTDOWN) } else { self.sock.error(e) }));
                 }
-                Err(e) => return Step::Done(Err(host(e))),
             }
         }
     }
@@ -1156,7 +1207,7 @@ impl RecvOp {
                     }
                     return Step::Wait;
                 }
-                Err(e) => return Step::Done(Err(host(e))),
+                Err(e) => return Step::Done(Err(self.sock.error(e))),
             }
         }
     }
@@ -1225,7 +1276,7 @@ impl Wait {
                         Step::Done(Err(e)) => return Unblocked::Reply(NtReply::Status(e)),
                         Step::Wait => {}
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::READ)], w.deadline, true) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::READ)], w.deadline, Waits::Taking) {
                         return fail(e);
                     }
                 }
@@ -1239,7 +1290,7 @@ impl Wait {
                     if let Step::Done(r) = step {
                         return reply(r.map(|()| NtReply::Status(NtStatus::SUCCESS)));
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving) {
                         return fail(e);
                     }
                     step = w.settled();
@@ -1255,7 +1306,7 @@ impl Wait {
                             r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n)))),
                         );
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving) {
                         return fail(e);
                     }
                 }
@@ -1272,7 +1323,7 @@ impl Wait {
                         }
                         return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, true) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, Waits::Taking) {
                         return fail(e);
                     }
                 }
@@ -1286,7 +1337,7 @@ impl Wait {
                     return zeros();
                 }
                 let targets: Vec<_> = w.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s, *i))).collect();
-                match ctx.wait(&targets, w.deadline, false) {
+                match ctx.wait(&targets, w.deadline, Waits::Look) {
                     Err(Ended::Cancelled) => return Unblocked::Cancelled,
                     Err(Ended::Error(_)) => return zeros(),
                     Ok(()) => {}

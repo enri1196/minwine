@@ -566,7 +566,11 @@ pub type Cancel = extern "system" fn(Socket, GuestPtr<Overlapped>, u32) -> NtSta
 /// The part of `CancelIo` and `CancelIoEx` that is about sockets, for kernelbase
 /// (D1453): the calls that wait on `s` end with `WSA_OPERATION_ABORTED`, all of them
 /// or the one with `block`, and for a `thread` other than 0 only its own.
-/// `STATUS_NOT_FOUND` if there is none.
+/// `STATUS_NOT_FOUND` if there is none. If there is none that was made with `s`, those
+/// made with another handle of the same socket are meant (D1454).
+///
+/// A stream cannot do without a send, so its connection is reset (D1454), under the
+/// lock: whoever closes the socket waits for that before the number can be another's.
 ///
 /// A call that is being tried is waited for: it ends, and then there is nothing to
 /// cancel, or it waits again. All are taken out in one look, so that none can be of a
@@ -578,13 +582,37 @@ pub extern "system" fn cancel(s: Socket, block: GuestPtr<Overlapped>, thread: u3
         return NtStatus::NOT_FOUND;
     }
     // The end of the sending side is no call of the program's.
-    let is_meant = |call: &Call| {
-        call.thread != 0 && (thread == 0 || call.thread == thread) && (block.is_null() || call.ending.is_of(block))
+    let is_ours = |by: u32| by != 0 && (thread == 0 || by == thread);
+    let is_meant = |call: &Call| is_ours(call.thread) && (block.is_null() || call.ending.is_of(block));
+    let is_tried = |line: &Line| line.trying.is_some_and(is_ours);
+    let taken_from = |of: Socket| -> R<List<Call>> {
+        once_idle(
+            |line| line.s == of && is_tried(line),
+            |state| {
+                if !sock::is_same(of, s) {
+                    return Ok(list());
+                }
+                let calls = state.take_calls(of, is_meant)?;
+                if calls.iter().any(|call| call.transfer.is_of_a_stream_out()) {
+                    sock::abort(of);
+                }
+                Ok(calls)
+            },
+        )
     };
-    let is_tried = |line: &Line| line.s == s && line.trying.is_some_and(|by| thread == 0 || by == thread);
     // Who has taken the calls out is not ended before it has told the program.
     let _stop = NoStop::new();
-    match once_idle(is_tried, |state| state.take_calls(s, is_meant)) {
+    let mut calls = taken_from(s);
+    if calls.as_ref().is_ok_and(|calls| calls.is_empty()) {
+        let other = with(|state| {
+            let mut others = state.lines.iter().filter(|l| l.s != s && (is_tried(l) || l.calls.iter().any(is_meant)));
+            others.find(|l| sock::is_same(l.s, s)).map(|l| l.s)
+        });
+        if let Some(other) = other {
+            calls = taken_from(other);
+        }
+    }
+    match calls {
         Err(_) => NtStatus::NO_MEMORY,
         Ok(calls) if calls.is_empty() => NtStatus::NOT_FOUND,
         Ok(calls) => {

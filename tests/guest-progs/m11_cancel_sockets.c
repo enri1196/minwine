@@ -1,6 +1,6 @@
 // level: crt
 //
-// M11, D1453: CancelIo and CancelIoEx on sockets, in both widths (the 32-bit
+// M11, D1453, D1454: CancelIo and CancelIoEx on sockets, in both widths (the 32-bit
 // program, m11_wow64_cancel_sockets.c, includes this file). Loopback only.
 //
 //   check C-pipe      both work on a pipe before ws2_32 is loaded, which they do not
@@ -16,21 +16,29 @@
 //   check C-wrong     an OVERLAPPED that is none is only compared
 //   check C-datagram  receives of datagrams
 //
-// Windows answers these so (run B46, docs/m11-evidence/typed/). The others are
-// minwine's own: in that run C-behind did not hold, and it did not come to the rest.
-//   check C-behind    of several receives that wait on one stream only those end that
-//                     were cancelled (Learn); on Windows the others end too
-//   check C-send      a send that waits for its peer, whose first part has gone out,
-//                     and one behind it, of which nothing has
-//   check C-shutdown  shutdown behind such a send still ends the stream
+//   check C-send      the cancel of a send that waits resets the connection: the sends
+//                     before it end with WSAECONNABORTED, the peer sees a reset (D1454)
+//   check C-shutdown  the same with a shutdown behind the send
 //   check C-closed    a socket that is closed is no handle (6)
 //   check C-number    a cancel for a call on a closed socket leaves the calls of a new
 //                     socket with its number alone
 //   check C-race      a byte that comes while its receive is cancelled is received or
 //                     still there, and the call ends once
+//   check C-duplicate the calls of a socket through another handle of it (D1454)
+//   check C-blocking  CancelIoEx without an OVERLAPPED ends a blocked recv and accept
+//                     with WSAEINTR (D1454); CancelIo of another thread and
+//                     CancelSynchronousIo do not
 //
-// Lines "seen ..." are not checked: completion ports, a second handle of a socket,
-// and calls that are not overlapped.
+// Windows answers these so (runs B46 and B47, docs/m11-evidence/typed/). The others are
+// minwine's own:
+//   check C-behind    of several receives that wait on one stream only those end that
+//                     were cancelled (Learn); on Windows the others end too
+//   check C-partly    the send itself that is partly on its way, and a receive of its
+//                     socket; Windows was not asked
+//   check C-ends      with a thread its own calls end and no other's; on Windows the
+//                     socket's others end too
+//
+// Lines "seen ..." are not checked: completion ports, and details.
 //
 // Self-checking (D49). With the argument "asked" the parts that hold on Windows, with
 // "own" the others, with the name of a part only that one. Without one all of them,
@@ -531,22 +539,15 @@ static struct call *big_send_through(SOCKET c, int buffer) {
 // With a buffer Windows takes 64 MiB at once (run B46).
 static struct call *big_send(SOCKET c) { return big_send_through(c, 0); }
 
-// Read all there is: the bytes, how it ended, and whether "after" came last.
-static unsigned drained(SOCKET s, int *last, int *after) {
+// Read all there is: the bytes, and how it ended.
+static unsigned drained(SOCKET s, int *last) {
     static char buf[1 << 16];
     unsigned total = 0;
-    char tail[5] = {0};
     int n;
     limit(s, 700);
-    while ((n = p_recv(s, buf, sizeof buf, 0)) > 0) {
+    while ((n = p_recv(s, buf, sizeof buf, 0)) > 0)
         total += n;
-        for (int i = n > 5 ? n - 5 : 0; i < n; i++) {
-            memmove(tail, tail + 1, 4);
-            tail[4] = buf[i];
-        }
-    }
     *last = n ? p_WSAGetLastError() : 0;
-    *after = !memcmp(tail, "after", 5);
     return total;
 }
 
@@ -554,55 +555,65 @@ static const char *share(unsigned long long n) {
     return n == 0 ? "none" : n >= BIG ? "all" : "a part";
 }
 
+static int fails_with(SOCKET s, struct call *c, int error) {
+    DWORD moved, flags;
+    return !p_WSAGetOverlappedResult(s, &c->ov, &moved, FALSE, &flags) && p_WSAGetLastError() == error;
+}
+
 static void c_send(void) {
-    for (int way = 0; way < 2; way++) {
-        SOCKET c, s;
-        pair(&c, &s);
-        struct call *w = big_send(c), *behind = new_call();
-        WSABUF b = {6, "behind"};
-        check(is_pending(p_WSASend(c, &b, 1, NULL, 0, &behind->ov, NULL)), "a send behind it waits");
-        // The one behind first: nothing of it has gone out.
-        check(cancel_ex(c, &behind->ov) == 0, "CancelIoEx of the send behind");
-        check_cancelled(c, behind, "the send behind is cancelled");
-        check(waits(w), "the big send waits on");
-        check((way ? cancel(c) : cancel_ex(c, &w->ov)) == 0, "the cancel of the big send");
-        int ended = over(w, 2000);
-        check(ended && (DWORD)w->ov.Internal == 0xC0000120, "the big send ends");
-        if (!ended) {
-            // A later send would wait behind it.
-            p_closesocket(c);
-            p_closesocket(s);
-            continue;
-        }
-        DWORD moved = 77, flags;
-        int r = p_WSAGetOverlappedResult(c, &w->ov, &moved, FALSE, &flags);
-        printf("seen the big send: %s, error %d, status %lx, moved %s\n", r ? "well" : "failed",
-               r ? 0 : p_WSAGetLastError(), (DWORD)w->ov.Internal, share(moved));
-        r = p_send(c, "after", 5, 0);
-        printf("seen a send after it: %d, error %d\n", r, r < 0 ? p_WSAGetLastError() : 0);
-        int last, after;
-        unsigned n = drained(s, &last, &after);
-        printf("seen the peer: gets %s%s, then error %d\n", share(n), after ? " and the later send" : "", last);
-        p_closesocket(c);
-        p_closesocket(s);
-    }
+    SOCKET c, s;
+    pair(&c, &s);
+    struct call *w = big_send(c), *behind = new_call();
+    WSABUF b = {6, "behind"};
+    check(is_pending(p_WSASend(c, &b, 1, NULL, 0, &behind->ov, NULL)), "a send behind it waits");
+    check(cancel_ex(c, &behind->ov) == 0, "CancelIoEx of the send behind");
+    check_cancelled(c, behind, "the send behind is cancelled");
+    // A stream cannot do without it.
+    check(over(w, 2000) && (DWORD)w->ov.Internal == 0xC0000241, "the big send ends with the connection");
+    check(fails_with(c, w, WSAECONNABORTED), "WSAGetOverlappedResult of the big send");
+    check(p_send(c, "after", 5, 0) == -1 && p_WSAGetLastError() == WSAECONNABORTED, "a later send");
+    int last;
+    unsigned n = drained(s, &last);
+    printf("seen the peer: gets %s, then error %d\n", share(n), last);
+    check(last == WSAECONNRESET, "the peer sees a reset");
+    p_closesocket(c);
+    p_closesocket(s);
 }
 
 static void c_shutdown(void) {
     SOCKET c, s;
     pair(&c, &s);
     struct call *w = big_send(c);
-    int r = p_shutdown(c, SD_SEND);
-    printf("seen shutdown behind the send: %d, error %d\n", r, r ? p_WSAGetLastError() : 0);
-    DWORD e = cancel_ex(c, NULL);
-    printf("seen CancelIoEx then: %lu\n", e);
+    check(p_shutdown(c, SD_SEND) == 0, "shutdown behind the send");
+    check(cancel_ex(c, NULL) == 0, "CancelIoEx then");
     check(over(w, 2000), "the send ends");
-    int last, after;
-    unsigned n = drained(s, &last, &after);
-    printf("seen the peer: gets %s, then error %d\n", share(n), last);
-    check(last != WSAETIMEDOUT, "the peer sees the end");
+    int last;
+    drained(s, &last);
+    check(last == WSAECONNRESET, "the peer sees a reset");
     p_closesocket(c);
     p_closesocket(s);
+}
+
+// Of the send that is partly on its way itself, and what else the socket has.
+static void c_partly(void) {
+    for (int way = 0; way < 2; way++) {
+        SOCKET c, s;
+        pair(&c, &s);
+        struct call *r = posted(c), *w = big_send(c);
+        check((way ? cancel(c) : cancel_ex(c, &w->ov)) == 0, "the cancel of the big send");
+        check(over(w, 2000) && (DWORD)w->ov.Internal == 0xC0000120, "the big send is cancelled");
+        check(fails_with(c, w, WSA_OPERATION_ABORTED), "WSAGetOverlappedResult of the big send");
+        tell("the big send", w);
+        check(over(r, 2000), "the receive of the same socket ends");
+        tell("the receive", r);
+        check(fails_with(c, r, way ? WSA_OPERATION_ABORTED : WSAECONNABORTED), "the receive's error");
+        check(cancel_ex(c, NULL) == ERROR_NOT_FOUND, "nothing is left");
+        int last;
+        drained(s, &last);
+        check(last == WSAECONNRESET, "the peer sees a reset");
+        p_closesocket(c);
+        p_closesocket(s);
+    }
 }
 
 // ---------------------------------------------------------------- numbers and races
@@ -846,14 +857,20 @@ static void a_port(void) {
     }
 }
 
-static void a_duplicate(void) {
+static void c_duplicate(void) {
     SOCKET c, s;
     pair(&c, &s);
-    struct call *r = posted(s);
     HANDLE h = duplicate(s);
-    DWORD e = cancel_ex((SOCKET)h, NULL);
-    printf("seen CancelIoEx through another handle of the socket: %lu; the receive %s\n", e,
-           over(r, 500) ? "ends" : "waits on");
+    struct call *r = posted(s);
+    check(cancel_ex((SOCKET)h, NULL) == 0, "CancelIoEx through another handle of the socket");
+    check_cancelled(s, r, "the receive ends");
+    r = posted(s);
+    check(cancel_ex((SOCKET)h, &r->ov) == 0, "CancelIoEx of one through another handle");
+    check_cancelled(s, r, "that one ends");
+    r = posted(s);
+    check(cancel((SOCKET)h) == 0, "CancelIo through another handle");
+    check_cancelled(s, r, "this thread's ends");
+    check(cancel_ex((SOCKET)h, NULL) == ERROR_NOT_FOUND, "nothing is left");
     CloseHandle(h);
     p_closesocket(c);
     p_closesocket(s);
@@ -871,7 +888,7 @@ static void blocks_in_accept(struct helper *h) {
     h->answer = s == INVALID_SOCKET ? p_WSAGetLastError() : 0;
 }
 
-static void a_blocking(void) {
+static void c_blocking(void) {
     static const char *ways[] = {"CancelIoEx of all", "CancelIo of another thread", "CancelSynchronousIo"};
     for (int way = 0; way < 6; way++) {
         struct sockaddr_in a;
@@ -893,6 +910,9 @@ static void a_blocking(void) {
         if (ended)
             printf(", error %lu", h->answer);
         printf("\n");
+        check(ok == (way % 3 != 2) && (ok || e == ERROR_NOT_FOUND), "the answer");
+        check(ended == (way % 3 == 0), "whether the call ends");
+        check(!ended || h->answer == WSAEINTR, "the error of the call that ends");
         if (!ended && in_recv) {
             p_send(c, "end", 3, 0);
         } else if (!ended) {
@@ -953,13 +973,25 @@ int main(int argc, char **argv) {
         int own;
     } parts[] = {
         // First, for it asks about the time before ws2_32 is loaded.
-        {"C-pipe", c_pipe, 0},     {"C-one", c_one, 0},           {"C-all", c_all, 0},
-        {"C-thread", c_thread, 0}, {"C-routine", c_routine, 0},   {"C-none", c_none, 0},
-        {"C-wrong", c_wrong, 0},   {"C-datagram", c_datagram, 0}, {"C-behind", c_behind, 1},
-        {"C-send", c_send, 1},     {"C-shutdown", c_shutdown, 1}, {"C-closed", c_closed, 1},
-        {"C-number", c_number, 1}, {"C-race", c_race, 1},         {"C-ends", c_ends, 1},
+        {"C-pipe", c_pipe, 0},
+        {"C-one", c_one, 0},
+        {"C-all", c_all, 0},
+        {"C-thread", c_thread, 0},
+        {"C-routine", c_routine, 0},
+        {"C-none", c_none, 0},
+        {"C-wrong", c_wrong, 0},
+        {"C-datagram", c_datagram, 0},
+        {"C-send", c_send, 0},
+        {"C-shutdown", c_shutdown, 0},
+        {"C-closed", c_closed, 0},
+        {"C-number", c_number, 0},
+        {"C-race", c_race, 0},
+        {"C-duplicate", c_duplicate, 0},
+        {"C-blocking", c_blocking, 0},
+        {"C-behind", c_behind, 1},
+        {"C-partly", c_partly, 1},
+        {"C-ends", c_ends, 1},
         {"A-port", a_port, 1},
-        {"A-duplicate", a_duplicate, 1}, {"A-blocking", a_blocking, 1},
     };
     const char *only = argc > 1 ? argv[1] : "";
     int asked = !strcmp(only, "asked"), own = !strcmp(only, "own"), told = 0;
