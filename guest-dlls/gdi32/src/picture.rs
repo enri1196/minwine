@@ -1,22 +1,22 @@
 //! Bitmaps for metafiles (P11, D1312): what a DC shows as a DIB for a record,
 //! a mask, a pattern brush's pixels, and a DIB as a bitmap to draw from.
 
-use crate::imports::ProcessHeap;
-use crate::ptr::{self, GuestPtr};
-use crate::{call_e, raw, s};
 use alloc::vec::Vec;
 use metafile::dib::{DIB_PAL_COLORS, DIB_RGB_COLORS, Dib};
 use metafile::op::P;
 use nt_types::abi::Bitmap;
-use nt_types::narrow;
 use nt_types::window::{self as op, PatternHead, gdi_dc as d, gdi_ext as x};
+
+use crate::bridge::{Win32, host, host_dc};
+use crate::handle::*;
+use crate::imports::ProcessHeap;
+use crate::ptr::{self, GuestPtr};
+use crate::section;
+use crate::types::XForm;
 
 pub type List<T> = Vec<T, ProcessHeap>;
 pub type Bytes = List<u8>;
 
-pub const ERROR_INVALID_HANDLE: u32 = 6;
-pub const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
-pub const ERROR_INVALID_PARAMETER: u32 = 87;
 pub const SRCCOPY: u32 = metafile::emf::SRCCOPY;
 /// The largest side a picture is taken with.
 const MAX_SIDE: i32 = 1 << 15;
@@ -80,10 +80,11 @@ fn as_bytes(info: &[u32; 12]) -> [u8; 48] {
 /// A DIB section selected into a memory DC of its own.
 #[derive(Debug)]
 pub struct Canvas {
-    pub hdc: u64,
-    bitmap: u64,
-    before: u64,
-    bits: u64,
+    // The DC goes before the bitmap does.
+    dc: OwnDc,
+    _bitmap: Owned<HBitmap>,
+    before: HGdiObj,
+    bits: GuestPtr<u8>,
     w: i32,
     h: i32,
     bpp: u32,
@@ -99,17 +100,19 @@ impl Canvas {
         }
         let bpp = if mono { 1 } else { 32 };
         let mut info = info(w, h, bpp, [0, 0xFF_FFFF]);
-        let mut bits = 0u64;
-        let out = narrow(ptr::addr_of(&mut bits));
-        let none = narrow(0);
-        let bitmap = crate::CreateDIBSection(none, narrow(ptr::addr_of(&mut info)), 0, out, none, 0);
-        let hdc = if bitmap != 0 { crate::CreateCompatibleDC(none) } else { 0 };
-        let mut c = Canvas { hdc, bitmap, before: 0, bits, w, h, bpp };
-        if hdc == 0 {
-            return None;
-        }
-        c.before = crate::SelectObject(narrow(hdc), narrow(bitmap));
-        Some(c)
+        let about = GuestPtr::of(&mut info).cast();
+        let (bitmap, bits, _) = section::create(HDc::NULL, about, DIB_RGB_COLORS, Handle::NULL, 0).ok()?;
+        let dc = OwnDc::memory()?;
+        let before = dc.select(bitmap.get().into());
+        Some(Canvas { dc, _bitmap: bitmap, before, bits, w, h, bpp })
+    }
+
+    pub fn hdc(&self) -> HDc {
+        self.dc.get()
+    }
+
+    pub fn dc(&self) -> &OwnDc {
+        &self.dc
     }
 
     fn len(&self) -> usize {
@@ -117,7 +120,7 @@ impl Canvas {
     }
 
     pub fn bits(&self) -> &[u8] {
-        ptr::bytes(self.bits, self.len())
+        ptr::bytes(self.bits.addr(), self.len())
     }
 
     /// The rows `b`, which has as many bytes; `top_down`: from the top.
@@ -125,27 +128,19 @@ impl Canvas {
         let row = stride(self.w, self.bpp);
         for (y, line) in b.chunks_exact(row).take(self.h as usize).enumerate() {
             let y = if top_down { self.h as usize - 1 - y } else { y };
-            ptr::copy(self.bits + (y * row) as u64, line.as_ptr() as u64, row as u64);
+            ptr::write_bytes(self.bits.add(y * row), line);
         }
     }
 
     /// All pixels to the byte `v`.
     pub fn fill(&mut self, v: u8) {
-        ptr::fill(self.bits, self.len() as u64, v);
+        ptr::fill(self.bits.addr(), self.len() as u64, v);
     }
 }
 
 impl Drop for Canvas {
     fn drop(&mut self) {
-        if self.hdc != 0 {
-            if self.before != 0 {
-                crate::SelectObject(narrow(self.hdc), narrow(self.before));
-            }
-            crate::DeleteDC(narrow(self.hdc));
-        }
-        if self.bitmap != 0 {
-            crate::DeleteObject(narrow(self.bitmap));
-        }
+        self.dc.select(self.before);
     }
 }
 
@@ -170,10 +165,10 @@ impl Picture {
 }
 
 /// The transform `which` of `hdc`: eM11, eM12, eM21, eM22, eDx, eDy.
-pub fn transform(hdc: u64, which: u64) -> Option<[f32; 6]> {
-    let mut m = [0f32; 6];
-    let (ok, _) = raw(op::GDI_DC, &[x::GET_TRANSFORM, hdc, which, ptr::addr_of(&mut m)]);
-    (ok != 0).then_some(m)
+pub fn transform(hdc: HDc, which: u64) -> Option<XForm> {
+    let mut m: XForm = [0.0; 6];
+    let ok: bool = host_dc(x::GET_TRANSFORM, (hdc, which, GuestPtr::of(&mut m))).value();
+    ok.then_some(m)
 }
 
 /// The nearest integer; what is far outside the range of one is its end.
@@ -181,10 +176,10 @@ pub fn round(v: f64) -> i32 {
     (if v < 0.0 { v - 0.5 } else { v + 0.5 }) as i32
 }
 
-fn bitmap(h: u64) -> Option<Bitmap> {
+fn bitmap(h: HBitmap) -> Option<Bitmap> {
     let mut b = Bitmap::default();
-    let (n, _) = raw(op::GDI_OBJECT, &[h, size_of::<Bitmap>() as u64, ptr::addr_of(&mut b), 0]);
-    (n != 0).then_some(b)
+    let ok: bool = host(op::GDI_OBJECT, (h, size_of::<Bitmap>() as u32, GuestPtr::of(&mut b), false)).value();
+    ok.then_some(b)
 }
 
 /// COLORREF to RGBQUAD.
@@ -196,24 +191,26 @@ fn quad(color: u32) -> u32 {
 /// units large, in the source's own pixels. A monochrome bitmap keeps its one
 /// bit a pixel: `colors` are the target DC's text and background colours,
 /// which its 0s and 1s become.
-pub fn grab(src: u64, from: P, size: P, colors: [u32; 2]) -> Result<Picture, u32> {
-    let m = transform(src, x::WORLD_TO_DEVICE).filter(|_| !crate::record::is_meta(src)).ok_or(ERROR_INVALID_HANDLE)?;
+pub fn grab(src: HDc, from: P, size: P, colors: [u32; 2]) -> Result<Picture, Win32> {
+    const OBJ_BITMAP: u32 = 7;
+    let m = transform(src, x::WORLD_TO_DEVICE).filter(|_| !src.is_meta()).ok_or(Win32::INVALID_HANDLE)?;
     // Learn: a rotated or sheared source is an error.
     if m[1] != 0.0 || m[2] != 0.0 {
-        return Err(ERROR_INVALID_PARAMETER);
+        return Err(Win32::INVALID_PARAMETER);
     }
     let side = |len: i32, scale: f32| round(f64::from(len) * f64::from(scale)).saturating_abs().max(1);
     let (w, h) = (side(size.0, m[0]), side(size.1, m[3]));
-    let (selected, _) = raw(op::GDI_DC, &[d::CURRENT_OBJECT, src, 7]);
+    let selected = host_dc(d::CURRENT_OBJECT, (src, OBJ_BITMAP)).value();
     let mono = bitmap(selected).is_some_and(|b| b.planes == 1 && b.bits_pixel == 1);
-    let c = Canvas::new(w, h, mono).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    let args = [c.hdc, 0, 0, s(w), s(h), src, s(from.0), s(from.1), s(size.0), s(size.1), u64::from(SRCCOPY), 1];
-    /// COLORONCOLOR: no pixel is mixed from others.
-    const COLORONCOLOR: i32 = 3;
-    crate::dc::SetStretchBltMode(narrow(c.hdc), COLORONCOLOR);
-    let (ok, e) = call_e(op::GDI_BLT, &args);
-    if ok == 0 {
-        return Err(e);
+    let c = Canvas::new(w, h, mono).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+    /// SetStretchBltMode's value, and COLORONCOLOR: no pixel is mixed from others.
+    const STRETCH_MODE: u64 = 1;
+    const COLORONCOLOR: u32 = 3;
+    c.dc.set(STRETCH_MODE, COLORONCOLOR);
+    let args = (c.hdc(), 0i32, 0i32, w, h, src, from.0, from.1, size.0, size.1, SRCCOPY, true);
+    let done = host(op::GDI_BLT, args);
+    if done.failed() {
+        return Err(done.error);
     }
     let mut p = Picture::of(c);
     if mono {
@@ -230,19 +227,19 @@ pub struct Mask {
 }
 
 impl Mask {
-    pub fn new(h: u64) -> Result<Mask, u32> {
-        let b = bitmap(h).ok_or(ERROR_INVALID_HANDLE)?;
+    pub fn new(h: HBitmap) -> Result<Mask, Win32> {
+        let b = bitmap(h).ok_or(Win32::INVALID_HANDLE)?;
         if b.planes != 1 || b.bits_pixel != 1 {
-            return Err(ERROR_INVALID_PARAMETER);
+            return Err(Win32::INVALID_PARAMETER);
         }
-        let c = Canvas::new(1, 1, true).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let dc = OwnDc::memory().ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         let len = stride(b.width, 1) * b.height as usize;
-        let mut bits = zeroed(len).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let mut bits = zeroed(len).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         let mut head = info(b.width, b.height, 1, [0, 0xFF_FFFF]);
-        let (to, about) = (bits.as_mut_ptr() as u64, ptr::addr_of(&mut head));
-        let (n, e) = raw(op::GDI_GET_DIBITS, &[c.hdc, h, 0, b.height as u64, to, about, 0]);
-        if n == 0 {
-            return Err(e);
+        let (to, about) = (ptr::start_of_mut(&mut bits), GuestPtr::of(&mut head));
+        let done = host(op::GDI_GET_DIBITS, (dc.get(), h, 0u32, b.height as u32, to, about, DIB_RGB_COLORS));
+        if done.failed() {
+            return Err(done.error);
         }
         Ok(Mask { info: as_bytes(&info(b.width, b.height, 1, [0, 0xFF_FFFF])), bits })
     }
@@ -264,14 +261,15 @@ pub struct Pattern {
 
 impl Pattern {
     /// Those of `brush`; `None` for another object, and without memory.
-    pub fn of(brush: u64) -> Option<Pattern> {
-        let (n, _) = raw(op::GDI_DC, &[x::BRUSH_PATTERN, brush, 0, 0]);
+    pub fn of(brush: HBrush) -> Option<Pattern> {
+        let ask = |to: GuestPtr<u8>, n: u64| host_dc(x::BRUSH_PATTERN, (brush, to, n)).value::<u64>();
+        let n = ask(GuestPtr::null(), 0);
         let mut b = zeroed(n as usize).filter(|b| b.len() > size_of::<PatternHead>())?;
-        let at = b.as_mut_ptr() as u64;
-        if raw(op::GDI_DC, &[x::BRUSH_PATTERN, brush, at, n]).0 != n {
+        let at = ptr::start_of_mut(&mut b);
+        if ask(at, n) != n {
             return None;
         }
-        let head = GuestPtr::<PatternHead>::new(at).read();
+        let head = at.cast::<PatternHead>().read();
         let (w, h) = (head.width as i32, head.height as i32);
         let mono = head.mono != 0;
         // A palette's indices, 8 bits each with a table of words that names
@@ -309,14 +307,15 @@ impl Pattern {
 }
 
 /// `d` as a monochrome bitmap: each bit is as the DIB has it.
-pub fn mono_bitmap(d: &Dib) -> u64 {
-    let Some(row) = d.stride().filter(|_| d.bpp == 1) else { return 0 };
+pub fn mono_bitmap(d: &Dib) -> Option<Owned<HBitmap>> {
+    let row = d.stride().filter(|_| d.bpp == 1)?;
     let (row, h) = (row as usize, d.height as usize);
     let to = (d.width as usize).div_ceil(16) * 2;
-    let Some(mut bits) = to.checked_mul(h).and_then(zeroed) else { return 0 };
+    let mut bits = to.checked_mul(h).and_then(zeroed)?;
     for (y, line) in bits.chunks_exact_mut(to).enumerate() {
         let y = if d.top_down { y } else { h - 1 - y };
         line.copy_from_slice(&d.bits[y * row..][..to]);
     }
-    crate::CreateBitmap(d.width as i32, d.height as i32, 1, 1, narrow(bits.as_mut_ptr() as u64))
+    let args = (d.width as i32, d.height as i32, 1u32, 1u32, ptr::start_of(&bits));
+    Owned::new(host(op::GDI_CREATE_BITMAP, args).value())
 }

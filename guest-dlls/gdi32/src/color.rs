@@ -3,294 +3,320 @@
 //! nothing for a DC whose colour space is sRGB too, and any other pair would
 //! need a colour engine there is none of, so it fails.
 
-use crate::dc::{dc, dc_ok};
-use crate::imports::{self as k, HeapBlock};
-use crate::picture::{ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
-use crate::ptr::{self, GuestPtr};
-use crate::record::{host, host_ok};
-use metafile::Fields;
+use nt_types::SPtr;
 use nt_types::window::{gdi_dc as d, gdi_ext as x};
-use nt_types::{Ptr, SPtr, narrow, wide, wide_s};
 
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
-const ERROR_NOT_SUPPORTED: u32 = 50;
-const ERROR_PROFILE_NOT_FOUND: u32 = 2016;
-const ERROR_INVALID_COLORSPACE: u32 = 2017;
-/// LOGCOLORSPACE: the fields before the file's name, and with it.
-const NAME: usize = size_of::<Head>();
-/// Those fields: the signature, the version, the size, and what the colour
-/// space is.
-type Head = [u32; 17];
-/// The size's place among them.
-const HEAD_SIZE: usize = 2;
+use crate::bridge::{OrLast, Win32, dc, error, fail, host_dc};
+use crate::ext::value;
+use crate::handle::*;
+use crate::imports::{self as k, HeapBlock};
+use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, called, keeping};
+use crate::record::current;
+use crate::text::{Ansi, AnsiName};
+
 const MAX_PATH: usize = 260;
-const SIZE_A: usize = NAME + MAX_PATH;
-const SIZE_W: usize = NAME + 2 * MAX_PATH;
-const OBJ_COLORSPACE: u64 = 14;
+/// The words of a LOGCOLORSPACE before the file's name: the signature, the
+/// version, the size, and what the colour space is.
+const HEAD: usize = 17;
+/// The size's place among them, and that of what the colour space is.
+const SIZE: usize = 2;
+const KIND: usize = 3;
+/// `LOGCOLORSPACEW` and `LOGCOLORSPACEA`: [`HEAD`], and the name behind it.
+pub type LogColorSpaceW = [u32; HEAD + MAX_PATH / 2];
+pub type LogColorSpaceA = [u32; HEAD + MAX_PATH / 4];
+const SIZE_W: u32 = size_of::<LogColorSpaceW>() as u32;
+const SIZE_A: u32 = size_of::<LogColorSpaceA>() as u32;
+const OBJ_COLORSPACE: u32 = 14;
 
-fn fail(error: u32) -> u32 {
-    ptr::set_last_error(error);
-    0
+/// The name in one of the two.
+fn name<T, U>(about: &mut T) -> GuestPtr<U> {
+    GuestPtr::of(about).cast::<u32>().add(HEAD).cast()
 }
 
-/// The colour space a LOGCOLORSPACE describes; 0 with the error for one that
-/// is none.
-pub fn create(b: &[u8], unicode: bool) -> u64 {
+/// Whether the fields before the name are a LOGCOLORSPACE's of `size` bytes: run
+/// 52106714478 for a wrong signature; for the others inferred.
+fn check(about: &[u32], size: u32) -> Result<(), Win32> {
     const SIGNATURE: u32 = 0x5053_4F43;
     const VERSION: u32 = 0x400;
-    let mut w = [0u8; SIZE_W];
-    let size = if unicode { SIZE_W } else { SIZE_A };
-    let Some(b) = b.get(..size) else { return fail(ERROR_INVALID_PARAMETER).into() };
-    let mut head = GuestPtr::<Head>::new(b.as_ptr() as u64).read();
-    // Run 52106714478 for a wrong signature; for the others inferred.
-    if head[..=HEAD_SIZE] != [SIGNATURE, VERSION, size as u32] {
-        return fail(ERROR_INVALID_COLORSPACE).into();
+    if about[..=SIZE] == [SIGNATURE, VERSION, size] { Ok(()) } else { Err(error::INVALID_COLORSPACE) }
+}
+
+fn create_w(mut about: LogColorSpaceW) -> Result<HColorSpace, Win32> {
+    check(&about, SIZE_W)?;
+    let r = dc(x::COLOR_SPACE, (GuestPtr::of(&mut about),));
+    if r.failed() { Err(r.error) } else { Ok(r.value()) }
+}
+
+fn create_a(mut about: LogColorSpaceA) -> Result<HColorSpace, Win32> {
+    check(&about, SIZE_A)?;
+    let mut w: LogColorSpaceW = [0; HEAD + MAX_PATH / 2];
+    w[..HEAD].copy_from_slice(&about[..HEAD]);
+    w[SIZE] = SIZE_W;
+    let from = GuestSlice::<u8>::new(name(&mut about), MAX_PATH);
+    let n = from.iter().position(|c| c == 0).unwrap_or(MAX_PATH - 1);
+    let mut written = 0u32;
+    k::RtlMultiByteToUnicodeN(name(&mut w), 2 * MAX_PATH as u32 - 2, GuestPtr::of(&mut written), from.ptr(), n as u32);
+    create_w(w)
+}
+
+/// The colour space that a record's LOGCOLORSPACE describes; NULL with the error for
+/// one that is none.
+pub fn create(b: &[u8], unicode: bool) -> HColorSpace {
+    fn words<const N: usize>(b: &[u8]) -> Option<[u32; N]> {
+        let mut w = [0; N];
+        for (to, from) in w.iter_mut().zip(b.get(..4 * N)?.as_chunks::<4>().0) {
+            *to = u32::from_le_bytes(*from);
+        }
+        Some(w)
     }
-    if unicode {
-        w.copy_from_slice(b);
-    } else {
-        let name = &b[NAME..];
-        let n = name.iter().position(|&c| c == 0).unwrap_or(MAX_PATH - 1);
-        let mut written = 0u32;
-        let to = w[NAME..].as_mut_ptr() as u64;
-        k::RtlMultiByteToUnicodeN(
-            to,
-            2 * MAX_PATH as u32 - 2,
-            ptr::addr_of(&mut written),
-            name.as_ptr() as u64,
-            n as u32,
-        );
-    }
-    head[HEAD_SIZE] = SIZE_W as u32;
-    GuestPtr::<Head>::new(ptr::addr_of(&mut w)).write(head);
-    dc(x::COLOR_SPACE, &[ptr::addr_of(&mut w)])
+    let made = if unicode { words(b).map(create_w) } else { words(b).map(create_a) };
+    made.unwrap_or(Err(Win32::INVALID_PARAMETER)).or_last()
 }
 
 /// `HCOLORSPACE CreateColorSpaceW(LPLOGCOLORSPACEW)`: a LOGCOLORSPACE that is
 /// not one is refused.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateColorSpaceW(about: Ptr) -> u64 {
-    if wide(about) == 0 {
-        return fail(ERROR_INVALID_PARAMETER).into();
-    }
-    create(ptr::bytes(wide(about), SIZE_W), true)
+pub extern "system" fn CreateColorSpaceW(about: GuestPtr<LogColorSpaceW>) -> HColorSpace {
+    if about.is_null() { fail(Win32::INVALID_PARAMETER) } else { create_w(about.read()).or_last() }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateColorSpaceA(about: Ptr) -> u64 {
-    if wide(about) == 0 {
-        return fail(ERROR_INVALID_PARAMETER).into();
-    }
-    create(ptr::bytes(wide(about), SIZE_A), false)
+pub extern "system" fn CreateColorSpaceA(about: GuestPtr<LogColorSpaceA>) -> HColorSpace {
+    if about.is_null() { fail(Win32::INVALID_PARAMETER) } else { create_a(about.read()).or_last() }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteColorSpace(h: SPtr) -> u32 {
-    dc(x::DELETE_COLOR_SPACE, &[wide_s(h)]) as u32
+pub extern "system" fn DeleteColorSpace(h: HColorSpace) -> u32 {
+    dc(x::DELETE_COLOR_SPACE, (h,)).told()
 }
 
 /// `HCOLORSPACE GetColorSpace(HDC)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetColorSpace(hdc: SPtr) -> u64 {
-    dc(d::CURRENT_OBJECT, &[wide_s(hdc), OBJ_COLORSPACE])
+pub extern "system" fn GetColorSpace(hdc: HDc) -> HColorSpace {
+    dc(d::CURRENT_OBJECT, (hdc, OBJ_COLORSPACE)).told()
 }
 
 /// Whether the colours of `h` are the display's.
-fn same_as_display(h: u64) -> bool {
+fn same_as_display(h: HColorSpace) -> bool {
     const LCS_SRGB: u32 = 0x7352_4742;
     const LCS_WINDOWS_COLOR_SPACE: u32 = 0x5769_6E20;
-    let mut b = [0u8; SIZE_W];
-    host(&[x::COLOR_SPACE_DATA, h, ptr::addr_of(&mut b), SIZE_W as u64]) != 0
-        && matches!(Fields(&b).u32(12), Some(LCS_SRGB | LCS_WINDOWS_COLOR_SPACE))
-        && b[NAME..NAME + 2] == [0, 0]
+    let mut about: LogColorSpaceW = [0; HEAD + MAX_PATH / 2];
+    !host_dc(x::COLOR_SPACE_DATA, (h, GuestPtr::of(&mut about), SIZE_W)).failed()
+        && matches!(about[KIND], LCS_SRGB | LCS_WINDOWS_COLOR_SPACE)
+        && about[HEAD] as u16 == 0
 }
 
 /// Whether `hdc` manages its colours.
-fn managed(hdc: u64) -> bool {
-    host_ok(&[x::VALUE, hdc, x::VALUE_ICM_MODE, 0, 0]) == Some(ICM_ON as u32)
+fn managed(hdc: HDc) -> bool {
+    host_dc(x::VALUE, (hdc, x::VALUE_ICM_MODE, false, 0u32)).marked() == Some(ICM_ON)
 }
 
 /// `HCOLORSPACE SetColorSpace(HDC, HCOLORSPACE)`: the one before.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetColorSpace(hdc: SPtr, h: SPtr) -> u64 {
-    if managed(wide_s(hdc)) && !same_as_display(wide_s(h)) {
-        return fail(ERROR_NOT_SUPPORTED).into();
+pub extern "system" fn SetColorSpace(hdc: HDc, h: HColorSpace) -> HColorSpace {
+    if managed(hdc) && !same_as_display(h) {
+        return fail(Win32::NOT_SUPPORTED);
     }
-    dc(x::SELECT_COLOR_SPACE, &[wide_s(hdc), wide_s(h)])
+    dc(x::SELECT_COLOR_SPACE, (hdc, h)).told()
 }
 
 /// The LOGCOLORSPACEW of `h` to `to`: a handle that is no colour space is
 /// ERROR_INVALID_PARAMETER (run 52106714478, a deleted one).
-fn data(h: SPtr, to: u64) -> u32 {
-    let ok = dc(x::COLOR_SPACE_DATA, &[wide_s(h), to, SIZE_W as u64]) as u32;
-    if ok == 0 && ptr::last_error() == ERROR_INVALID_HANDLE { fail(ERROR_INVALID_PARAMETER) } else { ok }
+fn data(h: HColorSpace, to: GuestPtr<LogColorSpaceW>) -> Result<(), Win32> {
+    let r = dc(x::COLOR_SPACE_DATA, (h, to, SIZE_W));
+    match r.error {
+        _ if !r.failed() => Ok(()),
+        Win32::INVALID_HANDLE => Err(Win32::INVALID_PARAMETER),
+        e => Err(e),
+    }
+}
+
+/// Whether a program's buffer of `size` bytes takes `needed`.
+fn room<T>(to: GuestPtr<T>, size: u32, needed: u32) -> Result<(), Win32> {
+    if to.is_null() {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    if size < needed { Err(Win32::INSUFFICIENT_BUFFER) } else { Ok(()) }
 }
 
 /// `BOOL GetLogColorSpaceW(HCOLORSPACE, LPLOGCOLORSPACEW, DWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogColorSpaceW(h: SPtr, to: Ptr, size: u32) -> u32 {
-    if wide(to) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
-    }
-    if (size as usize) < SIZE_W {
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    data(h, wide(to))
+pub extern "system" fn GetLogColorSpaceW(h: HColorSpace, to: GuestPtr<LogColorSpaceW>, size: u32) -> u32 {
+    room(to, size, SIZE_W).and_then(|()| data(h, to)).or_last()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogColorSpaceA(h: SPtr, to: Ptr, size: u32) -> u32 {
-    if wide(to) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn GetLogColorSpaceA(h: HColorSpace, out: GuestPtr<LogColorSpaceA>, size: u32) -> u32 {
+    let mut w: LogColorSpaceW = [0; HEAD + MAX_PATH / 2];
+    let got = room(out, size, SIZE_A).and_then(|()| data(h, GuestPtr::of(&mut w)));
+    if got.is_ok() {
+        let mut a: LogColorSpaceA = [0; HEAD + MAX_PATH / 4];
+        a[..HEAD].copy_from_slice(&w[..HEAD]);
+        a[SIZE] = SIZE_A;
+        let from = GuestSlice::<u16>::new(name(&mut w), MAX_PATH);
+        let n = from.iter().position(|c| c == 0).unwrap_or(MAX_PATH - 1);
+        let to = GuestSlice::<u8>::new(name(&mut a), MAX_PATH - 1);
+        crate::text::to_ansi(to, GuestSlice::new(from.ptr(), n));
+        out.write(a);
     }
-    if (size as usize) < SIZE_A {
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    let (mut w, mut a) = ([0u8; SIZE_W], [0u8; SIZE_A]);
-    if data(h, ptr::addr_of(&mut w)) == 0 {
-        return 0;
-    }
-    let mut head = GuestPtr::<Head>::new(ptr::addr_of(&mut w)).read();
-    head[HEAD_SIZE] = SIZE_A as u32;
-    GuestPtr::<Head>::new(ptr::addr_of(&mut a)).write(head);
-    let name = &w[NAME..];
-    let n = name.as_chunks::<2>().0.iter().position(|c| *c == [0, 0]).unwrap_or(MAX_PATH - 1);
-    let mut written = 0u32;
-    let room = MAX_PATH as u32 - 1;
-    let at = a[NAME..].as_mut_ptr() as u64;
-    k::RtlUnicodeToMultiByteN(at, room, ptr::addr_of(&mut written), name.as_ptr() as u64, 2 * n as u32);
-    ptr::copy(wide(to), a.as_ptr() as u64, SIZE_A as u64);
-    1
+    got.or_last()
 }
 
-const ICM_OFF: i32 = 1;
-const ICM_ON: i32 = 2;
+const ICM_OFF: u32 = 1;
+const ICM_ON: u32 = 2;
+
+/// Whether colours are managed on a DC; the error of a handle that is none is told.
+fn mode(hdc: HDc) -> Option<u32> {
+    value(hdc, x::VALUE_ICM_MODE, None).told_marked()
+}
 
 /// `int SetICMMode(HDC, int)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetICMMode(hdc: SPtr, mode: i32) -> i32 {
-    const ICM_QUERY: i32 = 3;
-    const ICM_DONE_OUTSIDEDC: i32 = 4;
-    let h = wide_s(hdc);
-    let Some(now) = dc_ok(x::VALUE, &[h, x::VALUE_ICM_MODE, 0, 0]) else { return 0 };
-    let to = match mode {
+pub extern "system" fn SetICMMode(hdc: HDc, to: u32) -> i32 {
+    const ICM_QUERY: u32 = 3;
+    const ICM_DONE_OUTSIDEDC: u32 = 4;
+    let Some(now) = mode(hdc) else { return 0 };
+    let to = match to {
         ICM_QUERY => return now as i32,
-        ICM_ON if !same_as_display(host(&[d::CURRENT_OBJECT, h, OBJ_COLORSPACE])) => {
-            return fail(ERROR_NOT_SUPPORTED) as i32;
-        }
+        ICM_ON if !same_as_display(current(hdc, OBJ_COLORSPACE).into()) => return fail(Win32::NOT_SUPPORTED),
         ICM_ON => ICM_ON,
         ICM_OFF | ICM_DONE_OUTSIDEDC => ICM_OFF,
-        _ => return fail(ERROR_INVALID_PARAMETER) as i32,
+        _ => return fail(Win32::INVALID_PARAMETER),
     };
-    dc_ok(x::VALUE, &[h, x::VALUE_ICM_MODE, 1, to as u64]).is_some().into()
+    value(hdc, x::VALUE_ICM_MODE, Some(to)).told_marked().is_some().into()
 }
 
 /// `BOOL CheckColorsInGamut(HDC, LPVOID, LPVOID, DWORD)`: every RGB colour is
 /// in the display's gamut, sRGB, which is the DC's colour space as well.
 #[unsafe(no_mangle)]
-pub extern "system" fn CheckColorsInGamut(hdc: SPtr, triples: Ptr, results: Ptr, count: u32) -> u32 {
-    let h = wide_s(hdc);
-    if dc_ok(x::VALUE, &[h, x::VALUE_ICM_MODE, 0, 0]).is_none() {
-        return 0;
-    }
+pub extern "system" fn CheckColorsInGamut(hdc: HDc, triples: GuestPtr<u8>, results: GuestPtr<u8>, count: u32) -> u32 {
+    let Some(mode) = mode(hdc) else { return 0 };
     // Learn: only with colour management on (the error is inferred).
-    if !managed(h) || wide(triples) == 0 || wide(results) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+    if mode != ICM_ON || triples.is_null() || results.is_null() {
+        return fail(Win32::INVALID_PARAMETER);
     }
-    ptr::fill(wide(results), count.into(), 0);
+    GuestSlice::new(results, count as usize).fill(0);
     1
 }
 
 /// `BOOL ColorMatchToTarget(HDC, HDC target, DWORD action)`: a preview on the
 /// display of the display.
 #[unsafe(no_mangle)]
-pub extern "system" fn ColorMatchToTarget(hdc: SPtr, target: SPtr, action: u32) -> u32 {
+pub extern "system" fn ColorMatchToTarget(hdc: HDc, target: HDc, action: u32) -> u32 {
     const CS_ENABLE: u32 = 1;
     const CS_DELETE_TRANSFORM: u32 = 3;
-    let known = |h: SPtr| dc_ok(x::VALUE, &[wide_s(h), x::VALUE_ICM_MODE, 0, 0]).is_some();
-    if !known(hdc) || action == CS_ENABLE && !known(target) {
+    if mode(hdc).is_none() || action == CS_ENABLE && mode(target).is_none() {
         return 0;
     }
     if !(CS_ENABLE..=CS_DELETE_TRANSFORM).contains(&action) {
-        return fail(ERROR_INVALID_PARAMETER);
+        return fail(Win32::INVALID_PARAMETER);
     }
     // Learn: both have it on (the error is inferred).
-    if action == CS_ENABLE && !(managed(wide_s(hdc)) && managed(wide_s(target))) {
-        return fail(ERROR_INVALID_PARAMETER);
+    if action == CS_ENABLE && !(managed(hdc) && managed(target)) {
+        return fail(Win32::INVALID_PARAMETER);
     }
     1
 }
 
 // ------------------------------------------------------------ profiles
 
-/// The path of the DC's profile; the caller has the block.
-fn profile(hdc: SPtr) -> Option<HeapBlock> {
-    let mut n = 0u32;
-    crate::dc::GetICMProfileW(hdc, narrow(ptr::addr_of(&mut n)), narrow(0));
-    let b = HeapBlock::new_zeroed(2 * u64::from(n.clamp(1, 1 << 15)) + 2)?;
-    (crate::dc::GetICMProfileW(hdc, narrow(ptr::addr_of(&mut n)), narrow(b.addr())) != 0).then_some(b)
+/// The path of a DC's profile, its NUL behind it.
+struct Profile(HeapBlock);
+
+impl Profile {
+    /// `None` sets the error.
+    fn of(hdc: HDc) -> Option<Profile> {
+        let mut n = 0u32;
+        let _ = dc(d::ICM, (hdc, GuestPtr::of(&mut n), GuestPtr::<u16>::null()));
+        let block = HeapBlock::new_zeroed(2 * u64::from(n.clamp(1, 1 << 15)) + 2)?;
+        let got = dc(d::ICM, (hdc, GuestPtr::of(&mut n), block.start::<u16>()));
+        (got.told::<u32>() != 0).then_some(Profile(block))
+    }
+
+    fn at(&self) -> GuestPtr<u16> {
+        self.0.start()
+    }
+
+    /// Its units, the NUL not among them.
+    fn units(&self) -> &[u16] {
+        ptr::units(self.0.addr(), ptr::wcslen(self.0.addr()))
+    }
+
+    /// In the ANSI code page, with the NUL.
+    fn ansi(&self) -> Result<Ansi, Win32> {
+        Ansi::of(GuestSlice::new(self.at(), self.units().len() + 1))
+    }
 }
 
 /// `BOOL GetICMProfileA(HDC, LPDWORD, LPSTR)`: as GetICMProfileW, in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetICMProfileA(hdc: SPtr, size: Ptr, name: Ptr) -> u32 {
-    if wide(size) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn GetICMProfileA(hdc: HDc, size: GuestPtr<u32>, name: GuestPtr<u8>) -> u32 {
+    if size.is_null() {
+        return fail(Win32::INVALID_PARAMETER);
     }
-    let Some(path) = profile(hdc) else { return 0 };
-    let mut a = crate::picture::list();
-    let units = ptr::bytes(path.addr(), 2 * ptr::wcslen(path.addr()) + 2);
-    if !crate::convert::to_ansi(units, &mut a) {
-        return fail(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    let size = GuestPtr::<u32>::new(wide(size));
-    let room = size.read() as usize;
-    size.write(a.len() as u32);
-    if wide(name) == 0 || room < a.len() {
-        return fail(ERROR_INSUFFICIENT_BUFFER);
-    }
-    ptr::copy(wide(name), a.as_ptr() as u64, a.len() as u64);
-    1
+    let Some(path) = Profile::of(hdc) else { return 0 };
+    let a = match path.ansi() {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    drop(path);
+    let (_, given) = keeping(a, |a| {
+        let room = size.read_once();
+        size.write(a.len());
+        if name.is_null() || room < a.len() {
+            return Err(Win32::INSUFFICIENT_BUFFER);
+        }
+        ptr::copy(name.addr(), a.bytes().ptr().addr(), a.len().into());
+        Ok(())
+    });
+    given.or_last()
 }
 
 /// `BOOL SetICMProfileW(HDC, LPWSTR)`: the display's own profile, which the DC
 /// has already. Another one would have to be read and applied.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetICMProfileW(hdc: SPtr, name: Ptr) -> u32 {
-    if wide(name) == 0 {
-        return fail(ERROR_INVALID_PARAMETER);
+pub extern "system" fn SetICMProfileW(hdc: HDc, name: GuestPtr<u16>) -> u32 {
+    if name.is_null() {
+        return fail(Win32::INVALID_PARAMETER);
     }
-    let Some(path) = profile(hdc) else { return fail(ERROR_INVALID_HANDLE) };
+    let Some(path) = Profile::of(hdc) else { return fail(Win32::INVALID_HANDLE) };
     let fold = |c: u16| if (0x41..=0x5A).contains(&c) { c + 0x20 } else { c };
-    let of = |at: u64| ptr::units(at, ptr::wcslen(at)).iter().map(move |&c| fold(c));
-    if of(wide(name)).eq(of(path.addr())) { 1 } else { fail(ERROR_NOT_SUPPORTED) }
+    // Up to the NUL, each unit read once.
+    let (_, same) = keeping(path, |path| {
+        let ours = path.units().iter().copied().chain([0]);
+        ours.enumerate().all(|(i, c)| fold(name.add(i).read_once()) == fold(c))
+    });
+    if same { 1 } else { fail(Win32::NOT_SUPPORTED) }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetICMProfileA(hdc: SPtr, name: Ptr) -> u32 {
-    crate::ext_font::widen_z(name).map_or(0, |w| SetICMProfileW(hdc, narrow(w.addr())))
+pub extern "system" fn SetICMProfileA(hdc: HDc, name: GuestPtr<u8>) -> u32 {
+    match AnsiName::read(name) {
+        Ok(name) => SetICMProfileW(hdc, name.at()),
+        Err(e) => fail(e),
+    }
 }
+
+/// `ICMENUMPROCW` and `ICMENUMPROCA`: a profile's path and the program's data.
+pub type ProfileProc<T> = FnPtr<extern "system" fn(GuestPtr<T>, SPtr) -> i32>;
+
+/// No profile was found.
+const NONE: i32 = -1;
 
 /// `int EnumICMProfilesW(HDC, ICMENUMPROCW, LPARAM)`: the profiles of the DC's
 /// device: the display has the one.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumICMProfilesW(hdc: SPtr, proc: Ptr, data: SPtr) -> i32 {
-    const NONE: i32 = -1;
-    let Some(path) = profile(hdc).filter(|_| wide(proc) != 0) else { return NONE };
-    let f = ptr::GuestFn::<extern "system" fn(Ptr, SPtr) -> i32>::new(wide(proc));
-    f.call((narrow(path.addr()), data))
+pub extern "system" fn EnumICMProfilesW(hdc: HDc, proc: ProfileProc<u16>, data: SPtr) -> i32 {
+    let Some(path) = Profile::of(hdc).filter(|_| !proc.is_null()) else { return NONE };
+    keeping(path, |path| called(proc).call((path.at(), data))).1
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumICMProfilesA(hdc: SPtr, proc: Ptr, data: SPtr) -> i32 {
-    const NONE: i32 = -1;
-    let Some(path) = profile(hdc).filter(|_| wide(proc) != 0) else { return NONE };
-    let mut a = crate::picture::list();
-    if !crate::convert::to_ansi(ptr::bytes(path.addr(), 2 * ptr::wcslen(path.addr()) + 2), &mut a) {
-        return NONE;
-    }
-    let f = ptr::GuestFn::<extern "system" fn(Ptr, SPtr) -> i32>::new(wide(proc));
-    f.call((narrow(a.as_ptr() as u64), data))
+pub extern "system" fn EnumICMProfilesA(hdc: HDc, proc: ProfileProc<u8>, data: SPtr) -> i32 {
+    let Some(path) = Profile::of(hdc).filter(|_| !proc.is_null()) else { return NONE };
+    let Ok(a) = path.ansi() else { return NONE };
+    drop(path);
+    keeping(a, |a| called(proc).call((a.bytes().ptr(), data))).1
 }
 
 /// `BOOL UpdateICMRegKeyW(DWORD, LPWSTR, LPWSTR, UINT)`: no profile can be
@@ -298,13 +324,17 @@ pub extern "system" fn EnumICMProfilesA(hdc: SPtr, proc: Ptr, data: SPtr) -> i32
 /// ERROR_NOT_SUPPORTED of a bad argument and of no profile, too (run
 /// 52106714478); ICM_QUERYPROFILE's error is inferred.
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateICMRegKeyW(reserved: u32, _cmid: Ptr, name: Ptr, command: u32) -> u32 {
-    const ICM_QUERYPROFILE: u32 = 3;
-    let asked = reserved == 0 && wide(name) != 0 && command == ICM_QUERYPROFILE;
-    fail(if asked { ERROR_PROFILE_NOT_FOUND } else { ERROR_NOT_SUPPORTED })
+pub extern "system" fn UpdateICMRegKeyW(reserved: u32, _cmid: GuestPtr<u16>, name: GuestPtr<u16>, command: u32) -> u32 {
+    update(reserved, name.is_null(), command)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn UpdateICMRegKeyA(reserved: u32, cmid: Ptr, name: Ptr, command: u32) -> u32 {
-    UpdateICMRegKeyW(reserved, cmid, name, command)
+pub extern "system" fn UpdateICMRegKeyA(reserved: u32, _cmid: GuestPtr<u8>, name: GuestPtr<u8>, command: u32) -> u32 {
+    update(reserved, name.is_null(), command)
+}
+
+fn update(reserved: u32, nameless: bool, command: u32) -> u32 {
+    const ICM_QUERYPROFILE: u32 = 3;
+    let asked = reserved == 0 && !nameless && command == ICM_QUERYPROFILE;
+    fail(if asked { error::PROFILE_NOT_FOUND } else { Win32::NOT_SUPPORTED })
 }

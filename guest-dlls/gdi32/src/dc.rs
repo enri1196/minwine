@@ -4,277 +4,210 @@
 //! GDI_DC. Structures a function only reads (RECT, LOGBRUSH) are read here,
 //! so a bad pointer faults in the caller as on Windows.
 
-use crate::imports::HeapBlock;
-use crate::ptr::GuestPtr;
-use crate::{call, ptr, s};
-use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Rect};
+use nt_types::SPtr;
+use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, LogBrush, LogPen, Point, Rect, Size};
 use nt_types::window::{self as op, gdi_dc as d};
-use nt_types::{Ptr, SPtr};
+
+use crate::bridge::{Win32, dc, host_dc, last, set_last};
+use crate::handle::*;
+use crate::ptr::{FnPtr, GuestPtr, called, keeping};
+use crate::section::{BitmapInfo, free_bits};
+use crate::text::AnsiName;
+use crate::types::*;
 
 pub(crate) const CLR_INVALID: u32 = 0xFFFF_FFFF;
 pub(crate) const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
-pub(crate) fn dc(selector: u64, args: &[u64]) -> u64 {
-    let mut a = [0u64; 12];
-    a[0] = selector;
-    a[1..=args.len()].copy_from_slice(args);
-    call(op::GDI_DC, &a[..=args.len()])
+/// One of the DC's values ([`d::STATE`]), set to `set`: the one before, which
+/// is the one now without `set`. `None` without a DC.
+pub(crate) fn state(hdc: HDc, which: u64, set: Option<u32>) -> Option<u32> {
+    dc(d::STATE, (hdc, which, set.is_some(), set.unwrap_or(0))).told_marked()
 }
 
-/// `f`, whose error under WoW64 a program does not see: on native run
-/// 51923981536 (D1404) a 32-bit program finds its last error as it was where a
-/// 64-bit one finds the error of the function's kernel part. `keep` is an
-/// error that both see, ERROR_INVALID_HANDLE of a call without a DC.
-pub(crate) fn quiet<T>(keep: u32, f: impl FnOnce() -> T) -> T {
-    if cfg!(target_pointer_width = "64") {
-        return f();
-    }
-    let saved = ptr::last_error();
-    let v = f();
-    if ptr::last_error() != keep {
-        ptr::set_last_error(saved);
-    }
-    v
+fn point(hdc: HDc, which: u64, x: i32, y: i32, out: GuestPtr<Point>) -> u32 {
+    dc(d::POINT, (hdc, which, x, y, out)).told()
 }
 
-/// [`quiet`]'s `keep` for the functions of a DC, and for the others.
-pub(crate) const NO_DC: u32 = 6;
-pub(crate) const NOTHING: u32 = 0;
-
-/// `f`, which does not say that its handle is none: run 52106714478 refutes
-/// ERROR_INVALID_HANDLE for these functions, in both widths. That they leave
-/// the last error as it was, as others of theirs do, is inferred (D1418).
-pub(crate) fn unheard<T>(f: impl FnOnce() -> T) -> T {
-    let saved = ptr::last_error();
-    let v = f();
-    if ptr::last_error() == NO_DC {
-        ptr::set_last_error(saved);
-    }
-    v
-}
-
-/// A selector whose value carries [`d::OK`]: `None` on failure.
-pub(crate) fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
-    let v = dc(selector, args);
-    (v & d::OK != 0).then_some(v as u32)
-}
-
-pub(crate) fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
-    dc_ok(d::STATE, &[hdc, which, u64::from(set.is_some()), u64::from(set.unwrap_or(0))])
-}
-
-fn point(hdc: u64, which: u64, x: i32, y: i32, out: u64) -> u32 {
-    dc(d::POINT, &[hdc, which, s(x), s(y), out]) as u32
-}
-
-pub(crate) fn rect(at: u64) -> [i32; 4] {
-    let r = GuestPtr::<Rect>::new(at).read();
+pub(crate) fn rect(at: GuestPtr<Rect>) -> [i32; 4] {
+    let r = at.read();
     [r.left, r.top, r.right, r.bottom]
 }
 
 // ------------------------------------------------------------ state
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SaveDC(hdc: SPtr) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::SAVE, &[hdc]) as i32
+pub extern "system" fn SaveDC(hdc: HDc) -> i32 {
+    dc(d::SAVE, (hdc,)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RestoreDC(hdc: SPtr, level: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn RestoreDC(hdc: HDc, level: i32) -> u32 {
     let mut free = op::FreeBits::default();
-    let v = dc(d::RESTORE, &[hdc, s(level), ptr::addr_of(&mut free)]);
-    crate::free_bits(&free);
-    v as u32
+    let done = dc(d::RESTORE, (hdc, level, GuestPtr::of(&mut free))).told();
+    free_bits(&free);
+    done
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetROP2(hdc: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetROP2(hdc: HDc, mode: i32) -> i32 {
     state(hdc, 0, Some(mode as u32)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetROP2(hdc: SPtr) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn GetROP2(hdc: HDc) -> i32 {
     state(hdc, 0, None).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetStretchBltMode(hdc: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetStretchBltMode(hdc: HDc, mode: i32) -> i32 {
     state(hdc, 1, Some(mode as u32)).unwrap_or(0) as i32
 }
 
 /// Not imported by the targets: added so Polygon's WINDING mode can be
 /// asked for (D438).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPolyFillMode(hdc: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetPolyFillMode(hdc: HDc, mode: i32) -> i32 {
     state(hdc, 2, Some(mode as u32)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetGraphicsMode(hdc: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetGraphicsMode(hdc: HDc, mode: i32) -> i32 {
     state(hdc, 3, Some(mode as u32)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetLayout(hdc: SPtr, layout: u32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetLayout(hdc: HDc, layout: u32) -> u32 {
     state(hdc, 4, Some(layout)).unwrap_or(GDI_ERROR)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDCBrushColor(hdc: SPtr, color: u32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetDCBrushColor(hdc: HDc, color: u32) -> u32 {
     state(hdc, 5, Some(color)).unwrap_or(CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetMapMode(hdc: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
+pub extern "system" fn SetMapMode(hdc: HDc, mode: i32) -> i32 {
     state(hdc, 7, Some(mode as u32)).unwrap_or(0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetBrushOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let old = nt_types::wide(old);
+pub extern "system" fn SetBrushOrgEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
     point(hdc, 3, x, y, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetViewportOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let old = nt_types::wide(old);
+pub extern "system" fn SetViewportOrgEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
     point(hdc, 0, x, y, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let old = nt_types::wide(old);
+pub extern "system" fn SetWindowOrgEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
     point(hdc, 1, x, y, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OffsetWindowOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let old = nt_types::wide(old);
+pub extern "system" fn OffsetWindowOrgEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
     point(hdc, 2, x, y, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OffsetViewportOrgEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    point(nt_types::wide_s(hdc), 5, x, y, nt_types::wide(old))
+pub extern "system" fn OffsetViewportOrgEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
+    point(hdc, 5, x, y, old)
 }
 
 /// The viewport's or the window's extent (D1200): `how` 0 reads it, 1 sets
 /// it to `x`, `y`, 2 scales it by `x` / `dx`, `y` / `dy`.
 #[allow(clippy::too_many_arguments)]
-fn extent(hdc: SPtr, window: bool, how: u64, x: i32, y: i32, dx: i32, dy: i32, out: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::EXTENT, &[hdc, u64::from(window), how, s(x), s(y), s(dx), s(dy), nt_types::wide(out)]) as u32
+fn extent(hdc: HDc, window: bool, how: u64, x: i32, y: i32, dx: i32, dy: i32, out: GuestPtr<Size>) -> u32 {
+    dc(d::EXTENT, (hdc, window, how, x, y, dx, dy, out)).told()
 }
 
 /// `BOOL SetWindowExtEx(HDC, int x, int y, LPSIZE)`: ignored, and TRUE,
 /// outside MM_ISOTROPIC and MM_ANISOTROPIC.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowExtEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
+pub extern "system" fn SetWindowExtEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Size>) -> u32 {
     extent(hdc, true, 1, x, y, 0, 0, old)
 }
 
 /// `BOOL SetViewportExtEx(HDC, int x, int y, LPSIZE)`: as SetWindowExtEx.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetViewportExtEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
+pub extern "system" fn SetViewportExtEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Size>) -> u32 {
     extent(hdc, false, 1, x, y, 0, 0, old)
 }
 
 /// `BOOL ScaleWindowExtEx(HDC, int xn, int xd, int yn, int yd, LPSIZE)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ScaleWindowExtEx(hdc: SPtr, xn: i32, xd: i32, yn: i32, yd: i32, old: Ptr) -> u32 {
+pub extern "system" fn ScaleWindowExtEx(hdc: HDc, xn: i32, xd: i32, yn: i32, yd: i32, old: GuestPtr<Size>) -> u32 {
     extent(hdc, true, 2, xn, yn, xd, yd, old)
 }
 
 /// `BOOL ScaleViewportExtEx(HDC, int xn, int dx, int yn, int yd, LPSIZE)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ScaleViewportExtEx(hdc: SPtr, xn: i32, xd: i32, yn: i32, yd: i32, old: Ptr) -> u32 {
+pub extern "system" fn ScaleViewportExtEx(hdc: HDc, xn: i32, xd: i32, yn: i32, yd: i32, old: GuestPtr<Size>) -> u32 {
     extent(hdc, false, 2, xn, yn, xd, yd, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowExtEx(hdc: SPtr, out: Ptr) -> u32 {
-    if out == 0 {
+pub extern "system" fn GetWindowExtEx(hdc: HDc, out: GuestPtr<Size>) -> u32 {
+    if out.is_null() {
         return 0;
     }
     extent(hdc, true, 0, 0, 0, 0, 0, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetViewportExtEx(hdc: SPtr, out: Ptr) -> u32 {
-    if out == 0 {
+pub extern "system" fn GetViewportExtEx(hdc: HDc, out: GuestPtr<Size>) -> u32 {
+    if out.is_null() {
         return 0;
     }
     extent(hdc, false, 0, 0, 0, 0, 0, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMapMode(hdc: SPtr) -> i32 {
-    state(nt_types::wide_s(hdc), 7, None).unwrap_or(0) as i32
+pub extern "system" fn GetMapMode(hdc: HDc) -> i32 {
+    state(hdc, 7, None).unwrap_or(0) as i32
 }
 
 /// `HGDIOBJ GetCurrentObject(HDC, UINT type)`: the selected pen, brush,
 /// palette, font or bitmap; NULL for another type, OBJ_COLORSPACE (no DC
 /// has one here) included.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentObject(hdc: SPtr, kind: u32) -> u64 {
-    dc(d::CURRENT_OBJECT, &[nt_types::wide_s(hdc), u64::from(kind)])
+pub extern "system" fn GetCurrentObject(hdc: HDc, kind: u32) -> HGdiObj {
+    dc(d::CURRENT_OBJECT, (hdc, kind)).told()
 }
 
 /// `DWORD GetObjectType(HGDIOBJ)`: `OBJ_*`, 0 for no object.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetObjectType(h: SPtr) -> u32 {
-    dc(d::OBJECT_TYPE, &[nt_types::wide_s(h)]) as u32
+pub extern "system" fn GetObjectType(h: HGdiObj) -> u32 {
+    dc(d::OBJECT_TYPE, (h,)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveToEx(hdc: SPtr, x: i32, y: i32, old: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let old = nt_types::wide(old);
+pub extern "system" fn MoveToEx(hdc: HDc, x: i32, y: i32, old: GuestPtr<Point>) -> u32 {
     point(hdc, 4, x, y, old)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DPtoLP(hdc: SPtr, points: Ptr, count: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let points = nt_types::wide(points);
+pub extern "system" fn DPtoLP(hdc: HDc, points: GuestPtr<Point>, count: i32) -> u32 {
     if count < 0 {
         return 0;
     }
-    dc(d::DP_TO_LP, &[hdc, points, count as u64]) as u32
+    dc(d::DP_TO_LP, (hdc, points, count)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWorldTransform(hdc: SPtr, xform: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let xform = nt_types::wide(xform);
-    if xform == 0 {
+pub extern "system" fn SetWorldTransform(hdc: HDc, xform: GuestPtr<XForm>) -> u32 {
+    if xform.is_null() {
         return 0;
     }
-    dc(d::WORLD, &[hdc, xform]) as u32
+    dc(d::WORLD, (hdc, xform)).told()
 }
 
 // ------------------------------------------------------------ regions and clipping
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CombineRgn(dst: SPtr, a: SPtr, b: SPtr, mode: i32) -> i32 {
-    let dst = nt_types::wide_s(dst);
-    let a = nt_types::wide_s(a);
-    let b = nt_types::wide_s(b);
-    quiet(NOTHING, || dc(d::COMBINE, &[dst, a, b, s(mode)])) as i32
+pub extern "system" fn CombineRgn(dst: HRgn, a: HRgn, b: HRgn, mode: i32) -> i32 {
+    dc(d::COMBINE, (dst, a, b, mode)).quiet(Win32::SUCCESS).told()
 }
 
 /// `BOOL PtInRegion(HRGN hrgn, int x, int y)` (D905): whether the region
@@ -283,19 +216,11 @@ pub extern "system" fn CombineRgn(dst: SPtr, a: SPtr, b: SPtr, mode: i32) -> i32
 /// outside it, as CombineRgn has them). A handle that is no region is
 /// FALSE with CombineRgn's ERROR_INVALID_HANDLE (native run 51923981536).
 #[unsafe(no_mangle)]
-pub extern "system" fn PtInRegion(hrgn: SPtr, x: i32, y: i32) -> u32 {
-    let hrgn = nt_types::wide_s(hrgn);
+pub extern "system" fn PtInRegion(hrgn: HRgn, x: i32, y: i32) -> u32 {
     let (Some(r), Some(b)) = (x.checked_add(1), y.checked_add(1)) else { return 0 };
-    let pixel = crate::CreateRectRgn(x, y, r, b);
-    let inside = pixel != 0
-        && matches!(
-            CombineRgn(nt_types::narrow(pixel), nt_types::narrow(hrgn), nt_types::narrow(pixel), RGN_AND),
-            SIMPLEREGION | COMPLEXREGION
-        );
-    if pixel != 0 {
-        crate::DeleteObject(nt_types::narrow(pixel));
-    }
-    u32::from(inside)
+    let Some(pixel) = Owned::new(crate::CreateRectRgn(x, y, r, b)) else { return 0 };
+    let common = CombineRgn(pixel.get(), hrgn, pixel.get(), RGN_AND);
+    u32::from(matches!(common, SIMPLEREGION | COMPLEXREGION))
 }
 
 /// CombineRgn's RGN_AND and its answers SIMPLEREGION and COMPLEXREGION.
@@ -304,112 +229,94 @@ const SIMPLEREGION: i32 = 2;
 const COMPLEXREGION: i32 = 3;
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateRectRgnIndirect(r: Ptr) -> u64 {
-    let r = nt_types::wide(r);
+pub extern "system" fn CreateRectRgnIndirect(r: GuestPtr<Rect>) -> HRgn {
     let [l, t, rr, b] = rect(r);
     crate::CreateRectRgn(l, t, rr, b)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u64 {
-    dc(d::ROUND_RGN, &[s(l), s(t), s(r), s(b), s(w), s(h)])
+pub extern "system" fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> HRgn {
+    dc(d::ROUND_RGN, (l, t, r, b, w, h)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SelectClipRgn(hdc: SPtr, hrgn: SPtr) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    let hrgn = nt_types::wide_s(hrgn);
-    ExtSelectClipRgn(nt_types::narrow(hdc), nt_types::narrow(hrgn), 5)
+pub extern "system" fn SelectClipRgn(hdc: HDc, hrgn: HRgn) -> i32 {
+    const RGN_COPY: i32 = 5;
+    ExtSelectClipRgn(hdc, hrgn, RGN_COPY)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ExtSelectClipRgn(hdc: SPtr, hrgn: SPtr, mode: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    let hrgn = nt_types::wide_s(hrgn);
-    quiet(NO_DC, || dc(d::SELECT_CLIP, &[hdc, hrgn, s(mode)])) as i32
+pub extern "system" fn ExtSelectClipRgn(hdc: HDc, hrgn: HRgn, mode: i32) -> i32 {
+    dc(d::SELECT_CLIP, (hdc, hrgn, mode)).quiet(Win32::INVALID_HANDLE).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IntersectClipRect(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::CLIP_RECT, &[hdc, s(l), s(t), s(r), s(b), 0]) as i32
+pub extern "system" fn IntersectClipRect(hdc: HDc, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    dc(d::CLIP_RECT, (hdc, l, t, r, b, false)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ExcludeClipRect(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::CLIP_RECT, &[hdc, s(l), s(t), s(r), s(b), 1]) as i32
+pub extern "system" fn ExcludeClipRect(hdc: HDc, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    dc(d::CLIP_RECT, (hdc, l, t, r, b, true)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClipBox(hdc: SPtr, out: Ptr) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    let out = nt_types::wide(out);
-    dc(d::CLIP_BOX, &[hdc, out]) as i32
+pub extern "system" fn GetClipBox(hdc: HDc, out: GuestPtr<Rect>) -> i32 {
+    dc(d::CLIP_BOX, (hdc, out)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClipRgn(hdc: SPtr, hrgn: SPtr) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    let hrgn = nt_types::wide_s(hrgn);
-    dc_ok(d::GET_CLIP, &[hdc, hrgn]).map_or(-1, |v| v as i32)
+pub extern "system" fn GetClipRgn(hdc: HDc, hrgn: HRgn) -> i32 {
+    dc(d::GET_CLIP, (hdc, hrgn)).told_marked().map_or(-1, |v| v as i32)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RectVisible(hdc: SPtr, r: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let r = nt_types::wide(r);
+pub extern "system" fn RectVisible(hdc: HDc, r: GuestPtr<Rect>) -> u32 {
     let [l, t, rr, b] = rect(r);
-    dc(d::RECT_VISIBLE, &[hdc, s(l), s(t), s(rr), s(b)]) as u32
+    dc(d::RECT_VISIBLE, (hdc, l, t, rr, b)).told()
 }
 
 /// `BOOL PtVisible(HDC, int x, int y)`: whether the point is in the clipping
 /// region; -1 without a DC.
 #[unsafe(no_mangle)]
-pub extern "system" fn PtVisible(hdc: SPtr, x: i32, y: i32) -> i32 {
-    dc_ok(d::PT_VISIBLE, &[nt_types::wide_s(hdc), s(x), s(y)]).map_or(-1, |v| v as i32)
+pub extern "system" fn PtVisible(hdc: HDc, x: i32, y: i32) -> i32 {
+    dc(d::PT_VISIBLE, (hdc, x, y)).told_marked().map_or(-1, |v| v as i32)
 }
 
 // ------------------------------------------------------------ pens and brushes
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePen(style: i32, width: i32, color: u32) -> u64 {
-    dc(d::PEN, &[u64::from(style as u32), s(width), u64::from(color)])
+pub extern "system" fn CreatePen(style: i32, width: i32, color: u32) -> HPen {
+    dc(d::PEN, (style as u32, width, color)).told()
 }
 
 /// `HPEN CreatePenIndirect(const LOGPEN *)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePenIndirect(pen: Ptr) -> u64 {
-    let l = GuestPtr::<LogPen>::new(nt_types::wide(pen)).read();
+pub extern "system" fn CreatePenIndirect(pen: GuestPtr<LogPen>) -> HPen {
+    let l = pen.read();
     CreatePen(l.style as i32, l.width.x, l.color)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ExtCreatePen(style: u32, width: u32, brush: Ptr, count: u32, styles: Ptr) -> u64 {
-    let brush = nt_types::wide(brush);
-    let styles = nt_types::wide(styles);
-    let lb = GuestPtr::<LogBrush>::new(brush).read();
-    let args = [
-        u64::from(style),
-        u64::from(width),
-        u64::from(lb.style),
-        u64::from(lb.color),
-        nt_types::wide(lb.hatch),
-        u64::from(count),
-        styles,
-    ];
-    dc(d::EXT_PEN, &args)
+pub extern "system" fn ExtCreatePen(
+    style: u32,
+    width: u32,
+    brush: GuestPtr<LogBrush>,
+    count: u32,
+    styles: GuestPtr<u32>,
+) -> HPen {
+    let lb = brush.read();
+    dc(d::EXT_PEN, (style, width, lb.style, lb.color, nt_types::wide(lb.hatch), count, styles)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateHatchBrush(style: i32, color: u32) -> u64 {
-    dc(d::HATCH, &[s(style), u64::from(color)])
+pub extern "system" fn CreateHatchBrush(style: i32, color: u32) -> HBrush {
+    dc(d::HATCH, (style, color)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePatternBrush(bitmap: SPtr) -> u64 {
-    let bitmap = nt_types::wide_s(bitmap);
-    dc(d::PATTERN, &[bitmap])
+pub extern "system" fn CreatePatternBrush(bitmap: HBitmap) -> HBrush {
+    dc(d::PATTERN, (bitmap,)).told()
 }
 
 /// `HBRUSH CreateBrushIndirect(const LOGBRUSH *plbrush)`: a solid, hatched,
@@ -418,7 +325,8 @@ pub extern "system" fn CreatePatternBrush(bitmap: SPtr) -> u64 {
 /// BS_DIBPATTERN8X8 is BS_DIBPATTERN (Learn), and native run 51923981536 makes
 /// one of a pointer to a DIB that is no HGLOBAL too.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
+pub extern "system" fn CreateBrushIndirect(brush: GuestPtr<LogBrush>) -> HBrush {
+    use crate::ext::{CreateDIBPatternBrush, CreateDIBPatternBrushPt};
     const BS_SOLID: u32 = 0;
     const BS_NULL: u32 = 1;
     const BS_HATCHED: u32 = 2;
@@ -427,213 +335,206 @@ pub extern "system" fn CreateBrushIndirect(brush: Ptr) -> u64 {
     const BS_DIBPATTERNPT: u32 = 6;
     const BS_DIBPATTERN8X8: u32 = 8;
     const NULL_BRUSH: i32 = 5;
-    let lb = GuestPtr::<LogBrush>::new(nt_types::wide(brush)).read();
+    let lb = brush.read();
+    // What `lbHatch` is, the style says: a number, a handle or a pointer.
+    let (usage, memory, packed) =
+        (lb.color & 0xFFFF, Handle::from_wide(nt_types::wide(lb.hatch)), GuestPtr::new(nt_types::wide(lb.hatch)));
     match lb.style {
         BS_SOLID => crate::CreateSolidBrush(lb.color),
-        BS_NULL => crate::GetStockObject(NULL_BRUSH),
+        BS_NULL => crate::GetStockObject(NULL_BRUSH).into(),
         BS_HATCHED => CreateHatchBrush(lb.hatch as i32, lb.color),
-        BS_PATTERN => CreatePatternBrush(lb.hatch as SPtr),
-        BS_DIBPATTERN => crate::ext::CreateDIBPatternBrush(lb.hatch as SPtr, lb.color & 0xFFFF),
+        BS_PATTERN => CreatePatternBrush(HBitmap::new(lb.hatch)),
+        BS_DIBPATTERN => CreateDIBPatternBrush(memory, usage),
         BS_DIBPATTERN8X8 => {
-            let saved = ptr::last_error();
-            match crate::ext::CreateDIBPatternBrush(lb.hatch as SPtr, lb.color & 0xFFFF) {
-                0 => {
-                    ptr::set_last_error(saved);
-                    crate::ext::CreateDIBPatternBrushPt(lb.hatch, lb.color & 0xFFFF)
-                }
-                brush => brush,
+            let saved = last();
+            let brush = CreateDIBPatternBrush(memory, usage);
+            if !brush.is_null() {
+                return brush;
             }
+            set_last(saved);
+            CreateDIBPatternBrushPt(packed, usage)
         }
-        BS_DIBPATTERNPT => crate::ext::CreateDIBPatternBrushPt(lb.hatch, lb.color & 0xFFFF),
-        _ => 0,
+        BS_DIBPATTERNPT => CreateDIBPatternBrushPt(packed, usage),
+        _ => HBrush::NULL,
     }
 }
 
 // ------------------------------------------------------------ lines and shapes
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LineTo(hdc: SPtr, x: i32, y: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::LINE_TO, &[hdc, s(x), s(y)]) as u32
+pub extern "system" fn LineTo(hdc: HDc, x: i32, y: i32) -> u32 {
+    dc(d::LINE_TO, (hdc, x, y)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Polyline(hdc: SPtr, points: Ptr, count: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let points = nt_types::wide(points);
+pub extern "system" fn Polyline(hdc: HDc, points: GuestPtr<Point>, count: i32) -> u32 {
     if count < 2 {
         return 0;
     }
-    dc(d::POLY, &[hdc, points, count as u64, 0]) as u32
+    dc(d::POLY, (hdc, points, count, false)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Polygon(hdc: SPtr, points: Ptr, count: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let points = nt_types::wide(points);
+pub extern "system" fn Polygon(hdc: HDc, points: GuestPtr<Point>, count: i32) -> u32 {
     if count < 2 {
         return 0;
     }
-    dc(d::POLY, &[hdc, points, count as u64, 1]) as u32
+    dc(d::POLY, (hdc, points, count, true)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Rectangle(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::SHAPE, &[hdc, 0, s(l), s(t), s(r), s(b), 0, 0]) as u32
+pub extern "system" fn Rectangle(hdc: HDc, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    dc(d::SHAPE, (hdc, 0u64, l, t, r, b, 0i32, 0i32)).told()
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn RoundRect(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::SHAPE, &[hdc, 1, s(l), s(t), s(r), s(b), s(w), s(h)]) as u32
+pub extern "system" fn RoundRect(hdc: HDc, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u32 {
+    dc(d::SHAPE, (hdc, 1u64, l, t, r, b, w, h)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Ellipse(hdc: SPtr, l: i32, t: i32, r: i32, b: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::SHAPE, &[hdc, 2, s(l), s(t), s(r), s(b), 0, 0]) as u32
+pub extern "system" fn Ellipse(hdc: HDc, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    dc(d::SHAPE, (hdc, 2u64, l, t, r, b, 0i32, 0i32)).told()
 }
 
 /// The arc of an ellipse, closed as `close` says (D1139).
 #[allow(clippy::too_many_arguments)]
-fn arc(hdc: SPtr, close: u64, l: i32, t: i32, r: i32, b: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::ARC, &[hdc, close, s(l), s(t), s(r), s(b), s(x1), s(y1), s(x2), s(y2)]) as u32
+fn arc(hdc: HDc, close: u64, l: i32, t: i32, r: i32, b: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
+    dc(d::ARC, (hdc, close, l, t, r, b, x1, y1, x2, y2)).told()
 }
 
 /// `BOOL Arc(HDC, x1, y1, x2, y2, x3, y3, x4, y4)`: the ellipse in the
 /// rectangle from the ray through (x3, y3) counterclockwise to the one
 /// through (x4, y4).
 #[unsafe(no_mangle)]
-pub extern "system" fn Arc(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+pub extern "system" fn Arc(hdc: HDc, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
     arc(hdc, 0, l, t, r, b, x3, y3, x4, y4)
 }
 
 /// `BOOL Chord(...)`: Arc closed by a line and filled.
 #[unsafe(no_mangle)]
-pub extern "system" fn Chord(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+pub extern "system" fn Chord(hdc: HDc, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
     arc(hdc, 1, l, t, r, b, x3, y3, x4, y4)
 }
 
 /// `BOOL Pie(...)`: Arc closed through the centre and filled.
 #[unsafe(no_mangle)]
-pub extern "system" fn Pie(hdc: SPtr, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
+pub extern "system" fn Pie(hdc: HDc, l: i32, t: i32, r: i32, b: i32, x3: i32, y3: i32, x4: i32, y4: i32) -> u32 {
     arc(hdc, 2, l, t, r, b, x3, y3, x4, y4)
 }
+
+/// `LINEDDAPROC`.
+pub type LineProc = FnPtr<extern "system" fn(i32, i32, SPtr)>;
 
 /// `BOOL LineDDA(x1, y1, x2, y2, LINEDDAPROC, LPARAM)`: each point of the
 /// line, its last one left out, to the procedure: the pixels LineTo draws.
 #[unsafe(no_mangle)]
-pub extern "system" fn LineDDA(x1: i32, y1: i32, x2: i32, y2: i32, proc: Ptr, data: SPtr) -> u32 {
-    let (proc, data) = (nt_types::wide(proc), nt_types::wide_s(data));
+pub extern "system" fn LineDDA(x1: i32, y1: i32, x2: i32, y2: i32, proc: LineProc, data: SPtr) -> u32 {
     let (dx, dy) = (i64::from(x2) - i64::from(x1), i64::from(y2) - i64::from(y1));
     let n = dx.abs().max(dy.abs());
     // `k` steps along an axis `v` long, to the nearest, a half going down.
     let at = |k: i64, v: i64| (2 * k * v + n - 1).div_euclid(2 * n);
     for k in 0..n {
         let (x, y) = (i64::from(x1) + at(k, dx), i64::from(y1) + at(k, dy));
-        ptr::call3(proc, s(x as i32), s(y as i32), data);
+        // A NULL procedure is called as well: the program's fault.
+        called(proc).call((x as i32, y as i32, data));
     }
     1
 }
 
 // ------------------------------------------------------------ regions and fills
 
-fn paint_region(hdc: SPtr, how: u64, hrgn: SPtr, brush: SPtr, w: i32, h: i32) -> u32 {
-    let (hdc, hrgn, brush) = (nt_types::wide_s(hdc), nt_types::wide_s(hrgn), nt_types::wide_s(brush));
-    dc(d::RGN_PAINT, &[hdc, how, hrgn, brush, s(w), s(h)]) as u32
+fn paint_region(hdc: HDc, how: u64, hrgn: HRgn, brush: HBrush, w: i32, h: i32) -> u32 {
+    dc(d::RGN_PAINT, (hdc, how, hrgn, brush, w, h)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn FillRgn(hdc: SPtr, hrgn: SPtr, brush: SPtr) -> u32 {
+pub extern "system" fn FillRgn(hdc: HDc, hrgn: HRgn, brush: HBrush) -> u32 {
     paint_region(hdc, 0, hrgn, brush, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn FrameRgn(hdc: SPtr, hrgn: SPtr, brush: SPtr, w: i32, h: i32) -> u32 {
+pub extern "system" fn FrameRgn(hdc: HDc, hrgn: HRgn, brush: HBrush, w: i32, h: i32) -> u32 {
     paint_region(hdc, 1, hrgn, brush, w, h)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PaintRgn(hdc: SPtr, hrgn: SPtr) -> u32 {
-    paint_region(hdc, 2, hrgn, nt_types::narrow(0), 0, 0)
+pub extern "system" fn PaintRgn(hdc: HDc, hrgn: HRgn) -> u32 {
+    paint_region(hdc, 2, hrgn, HBrush::NULL, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InvertRgn(hdc: SPtr, hrgn: SPtr) -> u32 {
-    paint_region(hdc, 3, hrgn, nt_types::narrow(0), 0, 0)
+pub extern "system" fn InvertRgn(hdc: HDc, hrgn: HRgn) -> u32 {
+    paint_region(hdc, 3, hrgn, HBrush::NULL, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ExtFloodFill(hdc: SPtr, x: i32, y: i32, color: u32, kind: u32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc(d::FLOOD, &[hdc, s(x), s(y), u64::from(color), u64::from(kind)]) as u32
+pub extern "system" fn ExtFloodFill(hdc: HDc, x: i32, y: i32, color: u32, kind: u32) -> u32 {
+    dc(d::FLOOD, (hdc, x, y, color, kind)).told()
 }
 
 /// `BOOL FloodFill(HDC, x, y, COLORREF)`: ExtFloodFill's FLOODFILLBORDER.
 #[unsafe(no_mangle)]
-pub extern "system" fn FloodFill(hdc: SPtr, x: i32, y: i32, color: u32) -> u32 {
+pub extern "system" fn FloodFill(hdc: HDc, x: i32, y: i32, color: u32) -> u32 {
     ExtFloodFill(hdc, x, y, color, 0)
 }
 
 /// `int GetRgnBox(HRGN, LPRECT)`: the region's bounds; its type, or 0, which
 /// sets no error.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetRgnBox(hrgn: SPtr, out: Ptr) -> i32 {
-    dc(d::RGN_BOX, &[nt_types::wide_s(hrgn), nt_types::wide(out)]) as i32
+pub extern "system" fn GetRgnBox(hrgn: HRgn, out: GuestPtr<Rect>) -> i32 {
+    dc(d::RGN_BOX, (hrgn, out)).told()
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn MaskBlt(
-    dst: SPtr,
+    dst: HDc,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
-    src: SPtr,
+    src: HDc,
     sx: i32,
     sy: i32,
-    mask: SPtr,
+    mask: HBitmap,
     mx: i32,
     my: i32,
     rop: u32,
 ) -> u32 {
-    let (dst, src, mask) = (nt_types::wide_s(dst), nt_types::wide_s(src), nt_types::wide_s(mask));
     let size = u64::from(w as u32) | u64::from(h as u32) << 32;
-    dc(d::MASK_BLT, &[dst, size, s(x), s(y), src, s(sx), s(sy), mask, s(mx), s(my), u64::from(rop)]) as u32
+    dc(d::MASK_BLT, (dst, size, x, y, src, sx, sy, mask, mx, my, rop)).told()
 }
 
 // ------------------------------------------------------------ what a DC answers
 
-fn get_point(hdc: SPtr, which: u64, out: Ptr) -> u32 {
-    dc(d::GET_POINT, &[nt_types::wide_s(hdc), which, nt_types::wide(out)]) as u32
+fn get_point(hdc: HDc, which: u64, out: GuestPtr<Point>) -> u32 {
+    dc(d::GET_POINT, (hdc, which, out)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetViewportOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+pub extern "system" fn GetViewportOrgEx(hdc: HDc, out: GuestPtr<Point>) -> u32 {
     get_point(hdc, 0, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+pub extern "system" fn GetWindowOrgEx(hdc: HDc, out: GuestPtr<Point>) -> u32 {
     get_point(hdc, 1, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetBrushOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+pub extern "system" fn GetBrushOrgEx(hdc: HDc, out: GuestPtr<Point>) -> u32 {
     get_point(hdc, 3, out)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentPositionEx(hdc: SPtr, out: Ptr) -> u32 {
+pub extern "system" fn GetCurrentPositionEx(hdc: HDc, out: GuestPtr<Point>) -> u32 {
     get_point(hdc, 4, out)
 }
 
 /// `BOOL GetDCOrgEx(HDC, LPPOINT)`: the DC's origin on the screen.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDCOrgEx(hdc: SPtr, out: Ptr) -> u32 {
+pub extern "system" fn GetDCOrgEx(hdc: HDc, out: GuestPtr<Point>) -> u32 {
     get_point(hdc, 5, out)
 }
 
@@ -648,95 +549,96 @@ pub extern "system" fn GdiFlush() -> u32 {
 /// (Learn: nothing happens to a brush), and a palette is never mapped into
 /// a system palette (D438), so there is nothing to undo.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnrealizeObject(h: SPtr) -> u32 {
-    u32::from(nt_types::wide_s(h) != 0)
+pub extern "system" fn UnrealizeObject(h: HGdiObj) -> u32 {
+    u32::from(!h.is_null())
 }
 
 // ------------------------------------------------------------ pixels and DIBs
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPixel(hdc: SPtr, x: i32, y: i32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc_ok(d::PIXEL, &[hdc, s(x), s(y), 0, 0]).unwrap_or(CLR_INVALID)
+pub extern "system" fn GetPixel(hdc: HDc, x: i32, y: i32) -> u32 {
+    dc(d::PIXEL, (hdc, x, y, false, 0u32)).told_marked().unwrap_or(CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPixel(hdc: SPtr, x: i32, y: i32, color: u32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc_ok(d::PIXEL, &[hdc, s(x), s(y), 1, u64::from(color)]).unwrap_or(u32::MAX)
+pub extern "system" fn SetPixel(hdc: HDc, x: i32, y: i32, color: u32) -> u32 {
+    dc(d::PIXEL, (hdc, x, y, true, color)).told_marked().unwrap_or(CLR_INVALID)
 }
 
 /// `LONG GetBitmapBits(HBITMAP, LONG cb, LPVOID)`: up to `cb` bytes of the
 /// bitmap's rows, top to bottom, each a multiple of two bytes; without a
 /// buffer their size.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetBitmapBits(bitmap: SPtr, cb: i32, bits: Ptr) -> i32 {
-    let (bitmap, bits) = (nt_types::wide_s(bitmap), nt_types::wide(bits));
-    if bits != 0 && cb <= 0 {
+pub extern "system" fn GetBitmapBits(bitmap: HBitmap, cb: i32, bits: GuestPtr<u8>) -> i32 {
+    if !bits.is_null() && cb <= 0 {
         return 0;
     }
-    dc(d::BITMAP_BITS, &[bitmap, u64::from(cb as u32), bits]) as i32
+    dc(d::BITMAP_BITS, (bitmap, cb as u32, bits)).told()
 }
 
 /// `HBITMAP CreateDIBitmap(HDC, const BITMAPINFOHEADER *, DWORD flInit,
 /// const VOID *bits, const BITMAPINFO *, UINT usage)`: a bitmap compatible
 /// with the DC (monochrome without one) of the header's size; CBM_INIT
-/// sets its pixels from the DIB.
+/// sets its pixels from the DIB. A bad BITMAPINFO faults before there is a
+/// bitmap.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDIBitmap(hdc: SPtr, header: Ptr, init: u32, bits: Ptr, info: Ptr, usage: u32) -> u64 {
+pub extern "system" fn CreateDIBitmap(
+    hdc: HDc,
+    header: GuestPtr<BitmapInfo>,
+    init: u32,
+    bits: GuestPtr<u8>,
+    info: GuestPtr<BitmapInfo>,
+    usage: u32,
+) -> HBitmap {
     const CBM_INIT: u32 = 4;
-    let at = nt_types::wide(header);
-    if at == 0 {
-        return 0;
+    if header.is_null() {
+        return HBitmap::NULL;
     }
-    let (w, h) = if GuestPtr::<u32>::new(at).read() == size_of::<BitmapCoreHeader>() as u32 {
-        let c = GuestPtr::<BitmapCoreHeader>::new(at).read();
+    let (w, h) = if header.cast::<u32>().read_once() == size_of::<BitmapCoreHeader>() as u32 {
+        let c = header.cast::<BitmapCoreHeader>().read();
         (i32::from(c.width), i32::from(c.height))
     } else {
-        let b = GuestPtr::<BitmapInfoHeader>::new(at).read();
+        let b: BitmapInfoHeader = header.read();
         (b.width, b.height.saturating_abs())
     };
-    let bitmap = if nt_types::wide_s(hdc) == 0 {
-        crate::CreateBitmap(w, h, 1, 1, nt_types::narrow(0))
+    let init = init & CBM_INIT != 0 && !bits.is_null() && !info.is_null();
+    if init {
+        crate::touch(info);
+    }
+    let bitmap = if hdc.is_null() {
+        crate::CreateBitmap(w, h, 1, 1, GuestPtr::null())
     } else {
         crate::CreateCompatibleBitmap(hdc, w, h)
     };
-    if bitmap != 0 && init & CBM_INIT != 0 && nt_types::wide(bits) != 0 && nt_types::wide(info) != 0 {
-        SetDIBits(hdc, nt_types::narrow(bitmap), 0, h as u32, bits, info, usage);
+    if init && !bitmap.is_null() {
+        // The answer is the bitmap's, whether the DIB is one or not.
+        let _: i32 = dc(d::SET_DIBITS, (hdc, bitmap, 0u32, h as u32, bits, info, usage)).told();
     }
     bitmap
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDIBits(
-    hdc: SPtr,
-    bitmap: SPtr,
+    hdc: HDc,
+    bitmap: HBitmap,
     start: u32,
     lines: u32,
-    bits: Ptr,
-    info: Ptr,
+    bits: GuestPtr<u8>,
+    info: GuestPtr<BitmapInfo>,
     usage: u32,
 ) -> i32 {
-    let hdc = nt_types::wide_s(hdc);
-    let bitmap = nt_types::wide_s(bitmap);
-    let bits = nt_types::wide(bits);
-    let info = nt_types::wide(info);
     crate::touch(info);
-    dc(d::SET_DIBITS, &[hdc, bitmap, u64::from(start), u64::from(lines), bits, info, u64::from(usage)]) as i32
+    dc(d::SET_DIBITS, (hdc, bitmap, start, lines, bits, info, usage)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDIBColorTable(hdc: SPtr, start: u32, count: u32, quads: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let quads = nt_types::wide(quads);
-    dc(d::COLOR_TABLE, &[hdc, u64::from(start), u64::from(count), quads, 0]) as u32
+pub extern "system" fn GetDIBColorTable(hdc: HDc, start: u32, count: u32, quads: GuestPtr<Color>) -> u32 {
+    dc(d::COLOR_TABLE, (hdc, start, count, quads, false)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDIBColorTable(hdc: SPtr, start: u32, count: u32, quads: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let quads = nt_types::wide(quads);
-    dc(d::COLOR_TABLE, &[hdc, u64::from(start), u64::from(count), quads, 1]) as u32
+pub extern "system" fn SetDIBColorTable(hdc: HDc, start: u32, count: u32, quads: GuestPtr<Color>) -> u32 {
+    dc(d::COLOR_TABLE, (hdc, start, count, quads, true)).told()
 }
 
 /// `BOOL GdiAlphaBlend(HDC, int, int, int, int, HDC, int, int, int, int,
@@ -744,21 +646,19 @@ pub extern "system" fn SetDIBColorTable(hdc: SPtr, start: u32, count: u32, quads
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GdiAlphaBlend(
-    dst: SPtr,
+    dst: HDc,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
-    src: SPtr,
+    src: HDc,
     sx: i32,
     sy: i32,
     sw: i32,
     sh: i32,
     blend: u32,
 ) -> u32 {
-    let dst = nt_types::wide_s(dst);
-    let src = nt_types::wide_s(src);
-    dc(d::ALPHA, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(blend)]) as u32
+    dc(d::ALPHA, (dst, x, y, w, h, src, sx, sy, sw, sh, blend)).told()
 }
 
 /// `BOOL GdiTransparentBlt(HDC, int, int, int, int, HDC, int, int, int,
@@ -766,124 +666,124 @@ pub extern "system" fn GdiAlphaBlend(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GdiTransparentBlt(
-    dst: SPtr,
+    dst: HDc,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
-    src: SPtr,
+    src: HDc,
     sx: i32,
     sy: i32,
     sw: i32,
     sh: i32,
     transparent: u32,
 ) -> u32 {
-    let dst = nt_types::wide_s(dst);
-    let src = nt_types::wide_s(src);
-    dc(d::TRANSPARENT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(transparent)]) as u32
+    dc(d::TRANSPARENT, (dst, x, y, w, h, src, sx, sy, sw, sh, transparent)).told()
 }
 
 /// `BOOL GdiGradientFill(HDC, PTRIVERTEX, ULONG nVertex, PVOID pMesh, ULONG
-/// nMesh, ULONG ulMode)` (D737): msimg32's `GradientFill`.
+/// nMesh, ULONG ulMode)` (D737): msimg32's `GradientFill`. The mesh has two or
+/// three vertices' numbers an entry, as the mode says.
 #[unsafe(no_mangle)]
-pub extern "system" fn GdiGradientFill(hdc: SPtr, vertices: Ptr, nv: u32, mesh: Ptr, nm: u32, mode: u32) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let vertices = nt_types::wide(vertices);
-    let mesh = nt_types::wide(mesh);
-    dc(d::GRADIENT, &[hdc, vertices, u64::from(nv), mesh, u64::from(nm), u64::from(mode)]) as u32
+pub extern "system" fn GdiGradientFill(
+    hdc: HDc,
+    vertices: GuestPtr<TriVertex>,
+    nv: u32,
+    mesh: GuestPtr<u32>,
+    nm: u32,
+    mode: u32,
+) -> u32 {
+    dc(d::GRADIENT, (hdc, vertices, nv, mesh, nm, mode)).told()
 }
 
 // ------------------------------------------------------------ palettes
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePalette(logpalette: Ptr) -> u64 {
-    let logpalette = nt_types::wide(logpalette);
-    if logpalette == 0 {
-        return 0;
+pub extern "system" fn CreatePalette(palette: GuestPtr<LogPalette>) -> HPalette {
+    if palette.is_null() {
+        return HPalette::NULL;
     }
-    dc(d::PALETTE, &[logpalette])
+    dc(d::PALETTE, (palette,)).told()
 }
 
 /// `UINT GetPaletteEntries(HPALETTE, UINT start, UINT count,
 /// LPPALETTEENTRY)`: the entries copied; without a buffer the palette's
 /// size.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPaletteEntries(hpal: SPtr, start: u32, count: u32, out: Ptr) -> u32 {
-    let (hpal, out) = (nt_types::wide_s(hpal), nt_types::wide(out));
-    dc(d::PALETTE_ENTRIES, &[hpal, u64::from(start), u64::from(count), out]) as u32
+pub extern "system" fn GetPaletteEntries(hpal: HPalette, start: u32, count: u32, out: GuestPtr<Color>) -> u32 {
+    dc(d::PALETTE_ENTRIES, (hpal, start, count, out)).told()
 }
 
 /// `UINT GetSystemPaletteEntries(HDC, UINT, UINT, LPPALETTEENTRY)`: 0, as
 /// Learn has it for a device without a palette, which every display here
 /// is (D438).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemPaletteEntries(_hdc: SPtr, _start: u32, _count: u32, _out: Ptr) -> u32 {
+pub extern "system" fn GetSystemPaletteEntries(_hdc: HDc, _start: u32, _count: u32, _out: GuestPtr<Color>) -> u32 {
     0
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateHalftonePalette(_hdc: SPtr) -> u64 {
-    dc(d::HALFTONE, &[])
+pub extern "system" fn CreateHalftonePalette(_hdc: HDc) -> HPalette {
+    dc(d::HALFTONE, ()).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SelectPalette(hdc: SPtr, hpal: SPtr, _background: u32) -> u64 {
-    let hdc = nt_types::wide_s(hdc);
-    let hpal = nt_types::wide_s(hpal);
-    dc(d::SELECT_PALETTE, &[hdc, hpal])
+pub extern "system" fn SelectPalette(hdc: HDc, hpal: HPalette, _background: u32) -> HPalette {
+    dc(d::SELECT_PALETTE, (hdc, hpal)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RealizePalette(hdc: SPtr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    dc_ok(d::REALIZE, &[hdc]).unwrap_or(GDI_ERROR)
+pub extern "system" fn RealizePalette(hdc: HDc) -> u32 {
+    dc(d::REALIZE, (hdc,)).told_marked().unwrap_or(GDI_ERROR)
 }
 
 // ------------------------------------------------------------ the display DC
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDCW(driver: Ptr, device: Ptr, _output: Ptr, _mode: Ptr) -> u64 {
-    let driver = nt_types::wide(driver);
-    let device = nt_types::wide(device);
-    let _output = nt_types::wide(_output);
-    let _mode = nt_types::wide(_mode);
-    dc(d::DISPLAY_DC, &[driver, device])
+pub extern "system" fn CreateDCW(
+    driver: GuestPtr<u16>,
+    device: GuestPtr<u16>,
+    _output: GuestPtr<u16>,
+    _mode: GuestPtr<Unread>,
+) -> HDc {
+    host_dc(d::DISPLAY_DC, (driver, device)).told()
 }
 
 /// `HDC CreateDCA(LPCSTR driver, LPCSTR device, LPCSTR, const DEVMODEA *)`:
 /// CreateDCW's, the names in the ANSI code page (D1200).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDCA(driver: Ptr, device: Ptr, _output: Ptr, _mode: Ptr) -> u64 {
-    let wide = |name: Ptr| match nt_types::wide(name) {
-        0 => Some(None),
-        at => crate::text::widen(at, ptr::strlen(at) as i32 + 1).map(|(b, _)| Some(b)),
-    };
-    let (Some(driver), Some(device)) = (wide(driver), wide(device)) else {
-        ptr::set_last_error(8);
-        return 0;
-    };
-    let at = |b: &Option<HeapBlock>| b.as_ref().map_or(0, HeapBlock::addr);
-    dc(d::DISPLAY_DC, &[at(&driver), at(&device)])
+pub extern "system" fn CreateDCA(
+    driver: GuestPtr<u8>,
+    device: GuestPtr<u8>,
+    _output: GuestPtr<u8>,
+    _mode: GuestPtr<Unread>,
+) -> HDc {
+    display_a(driver, device, false)
+}
+
+/// The display's DC, or one for information only, with the names in the ANSI
+/// code page.
+pub(crate) fn display_a(driver: GuestPtr<u8>, device: GuestPtr<u8>, info: bool) -> HDc {
+    let made = AnsiName::read(driver).and_then(|driver| {
+        // A bad second name leaves nothing of the first behind.
+        let (driver, device) = keeping(driver, |_| AnsiName::read(device));
+        let device = device?;
+        Ok(host_dc(d::DISPLAY_DC, (driver.at(), device.at(), info)).told())
+    });
+    made.unwrap_or_else(crate::bridge::fail)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDeviceGammaRamp(hdc: SPtr, ramp: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let ramp = nt_types::wide(ramp);
-    dc(d::GAMMA, &[hdc, ramp, 0]) as u32
+pub extern "system" fn GetDeviceGammaRamp(hdc: HDc, ramp: GuestPtr<GammaRamp>) -> u32 {
+    dc(d::GAMMA, (hdc, ramp, false)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetDeviceGammaRamp(hdc: SPtr, ramp: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let ramp = nt_types::wide(ramp);
-    dc(d::GAMMA, &[hdc, ramp, 1]) as u32
+pub extern "system" fn SetDeviceGammaRamp(hdc: HDc, ramp: GuestPtr<GammaRamp>) -> u32 {
+    dc(d::GAMMA, (hdc, ramp, true)).told()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetICMProfileW(hdc: SPtr, size: Ptr, name: Ptr) -> u32 {
-    let hdc = nt_types::wide_s(hdc);
-    let size = nt_types::wide(size);
-    let name = nt_types::wide(name);
-    dc(d::ICM, &[hdc, size, name]) as u32
+pub extern "system" fn GetICMProfileW(hdc: HDc, size: GuestPtr<u32>, name: GuestPtr<u16>) -> u32 {
+    dc(d::ICM, (hdc, size, name)).told()
 }

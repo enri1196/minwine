@@ -7,26 +7,35 @@
 //! mapping), from there to the caller's rectangle, and then as the DC was. The
 //! DC's page mapping stays as it is.
 
-use crate::picture::{Bytes, Canvas, List, append, list, mono_bitmap, push, round, transform, zeroed};
-use crate::ptr;
-use crate::record::{CLOCKWISE, COUNTERCLOCKWISE, GM_ADVANCED, host, host_ok, is_meta, object_type};
-use crate::{dc, ext, ext_font, raw, s, text};
+use alloc::boxed::Box;
+use guest_common::sync::{NoStop, SpinLock, yield_now};
 use metafile::dib::{DIB_PAL_COLORS, Dib};
 use metafile::emf::{ETO_CLIPPED, ETO_OPAQUE, Header, STOCK};
 use metafile::op::{
     Arc, Blt, BltKind, Chars, Image, Ints, Object, Op, P, PathOp, Point, Points, Poly, R, Rgn, State, Text, Xform,
 };
+use nt_types::Ptr;
 use nt_types::abi::LogBrush;
 use nt_types::window::{self as op, gdi_dc as d, gdi_ext as x};
-use nt_types::{Ptr, narrow};
+
+use crate::bridge::{host, host_dc};
+use crate::handle::*;
+use crate::imports::{HeapBlock, ProcessHeap};
+use crate::picture::{Bytes, Canvas, List, append, list, mono_bitmap, push, round, transform, zeroed};
+use crate::ptr::{self, GuestPtr, GuestSlice, give, start_of, start_of_mut};
+use crate::record::{
+    CLOCKWISE, COUNTERCLOCKWISE, GM_ADVANCED, OBJ_BRUSH, OBJ_FONT, OBJ_PAL, OBJ_PEN, OBJ_REGION, current, object_type,
+    state,
+};
+use crate::types::XForm;
+use crate::{dc, ext, ext_font, text};
 
 /// A transform in double precision: from one space to the next.
 pub type M = [f64; 6];
 
 const ONE: M = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-/// The size of an entry in a HANDLETABLE.
-pub const HANDLE: u64 = size_of::<Ptr>() as u64;
-const OBJ_REGION: u64 = 8;
+/// A HANDLETABLE's entries.
+pub type Handles = GuestSlice<HGdiObj>;
 
 /// `a`, then `b`.
 fn then(a: &M, b: &M) -> M {
@@ -45,7 +54,7 @@ fn at(m: &M, p: P) -> P {
     (round(px * m[0] + py * m[2] + m[4]), round(px * m[1] + py * m[3] + m[5]))
 }
 
-fn of(hdc: u64, which: u64) -> M {
+fn of(hdc: HDc, which: u64) -> M {
     transform(hdc, which).map_or(ONE, |m| m.map(f64::from))
 }
 
@@ -53,7 +62,7 @@ fn of(hdc: u64, which: u64) -> M {
 #[derive(Debug)]
 struct Placed {
     /// The DC that has the recorded one's mapping.
-    shadow: u64,
+    shadow: OwnDc,
     /// How many of the recorded device's pixels go to one of this display's in
     /// the metric mapping modes.
     finer: (f64, f64),
@@ -66,35 +75,29 @@ struct Placed {
 impl Placed {
     /// From the recorded logical units to the recorded device.
     fn recorded(&self) -> M {
-        let mode = host_ok(&[d::STATE, self.shadow, 7, 0, 0]).unwrap_or(1);
+        let shadow = self.shadow.get();
+        let mode = state(shadow, 7).unwrap_or(1);
         if !(2..=6).contains(&mode) || self.finer == (1.0, 1.0) {
-            return of(self.shadow, x::WORLD_TO_DEVICE);
+            return of(shadow, x::WORLD_TO_DEVICE);
         }
-        let mut p = of(self.shadow, x::PAGE_TO_DEVICE);
+        let mut p = of(shadow, x::PAGE_TO_DEVICE);
         let mut org = [0i32; 2];
-        host(&[d::GET_POINT, self.shadow, 0, ptr::addr_of(&mut org)]);
+        let _ = host_dc(d::GET_POINT, (shadow, 0u32, GuestPtr::of(&mut org)));
         let org = org.map(f64::from);
         p[0] *= self.finer.0;
         p[3] *= self.finer.1;
         p[4] = org[0] + (p[4] - org[0]) * self.finer.0;
         p[5] = org[1] + (p[5] - org[1]) * self.finer.1;
-        then(&of(self.shadow, x::WORLD_TO_PAGE), &p)
+        then(&of(shadow, x::WORLD_TO_PAGE), &p)
     }
 }
 
-impl Drop for Placed {
-    fn drop(&mut self) {
-        crate::DeleteDC(narrow(self.shadow));
-    }
-}
-
-/// A metafile being played on a DC.
+/// A metafile being played on a DC, which is as it was when this goes.
 #[derive(Debug)]
 pub struct Player {
-    pub hdc: u64,
-    /// The guest's HANDLETABLE and how many handles it has.
-    pub table: u64,
-    pub count: u32,
+    hdc: HDc,
+    /// The program sees it, and may have made it.
+    table: Handles,
     wmf: bool,
     /// None for a WMF, and for a record played by itself: the mapping's
     /// records change the DC's.
@@ -103,32 +106,36 @@ pub struct Player {
     stale: bool,
     /// How many of the metafile's own SaveDCs are not undone.
     depth: i32,
+    /// One record of a caller's: the DC stays as it leaves it.
     alone: bool,
     /// The pen, the brush, the font and the palette the DC had.
-    before: [u64; 4],
-}
-
-/// GetDeviceCaps.
-pub fn caps(hdc: u64, index: i32) -> i32 {
-    raw(op::GDI_CAPS, &[hdc, s(index)]).0 as i32
+    before: [HGdiObj; 4],
 }
 
 /// The size of `hdc`'s device in pixels and in millimetres.
-pub fn device(hdc: u64) -> (P, P) {
-    ((caps(hdc, 8), caps(hdc, 10)), (caps(hdc, 4), caps(hdc, 6)))
+pub fn device(hdc: HDc) -> (P, P) {
+    let caps = |index: i32| host(op::GDI_CAPS, (hdc, index)).value();
+    ((caps(8), caps(10)), (caps(4), caps(6)))
+}
+
+/// A DC for a metafile (`wmf`: a Windows one) to be recorded on.
+pub fn meta_dc(wmf: bool) -> Result<OwnDc, crate::bridge::Win32> {
+    let made = host_dc(x::META_DC, (wmf,));
+    OwnDc::new(made.value()).ok_or(made.error)
 }
 
 impl Player {
     /// For a record played by itself, or a WMF.
-    pub fn new(hdc: u64, table: u64, count: u32, wmf: bool, alone: bool) -> Player {
-        let before = if alone { [0; 4] } else { [1, 2, 6, 5].map(|kind| host(&[d::CURRENT_OBJECT, hdc, kind])) };
-        Player { hdc, table, count, wmf, placed: None, stale: false, depth: 0, alone, before }
+    pub fn new(hdc: HDc, table: Handles, wmf: bool, alone: bool) -> Player {
+        const KINDS: [u32; 4] = [OBJ_PEN, OBJ_BRUSH, OBJ_FONT, OBJ_PAL];
+        let before = if alone { [HGdiObj::NULL; 4] } else { KINDS.map(|kind| current(hdc, kind)) };
+        Player { hdc, table, wmf, placed: None, stale: false, depth: 0, alone, before }
     }
 
     /// Begin the EMF whose header is `h`, its frame filling `rect` (logical
     /// units). The records find a new DC's state, on which they were recorded
     /// (inferred), and draw within the clip the DC has.
-    pub fn enhanced(hdc: u64, table: u64, count: u32, h: &Header, rect: R) -> Option<Player> {
+    pub fn enhanced(hdc: HDc, table: Handles, h: &Header, rect: R) -> Option<Player> {
         let (wide, high) =
             (i64::from(h.frame[2]) - i64::from(h.frame[0]), i64::from(h.frame[3]) - i64::from(h.frame[1]));
         if wide < 0 || high < 0 || h.device.0 <= 0 || h.device.1 <= 0 {
@@ -137,17 +144,14 @@ impl Player {
         // A metafile nothing was drawn on has an empty frame, and records all
         // the same: PlayEnhMetaFile refuses it, the others do not (inferred).
         let (wide, high) = (wide.max(1), high.max(1));
-        let shadow = raw(op::GDI_DC, &[x::META_DC, 0]).0;
-        if shadow == 0 {
-            return None;
-        }
-        host(&[d::STATE, shadow, 3, 1, GM_ADVANCED.into()]);
+        let shadow = meta_dc(false).ok()?;
+        shadow.set(3, GM_ADVANCED);
         // 0.01 mm to a pixel of the recorded device.
         let fine = h.micrometers.0 > 0 && h.micrometers.1 > 0;
         let size = if fine { h.micrometers } else { h.millimeters };
         let per = |size: i32, px: i32| f64::from(size) * if fine { 0.1 } else { 100.0 } / f64::from(px);
         let unit = (per(size.0, h.device.0), per(size.1, h.device.1));
-        let (px, mm) = device(shadow);
+        let (px, mm) = device(shadow.get());
         let here = (f64::from(mm.0) * 100.0 / f64::from(px.0), f64::from(mm.1) * 100.0 / f64::from(px.1));
         let finer = |here: f64, unit: f64| {
             let r = here / unit;
@@ -172,18 +176,18 @@ impl Player {
             page: then(&base, &of(hdc, x::WORLD_TO_PAGE)),
             device: then(&base, &of(hdc, x::WORLD_TO_DEVICE)),
         };
-        let h = narrow(hdc);
+        let h = hdc;
+        let clip = region()?;
         if dc::SaveDC(h) == 0 {
             return None;
         }
-        // The clip becomes part of the metaregion, which no record undoes.
-        let clip = Owned(crate::CreateRectRgn(0, 0, 0, 0));
-        if host_ok(&[d::GET_CLIP, hdc, clip.0]) == Some(1) {
-            ext::SetMetaRgn(h);
-        }
-        let mut p = Player::new(hdc, table, count, false, false);
+        let mut p = Player::new(hdc, table, false, false);
         p.placed = Some(placed);
         p.stale = true;
+        // The clip becomes part of the metaregion, which no record undoes.
+        if host_dc(d::GET_CLIP, (hdc, clip.get())).marked() == Some(1) {
+            ext::SetMetaRgn(h);
+        }
         dc::SetGraphicsMode(h, GM_ADVANCED as i32);
         text::SetTextColor(h, 0);
         text::SetBkColor(h, 0xFF_FFFF);
@@ -194,86 +198,70 @@ impl Player {
         dc::SetROP2(h, 13);
         dc::SetPolyFillMode(h, 1);
         dc::SetStretchBltMode(h, 1);
-        ext::SetMiterLimit(h, 10.0, narrow(0));
+        ext::SetMiterLimit(h, 10.0, GuestPtr::null());
         // BLACK_PEN, WHITE_BRUSH and SYSTEM_FONT.
         for stock in [7, 0, 13] {
-            crate::SelectObject(h, narrow(crate::GetStockObject(stock)));
+            crate::SelectObject(h, crate::GetStockObject(stock));
         }
         p.go_round(COUNTERCLOCKWISE);
         p.turn();
-        dc::MoveToEx(h, 0, 0, narrow(0));
+        dc::MoveToEx(h, 0, 0, GuestPtr::null());
         Some(p)
-    }
-
-    /// Give the DC back as it was; the table's objects go.
-    pub fn finish(mut self) {
-        let h = narrow(self.hdc);
-        if self.placed.take().is_some() {
-            dc::RestoreDC(h, -1 - self.depth);
-        } else {
-            // A WMF's other settings stay, as its calls would leave them
-            // (inferred).
-            for (i, o) in self.before.into_iter().enumerate() {
-                if i == 3 {
-                    dc::SelectPalette(h, narrow(o), 0);
-                } else {
-                    crate::SelectObject(h, narrow(o));
-                }
-            }
-        }
-        clear(self.table, self.count, self.wmf);
     }
 
     // ------------------------------------------------------------ the table
 
-    fn handle(&self, i: u32) -> u64 {
-        if i >= self.count { 0 } else { ptr::read_ptr(self.table + u64::from(i) * HANDLE) }
+    fn count(&self) -> u32 {
+        self.table.len() as u32
     }
 
-    fn set_handle(&self, i: u32, h: u64) {
-        if i < self.count {
-            ptr::write_ptr(self.table + u64::from(i) * HANDLE, h);
-        }
+    fn handle(&self, i: u32) -> HGdiObj {
+        if i >= self.count() { HGdiObj::NULL } else { self.table.get(i as usize) }
     }
 
     /// The object a record names: one of the table, and in an EMF a stock one.
-    fn object(&self, i: u32) -> u64 {
+    fn object(&self, i: u32) -> HGdiObj {
         match i.checked_sub(STOCK) {
             Some(n) if !self.wmf => crate::GetStockObject(n.min(i32::MAX as u32) as i32),
-            _ if i == 0 && !self.wmf => 0,
+            _ if i == 0 && !self.wmf => HGdiObj::NULL,
             _ => self.handle(i),
         }
     }
 
     fn create(&self, i: Option<u32>, o: &Object) -> bool {
         let i = match i {
-            Some(i) if i > 0 && i < self.count => i,
+            Some(i) if i > 0 && i < self.count() => i,
             Some(_) => return false,
-            None => match (0..self.count).find(|&i| self.handle(i) == 0) {
+            None => match (0..self.count()).find(|&i| self.handle(i).is_null()) {
                 Some(i) => i,
                 None => return false,
             },
         };
         let was = self.handle(i);
-        if was != 0 {
-            crate::DeleteObject(narrow(was));
+        if !was.is_null() {
+            crate::DeleteObject(was);
         }
         let h = make(o);
-        self.set_handle(i, h);
-        h != 0
+        // The table may be the program's, and bad.
+        give(self.table.ptr().add(i as usize), h, || {
+            if !h.is_null() {
+                crate::DeleteObject(h);
+            }
+        });
+        !h.is_null()
     }
 
     // ------------------------------------------------------------ the mapping
 
     /// The DC the mapping's records change.
-    fn mapping(&self) -> Ptr {
-        narrow(self.placed.as_ref().map_or(self.hdc, |p| p.shadow))
+    fn mapping(&self) -> HDc {
+        self.placed.as_ref().map_or(self.hdc, |p| p.shadow.get())
     }
 
     fn set_world(&mut self, m: &M) -> bool {
         let mut x: Xform = m.map(|v| v as f32);
         self.stale = true;
-        dc::SetWorldTransform(narrow(self.hdc), narrow(ptr::addr_of(&mut x))) != 0
+        dc::SetWorldTransform(self.hdc, GuestPtr::of(&mut x)) != 0
     }
 
     /// Have the world transform the records draw in.
@@ -290,17 +278,17 @@ impl Player {
     /// Arcs go as `way` says on the recorded device: the other way round where
     /// that is mirrored.
     fn go_round(&self, way: u32) -> bool {
-        let Some(p) = &self.placed else { return dc_direction(self.hdc, way) };
+        let Some(p) = &self.placed else { return ext::SetArcDirection(self.hdc, way as i32) != 0 };
         if !(COUNTERCLOCKWISE..=CLOCKWISE).contains(&way) {
             return false;
         }
         let m = &p.device;
         let way = if m[0] * m[3] - m[1] * m[2] < 0.0 { COUNTERCLOCKWISE + CLOCKWISE - way } else { way };
-        ext::value(narrow(self.hdc), x::VALUE_PLAYED_DIRECTION, Some(way)).is_some()
+        ext::value(self.hdc, x::VALUE_PLAYED_DIRECTION, Some(way)).told_marked().is_some()
     }
 
     fn restore(&mut self, n: i32) -> bool {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         if self.alone {
             return dc::RestoreDC(h, n) != 0;
         }
@@ -312,7 +300,7 @@ impl Player {
         self.depth += back;
         self.stale = true;
         if let Some(p) = &self.placed {
-            dc::RestoreDC(narrow(p.shadow), back);
+            dc::RestoreDC(p.shadow.get(), back);
         }
         dc::RestoreDC(h, back) != 0
     }
@@ -322,26 +310,29 @@ impl Player {
     /// Do what `op` says; false when it cannot be done.
     pub fn play(&mut self, op: &Op) -> bool {
         let map = self.mapping();
-        let none = narrow(0);
+        let none = GuestPtr::null();
+        let no_size = GuestPtr::null();
         // The mapping first: nothing is drawn by these.
         let mapped = match op {
             Op::State(State::MapMode, v) => dc::SetMapMode(map, *v as i32) != 0,
             Op::State(State::Layout, v) => dc::SetLayout(map, *v) != dc::GDI_ERROR,
             Op::Point(Point::WindowOrg, p) => dc::SetWindowOrgEx(map, p.0, p.1, none) != 0,
-            Op::Point(Point::WindowExt, p) => dc::SetWindowExtEx(map, p.0, p.1, none) != 0,
+            Op::Point(Point::WindowExt, p) => dc::SetWindowExtEx(map, p.0, p.1, no_size) != 0,
             Op::Point(Point::ViewportOrg, p) => dc::SetViewportOrgEx(map, p.0, p.1, none) != 0,
-            Op::Point(Point::ViewportExt, p) => dc::SetViewportExtEx(map, p.0, p.1, none) != 0,
+            Op::Point(Point::ViewportExt, p) => dc::SetViewportExtEx(map, p.0, p.1, no_size) != 0,
             Op::Point(Point::OffsetWindowOrg, p) => dc::OffsetWindowOrgEx(map, p.0, p.1, none) != 0,
             Op::Point(Point::OffsetViewportOrg, p) => dc::OffsetViewportOrgEx(map, p.0, p.1, none) != 0,
-            Op::Scale { window: true, num, den } => dc::ScaleWindowExtEx(map, num.0, den.0, num.1, den.1, none) != 0,
-            Op::Scale { window: false, num, den } => dc::ScaleViewportExtEx(map, num.0, den.0, num.1, den.1, none) != 0,
+            Op::Scale { window: true, num, den } => dc::ScaleWindowExtEx(map, num.0, den.0, num.1, den.1, no_size) != 0,
+            Op::Scale { window: false, num, den } => {
+                dc::ScaleViewportExtEx(map, num.0, den.0, num.1, den.1, no_size) != 0
+            }
             Op::World(m) => {
-                let mut m = *m;
-                dc::SetWorldTransform(map, narrow(ptr::addr_of(&mut m))) != 0
+                let mut m: XForm = *m;
+                dc::SetWorldTransform(map, GuestPtr::of(&mut m)) != 0
             }
             Op::ModifyWorld(m, mode) => {
-                let mut m = *m;
-                ext::ModifyWorldTransform(map, narrow(ptr::addr_of(&mut m)), *mode) != 0
+                let mut m: XForm = *m;
+                ext::ModifyWorldTransform(map, GuestPtr::of(&mut m), *mode) != 0
             }
             _ => {
                 return match self.setting(op) {
@@ -357,26 +348,26 @@ impl Player {
     /// The operations the world transform does not matter to; `None` for the
     /// others.
     fn setting(&mut self, op: &Op) -> Option<bool> {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         Some(match op {
             Op::Nothing | Op::Unknown => true,
             Op::Comment(b) => {
                 // A Windows metafile in one stands for the whole it came in.
                 let own = metafile::embed::wmf_of(b).is_some();
-                own || !is_meta(self.hdc) || crate::meta::GdiComment(h, b.len() as u32, address(b)) != 0
+                own || !h.is_meta() || crate::meta::GdiComment(h, b.len() as u32, start_of(b)) != 0
             }
             Op::Escape(function, b) => {
                 // A printer's; a comment goes on into another metafile, but
                 // not the EMF that stands for all of this one.
                 let own = *function == metafile::embed::MFCOMMENT && metafile::embed::is_piece(b);
-                if is_meta(self.hdc) && !own {
-                    crate::print::Escape(h, *function as i32, b.len() as i32, address(b), narrow(0));
+                if h.is_meta() && !own {
+                    crate::print::Escape(h, *function as i32, b.len() as i32, start_of(b), GuestPtr::null());
                 }
                 true
             }
             Op::Save => {
                 if let Some(p) = &self.placed {
-                    dc::SaveDC(narrow(p.shadow));
+                    dc::SaveDC(p.shadow.get());
                 }
                 self.depth += 1;
                 dc::SaveDC(h) != 0
@@ -393,9 +384,9 @@ impl Player {
                     State::StretchMode => dc::SetStretchBltMode(h, n) != 0,
                     State::TextAlign => text::SetTextAlign(h, *v) != dc::GDI_ERROR,
                     State::MapperFlags => ext_font::SetMapperFlags(h, *v) != dc::GDI_ERROR,
-                    State::MiterLimit => ext::SetMiterLimit(h, f32::from_bits(*v), narrow(0)) != 0,
+                    State::MiterLimit => ext::SetMiterLimit(h, f32::from_bits(*v), GuestPtr::null()) != 0,
                     State::ArcDirection => self.go_round(*v),
-                    State::IcmMode => ext::value(h, x::VALUE_ICM_MODE, Some(*v)).is_some(),
+                    State::IcmMode => ext::value(h, x::VALUE_ICM_MODE, Some(*v)).told_marked().is_some(),
                     State::CharExtra => ext_font::SetTextCharacterExtra(h, n) != i32::MIN,
                     State::RelAbs => true,
                     State::MapMode | State::Layout => return None,
@@ -404,9 +395,9 @@ impl Player {
             Op::Justify { extra, count } => ext_font::SetTextJustification(h, *extra, *count) != 0,
             Op::Point(Point::BrushOrg, p) => {
                 let p = self.placed.as_ref().map_or(*p, |w| at(&w.device, *p));
-                dc::SetBrushOrgEx(h, p.0, p.1, narrow(0)) != 0
+                dc::SetBrushOrgEx(h, p.0, p.1, GuestPtr::null()) != 0
             }
-            Op::ColorAdjust(b) => ext::SetColorAdjustment(h, address(b)) != 0,
+            Op::ColorAdjust(b) => ext::SetColorAdjustment(h, start_of(b).cast()) != 0,
             Op::MetaRgn => ext::SetMetaRgn(h) != 0,
             Op::SelectClip(r, mode) => self.select_clip(r.as_ref(), *mode),
             Op::Path(p) if !matches!(p, PathOp::Fill | PathOp::Stroke | PathOp::StrokeAndFill | PathOp::Widen) => {
@@ -422,27 +413,31 @@ impl Player {
             Op::Create(i, o) => self.create(*i, o),
             Op::Select(i) => {
                 let o = self.object(*i);
-                o != 0 && crate::SelectObject(h, narrow(o)) != 0
+                !o.is_null() && !crate::SelectObject(h, o).is_null()
             }
             Op::SelectPalette(i) => {
                 let o = self.object(*i);
-                o != 0 && dc::SelectPalette(h, narrow(o), 1) != 0
+                !o.is_null() && !dc::SelectPalette(h, o.into(), 1).is_null()
             }
             Op::SelectColorSpace(i) => {
                 let o = self.object(*i);
-                o != 0 && crate::color::SetColorSpace(h, narrow(o)) != 0
+                !o.is_null() && !crate::color::SetColorSpace(h, o.into()).is_null()
             }
             Op::Delete(i) | Op::DeleteColorSpace(i) => {
-                let o = if *i == 0 && !self.wmf { 0 } else { self.handle(*i) };
-                self.set_handle(*i, if *i == 0 && !self.wmf { self.handle(0) } else { 0 });
-                o != 0 && crate::DeleteObject(narrow(o)) != 0
+                // An EMF's first handle is the metafile's.
+                if *i >= self.count() || *i == 0 && !self.wmf {
+                    return Some(false);
+                }
+                let o = self.handle(*i);
+                self.table.set(*i as usize, HGdiObj::NULL);
+                !o.is_null() && crate::DeleteObject(o) != 0
             }
             Op::RealizePalette => dc::RealizePalette(h) != dc::GDI_ERROR,
             Op::PaletteEntries { index, start, entries, animate } => {
                 let Some(pal) = self.palette(*index) else { return Some(false) };
                 let n = (entries.len() / 4) as u32;
                 let set = if *animate { ext::AnimatePalette } else { ext::SetPaletteEntries };
-                set(pal, *start, n, address(entries)) != 0
+                set(pal, *start, n, start_of(entries).cast()) != 0
             }
             Op::ResizePalette(index, n) => {
                 let Some(pal) = self.palette(*index) else { return Some(false) };
@@ -453,40 +448,33 @@ impl Player {
     }
 
     /// The palette a record changes: one of the metafile's own.
-    fn palette(&self, index: Option<u32>) -> Option<Ptr> {
+    fn palette(&self, index: Option<u32>) -> Option<HPalette> {
         let h = match index {
-            Some(0) => 0,
+            Some(0) => HGdiObj::NULL,
             Some(i) => self.handle(i),
-            None => {
-                let h = host(&[d::CURRENT_OBJECT, self.hdc, 5]);
-                if (0..self.count).any(|i| self.handle(i) == h) { h } else { 0 }
-            }
+            None => Some(current(self.hdc, OBJ_PAL)).filter(|&h| self.table.iter().any(|o| o == h))?,
         };
-        (h != 0).then(|| narrow(h))
+        (!h.is_null()).then(|| h.into())
     }
 
     /// The region of a record, to `f`: a new one, or the table's.
-    fn with_region(&self, r: &Rgn, m: Option<&M>, f: impl FnOnce(Ptr) -> bool) -> bool {
+    fn with_region(&self, r: &Rgn, m: Option<&M>, f: impl FnOnce(HRgn) -> bool) -> bool {
         match r {
             Rgn::Index(i) => {
                 let h = self.handle(*i);
-                h != 0 && f(narrow(h))
+                !h.is_null() && f(h.into())
             }
             Rgn::Data(b) => {
-                let mut x: Xform = m.unwrap_or(&ONE).map(|v| v as f32);
-                let m = if m.is_some() { ptr::addr_of(&mut x) } else { 0 };
-                let h = ext::ExtCreateRegion(narrow(m), b.len() as u32, address(b));
-                let ok = h != 0 && f(narrow(h));
-                if h != 0 {
-                    crate::DeleteObject(narrow(h));
-                }
-                ok
+                let mut x: XForm = m.unwrap_or(&ONE).map(|v| v as f32);
+                let m = if m.is_some() { GuestPtr::of(&mut x) } else { GuestPtr::null() };
+                let made = Owned::new(ext::ExtCreateRegion(m, b.len() as u32, start_of(b).cast()));
+                made.is_some_and(|rgn| f(rgn.get()))
             }
         }
     }
 
     fn select_clip(&self, r: Option<&Rgn>, mode: u32) -> bool {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         let none = match r {
             None => true,
             // The first index is also a NULL region's.
@@ -498,15 +486,15 @@ impl Player {
                 let m = self.placed.as_ref().map(|p| p.device);
                 self.with_region(r, m.as_ref(), |rgn| dc::ExtSelectClipRgn(h, rgn, mode as i32) != 0)
             }
-            _ => dc::SelectClipRgn(h, narrow(0)) != 0,
+            _ => dc::SelectClipRgn(h, HRgn::NULL) != 0,
         }
     }
 
     /// What draws, or changes the DC in logical units.
     fn draw(&mut self, op: &Op) -> bool {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         let done = match op {
-            Op::Point(Point::MoveTo, p) => dc::MoveToEx(h, p.0, p.1, narrow(0)),
+            Op::Point(Point::MoveTo, p) => dc::MoveToEx(h, p.0, p.1, GuestPtr::null()),
             Op::ExcludeClip(r) => dc::ExcludeClipRect(h, r[0], r[1], r[2], r[3]) as u32,
             Op::IntersectClip(r) => dc::IntersectClipRect(h, r[0], r[1], r[2], r[3]) as u32,
             Op::OffsetClip(p) => ext::OffsetClipRgn(h, p.0, p.1) as u32,
@@ -532,7 +520,7 @@ impl Player {
             }
             Op::Poly(kind, points) => {
                 let Some(mut p) = long_points(points) else { return false };
-                let (n, p) = (p.len() as u32, narrow(p.as_mut_ptr() as u64));
+                let (n, p) = (p.len() as u32, start_of_mut(&mut p).cast());
                 match kind {
                     Poly::Line => dc::Polyline(h, p, n as i32),
                     Poly::Polygon => dc::Polygon(h, p, n as i32),
@@ -543,12 +531,12 @@ impl Player {
             }
             Op::PolyPoly { closed, counts, points } => {
                 let (Some(mut p), Some(mut c)) = (long_points(points), longs(counts)) else { return false };
-                let (p, n, c) = (narrow(p.as_mut_ptr() as u64), c.len(), narrow(c.as_mut_ptr() as u64));
-                if *closed { ext::PolyPolygon(h, p, c, n as i32) } else { ext::PolyPolyline(h, p, c, n as u32) }
+                let (p, n, c) = (start_of_mut(&mut p).cast(), c.len(), start_of_mut(&mut c));
+                if *closed { ext::PolyPolygon(h, p, c, n as i32) } else { ext::PolyPolyline(h, p, c.cast(), n as u32) }
             }
             Op::PolyDraw(points, types) => {
                 let Some(mut p) = long_points(points) else { return false };
-                ext::PolyDraw(h, narrow(p.as_mut_ptr() as u64), address(types), types.len() as i32)
+                ext::PolyDraw(h, start_of_mut(&mut p).cast(), start_of(types), types.len() as i32)
             }
             // One outside the clip gives back no colour, and is no failure here.
             Op::SetPixel(p, color) => {
@@ -557,18 +545,18 @@ impl Player {
             }
             Op::FloodFill { at, color, mode } => dc::ExtFloodFill(h, at.0, at.1, *color, *mode),
             Op::FillRgn(r, brush) => {
-                let brush = narrow(self.object(*brush));
+                let brush = self.object(*brush).into();
                 return self.with_region(r, None, |r| dc::FillRgn(h, r, brush) != 0);
             }
             Op::FrameRgn(r, brush, size) => {
-                let brush = narrow(self.object(*brush));
+                let brush = self.object(*brush).into();
                 return self.with_region(r, None, |r| dc::FrameRgn(h, r, brush, size.0, size.1) != 0);
             }
             Op::InvertRgn(r) => return self.with_region(r, None, |r| dc::InvertRgn(h, r) != 0),
             Op::PaintRgn(r) => return self.with_region(r, None, |r| dc::PaintRgn(h, r) != 0),
             Op::Gradient { vertices, mesh, count, mode } => {
                 let n = (vertices.len() / 16) as u32;
-                dc::GdiGradientFill(h, address(vertices), n, address(mesh), *count, *mode)
+                dc::GdiGradientFill(h, start_of(vertices).cast(), n, start_of(mesh).cast(), *count, *mode)
             }
             Op::Text(t) => return self.text(t),
             Op::PolyText(p) => {
@@ -593,14 +581,14 @@ impl Player {
     // ------------------------------------------------------------ text
 
     fn text(&mut self, t: &Text) -> bool {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         let mut rect = t.rect;
         let mut from = t.at;
         // TA_UPDATECP: the text is at the current position.
         if text::GetTextAlign(h) & 1 != 0 {
-            let mut p = [0i32; 2];
-            dc::GetCurrentPositionEx(h, narrow(ptr::addr_of(&mut p)));
-            from = (p[0], p[1]);
+            let mut p = Default::default();
+            dc::GetCurrentPositionEx(h, GuestPtr::of(&mut p));
+            from = (p.x, p.y);
         }
         // Recorded in GM_COMPATIBLE, text stands upright however the axes go
         // (Learn, SetGraphicsMode): they are turned about its place.
@@ -626,34 +614,33 @@ impl Player {
             }
         }
         let Some(mut dx) = t.dx.as_ref().map_or(Some(list()), longs) else { return false };
-        let dx = if dx.is_empty() { 0 } else { dx.as_mut_ptr() as u64 };
+        let dx = if dx.is_empty() { GuestPtr::null() } else { start_of_mut(&mut dx) };
         let boxed = t.options & (ETO_OPAQUE | ETO_CLIPPED) != 0;
-        let r = narrow(if boxed { ptr::addr_of(&mut rect) } else { 0 });
+        let r = if boxed { GuestPtr::of(&mut rect).cast() } else { GuestPtr::null() };
+        let (n, (x, y)) = (t.chars.len() as u32, t.at);
         let mut low = list();
-        let (chars, ansi) = match t.chars {
-            Chars::Wide(b) => (b, false),
-            Chars::Ansi(b) => (b, true),
+        let units = match t.chars {
+            Chars::Ansi(b) => return text::ExtTextOutA(h, x, y, t.options, r, start_of(b), n, dx) != 0,
+            Chars::Wide(b) => b,
             Chars::Low(b) => {
                 if !b.iter().all(|&c| append(&mut low, &[c, 0])) {
                     return false;
                 }
-                (&low[..], false)
+                &low[..]
             }
         };
-        let out = if ansi { text::ExtTextOutA } else { text::ExtTextOutW };
-        let n = t.chars.len() as u32;
-        out(h, t.at.0, t.at.1, t.options, r, address(chars), n, narrow(dx)) != 0
+        text::ExtTextOutW(h, x, y, t.options, r, start_of(units).cast(), n, dx) != 0
     }
 
     // ------------------------------------------------------------ bitmaps
 
     fn blt(&mut self, b: &Blt) -> bool {
-        let h = narrow(self.hdc);
+        let h = self.hdc;
         let Some(image) = &b.image else {
             if b.kind == BltKind::Blt {
                 return crate::PatBlt(h, b.at.0, b.at.1, b.size.0, b.size.1, b.rop) != 0;
             }
-            return b.kind == BltKind::Mask && self.masked(b, 0, (0, 0));
+            return b.kind == BltKind::Mask && self.masked(b, HDc::NULL, (0, 0));
         };
         // The source's place through its own transform, which has no rotation
         // that a copy could have been made with (Learn, StretchBlt).
@@ -665,36 +652,32 @@ impl Player {
         let far = at(&m, (b.from.0.saturating_add(b.from_size.0), b.from.1.saturating_add(b.from_size.1)));
         let size = (far.0.saturating_sub(from.0), far.1.saturating_sub(from.1));
         let Some(source) = Source::new(image, self.hdc) else { return false };
-        let src = narrow(source.hdc());
+        let src = source.hdc();
         let ((x, y), (w, hh)) = (b.at, b.size);
         let ((sx, sy), (sw, sh)) = (from, size);
         match b.kind {
             BltKind::Blt => crate::StretchBlt(h, x, y, w, hh, src, sx, sy, sw, sh, b.rop) != 0,
             BltKind::Alpha => dc::GdiAlphaBlend(h, x, y, w, hh, src, sx, sy, sw, sh, b.rop) != 0,
             BltKind::Transparent => dc::GdiTransparentBlt(h, x, y, w, hh, src, sx, sy, sw, sh, b.rop) != 0,
-            BltKind::Mask => self.masked(b, source.hdc(), from),
+            BltKind::Mask => self.masked(b, src, from),
             BltKind::Plg(p) => {
                 let mut p = p.map(|p| [p.0, p.1]);
-                let Some(mask) = Owned::mask(b) else { return false };
-                let (mx, my) = b.mask.as_ref().map_or((0, 0), |m| m.0);
-                ext::PlgBlt(h, narrow(ptr::addr_of(&mut p)), src, sx, sy, sw, sh, narrow(mask.0), mx, my) != 0
+                let Some((mask, (mx, my))) = Mask::of(b) else { return false };
+                ext::PlgBlt(h, GuestPtr::of(&mut p).cast(), src, sx, sy, sw, sh, mask.get(), mx, my) != 0
             }
         }
     }
 
-    fn masked(&self, b: &Blt, src: u64, from: P) -> bool {
-        let Some(mask) = Owned::mask(b) else { return false };
-        let (mx, my) = b.mask.as_ref().map_or((0, 0), |m| m.0);
-        let (x, y, w, hh) = (b.at.0, b.at.1, b.size.0, b.size.1);
-        let h = narrow(self.hdc);
-        dc::MaskBlt(h, x, y, w, hh, narrow(src), from.0, from.1, narrow(mask.0), mx, my, b.rop) != 0
+    fn masked(&self, b: &Blt, src: HDc, from: P) -> bool {
+        let Some((mask, (mx, my))) = Mask::of(b) else { return false };
+        let (x, y, w, h) = (b.at.0, b.at.1, b.size.0, b.size.1);
+        dc::MaskBlt(self.hdc, x, y, w, h, src, from.0, from.1, mask.get(), mx, my, b.rop) != 0
     }
 
     fn stretch(&self, to: P, size: P, from: P, from_size: P, rop: u32, d: &Dib) -> bool {
-        let h = narrow(self.hdc);
-        let (bits, info) = (address(d.bits), address(d.info));
+        let (bits, info) = (start_of(d.bits), start_of(d.info).cast());
         let (w, hh, sw, sh) = (size.0, size.1, from_size.0, from_size.1);
-        let n = crate::StretchDIBits(h, to.0, to.1, w, hh, from.0, from.1, sw, sh, bits, info, d.usage, rop);
+        let n = crate::StretchDIBits(self.hdc, to.0, to.1, w, hh, from.0, from.1, sw, sh, bits, info, d.usage, rop);
         n != 0 && n as u32 != dc::GDI_ERROR
     }
 
@@ -704,8 +687,7 @@ impl Player {
         let (start, lines) = band;
         let Some(p) = self.placed.as_ref().filter(|_| !d.top_down || start == 0) else {
             let (w, h) = (size.0 as u32, size.1 as u32);
-            let (bits, info) = (address(d.bits), address(d.info));
-            let hdc = narrow(self.hdc);
+            let (bits, info, hdc) = (start_of(d.bits), start_of(d.info).cast(), self.hdc);
             return crate::SetDIBitsToDevice(hdc, to.0, to.1, w, h, from.0, from.1, start, lines, bits, info, d.usage)
                 != 0;
         };
@@ -734,25 +716,68 @@ impl Player {
     }
 }
 
-/// Delete the objects a handle table still has.
-pub fn clear(table: u64, count: u32, wmf: bool) {
-    for i in u32::from(!wmf)..count {
-        let at = table + u64::from(i) * HANDLE;
-        let o = ptr::read_ptr(at);
-        if o != 0 {
-            ptr::write_ptr(at, 0);
-            crate::DeleteObject(narrow(o));
+impl Drop for Player {
+    fn drop(&mut self) {
+        let h = self.hdc;
+        if self.alone {
+            return;
         }
+        if self.placed.take().is_some() {
+            dc::RestoreDC(h, -1 - self.depth);
+            return;
+        }
+        // A WMF's other settings stay, as its calls would leave them (inferred).
+        let [pen, brush, font, palette] = self.before;
+        for o in [pen, brush, font] {
+            crate::SelectObject(h, o);
+        }
+        dc::SelectPalette(h, palette.into(), 0);
     }
 }
 
-/// SetArcDirection.
-fn dc_direction(hdc: u64, way: u32) -> bool {
-    ext::SetArcDirection(narrow(hdc), way as i32) != 0
+/// The HANDLETABLE of a metafile that is played. The objects that it still has go
+/// with it.
+#[derive(Debug)]
+pub struct Table {
+    block: HeapBlock,
+    count: usize,
+    wmf: bool,
 }
 
-fn address(b: &[u8]) -> Ptr {
-    narrow(b.as_ptr() as u64)
+impl Table {
+    /// One of an EMF's `count` handles, of which the first is the metafile's.
+    pub fn enhanced(count: u16, own: HEnhMetafile) -> Option<Table> {
+        let count = usize::from(count.max(1));
+        let t = Table { block: HeapBlock::new_zeroed(Table::size(count))?, count, wmf: false };
+        t.handles().set(0, own.into());
+        Some(t)
+    }
+
+    pub fn windows(count: u16) -> Option<Table> {
+        let count = usize::from(count);
+        Some(Table { block: HeapBlock::new_zeroed(Table::size(count.max(1)))?, count, wmf: true })
+    }
+
+    fn size(count: usize) -> u64 {
+        (count * size_of::<HGdiObj>()) as u64
+    }
+
+    pub fn handles(&self) -> Handles {
+        GuestSlice::new(self.block.start(), self.count)
+    }
+}
+
+impl Drop for Table {
+    fn drop(&mut self) {
+        let all = self.handles();
+        for i in usize::from(!self.wmf)..self.count {
+            let o = all.get(i);
+            if !o.is_null() {
+                all.set(i, HGdiObj::NULL);
+                crate::DeleteObject(o);
+            }
+        }
+    }
 }
 
 fn long_points(p: &Points) -> Option<List<[i32; 2]>> {
@@ -769,25 +794,20 @@ fn longs(i: &Ints) -> Option<List<i32>> {
     Some(v)
 }
 
-/// A GDI object that goes with this; 0 for none.
-#[derive(Debug)]
-struct Owned(u64);
+/// The mask of a record, which may have none.
+struct Mask(Option<Owned<HBitmap>>);
 
-impl Owned {
-    /// The mask of a record: no bitmap when it has none, `None` when it cannot
-    /// be made.
-    fn mask(b: &Blt) -> Option<Owned> {
-        let Some((_, d)) = &b.mask else { return Some(Owned(0)) };
-        let h = mono_bitmap(d);
-        (h != 0).then_some(Owned(h))
-    }
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        if self.0 != 0 {
-            crate::DeleteObject(narrow(self.0));
+impl Mask {
+    /// The mask and the place in it; `None` when it cannot be made.
+    fn of(b: &Blt) -> Option<(Mask, P)> {
+        match &b.mask {
+            None => Some((Mask(None), (0, 0))),
+            Some((at, d)) => Some((Mask(Some(mono_bitmap(d)?)), *at)),
         }
+    }
+
+    fn get(&self) -> HBitmap {
+        self.0.as_ref().map_or(HBitmap::NULL, Owned::get)
     }
 }
 
@@ -795,51 +815,51 @@ impl Drop for Owned {
 #[derive(Debug)]
 enum Source {
     Canvas(Canvas),
-    /// A device's bitmap, selected into the DC, and what was before.
+    /// A device's bitmap, selected into the DC, and what was before. The DC goes
+    /// before the bitmap does.
     Device {
-        hdc: u64,
-        before: u64,
-        bitmap: Owned,
+        dc: OwnDc,
+        before: HGdiObj,
+        _bitmap: Owned<HBitmap>,
     },
 }
 
+/// The bitmap of a record that has it as a device's.
+fn device_bitmap(width: u32, height: u32, planes: u32, bpp: u32, bits: &[u8]) -> Option<Owned<HBitmap>> {
+    Owned::new(host(op::GDI_CREATE_BITMAP, (width as i32, height as i32, planes, bpp, start_of(bits))).value())
+}
+
 impl Source {
-    fn new(i: &Image, target: u64) -> Option<Source> {
+    fn new(i: &Image, target: HDc) -> Option<Source> {
         match i {
             Image::Dib(d) => canvas(d, target).map(Source::Canvas),
             Image::Ddb { width, height, planes, bpp, bits } => {
-                let h = crate::CreateBitmap(*width as i32, *height as i32, *planes, *bpp, address(bits));
-                let bitmap = Owned(h);
-                let hdc = crate::CreateCompatibleDC(narrow(target));
-                if h == 0 || hdc == 0 {
-                    crate::DeleteDC(narrow(hdc));
-                    return None;
-                }
-                Some(Source::Device { hdc, before: crate::SelectObject(narrow(hdc), narrow(h)), bitmap })
+                let bitmap = device_bitmap(*width, *height, *planes, *bpp, bits)?;
+                let dc = OwnDc::new(host(op::GDI_CREATE_DC, (target,)).value())?;
+                let before = dc.select(bitmap.get().into());
+                Some(Source::Device { dc, before, _bitmap: bitmap })
             }
         }
     }
 
-    fn hdc(&self) -> u64 {
+    fn hdc(&self) -> HDc {
         match self {
-            Source::Canvas(c) => c.hdc,
-            Source::Device { hdc, .. } => *hdc,
+            Source::Canvas(c) => c.hdc(),
+            Source::Device { dc, .. } => dc.get(),
         }
     }
 }
 
 impl Drop for Source {
     fn drop(&mut self) {
-        if let Source::Device { hdc, before, bitmap } = self {
-            crate::SelectObject(narrow(*hdc), narrow(*before));
-            crate::DeleteDC(narrow(*hdc));
-            let _ = bitmap;
+        if let Source::Device { dc, before, .. } = self {
+            dc.select(*before);
         }
     }
 }
 
 /// `d`'s pixels in 32 bits, those of a palette through `target`'s.
-fn canvas(d: &Dib, target: u64) -> Option<Canvas> {
+fn canvas(d: &Dib, target: HDc) -> Option<Canvas> {
     let (w, h) = (i32::try_from(d.width).ok()?, i32::try_from(d.height).ok()?);
     let mut c = Canvas::new(w, h, false)?;
     if d.bpp == 32 && d.compression == 0 {
@@ -847,75 +867,71 @@ fn canvas(d: &Dib, target: u64) -> Option<Canvas> {
         c.set(d.bits, d.top_down);
         return Some(c);
     }
-    let hdc = narrow(c.hdc);
+    let hdc = c.hdc();
     if d.usage == DIB_PAL_COLORS {
-        dc::SelectPalette(hdc, narrow(host(&[d::CURRENT_OBJECT, target, 5])), 0);
+        dc::SelectPalette(hdc, current(target, OBJ_PAL).into(), 0);
     }
-    let (bits, info) = (address(d.bits), address(d.info));
+    let (bits, info) = (start_of(d.bits), start_of(d.info).cast());
     let n = crate::SetDIBitsToDevice(hdc, 0, 0, d.width, d.height, 0, 0, 0, d.height, bits, info, d.usage);
     (n != 0).then_some(c)
 }
 
-/// The object a record describes; 0 for one that cannot be made. A record's
+/// The object a record describes; NULL for one that cannot be made. A record's
 /// numbers are never taken for a handle or an address.
-fn make(o: &Object) -> u64 {
+fn make(o: &Object) -> HGdiObj {
     const BS_NULL: u32 = 1;
     const BS_HATCHED: u32 = 2;
     match o {
-        Object::Pen { style, width, color } => dc::CreatePen(*style as i32, *width, *color),
+        Object::Pen { style, width, color } => dc::CreatePen(*style as i32, *width, *color).into(),
         Object::ExtPen { style, width, brush, color, hatch, dib: _, dashes } => {
-            let Some(mut dashes) = longs(dashes) else { return 0 };
+            let Some(mut dashes) = longs(dashes) else { return HGdiObj::NULL };
             // A pattern draws as its colour does (`ExtCreatePen`).
             let (kind, hatch) = match *brush {
                 BS_NULL => (BS_NULL, 0),
                 BS_HATCHED => (BS_HATCHED, *hatch),
                 _ => (0, 0),
             };
-            let mut b = LogBrush { style: kind, color: *color, hatch: narrow(hatch.into()) };
-            let (n, at) = (dashes.len() as u32, dashes.as_mut_ptr() as u64);
-            let at = if n == 0 { 0 } else { at };
-            dc::ExtCreatePen(*style, *width, narrow(ptr::addr_of(&mut b)), n, narrow(at))
+            let mut b = LogBrush { style: kind, color: *color, hatch: hatch as Ptr };
+            let n = dashes.len() as u32;
+            let at = if n == 0 { GuestPtr::null() } else { start_of_mut(&mut dashes).cast() };
+            dc::ExtCreatePen(*style, *width, GuestPtr::of(&mut b), n, at).into()
         }
-        Object::Brush { style: 0, color, .. } => crate::CreateSolidBrush(*color),
+        Object::Brush { style: 0, color, .. } => crate::CreateSolidBrush(*color).into(),
         Object::Brush { style: BS_NULL, .. } => crate::GetStockObject(5),
-        Object::Brush { style: BS_HATCHED, color, hatch } => dc::CreateHatchBrush(*hatch as i32, *color),
-        Object::Brush { .. } => 0,
+        Object::Brush { style: BS_HATCHED, color, hatch } => dc::CreateHatchBrush(*hatch as i32, *color).into(),
+        Object::Brush { .. } => HGdiObj::NULL,
         Object::Pattern { image, mono } => {
             let bitmap = match image {
                 Image::Dib(d) if *mono && d.bpp == 1 => mono_bitmap(d),
                 Image::Dib(d) => {
-                    let (info, bits) = (d.info.as_ptr() as u64, d.bits.as_ptr() as u64);
-                    return dc::dc(x::DIB_PATTERN, &[info, bits, d.usage.into()]);
+                    return host_dc(x::DIB_PATTERN, (start_of(d.info), start_of(d.bits), d.usage)).told();
                 }
-                Image::Ddb { width, height, planes, bpp, bits } => {
-                    crate::CreateBitmap(*width as i32, *height as i32, *planes, *bpp, address(bits))
-                }
+                Image::Ddb { width, height, planes, bpp, bits } => device_bitmap(*width, *height, *planes, *bpp, bits),
             };
-            let bitmap = Owned(bitmap);
-            if bitmap.0 == 0 { 0 } else { dc::CreatePatternBrush(narrow(bitmap.0)) }
+            bitmap.map_or(HGdiObj::NULL, |b| dc::CreatePatternBrush(b.get()).into())
         }
-        Object::FontW(b) => text::CreateFontIndirectW(address(b)),
+        Object::FontW(b) => text::CreateFontIndirectW(start_of(b).cast()).into(),
         Object::FontA(b) => font(b),
         Object::Palette(entries) => {
             let n = entries.len() / 4;
             let mut b = list();
             let head = 0x300 | (n as u32) << 16;
             if n == 0 || !append(&mut b, &head.to_le_bytes()) || !append(&mut b, entries) {
-                return 0;
+                return HGdiObj::NULL;
             }
-            dc::CreatePalette(address(&b))
+            dc::CreatePalette(start_of(&b).cast()).into()
         }
         Object::Region(scans) => {
             let (mut rects, mut n) = (list(), 0u32);
             if zeroed(32).is_none_or(|b| !append(&mut rects, &b)) {
-                return 0;
+                return HGdiObj::NULL;
             }
             let mut around: Option<R> = None;
             for r in scans.rects() {
                 around = Some(crate::record::union(around, r));
                 n += 1;
                 if !append(&mut rects, r.map(i32::to_le_bytes).as_flattened()) {
-                    return 0;
+                    return HGdiObj::NULL;
                 }
             }
             let mut put = |at: usize, v: u32| rects[at..at + 4].copy_from_slice(&v.to_le_bytes());
@@ -925,14 +941,14 @@ fn make(o: &Object) -> u64 {
             for (i, v) in around.unwrap_or([0; 4]).into_iter().enumerate() {
                 put(16 + 4 * i, v as u32);
             }
-            ext::ExtCreateRegion(narrow(0), rects.len() as u32, address(&rects))
+            ext::ExtCreateRegion(GuestPtr::null(), rects.len() as u32, start_of(&rects).cast()).into()
         }
-        Object::ColorSpace { wide, data } => crate::color::create(data, *wide),
+        Object::ColorSpace { wide, data } => crate::color::create(data, *wide).into(),
     }
 }
 
 /// A WMF's Font object: five words, eight bytes and the face's name.
-fn font(b: &[u8]) -> u64 {
+fn font(b: &[u8]) -> HGdiObj {
     let f = metafile::Fields(b);
     let mut lf: Bytes = list();
     for i in 0..5 {
@@ -943,59 +959,95 @@ fn font(b: &[u8]) -> u64 {
     append(&mut lf, &rest[..rest.len().min(8 + 31)]);
     let fits = lf.try_reserve(60).is_ok();
     if !fits {
-        return 0;
+        return HGdiObj::NULL;
     }
     lf.resize(60, 0);
-    text::CreateFontIndirectA(address(&lf))
+    text::CreateFontIndirectA(start_of(&lf).cast()).into()
 }
 
 // ------------------------------------------------------------ players in use
 
-/// The players whose records a program's procedure gets, by the handle table
-/// it is given.
+/// A player whose records a program's procedure gets, found by the handle table
+/// that the procedure is given.
 struct Seat {
-    table: u64,
-    hdc: u64,
-    player: Option<alloc::boxed::Box<Player, crate::imports::ProcessHeap>>,
+    table: Handles,
+    hdc: HDc,
+    /// The TEB of the thread that plays a record with it, or 0.
+    busy: u64,
+    player: Option<Box<Player, ProcessHeap>>,
 }
 
-static SEATS: guest_common::sync::SpinLock<Option<List<Seat>>> = guest_common::sync::SpinLock::new(None);
+static SEATS: SpinLock<Option<List<Seat>>> = SpinLock::new(None);
 
 fn seats<T>(f: impl FnOnce(&mut List<Seat>) -> T) -> T {
     SEATS.with(|s| f(s.get_or_insert_with(list)))
 }
 
-/// Let PlayEnhMetaFileRecord and PlayMetaFileRecord find `p`.
-pub fn seat(p: Player) -> bool {
-    let (table, hdc) = (p.table, p.hdc);
-    let Ok(p) = guest_common::try_box!(p, crate::imports::ProcessHeap::new()) else { return false };
-    seats(|s| push(s, Seat { table, hdc, player: Some(p) }))
+/// The player of the seat that `which` is, out of it, once no other thread plays
+/// with it; `end`: and the seat gone.
+fn leave(which: impl Fn(&Seat) -> bool, end: bool) -> Option<Box<Player, ProcessHeap>> {
+    let me = ptr::teb();
+    loop {
+        let found = seats(|v| {
+            let i = v.iter().position(&which)?;
+            let seat = &mut v[i];
+            let player = seat.player.take();
+            if player.is_none() && seat.busy != me {
+                return Some(Err(()));
+            }
+            seat.busy = me;
+            if end {
+                v.swap_remove(i);
+            }
+            Some(Ok(player))
+        })?;
+        match found {
+            Ok(player) => return player,
+            Err(()) => yield_now(),
+        }
+    }
 }
 
-/// The end of the enumeration with `table`.
-pub fn unseat(table: u64) -> Option<Player> {
-    let p = seats(|s| {
-        let i = s.iter().position(|s| s.table == table)?;
-        s.swap_remove(i).player
-    })?;
-    Some(*p)
+/// A player that PlayEnhMetaFileRecord and PlayMetaFileRecord find while there is
+/// this.
+#[derive(Debug)]
+pub struct Seated(Handles);
+
+impl Seated {
+    /// `None` without memory.
+    pub fn new(p: Player) -> Option<Seated> {
+        let (table, hdc) = (p.table, p.hdc);
+        let p = guest_common::try_box!(p, ProcessHeap::new()).ok()?;
+        let seat = Seat { table, hdc, busy: 0, player: Some(p) };
+        seats(|s| push(s, seat)).then_some(Seated(table))
+    }
 }
 
-/// Play `op` for a caller that has the handle table: with the player it
-/// belongs to, or by itself.
-pub fn play_record(hdc: u64, table: u64, count: u32, wmf: bool, op: &Op) -> bool {
-    let known = seats(|s| {
-        let s = s.iter_mut().find(|s| s.table == table && s.hdc == hdc && table != 0)?;
-        s.player.take()
-    });
-    let Some(mut p) = known else {
-        return Player::new(hdc, table, if table == 0 { 0 } else { count }, wmf, true).play(op);
+impl Drop for Seated {
+    fn drop(&mut self) {
+        drop(leave(|s| s.table == self.0, true));
+    }
+}
+
+/// Play `op`, of this DLL's own bytes, for a caller that has the handle table:
+/// with the player it belongs to, or by itself.
+pub fn play_record(hdc: HDc, table: Handles, wmf: bool, op: &Op) -> bool {
+    let known = |s: &Seat| s.table.ptr() == table.ptr() && s.hdc == hdc;
+    let held = NoStop::new();
+    let Some(mut p) = leave(known, false) else {
+        // The program's own table, which may be bad: nothing is held.
+        drop(held);
+        return Player::new(hdc, table, wmf, true).play(op);
     };
     let ok = p.play(op);
-    seats(|s| {
-        if let Some(seat) = s.iter_mut().find(|s| s.table == table) {
+    let left = seats(|s| match s.iter_mut().find(|s| known(s)) {
+        Some(seat) => {
+            seat.busy = 0;
             seat.player = Some(p);
+            None
         }
+        None => Some(p),
     });
+    drop(left);
     ok
 }
