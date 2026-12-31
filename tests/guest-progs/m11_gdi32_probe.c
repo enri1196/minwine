@@ -655,6 +655,89 @@ static void texts(void) {
     HANDLE_LINE("ResetDC", ResetDCW(memory, NULL));
 }
 
+// ---------------------------------------------------------------- asked for run C51
+
+static void about(const char *what, void (*draw)(HDC), const RECT *frame) {
+    HDC e = CreateEnhMetaFileW(NULL, NULL, frame, NULL), s = GetDC(NULL);
+    draw(e);
+    HENHMETAFILE h = CloseEnhMetaFile(e);
+    ENHMETAHEADER d;
+    GetEnhMetaFileHeader(h, sizeof d, &d);
+    double x = d.szlMillimeters.cx * 100.0 / d.szlDevice.cx, y = d.szlMillimeters.cy * 100.0 / d.szlDevice.cy;
+    printf("%s: bounds %ld,%ld,%ld,%ld frame in pixels %.2f,%.2f,%.2f,%.2f\n", what, d.rclBounds.left, d.rclBounds.top,
+           d.rclBounds.right, d.rclBounds.bottom, d.rclFrame.left / x, d.rclFrame.top / y, d.rclFrame.right / x,
+           d.rclFrame.bottom / y);
+    played(h, 10, 10, 50, 50);
+    int n = 0;
+    RECT to = {10, 10, 50, 50};
+    printf("  its records:");
+    ASK((EnumEnhMetaFile(memory, h, count_records, &n, &to), n));
+    for (int mode = MM_TEXT; mode <= MM_ANISOTROPIC; mode += 7) {
+        printf(" in the old format, mode %d:", mode);
+        ASK(GetWinMetaFileBits(h, 0, NULL, mode, s) != 0);
+    }
+    printf("\n");
+    ReleaseDC(NULL, s);
+    DeleteEnhMetaFile(h);
+}
+static void draws_nothing(HDC e) { (void)e; }
+static void draws_a_pixel(HDC e) { SetPixel(e, 7, 9, 0); }
+static void draws_a_row(HDC e) { PatBlt(e, 3, 9, 20, 1, BLACKNESS); }
+static void draws_a_column(HDC e) { PatBlt(e, 3, 9, 1, 20, BLACKNESS); }
+static void says(HDC e) { GdiComment(e, 4, (const BYTE *)"abcd"); }
+
+static void late(void) {
+    RECT empty = {5, 5, 5, 5}, turned = {900, 900, 100, 100}, flat = {0, 300, 2000, 300};
+    about("nothing", draws_nothing, NULL);
+    about("a comment", says, NULL);
+    about("a pixel", draws_a_pixel, NULL);
+    about("a row", draws_a_row, NULL);
+    about("a column", draws_a_column, NULL);
+    about("a pixel in an empty frame", draws_a_pixel, &empty);
+    about("a pixel in a turned frame", draws_a_pixel, &turned);
+    about("a pixel in a flat frame", draws_a_pixel, &flat);
+    about("nothing in a frame", draws_nothing, &(RECT){0, 0, 2000, 2000});
+
+    // A BITMAPINFO at the end of a page.
+    char *end = page_end();
+    void *place;
+    const struct {
+        const char *what;
+        int bpp, used, entry;
+        UINT usage;
+    } c[] = {{"colours", 8, 0, 4, DIB_RGB_COLORS}, {"few colours", 8, 3, 4, DIB_RGB_COLORS},
+             {"numbers", 8, 0, 2, DIB_PAL_COLORS},  {"few numbers", 4, 3, 2, DIB_PAL_COLORS},
+             {"half the colours", 8, 0, 2, DIB_RGB_COLORS}};
+    for (int i = 0; i < 5; i++) {
+        BITMAPINFOHEADER h = {sizeof h, 4, 4, 1, c[i].bpp, BI_RGB, 0, 0, 0, c[i].used, 0};
+        int n = c[i].entry * (c[i].used ? c[i].used : 256);
+        BITMAPINFO *at = (void *)(end - n - sizeof h);
+        memset(at, 0, sizeof h + n), memcpy(at, &h, sizeof h);
+        printf("a section of %s:", c[i].what);
+        MADE(CreateDIBSection(memory, at, c[i].usage, &place, NULL, 0));
+        printf("\n");
+    }
+
+    // The bits of a metafile with bytes behind them, and a size that is more than there is.
+    UINT n;
+    HDC e = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+    LineTo(e, 5, 5);
+    BYTE *b = emf_bits(CloseEnhMetaFile(e), &n);
+    HANDLE_LINE("bits with 8 more", SetEnhMetaFileBits(n + 8, b));
+    memcpy(end - n, b, n);
+    HANDLE_LINE("bits to the page's end", SetEnhMetaFileBits(n, (BYTE *)end - n));
+    HANDLE_LINE("bits that reach over it", SetEnhMetaFileBits(n + 4, (BYTE *)end - n));
+
+    HDC w = CreateMetaFileW(NULL);
+    LINE("an escape of a bad input on an open metafile", Escape(w, 0xF, 4, BAD, NULL));
+    LINE("an escape of -1 bytes", Escape(w, 0xF, -1, "abcd", NULL));
+    LINE("an escape of 65536 bytes", Escape(w, 0xF, 65536, (const char *)b, NULL));
+    DeleteMetaFile(CloseMetaFile(w));
+    LINE("a profile of a bad name", SetICMProfileW(memory, BAD));
+    LINE("a font resource of bad names", CreateScalableFontResourceA(0, "a", BAD, NULL));
+    LINE("a comment of a bad place", GdiComment(memory, 4, BAD));
+}
+
 int main(void) {
     memory = CreateCompatibleDC(NULL);
     BITMAPINFO bi = {.bmiHeader = {sizeof(BITMAPINFOHEADER), SIDE, -SIDE, 1, 32, BI_RGB}};
@@ -669,8 +752,10 @@ int main(void) {
     PART(bad_recording);
     PART(bad_others);
     PART(kernel_thunks);
-    PART(two_threads);
     PART(texts);
+    PART(late);
+    // Windows ends the program here (run C50).
+    PART(two_threads);
     printf("end\n");
     fflush(stdout);
     TerminateProcess(GetCurrentProcess(), 0);

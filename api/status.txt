@@ -11837,3 +11837,7 @@ kernel32.dll CreateProcessAsUserW                    partial  tests=conformance:
 # values and the ends of a key, with bad pointers, small rooms and a title that another thread changes:
 # conformance:m11_kernelbase_rest_edges, conformance:m11_kernelbase_rest_own,
 # conformance:m11_wow64_kernelbase_rest_edges, conformance:m11_wow64_kernelbase_rest_own.
+
+# gdi32 (D1468): gdi32's lines above stand. New cases over pictures, polygons and metafiles that another thread changes, bad
+# pointers, deleted DCs and metafiles of nothing: conformance:m11_gdi32_races, conformance:m11_gdi32_strict,
+# conformance:m11_wow64_gdi32_races, conformance:m11_wow64_gdi32_strict.

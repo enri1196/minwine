@@ -86,6 +86,32 @@ fn brushes_bitmaps_and_dcs_live_and_die_as_native_runs_show() {
 }
 
 #[test]
+fn a_palette_stays_while_a_dc_has_it() {
+    let mut g = Gdi::new();
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    let new = |g: &mut Gdi| g.create_palette(vec![[1, 2, 3, 0]; 2]).unwrap();
+    let pal = new(&mut g);
+    let was = g.select_palette(dc, pal).unwrap();
+    assert_eq!(g.delete_object(pal), Err(0));
+    assert_eq!(g.current_object(dc, 5), Ok(pal));
+    assert_eq!(g.select_palette(dc, was), Ok(pal));
+    assert_eq!(g.delete_object(pal), Ok(None));
+    assert_eq!(g.delete_object(pal), Err(0));
+    // It goes when its DC went before it.
+    let pal = new(&mut g);
+    g.select_palette(dc, pal).unwrap();
+    g.delete_dc(dc).unwrap();
+    assert_eq!(g.delete_object(pal), Ok(None));
+    // A window's cached DC does not have it any more.
+    let pal = new(&mut g);
+    let d = g.window_dc(0x4d57_0000_0001_0001, None, false, TID).unwrap();
+    g.select_palette(d, pal).unwrap();
+    assert_eq!(g.delete_object(pal), Err(0));
+    g.release_dc(d, TID).unwrap();
+    assert_eq!(g.delete_object(pal), Ok(None));
+}
+
+#[test]
 fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     let mut g = Gdi::new();
     let d = g.window_dc(0x4d57_0000_0001_0001, None, false, TID).unwrap();

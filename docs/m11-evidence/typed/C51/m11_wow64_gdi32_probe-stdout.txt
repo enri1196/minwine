@@ -1,0 +1,435 @@
+== types
+palette: type 5, size 2, deleted 1, then type 5, size 2, deleted again 0
+brush: type 2, size 12, deleted 1, then type 2, size 12, deleted again 0
+pen: type 1, size 16, deleted 1, then type 1, size 16, deleted again 0
+ext pen: type 11, size 24, deleted 1, then type 11, size 0 (error 87), deleted again 0
+font: type 6, size 92, deleted 1, then type 6, size 92, deleted again 0
+bitmap: type 7, size 24, deleted 1, then type 7, size 24, deleted again 0
+region: type 8, size 0 (error 6), deleted 1, then type 8, size 0 (error 6), deleted again 1
+memory dc: type 10, size 0 (error 6), deleted 1, then type 3, size 0 (error 6), deleted again 0
+colour space: type 14, size 0 (error 122), deleted 1, then type 14, size 0 (error 122), deleted again 0
+enhanced metafile: type 13, size 0 (error 6), deleted 1, then type 13, size 0 (error 6), deleted again 0 (error 6)
+metafile: type 9, size 0 (error 6), deleted 1, then type 9, size 0 (error 6), deleted again 0 (error 6)
+palette in a dc: deleted 0, type 5, current is it: 1, out of it type 5, deleted 1, type 5
+brush in a dc: deleted 1, type 2, out of it type 2
+unrealize nothing: 0
+unrealize no object: 0
+unrealize a brush: 1
+unrealize a deleted brush: 1
+== font_fields
+W 300: weight 300 italic 44 underline 44 strike 44 charset 44 out 44 clip 44 quality 44 pitch 44
+A 300: weight 300 italic 44 underline 44 strike 44 charset 44 out 44 clip 44 quality 44 pitch 44
+W 256: weight 256 italic 0 underline 0 strike 0 charset 0 out 0 clip 0 quality 0 pitch 0
+W 2: weight 2 italic 2 underline 2 strike 2 charset 2 out 2 clip 2 quality 2 pitch 2
+W -1: weight -1 italic 255 underline 255 strike 255 charset 255 out 255 clip 255 quality 255 pitch 255
+W 0x80000000: weight 0 italic 0 underline 0 strike 0 charset 0 out 0 clip 0 quality 0 pitch 0
+a long face: 32 characters
+a long face, A: 31 characters
+face W: size 13 A: size 13
+face with -1: W 0 (error 87) ends -1 A 0 (error 87) ends -1
+face with 0: W 0 (error 87) ends -1 A 0 (error 87) ends -1
+face with 1: W 1 ends 0 A 0 ends 0
+face with 2: W 2 ends 1 A 1 ends 1
+face with 3: W 3 ends 2 A 2 ends 2
+face with 4: W 4 ends 3 A 3 ends 3
+face with 5: W 5 ends 4 A 4 ends 4
+face with 40: A 0 more than its characters, NULL and 40 1
+== playing
+PatBlt: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39
+  in 0,0,100,100 1 (error 1) 0,0 to 102,102
+  in 20,30,140,90 1 (error 1) 20,30 to 142,91
+  in 100,100,20,20 1 (error 1) 18,18 to 99,99
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+Rectangle: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39
+  in 0,0,100,100 1 (error 1) 0,0 to 100,100
+  in 20,30,140,90 1 (error 1) 20,30 to 140,90
+  in 100,100,20,20 1 (error 1) 21,20 to 101,100
+  in 5,5,6,6 1 (error 1) 5,5 to 6,6
+  in 5,5,5,5 0 (error 1) nothing
+PatBlt at 0: bounds 0,0,99,99
+  in 10,10,50,50 1 (error 1) 10,10 to 49,49
+  in 0,0,40,40 1 (error 1) 0,0 to 39,39
+  in 0,0,39,39 1 (error 1) 0,0 to 38,38
+  in 0,0,100,100 1 (error 1) 0,0 to 100,100
+  in 20,30,140,90 1 (error 1) 20,30 to 140,90
+  in 100,100,20,20 1 (error 1) 19,19 to 99,99
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+two pixels: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50 with holes
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40 with holes
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39 with holes
+  in 0,0,100,100 1 (error 1) 0,0 to 100,100 with holes
+  in 20,30,140,90 1 (error 1) 20,30 to 140,90 with holes
+  in 100,100,20,20 1 (error 1) 20,20 to 100,100 with holes
+  in 5,5,6,6 1 (error 1) 5,5 to 6,6 with holes
+  in 5,5,5,5 0 (error 1) nothing
+a line: bounds 10,10,50,50
+  in 10,10,50,50 1 (error 1) 10,10 to 49,49 with holes
+  in 0,0,40,40 1 (error 1) 0,0 to 39,39 with holes
+  in 0,0,39,39 1 (error 1) 0,0 to 38,38 with holes
+  in 0,0,100,100 1 (error 1) 0,0 to 99,99 with holes
+  in 20,30,140,90 1 (error 1) 20,30 to 139,89 with holes
+  in 100,100,20,20 1 (error 1) 21,21 to 100,100 with holes
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+StretchBlt: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39
+  in 0,0,100,100 1 (error 1) 0,0 to 102,102
+  in 20,30,140,90 1 (error 1) 20,30 to 142,91
+  in 100,100,20,20 1 (error 1) 19,19 to 100,100
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+Ellipse: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50 with holes
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40 with holes
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39 with holes
+  in 0,0,100,100 1 (error 1) 0,0 to 100,100 with holes
+  in 20,30,140,90 1 (error 1) 20,30 to 140,90 with holes
+  in 100,100,20,20 1 (error 1) 20,20 to 100,100 with holes
+  in 5,5,6,6 1 (error 1) 5,5 to 5,6
+  in 5,5,5,5 0 (error 1) nothing
+Rectangle, advanced: bounds 10,10,50,50
+  in 10,10,50,50 1 (error 1) 10,10 to 50,50
+  in 0,0,40,40 1 (error 1) 0,0 to 40,40
+  in 0,0,39,39 1 (error 1) 0,0 to 39,39
+  in 0,0,100,100 1 (error 1) 0,1 to 100,100
+  in 20,30,140,90 1 (error 1) 20,30 to 140,90
+  in 100,100,20,20 1 (error 1) 20,20 to 101,100
+  in 5,5,6,6 1 (error 1) 5,5 to 6,6
+  in 5,5,5,5 0 (error 1) nothing
+PatBlt at 0 in a frame of 100: bounds 0,0,99,99
+  in 10,10,50,50 1 (error 1) 10,10 to 49,49
+  in 0,0,40,40 1 (error 1) 0,0 to 39,39
+  in 0,0,39,39 1 (error 1) 0,0 to 38,38
+  in 0,0,100,100 1 (error 1) 0,0 to 99,99
+  in 20,30,140,90 1 (error 1) 20,30 to 139,89
+  in 100,100,20,20 1 (error 1) 20,20 to 99,99
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+PatBlt in a frame of 100: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 14,14 to 29,29
+  in 0,0,40,40 1 (error 1) 4,4 to 19,19
+  in 0,0,39,39 1 (error 1) 4,4 to 19,19
+  in 0,0,100,100 1 (error 1) 10,10 to 49,49
+  in 20,30,140,90 1 (error 1) 32,36 to 79,59
+  in 100,100,20,20 1 (error 1) 60,60 to 91,91
+  in 5,5,6,6 1 (error 1) 5,5 to 5,5
+  in 5,5,5,5 0 (error 1) nothing
+Rectangle in a frame of 100: bounds 10,10,49,49
+  in 10,10,50,50 1 (error 1) 14,14 to 30,30
+  in 0,0,40,40 1 (error 1) 4,4 to 20,20
+  in 0,0,39,39 1 (error 1) 4,4 to 20,20
+  in 0,0,100,100 1 (error 1) 10,10 to 49,49
+  in 20,30,140,90 1 (error 1) 32,36 to 79,60
+  in 100,100,20,20 1 (error 1) 61,61 to 92,92
+  in 5,5,6,6 1 (error 1) nothing
+  in 5,5,5,5 0 (error 1) nothing
+== make_files
+== files
+every record: 4
+every old record: 2
+the last one is 213
+records on a dc without a rectangle: 0 (error 87)
+records without a procedure: 0 (error 87)
+records of none: 0 (error 6)
+a record is written to: 1
+  its writing: 1, the metafile has it: 1
+deleted by its procedure: 0
+a procedure leaves: fault e0001468 (error 1)
+  levels of saved states more: 1, mode 1, window 2
+an old procedure leaves: fault e0001468
+  levels of saved states more: 0
+bits in a small place: 0 (error 122)
+old bits in a small place: 0
+bits of nothing: 0 (error 6)
+bits of a brush: 0 (error 6)
+no bits: fault c0000005
+bits of zeros: 0 (error 13)
+too few bits: 0 (error 13)
+no old bits: fault c0000005
+old bits of zeros: 0 (error 13)
+too few old bits: 0
+a record that reaches too far: 1
+  every record of it: 0
+  records: 1
+  played: 0 (error 1)
+a record of no size: 1
+an old record that reaches too far: 1
+  every record of it: 0
+  records: 0
+  played: 0
+the old format in mode 0: 0 (error 87)
+the old format in mode 9: 0 (error 87)
+the old format without a dc: 0
+the old format in a small place: 0
+from no old bits: fault c0000005
+from old bits of zeros: 0 (error 13)
+from a mode of 99: 0
+from no dc: 0 (error 6)
+a turned frame: 0
+the old dc's path: 0
+the old dc's gradient: 0 (error 87)
+the old dc's transform: 0 (error 87)
+an open metafile's dc deleted: 0 (error 6)
+  closed then: 1
+an open enhanced metafile's dc deleted: 1
+  closed then: 0 (error 6)
+closed as the other: 0 (error 6)
+  as itself: 1
+closing no metafile: 0 (error 6)
+== bad_drawing
+TextOutA fault c0000005
+TextOutW fault c0000005 (error 0)
+ExtTextOutW, rectangle 0 (error 0)
+ExtTextOutW, rectangle not used 1 (error 0)
+ExtTextOutW, spacing 0 (error 0)
+GdiComment 1
+Polyline 0
+Polygon 0
+PolyPolygon, points 0
+PolyPolygon, counts 0
+PolyBezier 0
+PolyDraw, types 0
+gradient, vertices 0
+gradient, mesh 0
+PlgBlt 0
+StretchDIBits, bits 5
+StretchDIBits, info fault c0000005
+SetDIBitsToDevice, bits 5
+SetDIBitsToDevice, info fault c0000005
+SetWorldTransform 0
+ModifyWorldTransform 0
+SetColorAdjustment 0
+MoveToEx fault c0000005
+SetWindowOrgEx fault c0000005
+LPtoDP 1
+GetTextExtentPoint32A, text fault c0000005
+GetTextExtentPoint32A, size 0 (error 0)
+GetTextExtentPoint32W, text fault c0000005
+GetTextExtentPoint32W, size 0 (error 0)
+GetGlyphIndicesA, text fault c0000005
+GetGlyphIndicesW, text -1
+GetGlyphIndicesW, out -1
+GetTextFaceA fault c0000005
+GetTextFaceW 0
+GetTextMetricsA fault c0000005
+GetTextMetricsW fault c0000005
+GetOutlineTextMetricsA fault c0000005
+GetOutlineTextMetricsW 248
+GetKerningPairsW 0
+GetCharWidth32W 0
+GetClipBox 0
+RectVisible 0
+GetViewportOrgEx fault c0000005
+GetICMProfileW, name 0 (error 2016)
+GetICMProfileA, name 0 (error 2016)
+GetICMProfileA, size 0 (error 2016)
+SetICMProfileW fault c0000005
+SetICMProfileA fault c0000005
+SetBoundsRect 0
+GetBoundsRect 0
+== bad_recording
+TextOutA fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+TextOutW fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+ExtTextOutW, rectangle fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+ExtTextOutW, rectangle not used 1 (error 0); then a line 1; closed 1 whole 1 lines 1 records 4
+ExtTextOutW, spacing fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+GdiComment fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+Polyline fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+Polygon fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+PolyPolygon, points fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+PolyPolygon, counts fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+PolyBezier fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+PolyDraw, types fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+gradient, vertices fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+gradient, mesh fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+PlgBlt fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+StretchDIBits, bits fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+StretchDIBits, info fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+SetDIBitsToDevice, bits fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+SetDIBitsToDevice, info fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+SetWorldTransform fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+ModifyWorldTransform fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+SetColorAdjustment fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+MoveToEx fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 4
+SetWindowOrgEx fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 4
+LPtoDP 1; then a line 1; closed 1 whole 1 lines 1 records 3
+GetTextExtentPoint32A, text fault c0000005; then a line 1; closed 1 whole 1 lines 1 records 3
+== bad_others
+CreateDIBSection, bits: fault c0000005
+CreateDIBSection, info: fault c0000005
+CreateDIBSection, no info: 0
+CreateDIBSection, colours cut: 0 (error 87)
+CreateDIBSection, masks cut: 0 (error 87)
+CreateDIBSection, header cut: fault c0000005
+CreateDIBSection, bits nowhere: 1
+CreateDIBSection, offset 2: 0
+CreateDIBSection, offset 4: 1
+CreateDIBSection, past the end: 0 (error 87)
+CreateDIBSection, read only: 0 (error 87)
+CreateDIBSection, no section: 0 (error 87)
+CreateDIBitmap, info: fault c0000005
+CreateDIBitmap, bits: 1
+CreateDIBitmap, header: fault c0000005
+CreateDIBitmap, no info: 0
+CreateDIBitmap, no bits: 1
+CreateBitmap: 1
+CreateBitmapIndirect: fault c0000005
+CreateFontIndirectW: fault c0000005
+CreateFontIndirectA: fault c0000005
+CreateFontW: fault c0000005
+CreateFontA: fault c0000005
+CreatePalette: fault c0000005
+CreatePenIndirect: fault c0000005
+CreateBrushIndirect: fault c0000005
+CreateRectRgnIndirect: fault c0000005
+CreatePolygonRgn: 0
+ExtCreateRegion: fault c0000005
+CreateDIBPatternBrushPt: fault c0000005
+CreateColorSpaceW: fault c0000005
+CreateDCW, driver: fault c0000005
+CreateDCW, device: fault c0000005
+CreateDCA, driver: fault c0000005
+CreateDCA, device: fault c0000005
+GetObjectW: 24
+GetObjectA of a font: fault c0000005
+GetRgnBox: fault c0000005
+GetRegionData: 0
+GetBitmapBits: 0
+SetBitmapBits: 50
+GetDIBits, bits: 0
+GetDIBits, info: fault c0000005
+SetDIBits, bits: 5
+SetDIBColorTable: 0
+GetPaletteEntries: 0
+CombineTransform: 0
+GetRasterizerCaps: 0
+AddFontResourceExW: fault c0000005
+AddFontResourceExA: 0
+AddFontMemResourceEx: 0 (error 87)
+EnumFontFamiliesW, face: fault c0000005
+EnumFontFamiliesA, face: fault c0000005
+EnumFontFamiliesExW, font: fault c0000005
+EnumFontFamiliesExA, font: fault c0000005
+EnumFontFamiliesExW, no procedure: fault c0000005
+SetEnhMetaFileBits: fault c0000005
+SetMetaFileBitsEx: fault c0000005
+SetWinMetaFileBits, bits: fault c0000005
+SetWinMetaFileBits, picture: fault c0000005
+GetEnhMetaFileBits: fault c0000005
+GetEnhMetaFileHeader: fault c0000005
+GetEnhMetaFileDescriptionW: -1
+GetEnhMetaFileDescriptionA: -1
+GetWinMetaFileBits: 0
+PlayEnhMetaFile: fault c0000005 (error 1)
+EnumEnhMetaFile: fault c0000005 (error 1)
+PlayEnhMetaFileRecord: fault c0000005
+CreateEnhMetaFileW, frame: fault c0000005
+CreateEnhMetaFileW, description: fault c0000005
+CreateEnhMetaFileA, name: fault c0000005
+CreateEnhMetaFileW, name: fault c0000005
+LineDDA without a procedure: 0
+LineDDA of nothing: 0
+PtInRegion at the end: 0 (error 87)
+== kernel_thunks
+OpenAdapterFromLuid: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+CloseAdapter: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+CreateDevice: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+DestroyDevice: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+Escape: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+EnumAdapters: NULL c000000d 0, bad c000000d 0, zeros 0 0
+EnumAdapters2: NULL c000000d 0, bad c000000d 0, zeros 0 0
+QueryAdapterInfo: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+CreateKeyedMutex2: NULL c000000d 0, bad c000000d 0, zeros 0 0
+CreateDCFromMemory: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+DestroyDCFromMemory: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+DestroyAllocation: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+DestroyKeyedMutex: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+DestroySynchronizationObject: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+OpenKeyedMutex: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+OpenResource2: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+OpenResourceFromNtHandle: NULL c000000d 0, bad c000000d 0, zeros c0000008 0
+OpenSynchronizationObject: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+OpenSyncObjectFromNtHandle: NULL c000000d 0, bad c000000d 0, zeros c0000008 0
+QueryResourceInfo: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+QueryResourceInfoFromNtHandle: NULL c000000d 0, bad c000000d 0, zeros c000000d 0
+== texts
+the extent of -1: 0 (error 87)
+the extent of -1, A: 0 (error 87)
+the glyphs' extent of -1: 0
+text of -1: 0 (error 87)
+text of -1, A: 0 (error 87)
+text of nothing: 0 (error 87)
+text of nothing, A: 0 (error 87)
+glyphs of -1: -1
+glyphs of -1, A: -1 (error 87)
+glyphs without a place: -1
+placement of nothing: 0 (error 87)
+placement of 0: 0 (error 87)
+several texts, -1: 0 (error 87)
+no charset: 0
+no signature: 0
+a gamut: 0 (error 87)
+a target: 0 (error 2018)
+a target, action 9: 0 (error 2018)
+ICM mode 9: 0 (error 87)
+StartDoc: -1
+StartPage: -1 (error 6)
+EndPage: -1 (error 6)
+EndDoc: -1 (error 6)
+AbortDoc: -1 (error 6)
+SetAbortProc: -1
+ResetDC: 0
+== late
+nothing: bounds 0,0,-1,-1 frame in pixels 0.00,0.00,-0.98,-0.98
+  in 10,10,50,50 0 (error 13) nothing
+  its records: 0 (error 13) in the old format, mode 1: 0 in the old format, mode 8: 0
+a comment: bounds 0,0,-1,-1 frame in pixels 0.00,0.00,-0.98,-0.98
+  in 10,10,50,50 0 (error 13) nothing
+  its records: 0 (error 13) in the old format, mode 1: 0 in the old format, mode 8: 0
+a pixel: bounds 7,9,7,9 frame in pixels 6.99,9.00,6.99,9.00
+  in 10,10,50,50 1 (error 1) 20,6 to 20,6
+  its records: 3 (error 1) in the old format, mode 1: 1 in the old format, mode 8: 1
+a row: bounds 3,9,22,9 frame in pixels 2.99,9.00,21.99,9.00
+  in 10,10,50,50 1 (error 1) 10,6 to 51,199
+  its records: 3 (error 1) in the old format, mode 1: 1 in the old format, mode 8: 1
+a column: bounds 3,9,3,28 frame in pixels 2.99,9.00,2.99,28.00
+  in 10,10,50,50 1 (error 1) 26,10 to 199,51
+  its records: 3 (error 1) in the old format, mode 1: 1 in the old format, mode 8: 1
+a pixel in an empty frame: bounds 7,9,7,9 frame in pixels 0.19,0.19,0.19,0.19
+  in 10,10,50,50 0 (error 1) nothing
+  its records: 3 (error 1) in the old format, mode 1: 1 in the old format, mode 8: 1
+a pixel in a turned frame: bounds 7,9,7,9 frame in pixels 0.19,0.19,0.19,0.19
+  in 10,10,50,50 0 (error 6) nothing
+  its records: 0 (error 6) in the old format, mode 1: 0 (error 87) in the old format, mode 8: 0 (error 87)
+a pixel in a flat frame: bounds 7,9,7,9 frame in pixels 0.00,11.35,75.57,11.35
+  in 10,10,50,50 0 (error 1) nothing
+  its records: 3 (error 1) in the old format, mode 1: 1 in the old format, mode 8: 1
+nothing in a frame: bounds 0,0,-1,-1 frame in pixels 0.00,0.00,75.57,75.67
+  in 10,10,50,50 1 (error 1) nothing
+  its records: 2 (error 1) in the old format, mode 1: 0 in the old format, mode 8: 0
+a section of colours: 1
+a section of few colours: 1
+a section of numbers: 1
+a section of few numbers: 0 (error 87)
+a section of half the colours: 0 (error 87)
+bits with 8 more: 1
+bits to the page's end: 1
+bits that reach over it: 1
+an escape of a bad input on an open metafile: fault c0000005
+an escape of -1 bytes: 0
+an escape of 65536 bytes: 1
+a profile of a bad name: fault c0000005
+a font resource of bad names: fault c0000005
+a comment of a bad place: 1
+== two_threads

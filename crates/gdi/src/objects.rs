@@ -937,11 +937,15 @@ impl Gdi {
     }
 
     /// DeleteObject: stock objects stay and answer TRUE; a selected bitmap
-    /// goes when deselected; a selected brush goes now (run r1).
+    /// goes when deselected; a selected brush goes now (run r1); a selected
+    /// palette stays, and the answer is FALSE without an error (run C50).
     pub fn delete_object(&mut self, h: Handle) -> Result<Free, Failed> {
         let i = self.index(h).ok_or(0u32)?;
         if self.slots[i].stock {
             return Ok(None);
+        }
+        if matches!(self.slots[i].obj, Some(Object::Palette(_))) && self.palette_in_use(h) {
+            return Err(0);
         }
         match self.slots[i].obj.as_mut() {
             Some(Object::Bitmap(b)) if b.selected.is_some() => {
@@ -957,6 +961,15 @@ impl Gdi {
                 Ok(None)
             }
         }
+    }
+
+    /// Whether a DC has the palette `h`. One in a window's cache does not: it
+    /// is a new one when it is taken again, but for DCX_NORESETATTRS.
+    fn palette_in_use(&self, h: Handle) -> bool {
+        self.slots.iter().any(|s| match &s.obj {
+            Some(Object::Dc(d)) => d.palette == h && !matches!(&d.kind, DcKind::Window(w) if w.cached && !w.keep),
+            _ => false,
+        })
     }
 
     /// DeleteDC (and DeleteObject of a DC): its bitmap is deselected (and

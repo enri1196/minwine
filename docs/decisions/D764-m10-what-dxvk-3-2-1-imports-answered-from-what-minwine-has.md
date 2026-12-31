@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M10
-- **Amended by:** D767, D825, D1171, D1359, D1402, D1418, D1629
+- **Amended by:** D767, D825, D1171, D1359, D1402, D1418, D1629, D1468
 - **Superseded by:** —
 
 **Decision.** DXVK 3.2.1's five x64 DLLs (D762) import 265 functions.
