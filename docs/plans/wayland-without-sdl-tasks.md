@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T26 are done. Next: **T27**.
+- **Status:** T01 to T27 are done. Next: **T28**.
 
 ## How to use this list
 
@@ -80,7 +80,7 @@ After T26, OpenTTD and Chocolate Doom run with our backend.
 
 | | task | done when |
 |---|---|---|
-| **T27** | **Confine and move the pointer.** `ClipCursor` and `SetCursorPos`, with `pointer-warp` and without it. | the clip and position lines of `m9_mouse_raw` pass on both, and in the script the pointer cannot leave the rectangle |
+| **T27** **[DONE]** ca55e42d | **Confine and move the pointer.** `ClipCursor` and `SetCursorPos`, with `pointer-warp` and without it. | the clip and position lines of `m9_mouse_raw` pass on both, and in the script the pointer cannot leave the rectangle |
 | **T28** | **Relative mouse.** Lock, relative motion, and the pointer back in its place at the end. | all of `m9_mouse_raw` passes on both, the script's relative motion matches SDL's, and God of War (2018) can be played |
 
 ## Step 7: the rest, and sleeping
