@@ -1,4 +1,4 @@
-# D1647. M11: MINWINE_WINDOWS chooses who makes the windows, and SDL is the default for now
+# D1648. M11: MINWINE_WINDOWS chooses who makes the windows, and SDL is the default for now
 
 - **Status:** active
 - **Recorded:** 2026-12-30
@@ -7,7 +7,7 @@
 - **Superseded by:** —
 
 The host variable `MINWINE_WINDOWS` chooses the windows of a process: `own`
-for minwine's (D1646), `sdl` or nothing for SDL's. Any other value ends the
+for minwine's (D1647), `sdl` or nothing for SDL's. Any other value ends the
 start with an error that names the two. SDL is the default until minwine's own
 windows have passed the plan's step 8, and the variable goes with SDL's window
 code in step 9. This amends D217. The user agreed to the plan on 2026-12-30.

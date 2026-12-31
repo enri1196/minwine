@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1648
+- **Amended by:** D1649
 - **Superseded by:** —
 
 D947's query of KWin's output order (`crates/sys/src/sdl/output_order.rs`)

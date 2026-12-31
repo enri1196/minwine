@@ -410,7 +410,7 @@ pub trait Backend {
     fn stop_audio(&mut self) {}
 }
 
-/// The host variable that chooses who makes the windows (D1647): `own` for
+/// The host variable that chooses who makes the windows (D1648): `own` for
 /// minwine itself, `sdl`, or nothing, for SDL.
 pub const WINDOWS_VAR: &str = "MINWINE_WINDOWS";
 

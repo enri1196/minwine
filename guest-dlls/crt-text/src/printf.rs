@@ -111,6 +111,9 @@ impl<C: Unit> Out<C> for BufOut<C> {
         }
         self.n += s.len();
     }
+    fn at_once(&self) -> bool {
+        true
+    }
     fn room(&self) -> usize {
         if self.counts { usize::MAX } else { self.cap }
     }

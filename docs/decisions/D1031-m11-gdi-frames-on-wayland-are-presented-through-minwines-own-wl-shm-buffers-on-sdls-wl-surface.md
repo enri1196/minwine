@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** D1032, D1034, D1646
+- **Amended by:** D1032, D1034, D1647
 - **Superseded by:** —
 
 **Decision.** A GDI frame no longer reaches the screen through

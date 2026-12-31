@@ -93,6 +93,12 @@ pub trait Out<C: Unit> {
     fn converted(&mut self, c: C) -> Option<C> {
         Some(c)
     }
+    /// Whether what stands before a text is written before the text is read, and what is in one
+    /// page of the format before the next page is: the C runtimes write unit by unit, so a
+    /// program that handles the fault has it (native runs E4 and E5, D1646).
+    fn at_once(&self) -> bool {
+        false
+    }
     /// How many units it has room for. No conversion begins once there are more: the CRTs'
     /// functions stop there, and find no fault behind it (native run C24).
     fn room(&self) -> usize {
@@ -183,6 +189,13 @@ impl<C: Unit, O: Out<C>> W<'_, C, O> {
     fn repeat(&mut self, b: u8, n: usize) {
         for _ in 0..n {
             self.unit(C::from_u32(u32::from(b)));
+        }
+    }
+
+    /// Before memory of the program's is read that may not be there.
+    fn settle(&mut self) {
+        if self.n > 0 && self.out.at_once() {
+            self.flush();
         }
     }
 
@@ -578,6 +591,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
         c
     };
     loop {
+        // The next unit is the first with a byte in its page.
+        if (p + step - 1) & 0xfff < step {
+            w.settle();
+        }
         let c = next(env, &mut p);
         if c == 0 {
             return Ok(());
@@ -774,6 +791,7 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                 padded(w, flags, width, &[], len, |w| walk::<C, _>(&one, src, usize::MAX, |u| w.text(u)).map(|_| ()))?;
             }
             b's' | b'S' | b'Z' => {
+                w.settle();
                 let addr = env.arg();
                 let wide = is_wide::<C>(conv == b'S', size, cfg);
                 let limit = prec.unwrap_or(usize::MAX);
@@ -1221,6 +1239,48 @@ mod tests {
         let mut out: Vec<u16> = Vec::new();
         format(f, &mut m, &mut out, &Config { options, ..CFG }).unwrap();
         String::from_utf16(&out).unwrap()
+    }
+
+    /// Output that has what is written to it at once, and memory that ends.
+    struct AtOnce(std::rc::Rc<core::cell::RefCell<Vec<u8>>>);
+
+    impl Out<u8> for AtOnce {
+        fn put(&mut self, s: &[u8]) {
+            self.0.borrow_mut().extend_from_slice(s);
+        }
+        fn at_once(&self) -> bool {
+            true
+        }
+    }
+
+    /// Native runs E4 and E5.
+    #[test]
+    fn what_comes_before_a_fault_is_written() {
+        for (format, want) in [("ab%s", "ab"), ("ab%5d%12s", "ab    7"), ("%5d%-12ls", "    7")] {
+            let mut m = Mem::new();
+            let f = m.str8(format);
+            m.args = vec![7; 2];
+            m.args[format.matches('d').count()] = 0x9_0000;
+            let out = AtOnce(Default::default());
+            let (seen, mut out) = (out.0.clone(), out);
+            let run = std::panic::AssertUnwindSafe(|| format_of(f, &mut m, &mut out));
+            assert!(std::panic::catch_unwind(run).is_err());
+            assert_eq!(seen.borrow().as_slice(), want.as_bytes(), "{format}");
+        }
+        // The format itself ends with the memory, and its last page has nothing.
+        let mut m = Mem::new();
+        m.mem = vec![b'x'; 0x1000];
+        let out = AtOnce(Default::default());
+        let (seen, mut out) = (out.0.clone(), out);
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| format_of(BASE + 0xffa, &mut m, &mut out)))
+                .is_err()
+        );
+        assert_eq!(seen.borrow().as_slice(), b"xxxxxx");
+    }
+
+    fn format_of(f: u64, m: &mut Mem, out: &mut AtOnce) -> Result<usize, Error> {
+        format(f, m, out, &CFG)
     }
 
     #[test]

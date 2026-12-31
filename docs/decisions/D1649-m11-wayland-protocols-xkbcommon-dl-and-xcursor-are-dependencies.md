@@ -1,4 +1,4 @@
-# D1648. M11: wayland-protocols, xkbcommon-dl and xcursor are dependencies
+# D1649. M11: wayland-protocols, xkbcommon-dl and xcursor are dependencies
 
 - **Status:** active
 - **Recorded:** 2026-12-30
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-minwine's own windows (D1646) use three more crates, each pinned exactly and
+minwine's own windows (D1647) use three more crates, each pinned exactly and
 used in `crates/sys` only. The user agreed to them on 2026-12-30. This amends
 D1032 and D1035.
 

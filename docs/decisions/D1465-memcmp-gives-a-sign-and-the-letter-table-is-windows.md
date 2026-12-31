@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1646
 - **Superseded by:** —
 
 **Decision.** Two repairs in code that several DLLs share, which the typing of

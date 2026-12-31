@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-30
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1646
 - **Superseded by:** —
 
 **Decision.** The C runtime names of ntdll.dll (`crtfmt`, `crtnarrow`, `crtnum`, `crtwide`, `crtpath`, `crtsort`, `crtmem`, `crtstr`, `crtctype`) say in their types what each argument is, and read a unit of the program's text once for each pass over it. A function that checks a text against a size stores no more than it checked. Bad arguments, full buffers and pointers that cannot be read are answered as native runs E1 to E4 show (`docs/m11-evidence/typed/`). This amends D984, D987, D1271, D1272 and D1400 where they say otherwise.

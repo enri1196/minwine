@@ -1,4 +1,4 @@
-# D1646. M11: minwine owns its Wayland connection, its windows and their input
+# D1647. M11: minwine owns its Wayland connection, its windows and their input
 
 - **Status:** active
 - **Recorded:** 2026-12-30
@@ -25,7 +25,7 @@ The user asked for it on 2026-12-30 and called the plan sound the same day
   thread and is still driven by commands (D220, D231). GDI frames still go out
   in minwine's `wl_shm` buffers (D1031), from then on for its own surfaces.
 - **Until SDL's windows are removed** the entries above describe the default,
-  which SDL still draws (D1647). D236 is replaced when they go.
+  which SDL still draws (D1648). D236 is replaced when they go.
 
 It rules out a shared connection with SDL, two owners of one window, and
 libdecor.

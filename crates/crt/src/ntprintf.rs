@@ -350,7 +350,8 @@ impl Reader {
                     3
                 }
                 b'I' if after == b'3' && self.ascii(env, 2) == b'2' => 3,
-                b'I' if after == 0 || after.is_ascii_digit() => return,
+                // No size before a `STRING` either (run E2).
+                b'I' if after == 0 || after == b'Z' || after.is_ascii_digit() => return,
                 b'I' => {
                     s.pointer |= integer(after);
                     1
@@ -413,7 +414,9 @@ fn counted_string<E: Env>(env: &E, at: u64) -> (u64, usize) {
 /// padding included: one that cannot be read leaves nothing (run E3).
 fn text<C: Unit, E: Env, R: Room<C>>(w: &mut Sink<'_, C, R>, env: &E, s: &Spec, t: Text) -> Result<(), Wrong> {
     let null = b"(null)";
-    let null = matches!(t.at, At::Address(0)).then(|| &null[..null.len().min(s.precision.unwrap_or(usize::MAX))]);
+    // A precision does not shorten what stands for the text of a `STRING` (run E2).
+    let most = s.precision.filter(|_| !t.counted).unwrap_or(usize::MAX);
+    let null = matches!(t.at, At::Address(0)).then(|| &null[..null.len().min(most)]);
     let len = match null {
         Some(n) => n.len(),
         // The units of the string, not of what they become (run E3 for an ANSI one).
@@ -1007,6 +1010,8 @@ mod tests {
             assert_eq!((got.0, got.1.as_str()), wider, "{f} wide");
         }
         assert_eq!(into::<u8>(40, &mem("%wZ", false, 5, b""), &[0x120]), (Ok(6), "(null)".into()));
+        assert_eq!(into::<u8>(40, &mem("%.3Z|", false, 5, b""), &[0x120]), (Ok(7), "(null)|".into()));
+        assert_eq!(into::<u8>(40, &mem("%IZ|", false, 5, b""), &[0x120]), (Ok(3), "IZ|".into()));
     }
 
     #[test]

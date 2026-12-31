@@ -6841,7 +6841,7 @@ Two diagnostics, off unless minwine's host environment sets them.
   host's monitors: their EDID, device ids and refresh rates. It changes
   what the guest sees, as the host's own layout would.
 
-## Who makes the windows (D1646, D1647)
+## Who makes the windows (D1647, D1648)
 
 `MINWINE_WINDOWS=own` in minwine's host environment asks for minwine's own
 Wayland windows instead of SDL's (`sdl`, the default). They are being built:

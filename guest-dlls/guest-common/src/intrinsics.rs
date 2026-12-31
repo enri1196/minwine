@@ -101,13 +101,26 @@ memset:
     // comparison that differs, spread over EAX, with the lowest bit set. It
     // and its byte loop are aligned: across a 64-byte line the loop took half
     // as long again for a last byte that differs.
+    //
+    // A program may give a count that runs into memory it does not have,
+    // when the difference comes before (native run E4, D1646). So a block is
+    // read only where neither text's page ends in it, and the bytes around a
+    // page's end one by one: nothing is touched that the byte loop would not
+    // touch.
     .p2align 4
     .globl memcmp
     .def memcmp; .scl 2; .type 32; .endef
 memcmp:
     cmp r8, 16
     jb 4f
-8:
+    // Usually both texts lie within their pages.
+    mov eax, ecx
+    or eax, edx
+    and eax, 4095
+    add rax, r8
+    cmp rax, 4096
+    ja 2f
+7:
     movdqu xmm0, [rcx]
     movdqu xmm1, [rdx]
     pcmpeqb xmm0, xmm1
@@ -118,7 +131,41 @@ memcmp:
     add rdx, 16
     sub r8, 16
     cmp r8, 16
-    jae 8b
+    jae 7b
+    jmp 4f
+2:
+    // R9 is how many blocks there are before a page's end, and R8 what
+    // remains behind them.
+    mov r9, rcx
+    or r9, -4096
+    mov rax, rdx
+    or rax, -4096
+    cmp r9, rax
+    cmovl r9, rax
+    neg r9
+    shr r9, 4
+    mov rax, r8
+    shr rax, 4
+    cmp r9, rax
+    cmova r9, rax
+    test r9, r9
+    jz 3f
+    mov rax, r9
+    shl rax, 4
+    sub r8, rax
+8:
+    movdqu xmm0, [rcx]
+    movdqu xmm1, [rdx]
+    pcmpeqb xmm0, xmm1
+    pmovmskb eax, xmm0
+    xor eax, 0xffff
+    jnz 9f
+    add rcx, 16
+    add rdx, 16
+    dec r9
+    jnz 8b
+    cmp r8, 16
+    jae 2b
 4:
     test r8, r8
     jz 5f
@@ -143,6 +190,21 @@ memcmp:
     sbb eax, eax
     or eax, 1
     ret
+3:
+    // A page ends within the next 16 bytes.
+    mov r9d, 16
+    sub r8, 16
+12:
+    movzx eax, byte ptr [rcx]
+    cmp al, byte ptr [rdx]
+    jne 11b
+    inc rcx
+    inc rdx
+    dec r9d
+    jnz 12b
+    cmp r8, 16
+    jae 2b
+    jmp 4b
 
     .globl bcmp
     .def bcmp; .scl 2; .type 32; .endef
@@ -289,8 +351,8 @@ _memset:
     pop edi
     ret
 
-    // A byte loop: the SSE2 forms of D827 can follow when a 32-bit
-    // profile asks for them. The answer is -1, 0 or 1 as in the x64 set.
+    // The x64 set's, with the same blocks and the same answers (D1646).
+    .p2align 4
     .globl _memcmp
     .def _memcmp; .scl 2; .type 32; .endef
 _memcmp:
@@ -299,25 +361,103 @@ _memcmp:
     mov esi, [esp + 12]
     mov edi, [esp + 16]
     mov ecx, [esp + 20]
-    xor eax, eax
+    cmp ecx, 16
+    jb 4f
+    cmp ecx, 4096
+    ja 2f
+    mov eax, esi
+    or eax, edi
+    and eax, 4095
+    add eax, ecx
+    cmp eax, 4096
+    ja 2f
+7:
+    movdqu xmm0, [esi]
+    movdqu xmm1, [edi]
+    pcmpeqb xmm0, xmm1
+    pmovmskb eax, xmm0
+    xor eax, 0xffff
+    jnz 9f
+    add esi, 16
+    add edi, 16
+    sub ecx, 16
+    cmp ecx, 16
+    jae 7b
+    jmp 4f
+2:
+    mov edx, esi
+    or edx, -4096
+    mov eax, edi
+    or eax, -4096
+    cmp edx, eax
+    cmovl edx, eax
+    neg edx
+    shr edx, 4
+    mov eax, ecx
+    shr eax, 4
+    cmp edx, eax
+    cmova edx, eax
+    test edx, edx
+    jz 3f
+    mov eax, edx
+    shl eax, 4
+    sub ecx, eax
+8:
+    movdqu xmm0, [esi]
+    movdqu xmm1, [edi]
+    pcmpeqb xmm0, xmm1
+    pmovmskb eax, xmm0
+    xor eax, 0xffff
+    jnz 9f
+    add esi, 16
+    add edi, 16
+    dec edx
+    jnz 8b
+    cmp ecx, 16
+    jae 2b
+4:
     test ecx, ecx
     jz 5f
-4:
+    .p2align 4
+10:
     movzx edx, byte ptr [esi]
     cmp dl, byte ptr [edi]
     jne 6f
     inc esi
     inc edi
     dec ecx
-    jnz 4b
-    jmp 5f
-6:
-    sbb eax, eax
-    or eax, 1
+    jnz 10b
 5:
+    xor eax, eax
     pop edi
     pop esi
     ret
+9:
+    // The first differing byte of the block.
+    bsf eax, eax
+    movzx edx, byte ptr [esi + eax]
+    cmp dl, byte ptr [edi + eax]
+6:
+    sbb eax, eax
+    or eax, 1
+    pop edi
+    pop esi
+    ret
+3:
+    // A page ends within the next 16 bytes.
+    mov edx, 16
+    sub ecx, 16
+12:
+    movzx eax, byte ptr [esi]
+    cmp al, byte ptr [edi]
+    jne 6b
+    inc esi
+    inc edi
+    dec edx
+    jnz 12b
+    cmp ecx, 16
+    jae 2b
+    jmp 4b
 
     .globl _bcmp
     .def _bcmp; .scl 2; .type 32; .endef
@@ -327,15 +467,31 @@ _bcmp:
     .globl _strlen
     .def _strlen; .scl 2; .type 32; .endef
 _strlen:
-    mov edx, [esp + 4]
-    mov eax, edx
+    // Aligned blocks, as in the x64 set.
+    mov ecx, [esp + 4]
+    mov eax, ecx
+    and eax, -16
+    pxor xmm0, xmm0
+    movdqa xmm1, [eax]
+    pcmpeqb xmm1, xmm0
+    pmovmskb edx, xmm1
+    and ecx, 15
+    shr edx, cl
+    test edx, edx
+    jnz 7f
 6:
-    cmp byte ptr [eax], 0
-    je 7f
-    inc eax
-    jmp 6b
+    add eax, 16
+    movdqa xmm1, [eax]
+    pcmpeqb xmm1, xmm0
+    pmovmskb edx, xmm1
+    test edx, edx
+    jz 6b
+    bsf edx, edx
+    add eax, edx
+    sub eax, [esp + 4]
+    ret
 7:
-    sub eax, edx
+    bsf eax, edx
     ret
 
     // See the x64 set: never reached with panic=abort, SEH skips the frame.

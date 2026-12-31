@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** M9
-- **Amended by:** D1646
+- **Amended by:** D1647
 - **Superseded by:** —
 
 Recorded 2026-11-07 on the user's direction ("now sdl builds but it should not
