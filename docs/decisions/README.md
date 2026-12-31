@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1420 entries: 1407 active, 13 superseded.
+1421 entries: 1408 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1226,7 +1226,7 @@ is in `claude.md`, section "Decisions".
 | D1224 | M11: ComboBoxEx (amends D440) | active | M11 | D1231, D1234 | — | [D1224-m11-comboboxex-amends-d440.md](D1224-m11-comboboxex-amends-d440.md) |
 | D1226 | A process registers up to 4096 window classes | active | M11 | — | — | [D1226-a-process-registers-up-to-4096-window-classes.md](D1226-a-process-registers-up-to-4096-window-classes.md) |
 | D1227 | The report of a fault in 32-bit code has its stack | active | M11 | — | — | [D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md](D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md) |
-| D1228 | M11: the picture of a smaller mode is in the middle, on black, also where the compositor leaves it at the corner (amends D1205) | active | M11 | — | — | [D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md](D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md) |
+| D1228 | M11: the picture of a smaller mode is in the middle, on black, also where the compositor leaves it at the corner (amends D1205) | active | M11 | D1651 | — | [D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md](D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md) |
 | D1229 | The Entrust root's date is a not-before date, and its usages stay out (amends D1012) | active | M11 | — | — | [D1229-the-entrust-root-s-date-is-a-not-before-date-and-its-usages-stay-out-amends-d1012.md](D1229-the-entrust-root-s-date-is-a-not-before-date-and-its-usages-stay-out-amends-d1012.md) |
 | D1230 | M11: msvcrt's descriptor table and class exception, and small imports of the games (amends D119) | active | M11 | D1256, D1464 | — | [D1230-m11-msvcrt-s-descriptor-table-and-class-exception-and-small-imports-of-the-games-amends-d119.md](D1230-m11-msvcrt-s-descriptor-table-and-class-exception-and-small-imports-of-the-games-amends-d119.md) |
 | D1231 | M11: comctl32 registers its classes as it loads (amends D440, D1223, D1224) | active | M11 | — | — | [D1231-m11-comctl32-registers-its-classes-as-it-loads-amends-d440-d1223-d1224.md](D1231-m11-comctl32-registers-its-classes-as-it-loads-amends-d440-d1223-d1224.md) |
@@ -1445,5 +1445,6 @@ is in `claude.md`, section "Decisions".
 | D1648 | M11: MINWINE_WINDOWS chooses who makes the windows, and SDL is the default for now | active | M11 | — | — | [D1648-m11-minwine-windows-chooses-who-makes-the-windows-and-sdl-is-the-default-for-now.md](D1648-m11-minwine-windows-chooses-who-makes-the-windows-and-sdl-is-the-default-for-now.md) |
 | D1649 | M11: wayland-protocols, xkbcommon-dl and xcursor are dependencies | active | M11 | — | — | [D1649-m11-wayland-protocols-xkbcommon-dl-and-xcursor-are-dependencies.md](D1649-m11-wayland-protocols-xkbcommon-dl-and-xcursor-are-dependencies.md) |
 | D1650 | M11: minwine's windows read keys, repeat, layouts and text through libxkbcommon | active | M11 | — | — | [D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md](D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md) |
+| D1651 | M11: a menu over a smaller mode's picture is scaled with it, in minwine's own windows (amends D1228) | active | M11 | — | — | [D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md](D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md) |
 
 <!-- index:end -->

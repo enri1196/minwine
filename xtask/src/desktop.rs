@@ -258,6 +258,18 @@ const STEPS: &[Step] = &[
         lines: &["menu opens", "menus closed", "key up 27"],
     },
     Step {
+        name: "a menu in a menu, by keys",
+        acts: &[Key("alt+m"), Key("n"), Key("Right"), Key("i")],
+        lines: &["menu opens", "menu opens", "menus closed", "command 104", "key up 73"],
+    },
+    // The inner menu begins at the right edge of the outer one, which is as
+    // wide as its font.
+    Step {
+        name: "a menu in a menu, by the mouse",
+        acts: &[Move(56.0, 10.0), Click(LEFT), Move(70.0, 56.0), Click(LEFT), Move(240.0, 56.0), Click(LEFT)],
+        lines: &["menu opens", "menu opens", "menus closed", "command 104"],
+    },
+    Step {
         name: "a context menu",
         acts: &[Move(300.0, 120.0), Click(RIGHT), Move(320.0, 132.0), Click(LEFT)],
         lines: &["context menu", "menu opens", "menus closed", "command 201"],

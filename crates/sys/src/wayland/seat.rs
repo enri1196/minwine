@@ -303,7 +303,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                 }
             }
             wl_keyboard::Event::Enter { serial: _, surface, keys: held } => {
-                if let Some(id) = window(windows, &surface) {
+                if let Some(id) = window(windows, &surface).map(|id| windows.keyboard_of(id)) {
                     let held = held.as_chunks::<4>().0.iter().filter_map(|k| u32::from_ne_bytes(*k).try_into().ok());
                     keys.enter(id, held.collect(), &mut windows.events);
                     if let Some(m) = keymap {
@@ -312,7 +312,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                 }
             }
             wl_keyboard::Event::Leave { serial: _, surface } => {
-                if keys.focus().is_some() && window(windows, &surface) == keys.focus() {
+                let of = window(windows, &surface).map(|id| windows.keyboard_of(id));
+                if keys.focus().is_some() && of == keys.focus() {
                     keys.leave(&mut windows.events);
                     s.seats.settle(&mut s.windows.events);
                 }

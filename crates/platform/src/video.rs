@@ -252,6 +252,10 @@ impl Command {
                 own.create_window(id, &title, width, height, high_density, transparent)?;
                 return Ok(own.initialize_video()?.into_bytes());
             }
+            Self::Popup { id, parent, x, y, width, height, tooltip, high_density } => {
+                own.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?;
+                return Ok(own.initialize_video()?.into_bytes());
+            }
             Self::Show { id, visible, activate: _ } => return own.show_window(id, visible).map(|()| Vec::new()),
             Self::Resize { id, width, height } => return own.set_size(id, width, height).map(|()| Vec::new()),
             Self::Fullscreen { id, on, display, mode } => {

@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32
 // cflags: -ffreestanding -fno-builtin
-// A window with a menu bar, a context menu and an edit control that prints
+// A window with a menu bar that has a menu in a menu, a context menu and an edit control that prints
 // what a person at the desktop does to it, one line for each: a key, a click
 // with its place and whether a finger or a pen made it, the wheel, a menu and
 // its command, the edit control's text, the clipboard's, and when the program
@@ -10,7 +10,7 @@
 
 #include "k32.h"
 
-enum { NEW = 101, QUIT = 102, SOMETHING = 201, EDIT = 301 };
+enum { NEW = 101, QUIT = 102, FIRST = 103, INNER = 104, SOMETHING = 201, EDIT = 301 };
 static HWND edit;
 static HMENU context;
 static int in_use; // from "ready" to File, Quit
@@ -115,6 +115,11 @@ void entry(void) {
     AppendMenuW(file, MF_STRING, NEW, L"&New");
     AppendMenuW(file, MF_STRING, QUIT, L"&Quit");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    HMENU more = CreatePopupMenu(), nested = CreatePopupMenu();
+    AppendMenuW(nested, MF_STRING, INNER, L"&Inner");
+    AppendMenuW(more, MF_STRING, FIRST, L"Fi&rst");
+    AppendMenuW(more, MF_POPUP, (UINT_PTR)nested, L"&Nested");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)more, L"&More");
     context = CreatePopupMenu();
     AppendMenuW(context, MF_STRING, SOMETHING, L"&Something");
     HWND h = 0;

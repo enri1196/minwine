@@ -6848,7 +6848,7 @@ Wayland windows instead of SDL's (`sdl`, the default). They are being built:
 minwine connects, logs what the compositor offers and lacks, and shows windows
 that GDI, Vulkan and OpenGL draw and that hear the mouse, fingers and pens, and
 the keyboard, whose keymap libxkbcommon reads (D1650). What is not built yet, such as
-menus, is missing or refused by name. Gamepads and sound work as always. There is
+the clipboard, is missing or refused by name. Gamepads and sound work as always. There is
 no fallback, and any other value is an error at the start.
 
 A cursor of the desktop's is asked for by name (`wp_cursor_shape_manager_v1`).

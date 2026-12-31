@@ -1,5 +1,6 @@
 //! The windows' Wayland objects: a `wl_surface` for each window's life, and
-//! an `xdg_surface` with its `xdg_toplevel` for as long as it shows.
+//! an `xdg_surface` with its `xdg_toplevel`, or `xdg_popup`, for as long as it
+//! shows.
 //! [`Toplevel`] decides; this carries its steps out and turns what comes of
 //! them into the program's events.
 
@@ -8,12 +9,12 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::Instant;
 
-use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
+use wayland_client::protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use super::scale::{Scale, Source};
 use super::toplevel::{Size, States, Step, Toplevel};
@@ -29,10 +30,54 @@ struct Of {
     show: u32,
 }
 
+/// What a surface that shows is.
+#[derive(Debug)]
+enum Shell {
+    Top(xdg_toplevel::XdgToplevel),
+    Popup(xdg_popup::XdgPopup),
+}
+
+/// A menu, a list or a tooltip (D370): the place of its corner in the parent's
+/// units.
+#[derive(Clone, Copy, Debug)]
+struct Popup {
+    parent: u64,
+    at: Size,
+    /// Its size on the screen: over the picture of a smaller mode it is scaled
+    /// like the picture (D1651).
+    shown: Size,
+    /// The place and the size the compositor was told.
+    told: (Size, Size),
+    /// The program shows it. While the parent is hidden it is not to be seen.
+    wanted: bool,
+}
+
+/// Where a popup goes.
+struct Place {
+    parent: xdg_surface::XdgSurface,
+    /// The size of the parent's geometry, and the place in it.
+    within: Size,
+    at: Size,
+    size: Size,
+}
+
+/// A popup of `size` at `at` touches its parent, which has the size `within`:
+/// xdg-shell does not have it anywhere else.
+fn touching(at: Size, size: Size, within: Size) -> Size {
+    let (x, y) = (at.0.clamp(-size.0, within.0), at.1.clamp(-size.1, within.1));
+    // Corner to corner does not count.
+    let apart = |v: i32, size: i32, within: i32| v == -size || v == within;
+    if apart(x, size.0, within.0) && apart(y, size.1, within.1) {
+        return (if x < 0 { x + 1 } else { x - 1 }, y);
+    }
+    (x, y)
+}
+
 #[derive(Debug)]
 struct Window {
     surface: wl_surface::WlSurface,
-    role: Option<(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel)>,
+    role: Option<(xdg_surface::XdgSurface, Shell)>,
+    popup: Option<Popup>,
     /// The compositor's title bar, for as long as the role.
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
     /// The output it is to be fullscreen on; `None` leaves the choice to the
@@ -106,7 +151,7 @@ impl Window {
             // `Windows::teardown` before the display.
             r = unsafe { bars.show(id, Objects { display, surface }, picture) };
         }
-        let own = self.top.size();
+        let own = self.popup.map_or(self.top.size(), |p| p.shown);
         let around = bars.around(id);
         // With the black around it the window covers the output; without, the
         // compositor puts the picture in the middle (D1228).
@@ -136,6 +181,13 @@ impl Window {
         use zxdg_toplevel_decoration_v1::Mode;
         if let Some(d) = &self.decoration {
             d.set_mode(if self.decorated { Mode::ServerSide } else { Mode::ClientSide });
+        }
+    }
+
+    fn toplevel(&self) -> Option<&xdg_toplevel::XdgToplevel> {
+        match &self.role {
+            Some((_, Shell::Top(t))) => Some(t),
+            _ => None,
         }
     }
 
@@ -217,6 +269,7 @@ impl Windows {
         let w = Window {
             surface,
             role: None,
+            popup: None,
             decoration: None,
             full: None,
             mode: None,
@@ -235,6 +288,84 @@ impl Windows {
         };
         self.list.insert(id, w);
         Ok(())
+    }
+
+    /// Window `id`, just made, is a popup of window `parent` from now on: `at`
+    /// is its place from the parent's corner. Nothing is clicked in a
+    /// `tooltip`.
+    pub(super) fn set_popup(
+        &mut self,
+        id: u64,
+        parent: u64,
+        at: Size,
+        tooltip: bool,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        let output = self.get(parent)?.output;
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        w.popup = Some(Popup { parent, at, shown: w.top.size(), told: ((0, 0), (0, 0)), wanted: false });
+        w.output = output;
+        if let Some(c) = self.compositor.as_ref().filter(|_| tooltip) {
+            let nothing = c.create_region(qh, ());
+            w.surface.set_input_region(Some(&nothing));
+            nothing.destroy();
+        }
+        Ok(())
+    }
+
+    /// The popups of window `id`, the newest first; with `wanted` those that
+    /// the program shows.
+    pub(super) fn popups(&self, id: u64, wanted: bool) -> Vec<u64> {
+        let of = |w: &Window| w.popup.is_some_and(|p| p.parent == id && (p.wanted || !wanted));
+        self.list.iter().rev().filter(|(_, w)| of(w)).map(|(id, _)| *id).collect()
+    }
+
+    /// The program shows or hides window `id`. Whether it can be shown: a
+    /// popup needs a parent to be seen on.
+    pub(super) fn want(&mut self, id: u64, show: bool) -> Result<bool, String> {
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        let Some(p) = &mut w.popup else { return Ok(true) };
+        p.wanted = show;
+        let parent = p.parent;
+        Ok(self.list.get(&parent).is_some_and(|p| p.top.drawable()))
+    }
+
+    /// The window that has the keyboard when window `id`'s surface does: a
+    /// menu does not take it from its owner (D386).
+    pub(super) fn keyboard_of(&self, id: u64) -> u64 {
+        self.list.get(&id).and_then(|w| w.popup).map_or(id, |p| p.parent)
+    }
+
+    /// Where popup `id` goes; `None` for another window and while the parent
+    /// does not show. Over the picture of a smaller mode it is a part of the
+    /// picture: at its place of it, and scaled with it (D1651).
+    fn place_of(&self, id: u64) -> Option<Place> {
+        let w = self.list.get(&id)?;
+        let popup = w.popup?;
+        let parent = self.list.get(&popup.parent)?;
+        let within = parent.fitted?.geometry;
+        let (at, size) = match parent.picture() {
+            Some((p, mode)) => {
+                let (at, corner) = (p.place(popup.at, mode), self.bars.corner(popup.parent));
+                let size = p.place(w.sizes().1, mode);
+                ((at.0 + corner.0, at.1 + corner.1), (size.0.max(1), size.1.max(1)))
+            }
+            None => (popup.at, w.top.size()),
+        };
+        Some(Place { parent: parent.role.as_ref()?.0.clone(), within, at: touching(at, size, within), size })
+    }
+
+    fn positioner(base: &xdg_wm_base::XdgWmBase, p: &Place, qh: &QueueHandle<State>) -> xdg_positioner::XdgPositioner {
+        use xdg_positioner::{Anchor, ConstraintAdjustment as Adjust, Gravity};
+        let by = base.create_positioner(qh, ());
+        by.set_size(p.size.0, p.size.1);
+        by.set_anchor_rect(0, 0, p.within.0, p.within.1);
+        by.set_anchor(Anchor::TopLeft);
+        by.set_gravity(Gravity::BottomRight);
+        // At the edge of the monitor the compositor moves it.
+        by.set_constraint_adjustment(Adjust::SlideX | Adjust::SlideY);
+        by.set_offset(p.at.0, p.at.1);
+        by
     }
 
     fn get(&self, id: u64) -> Result<&Window, String> {
@@ -257,6 +388,13 @@ impl Windows {
         } else if !w.top.states().fullscreen {
             w.mode = None;
         }
+        let place = self.place_of(id);
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        let mut moved = false;
+        if let (Some(p), Some(place)) = (&mut w.popup, &place) {
+            p.shown = place.size;
+            moved = std::mem::replace(&mut p.told, (place.at, place.size)) != (place.at, place.size);
+        }
         // The driver is kept out to the end of the steps (D1089).
         let (mut held, mut failed) = (None, None);
         for step in steps {
@@ -267,6 +405,16 @@ impl Windows {
                     w.surface.commit();
                     let of = Of { id, show };
                     let xdg = base.get_xdg_surface(&w.surface, qh, of);
+                    w.fitted = None;
+                    if w.popup.is_some() {
+                        let place = place.as_ref().ok_or("own windows: a popup's parent is hidden")?;
+                        let by = Self::positioner(base, place, qh);
+                        let popup = xdg.get_popup(Some(&place.parent), &by, qh, of);
+                        by.destroy();
+                        w.surface.commit();
+                        w.role = Some((xdg, Shell::Popup(popup)));
+                        continue;
+                    }
                     let toplevel = xdg.get_toplevel(qh, of);
                     if !self.app_id.is_empty() {
                         toplevel.set_app_id(self.app_id.clone());
@@ -281,16 +429,18 @@ impl Windows {
                     w.decoration = self.decorations.as_ref().map(|d| d.get_toplevel_decoration(&toplevel, qh, ()));
                     w.decorate();
                     w.surface.commit();
-                    w.role = Some((xdg, toplevel));
-                    w.fitted = None;
+                    w.role = Some((xdg, Shell::Top(toplevel)));
                 }
                 Step::Unmap => {
                     self.bars.hide(id);
                     if let Some(d) = w.decoration.take() {
                         d.destroy();
                     }
-                    if let Some((xdg, toplevel)) = w.role.take() {
-                        toplevel.destroy();
+                    if let Some((xdg, shell)) = w.role.take() {
+                        match shell {
+                            Shell::Top(t) => t.destroy(),
+                            Shell::Popup(p) => p.destroy(),
+                        }
                         xdg.destroy();
                     }
                     w.surface.attach(None, 0, 0);
@@ -298,7 +448,17 @@ impl Windows {
                     w.frame = false;
                 }
                 Step::Hold => held = held.or_else(|| Some(present_gate::changing(id))),
-                Step::Resize(_) => failed = failed.or(w.fit(id, &mut self.bars, self.display).err()),
+                Step::Resize(_) => {
+                    failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
+                    if let (Some((_, Shell::Popup(p))), Some(place), Some(base)) = (&w.role, &place, &self.base)
+                        && moved
+                        && p.version() >= xdg_popup::REQ_REPOSITION_SINCE
+                    {
+                        let by = Self::positioner(base, place, qh);
+                        p.reposition(&by, 0);
+                        by.destroy();
+                    }
+                }
                 Step::Ack(serial) => {
                     // Its state alone may change how the picture is shown.
                     failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
@@ -309,23 +469,23 @@ impl Windows {
                 Step::Maximize(on) => {
                     held = held.or_else(|| Some(present_gate::changing(id)));
                     w.surface.commit();
-                    match &w.role {
-                        Some((_, toplevel)) if on => toplevel.set_maximized(),
-                        Some((_, toplevel)) => toplevel.unset_maximized(),
+                    match w.toplevel() {
+                        Some(toplevel) if on => toplevel.set_maximized(),
+                        Some(toplevel) => toplevel.unset_maximized(),
                         None => {}
                     }
                 }
                 Step::Fullscreen(on) => {
                     held = held.or_else(|| Some(present_gate::changing(id)));
                     w.surface.commit();
-                    match &w.role {
-                        Some((_, toplevel)) if on.is_some() => toplevel.set_fullscreen(w.full()),
-                        Some((_, toplevel)) => toplevel.unset_fullscreen(),
+                    match w.toplevel() {
+                        Some(toplevel) if on.is_some() => toplevel.set_fullscreen(w.full()),
+                        Some(toplevel) => toplevel.unset_fullscreen(),
                         None => {}
                     }
                 }
                 Step::Minimize => {
-                    if let Some((_, toplevel)) = &w.role {
+                    if let Some(toplevel) = w.toplevel() {
                         toplevel.set_minimized();
                     }
                 }
@@ -407,21 +567,22 @@ impl Windows {
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         // The protocol's strings end at a NUL.
         w.title = title.split('\0').next().unwrap_or_default().into();
-        if let Some((_, toplevel)) = &w.role {
+        if let Some(toplevel) = w.toplevel() {
             toplevel.set_title(w.title.clone());
         }
         Ok(())
     }
 
-    /// The point `at` of window `id`'s surface in the window's units: those of
-    /// the mode it shows, if any.
+    /// The point `at` of window `id`'s surface in the window's units, which are
+    /// others over the picture of a smaller mode.
     pub(super) fn point(&self, id: Option<u64>, at: (f64, f64)) -> (f64, f64) {
-        match id.and_then(|id| self.list.get(&id)).and_then(Window::picture) {
-            Some((p, mode)) => {
-                let scale = |v: f64, size: i32, mode: i32| v * f64::from(mode) / f64::from(size.max(1));
-                (scale(at.0, p.size.0, mode.0), scale(at.1, p.size.1, mode.1))
+        let sizes = |w: &Window| Some((w.fitted?.size, w.sizes().0));
+        match id.and_then(|id| self.list.get(&id)).and_then(sizes) {
+            Some((shown, own)) if shown != own => {
+                let scale = |v: f64, shown: i32, own: i32| v * f64::from(own) / f64::from(shown.max(1));
+                (scale(at.0, shown.0, own.0), scale(at.1, shown.1, own.1))
             }
-            None => at,
+            _ => at,
         }
     }
 
@@ -645,6 +806,32 @@ impl Dispatch<xdg_toplevel::XdgToplevel, Of> for State {
     }
 }
 
+impl Dispatch<xdg_popup::XdgPopup, Of> for State {
+    fn event(
+        s: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        of: &Of,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        let Some(w) = s.windows.list.get_mut(&of.id) else { return };
+        match event {
+            // Its place may be another one than asked, which the program is not
+            // told; its size is its own.
+            xdg_popup::Event::Configure { .. } => w.top.configure(of.show, (0, 0), States::default()),
+            // The compositor shows it no more.
+            xdg_popup::Event::PopupDone if w.top.current(of.show) => {
+                let _ = s.windows.run(of.id, qh, Toplevel::hide);
+                s.windows.events.push(WindowEvent::Close(of.id));
+            }
+            _ => {}
+        }
+    }
+}
+
+wayland_client::delegate_noop!(State: xdg_positioner::XdgPositioner);
+wayland_client::delegate_noop!(State: wl_region::WlRegion);
 wayland_client::delegate_noop!(State: wl_compositor::WlCompositor);
 wayland_client::delegate_noop!(State: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 // The mode it tells matters where the compositor draws no title bar.
@@ -652,3 +839,19 @@ wayland_client::delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgTo
 wayland_client::delegate_noop!(State: wp_viewporter::WpViewporter);
 wayland_client::delegate_noop!(State: wp_viewport::WpViewport);
 wayland_client::delegate_noop!(State: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_popup_touches_its_parent() {
+        let at = |x, y| touching((x, y), (100, 50), (640, 480));
+        assert_eq!(at(20, 30), (20, 30));
+        assert_eq!(at(-40, 470), (-40, 470), "over the edge");
+        assert_eq!(at(700, 30), (640, 30), "beside it");
+        assert_eq!(at(20, -300), (20, -50));
+        assert_eq!(at(700, 500), (639, 480), "not only the corners");
+        assert_eq!(at(-900, -900), (-99, -50));
+    }
+}

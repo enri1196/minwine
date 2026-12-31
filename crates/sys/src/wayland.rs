@@ -390,9 +390,45 @@ impl Owner {
         link.state.windows.create(id, title, size, high_density, transparent, &outputs, &link.queue.handle())
     }
 
+    /// A hidden popup of window `parent`: a menu, a list or a tooltip, at `r`
+    /// (x, y, width, height) from the parent's corner in its logical units
+    /// (D370, D386).
+    pub fn create_popup(
+        &mut self,
+        id: u64,
+        parent: u64,
+        r: (i32, i32, i32, i32),
+        tooltip: bool,
+        high_density: bool,
+    ) -> Result<(), String> {
+        self.link()?.state.windows.shown(parent)?;
+        self.create_window(id, "", r.2, r.3, high_density, false)?;
+        let link = self.link()?;
+        link.state.windows.set_popup(id, parent, (r.0, r.1), tooltip, &link.queue.handle())
+    }
+
     /// Show or hide window `id`. A show ends with the compositor's first
-    /// configure, so its size is among the events then.
+    /// configure, so its size is among the events then. The popups go and come
+    /// with their parent.
     pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+        if !self.link()?.state.windows.want(id, show)? && show {
+            return Ok(());
+        }
+        if !show {
+            for popup in self.link()?.state.windows.popups(id, false) {
+                self.map_window(popup, false)?;
+            }
+        }
+        self.map_window(id, show)?;
+        if show {
+            for popup in self.link()?.state.windows.popups(id, true) {
+                self.show_window(popup, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn map_window(&mut self, id: u64, show: bool) -> Result<(), String> {
         if self.link()?.state.windows.shown(id)? == show {
             return Ok(());
         }
@@ -505,6 +541,9 @@ impl Owner {
             let _ = self.show_window(id, false);
             self.wsi_doomed.insert(id);
             return;
+        }
+        for popup in self.link.as_ref().map(|l| l.state.windows.popups(id, false)).unwrap_or_default() {
+            self.destroy_window(popup);
         }
         // The presenter lets go of the surface before it is destroyed (D1031).
         if let Some(m) = self.shm.forget(id) {
