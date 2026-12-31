@@ -54,6 +54,10 @@ pub(super) struct Pointer {
     asked: Option<Instant>,
     /// Where it went in this frame.
     moved: Option<Point>,
+    /// In relative mode the program hears how far it went, and not where it is.
+    relative: bool,
+    /// How far it went in this frame, in relative mode.
+    way: Point,
     /// The turns of this frame: down, then right.
     turns: [Option<(Turn, f64)>; 2],
     /// The program's buttons that are down, a bit each.
@@ -84,6 +88,20 @@ impl Pointer {
         self.moved = Some(to);
         self.step(out);
         self.asked = (warp == Warp::Asked).then_some(now);
+    }
+
+    /// Relative mode begins or ends.
+    pub(super) fn set_relative(&mut self, on: bool, out: &mut Vec<WindowEvent>) {
+        if on != self.relative {
+            self.step(out);
+            self.relative = on;
+        }
+    }
+
+    /// It went `by` in relative mode.
+    pub(super) fn relative(&mut self, by: (f64, f64)) {
+        let (dx, dy) = fixed(by);
+        self.way = (self.way.0 + dx, self.way.1 + dy);
     }
 
     /// The compositor may still be moving it.
@@ -137,7 +155,17 @@ impl Pointer {
     }
 
     fn step(&mut self, out: &mut Vec<WindowEvent>) {
-        let (Some(id), Some((x, y))) = (self.focus, self.moved.take()) else { return };
+        let Some(id) = self.focus else { return };
+        let moved = self.moved.take();
+        if self.relative {
+            self.at = moved.unwrap_or(self.at);
+            let ((x, y), (dx, dy)) = (self.at, std::mem::take(&mut self.way));
+            if (dx, dy) != (0, 0) {
+                out.push(WindowEvent::PointerMotion { id, x, y, dx, dy, relative: true, source: self.source });
+            }
+            return;
+        }
+        let Some((x, y)) = moved else { return };
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         if (dx, dy) != (0, 0) {
             self.at = (x, y);
@@ -199,6 +227,7 @@ pub(super) fn short(out: &mut Vec<WindowEvent>) -> String {
         WindowEvent::PointerMotion { x, y, dx, dy, relative: false, source, .. } => {
             format!("{}{},{}({},{})", by(source), x / 256, y / 256, dx / 256, dy / 256)
         }
+        WindowEvent::PointerMotion { dx, dy, relative: true, .. } => format!("by{},{}", dx / 256, dy / 256),
         WindowEvent::PointerButton { button, down, x, y, source, .. } => {
             format!("{}{}{button}@{},{}", by(source), if down { '+' } else { '-' }, x / 256, y / 256)
         }
@@ -252,6 +281,25 @@ mod tests {
         assert!(!p.moving(now), "the compositor told");
         p.warped((30 * 256, 40 * 256), Warp::Done, now, &mut out);
         assert!(!p.moving(now) && out.is_empty());
+    }
+
+    #[test]
+    fn relative_mode_tells_the_way_and_no_place() {
+        let (mut p, mut out) = inside();
+        p.motion((12.0, 20.0));
+        p.set_relative(true, &mut out);
+        assert_eq!(short(&mut out), "12,20(2,0)", "it went there before");
+        // One motion in both ways, while the lock is not on yet.
+        p.motion((15.0, 20.0));
+        p.relative((3.5, 0.0));
+        p.relative((0.5, -1.0));
+        p.button(0x110, true, &mut out);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "by4,-1 +0@15,20");
+        p.set_relative(false, &mut out);
+        p.motion((16.0, 20.0));
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "16,20(1,0)");
     }
 
     #[test]

@@ -173,6 +173,8 @@ pub(super) struct Cursors {
     /// The one of `made`; the desktop's arrow for `None`.
     current: Option<u64>,
     hidden: bool,
+    /// The window in relative mode, where no cursor is to be seen.
+    relative: Option<u64>,
 }
 
 impl Cursors {
@@ -212,6 +214,15 @@ impl Cursors {
 
     pub(super) fn show(&mut self, show: bool) {
         self.hidden = !show;
+    }
+
+    /// Window `id` is in relative mode, or no more.
+    pub(super) fn set_relative(&mut self, id: u64, on: bool) {
+        if on {
+            self.relative = Some(id);
+        } else {
+            self.relative = self.relative.filter(|&r| r != id);
+        }
     }
 
     /// The program's cursor `key` goes. The desktop's arrow takes its place;
@@ -272,10 +283,10 @@ impl Cursors {
         images
     }
 
-    /// What a pointer shows over a window whose screen has a scale of `milli`
+    /// What a pointer shows over window `id` whose screen has a scale of `milli`
     /// thousandths: the program's cursor, or `over` that is not the program's.
-    fn look(&mut self, over: Option<CursorShape>, milli: u32, qh: &QueueHandle<State>) -> Look {
-        if self.hidden && over.is_none() {
+    fn look(&mut self, id: u64, over: Option<CursorShape>, milli: u32, qh: &QueueHandle<State>) -> Look {
+        if (self.hidden || self.relative == Some(id)) && over.is_none() {
             return Look::Hidden;
         }
         let made = self.current.filter(|_| over.is_none()).and_then(|key| self.made.get(&key));
@@ -396,7 +407,7 @@ impl Hand {
     pub(super) fn update(&mut self, id: u64, cursors: &mut Cursors, windows: &Windows, qh: &QueueHandle<State>) {
         self.shows = None;
         self.milli = windows.screen_milli(id);
-        match cursors.look(self.over, self.milli, qh) {
+        match cursors.look(id, self.over, self.milli, qh) {
             Look::Hidden => self.set_surface(None, (0, 0)),
             Look::Named(shape) => {
                 if let Some(d) = &self.device {

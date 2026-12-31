@@ -1,7 +1,8 @@
-//! Holding a seat's mouse in a part of a window (ClipCursor) and moving it
-//! there (SetCursorPos), D432.
+//! Holding a seat's mouse in a part of a window (ClipCursor), moving it there
+//! (SetCursorPos), and the relative mode of games, in which it stands still
+//! and only its motion counts, D432.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use wayland_client::protocol::{wl_pointer, wl_registry};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -11,6 +12,10 @@ use wayland_protocols::wp::pointer_constraints::zv1::client::{
     zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
 };
 use wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1;
+use wayland_protocols::wp::relative_pointer::zv1::client::{
+    zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+    zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
+};
 
 use super::windows::Windows;
 use super::{Global, State};
@@ -36,8 +41,11 @@ fn nearest((x, y, w, h): Rect, at: (i32, i32)) -> (i32, i32) {
 pub(super) struct Holder {
     constraints: Option<ZwpPointerConstraintsV1>,
     warps: Option<WpPointerWarpV1>,
+    motions: Option<ZwpRelativePointerManagerV1>,
     /// Where the mouse is to stay, by window and in its logical units.
     rects: BTreeMap<u64, Rect>,
+    /// The windows in relative mode.
+    relative: BTreeSet<u64>,
 }
 
 #[derive(Debug)]
@@ -45,14 +53,16 @@ enum By {
     Confined(ZwpConfinedPointerV1),
     /// For a single unit, in which the mouse would still move a little.
     Locked(ZwpLockedPointerV1),
+    /// Relative mode.
+    Relative(ZwpLockedPointerV1, ZwpRelativePointerV1),
 }
 
 /// A seat's mouse that is held, or is to be as soon as the compositor likes.
 #[derive(Debug)]
 pub(super) struct Hold {
     id: u64,
-    /// In the surface's units.
-    rect: Rect,
+    /// In the surface's units; none in relative mode.
+    rect: Option<Rect>,
     by: By,
     /// The compositor holds it.
     on: bool,
@@ -63,7 +73,16 @@ impl Hold {
         match self.by {
             By::Confined(c) => c.destroy(),
             By::Locked(l) => l.destroy(),
+            By::Relative(l, r) => {
+                r.destroy();
+                l.destroy();
+            }
         }
+    }
+
+    /// In relative mode.
+    pub(super) fn relative(&self) -> bool {
+        matches!(self.by, By::Relative(..))
     }
 }
 
@@ -97,6 +116,8 @@ impl Holder {
                 self.constraints = Some(registry.bind(g.name, 1, qh, ()));
             } else if g.interface == WpPointerWarpV1::interface().name {
                 self.warps = Some(registry.bind(g.name, 1, qh, ()));
+            } else if g.interface == ZwpRelativePointerManagerV1::interface().name {
+                self.motions = Some(registry.bind(g.name, 1, qh, ()));
             }
         }
     }
@@ -111,7 +132,21 @@ impl Holder {
         if rect.is_some() && self.constraints.is_none() { Err(missing.into()) } else { Ok(()) }
     }
 
+    /// Relative mode in window `id`, or no more.
+    pub(super) fn set_relative(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let missing = "own windows: no relative mouse: the compositor lacks a protocol for it";
+        if !on {
+            self.relative.remove(&id);
+        } else if self.motions.is_some() && self.constraints.is_some() {
+            self.relative.insert(id);
+        } else {
+            return Err(missing.into());
+        }
+        Ok(())
+    }
+
     pub(super) fn forget(&mut self, id: u64) {
+        self.relative.remove(&id);
         self.rects.remove(&id);
     }
 
@@ -155,13 +190,26 @@ impl Holder {
         qh: &QueueHandle<State>,
     ) -> Option<((i32, i32), Warp)> {
         let c = self.constraints.as_ref()?;
+        if let (Some(m), Some(motions)) = (m.filter(|m| self.relative.contains(&m.id)), &self.motions) {
+            if held.as_ref().is_some_and(|h| h.id == m.id && h.relative()) {
+                return None;
+            }
+            if let Some(h) = held.take() {
+                h.release();
+            }
+            let lock = c.lock_pointer(windows.surface(m.id).ok()?, m.pointer, None, Lifetime::Persistent, qh, m.seat);
+            let by = By::Relative(lock, motions.get_relative_pointer(m.pointer, qh, m.seat));
+            *held = Some(Hold { id: m.id, rect: None, by, on: false });
+            return None;
+        }
         let asked = m.and_then(|m| {
             let rect = *self.rects.get(&m.id)?;
             Some((m, rect, windows.part_on(m.id, rect)?))
         });
         let outside = |m: Mouse<'_>, rect| Some(nearest(rect, m.at)).filter(|&to| to != m.at);
         let keep = held.as_ref().is_some_and(|h| {
-            asked.is_some_and(|(m, rect, on)| (h.id, h.rect) == (m.id, on) && (h.on || outside(m, rect).is_none()))
+            asked
+                .is_some_and(|(m, rect, on)| (h.id, h.rect) == (m.id, Some(on)) && (h.on || outside(m, rect).is_none()))
         });
         if keep {
             return None;
@@ -185,7 +233,7 @@ impl Holder {
             region.destroy();
             By::Confined(c)
         };
-        *held = Some(Hold { id: m.id, rect: shown, by, on: false });
+        *held = Some(Hold { id: m.id, rect: Some(shown), by, on: false });
         moved
     }
 }
@@ -217,14 +265,32 @@ impl Dispatch<ZwpLockedPointerV1, u32> for State {
         _: &QueueHandle<Self>,
     ) {
         if let Some(h) = s.seats.held(seat)
-            && matches!(&h.by, By::Locked(l) if l == of)
+            && matches!(&h.by, By::Locked(l) | By::Relative(l, _) if l == of)
         {
             h.on = matches!(event, zwp_locked_pointer_v1::Event::Locked);
         }
     }
 }
 
+impl Dispatch<ZwpRelativePointerV1, u32> for State {
+    fn event(
+        s: &mut Self,
+        _: &ZwpRelativePointerV1,
+        event: zwp_relative_pointer_v1::Event,
+        &seat: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // Without the desktop's acceleration, which a game has its own for
+        // (D429).
+        if let zwp_relative_pointer_v1::Event::RelativeMotion { dx_unaccel, dy_unaccel, .. } = event {
+            s.seats.turned(seat, (dx_unaccel, dy_unaccel), &mut s.windows.events);
+        }
+    }
+}
+
 wayland_client::delegate_noop!(State: ZwpPointerConstraintsV1);
+wayland_client::delegate_noop!(State: ZwpRelativePointerManagerV1);
 wayland_client::delegate_noop!(State: WpPointerWarpV1);
 
 #[cfg(test)]

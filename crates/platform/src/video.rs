@@ -291,6 +291,7 @@ impl Command {
             Self::ScreenSaver { allow } => return own.set_screen_saver(allow).map(|()| Vec::new()),
             Self::Warp { id, x, y } => return own.warp_mouse(id, x, y).map(|()| Vec::new()),
             Self::MouseRect { id, rect } => return own.mouse_rect(id, rect).map(|()| Vec::new()),
+            Self::RelativeMouse { id, on } => return own.relative_mouse(id, on).map(|()| Vec::new()),
             Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }

@@ -589,6 +589,18 @@ impl Owner {
         seats.set_rect(id, rect.filter(|r| r.2 > 0 && r.3 > 0), windows, &link.queue.handle())
     }
 
+    /// Relative mode for window `id`: while it has the keyboard the mouse is
+    /// hidden and stands still, and its motion comes without the desktop's
+    /// acceleration (D432).
+    pub fn relative_mouse(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let link = self.link()?;
+        let State { seats, windows, cursors, .. } = &mut link.state;
+        seats.set_relative(id, on, windows, &link.queue.handle())?;
+        cursors.set_relative(id, on);
+        link.cursor_changed();
+        Ok(())
+    }
+
     /// The program destroyed its cursor `key`.
     pub fn free_cursor(&mut self, key: u64) {
         if let Some(link) = &mut self.link

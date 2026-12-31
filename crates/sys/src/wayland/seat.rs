@@ -215,6 +215,7 @@ impl Seats {
             let mut held = s.hold.take();
             let to = self.holder.settle(s.in_window(now).filter(|m| keyed.contains(&m.id)), &mut held, windows, qh);
             s.hold = held;
+            s.mouse.set_relative(s.hold.as_ref().is_some_and(Hold::relative), &mut windows.events);
             if let Some((to, warp)) = to {
                 s.mouse.warped(to, warp, now, &mut windows.events);
             }
@@ -232,6 +233,30 @@ impl Seats {
         let r = self.holder.set(id, rect);
         self.hold(windows, qh);
         r
+    }
+
+    /// The mouse only turns in window `id`, or is a pointer again.
+    pub(super) fn set_relative(
+        &mut self,
+        id: u64,
+        on: bool,
+        windows: &mut Windows,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        self.holder.set_relative(id, on)?;
+        self.hold(windows, qh);
+        Ok(())
+    }
+
+    /// The mouse of seat `global` went `by`, wherever it may be.
+    pub(super) fn turned(&mut self, global: u32, by: (f64, f64), out: &mut Vec<WindowEvent>) {
+        let Some(s) = self.get(global) else { return };
+        s.mouse.relative(by);
+        // An old seat has no frames: every event is one.
+        let mouse = s.pointer.as_ref().and_then(Hand::mouse);
+        if mouse.is_some_and(|(p, _)| p.version() < wl_pointer::EVT_FRAME_SINCE) {
+            s.mouse.frame(out);
+        }
     }
 
     /// Move every mouse that is in window `id` to `to`, in fixed point.
