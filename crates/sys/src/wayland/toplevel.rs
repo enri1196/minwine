@@ -150,6 +150,9 @@ pub(super) struct Toplevel {
     full: Option<u32>,
     /// It leaves another output's fullscreen state first.
     moves: bool,
+    /// The sizes smaller than the output's that the window showed since it is
+    /// fullscreen.
+    pictures: Vec<Size>,
     /// The size the program set after it asked for the window's own size back,
     /// until the compositor's answer.
     after: Option<Size>,
@@ -188,6 +191,7 @@ impl Toplevel {
             normal: None,
             full: None,
             moves: false,
+            pictures: Vec::new(),
             after: None,
             minimized: false,
             minimizes: true,
@@ -217,6 +221,19 @@ impl Toplevel {
     /// As [`Toplevel::maximize`].
     pub(super) fn fullscreen(&self) -> Option<u32> {
         self.full
+    }
+
+    /// It leaves one output to be fullscreen on another.
+    pub(super) fn moves(&self) -> bool {
+        self.moves
+    }
+
+    /// The window's geometry is `size`, which is the picture of a smaller mode
+    /// when a fullscreen window has another size.
+    pub(super) fn shows(&mut self, size: Size) {
+        if self.states.fullscreen && size != self.size && !self.pictures.contains(&size) {
+            self.pictures.push(size);
+        }
     }
 
     pub(super) fn minimized(&self) -> bool {
@@ -464,9 +481,16 @@ impl Toplevel {
                 self.floating = size;
             }
         }
+        if !states.fullscreen {
+            self.pictures.clear();
+        }
         let after = if states.bound() { None } else { self.after.take() };
         let size = if let Some(size) = after.filter(|_| states.floating()) {
             size
+        } else if self.pictures.contains(&c.size) {
+            // sway repeats the size of a smaller mode's picture: the output's
+            // did not change (D1205).
+            self.size
         } else if c.size.0 > 0 && c.size.1 > 0 {
             // A size that is only repeated is older than one the program set
             // since; one that comes with a new place is not repeated.

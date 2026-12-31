@@ -367,7 +367,7 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
             wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
                 if let Some(id) = window(windows, &surface) {
                     hand.enter(serial, id, cursors, windows, qh);
-                    mouse.enter(id, (surface_x, surface_y), &mut windows.events);
+                    mouse.enter(id, windows.point(Some(id), (surface_x, surface_y)), &mut windows.events);
                 }
             }
             wl_pointer::Event::Leave { serial: _, surface } => {
@@ -376,7 +376,9 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
                     mouse.leave(&mut windows.events);
                 }
             }
-            wl_pointer::Event::Motion { time: _, surface_x, surface_y } => mouse.motion((surface_x, surface_y)),
+            wl_pointer::Event::Motion { time: _, surface_x, surface_y } => {
+                mouse.motion(windows.point(mouse.focus(), (surface_x, surface_y)));
+            }
             wl_pointer::Event::Button { serial: _, time: _, button, state } => match state {
                 WEnum::Value(wl_pointer::ButtonState::Pressed) => mouse.button(button, true, &mut windows.events),
                 WEnum::Value(wl_pointer::ButtonState::Released) => mouse.button(button, false, &mut windows.events),
@@ -420,17 +422,17 @@ impl Dispatch<wl_touch::WlTouch, u32> for State {
     ) {
         let State { seats, windows, .. } = s;
         let Some(Seat { touch, .. }) = seats.get(global) else { return };
-        let out = &mut windows.events;
+        let at = |at| windows.point(touch.focus(), at);
         match event {
             wl_touch::Event::Down { serial: _, time: _, surface, id, x, y } => {
                 if let Some(w) = window(windows, &surface) {
-                    touch.down(id, w, (x, y), &mut windows.events);
+                    touch.down(id, w, windows.point(Some(w), (x, y)), &mut windows.events);
                 }
             }
-            wl_touch::Event::Motion { time: _, id, x, y } => touch.motion(id, (x, y)),
-            wl_touch::Event::Frame => touch.frame(out),
-            wl_touch::Event::Up { serial: _, time: _, id } => touch.up(Some(id), out),
-            wl_touch::Event::Cancel => touch.up(None, out),
+            wl_touch::Event::Motion { time: _, id, x, y } => touch.motion(id, at((x, y))),
+            wl_touch::Event::Frame => touch.frame(&mut windows.events),
+            wl_touch::Event::Up { serial: _, time: _, id } => touch.up(Some(id), &mut windows.events),
+            wl_touch::Event::Cancel => touch.up(None, &mut windows.events),
             _ => {}
         }
         if let Some(id) = touch.focus() {
@@ -498,7 +500,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             }
             Event::Down { serial: _ } => pen.tip(true),
             Event::Up => pen.tip(false),
-            Event::Motion { x, y } => pen.motion((x, y)),
+            Event::Motion { x, y } => pen.motion(windows.point(pen.focus(), (x, y))),
             Event::Button { serial: _, button, state } => {
                 pen.button(button, state == WEnum::Value(zwp_tablet_tool_v2::ButtonState::Pressed));
             }

@@ -216,6 +216,7 @@ impl Link {
         for g in globals.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
             state.add_output(&registry, g, &qh);
         }
+        state.windows.display = NonNull::new(conn.backend().display_ptr().cast());
         state.windows.bind(&registry, &globals, &qh);
         state.cursors.bind(&registry, &globals, &qh);
         state.seats.bind(&registry, &globals, &qh);
@@ -440,12 +441,14 @@ impl Owner {
     }
 
     /// Fullscreen on or off for window `id`, on monitor `display` when it is
-    /// not 0 (D824).
-    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32) -> Result<(), String> {
+    /// not 0 (D824). With `mode`, the size of a display mode the program set
+    /// there, the window has that size and the compositor scales it to the
+    /// monitor (D1205).
+    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32, mode: Option<(i32, i32)>) -> Result<(), String> {
         let link = self.link()?;
         let qh = link.queue.handle();
         let output = link.state.outputs.proxy(display).map(|o| (display, o));
-        link.state.windows.set_fullscreen(id, on, output, &qh)
+        link.state.windows.set_fullscreen(id, on, output, mode, &qh)
     }
 
     /// Where window `id` is: its display, the scale in thousandths, its
@@ -633,6 +636,7 @@ impl Owner {
         }
         // A broken connection is reported by the next present.
         let _ = self.shm.dispatch();
+        link.state.windows.dispatch_bars();
         let qh = link.queue.handle();
         link.state.windows.frames(&qh, now, |id| self.shm.waiting(id, now));
         if changed {
@@ -671,7 +675,10 @@ impl Owner {
     fn disconnect(&mut self) {
         frame_pace::close_all();
         self.shm.teardown();
-        let link = self.link.take();
+        let mut link = self.link.take();
+        if let Some(link) = &mut link {
+            link.state.windows.teardown();
+        }
         if self.lent {
             // Memory only: the socket of a lost connection is of no use, and
             // at the shutdown the process ends.

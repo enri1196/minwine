@@ -61,7 +61,7 @@ type Pair = (i32, i32);
 /// Where SDL's surface shows the picture of a mode, in the output's logical
 /// units from its corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Picture {
+pub(crate) struct Picture {
     pub output: Pair,
     pub at: Pair,
     pub size: Pair,
@@ -71,7 +71,7 @@ impl Picture {
     /// The picture of `mode` on `output`: the size SDL's Wayland driver gives
     /// its viewport (`ConfigureWindowGeometry` with the hint's "aspect"), in
     /// the middle.
-    pub(super) fn new(output: Pair, mode: Pair) -> Picture {
+    pub(crate) fn new(output: Pair, mode: Pair) -> Picture {
         let (ow, oh) = (output.0.max(1) as f32, output.1.max(1) as f32);
         let (mw, mh) = (mode.0.max(1) as f32, mode.1.max(1) as f32);
         let (mut w, mut h) = output;
@@ -85,13 +85,13 @@ impl Picture {
 
     /// The point `at` of the `mode` it shows, in the output's units from the
     /// picture's corner.
-    pub(super) fn place(&self, at: Pair, mode: Pair) -> Pair {
+    pub(crate) fn place(&self, at: Pair, mode: Pair) -> Pair {
         let scale = |v: i32, size: i32, mode: i32| (i64::from(v) * i64::from(size) / i64::from(mode.max(1))) as i32;
         (scale(at.0, self.size.0, mode.0), scale(at.1, self.size.1, mode.1))
     }
 
     /// Whether the output shows around it.
-    pub(super) fn has_bars(&self) -> bool {
+    pub(crate) fn has_bars(&self) -> bool {
         self.size != self.output
     }
 }
@@ -241,7 +241,7 @@ struct Window {
 
 /// SDL's objects of one window.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Objects {
+pub(crate) struct Objects {
     pub display: NonNull<c_void>,
     /// The `wl_surface`.
     pub surface: NonNull<c_void>,
@@ -249,7 +249,7 @@ pub(super) struct Objects {
 
 /// The black of every window of the process.
 #[derive(Debug, Default)]
-pub(super) struct Bars {
+pub(crate) struct Bars {
     /// Opened for the first picture with bars.
     wire: Option<Wire>,
     /// The compositor lacks what this needs, or a request failed.
@@ -266,7 +266,7 @@ impl Bars {
     ///
     /// `o` are the live objects of window `id`. The surface stays live until
     /// [`Bars::forget`] and the display until [`Bars::teardown`].
-    pub(super) unsafe fn show(&mut self, id: u64, o: Objects, picture: Option<Picture>) -> Result<(), String> {
+    pub(crate) unsafe fn show(&mut self, id: u64, o: Objects, picture: Option<Picture>) -> Result<(), String> {
         let picture = picture.filter(Picture::has_bars);
         if self.without || self.windows.get(&id).and_then(|w| w.around) == picture {
             return Ok(());
@@ -313,12 +313,17 @@ impl Bars {
     }
 
     /// Where window `id`'s surface begins in its geometry.
-    pub(super) fn corner(&self, id: u64) -> Pair {
-        self.windows.get(&id).and_then(|w| w.around).map_or((0, 0), |p| p.at)
+    pub(crate) fn corner(&self, id: u64) -> Pair {
+        self.around(id).map_or((0, 0), |p| p.at)
+    }
+
+    /// The picture window `id`'s black is around.
+    pub(crate) fn around(&self, id: u64) -> Option<Picture> {
+        self.windows.get(&id).and_then(|w| w.around)
     }
 
     /// Window `id` is about to be hidden.
-    pub(super) fn hide(&mut self, id: u64) {
+    pub(crate) fn hide(&mut self, id: u64) {
         let Some(w) = self.windows.get_mut(&id) else { return };
         w.around = None;
         if let Some(black) = w.black.take() {
@@ -328,13 +333,13 @@ impl Bars {
     }
 
     /// Window `id` is about to be destroyed.
-    pub(super) fn forget(&mut self, id: u64) {
+    pub(crate) fn forget(&mut self, id: u64) {
         self.hide(id);
         self.windows.remove(&id);
     }
 
     /// Let go of the events already read (never blocks); none is used.
-    pub(super) fn dispatch(&mut self) {
+    pub(crate) fn dispatch(&mut self) {
         if let Some(w) = &mut self.wire {
             // A broken connection shows at SDL's own events.
             let _ = w.queue.dispatch_pending(&mut w.events);
@@ -349,7 +354,7 @@ impl Bars {
     }
 
     /// SDL's video is closing: before SDL disconnects the display.
-    pub(super) fn teardown(&mut self) {
+    pub(crate) fn teardown(&mut self) {
         for id in self.windows.keys().copied().collect::<Vec<_>>() {
             self.forget(id);
         }

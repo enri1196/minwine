@@ -4,6 +4,8 @@
 //! them into the program's events.
 
 use std::collections::BTreeMap;
+use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::time::Instant;
 
 use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
@@ -16,7 +18,8 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use super::scale::{Scale, Source};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
-use crate::sdl::present_gate;
+use crate::sdl::bars::{Bars, Objects, Picture};
+use crate::sdl::{present_gate, same_shape};
 use crate::window::{DisplayInfo, WindowEvent};
 
 /// Whose event it is: a window, and which of its shows.
@@ -35,8 +38,18 @@ struct Window {
     /// The output it is to be fullscreen on; `None` leaves the choice to the
     /// compositor.
     full: Option<wl_output::WlOutput>,
+    /// The size of the program's display mode, which a fullscreen window has;
+    /// its picture is scaled to the output (D1205).
+    mode: Option<Size>,
+    /// The mode the program asked for last. It counts once the window is not
+    /// about to leave another output.
+    wanted: Option<Size>,
     /// The window has a caption (D824).
     decorated: bool,
+    /// What the surface was fitted to last.
+    fitted: Option<Fit>,
+    /// The size the program was told last, in logical units and in pixels.
+    told: Option<(Size, Size)>,
     /// Fits a buffer of any size to the window's logical size.
     viewport: Option<wp_viewport::WpViewport>,
     fractional: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
@@ -51,15 +64,71 @@ struct Window {
     frame: bool,
 }
 
+/// How a surface shows its buffer, in logical units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fit {
+    size: Size,
+    /// The window's geometry: its corner in the surface, and its size.
+    at: Size,
+    geometry: Size,
+    /// The buffer's scale where there is no viewport.
+    whole: i32,
+}
+
 impl Window {
-    /// The surface has the logical `size` from its next commit on, whatever its
-    /// buffer has.
-    fn fit(&self, size: Size) {
-        if let Some(v) = &self.viewport {
-            v.set_destination(size.0, size.1);
-        } else if self.surface.version() >= wl_surface::REQ_SET_BUFFER_SCALE_SINCE {
-            self.surface.set_buffer_scale(self.scale.whole());
+    /// The picture of a smaller mode that a fullscreen window shows, and the
+    /// mode. Only a viewport can scale it.
+    fn picture(&self) -> Option<(Picture, Size)> {
+        let mode = self.mode.filter(|_| self.top.states().fullscreen && self.viewport.is_some())?;
+        let output = self.top.size();
+        let picture = Picture::new(output, mode);
+        // 1366 x 768 is 16:9 but for a pixel, which nobody misses.
+        Some((if same_shape(output, mode) { Picture { at: (0, 0), size: output, output } } else { picture }, mode))
+    }
+
+    /// The window's size as the program has it, in logical units and in pixels
+    /// of its buffer.
+    fn sizes(&self) -> (Size, Size) {
+        match self.picture() {
+            Some((_, mode)) => (mode, mode),
+            None => (self.top.size(), self.scale.pixels(self.top.size())),
         }
+    }
+
+    /// The surface has the window's size from its next commit on, whatever its
+    /// buffer has. `display` is the connection's.
+    fn fit(&mut self, id: u64, bars: &mut Bars, display: Option<NonNull<c_void>>) -> Result<(), String> {
+        let picture = self.picture().map(|p| p.0);
+        let mut r = Ok(());
+        if let (Some(display), Some(surface)) = (display, NonNull::new(self.surface.id().as_ptr().cast())) {
+            // SAFETY: the live surface of this window on the live display.
+            // `Windows::destroy` lets the bars go before the surface, and
+            // `Windows::teardown` before the display.
+            r = unsafe { bars.show(id, Objects { display, surface }, picture) };
+        }
+        let own = self.top.size();
+        let around = bars.around(id);
+        // With the black around it the window covers the output; without, the
+        // compositor puts the picture in the middle (D1228).
+        let fit = Fit {
+            size: picture.map_or(own, |p| p.size),
+            at: around.map_or((0, 0), |p| (-p.at.0, -p.at.1)),
+            geometry: around.map(|p| p.output).or(picture.map(|p| p.size)).unwrap_or(own),
+            whole: self.scale.whole(),
+        };
+        if self.fitted.replace(fit) == Some(fit) {
+            return r;
+        }
+        if let Some(v) = &self.viewport {
+            v.set_destination(fit.size.0, fit.size.1);
+        } else if self.surface.version() >= wl_surface::REQ_SET_BUFFER_SCALE_SINCE {
+            self.surface.set_buffer_scale(fit.whole);
+        }
+        self.top.shows(fit.geometry);
+        if let Some((xdg, _)) = &self.role {
+            xdg.set_window_geometry(fit.at.0, fit.at.1, fit.geometry.0, fit.geometry.1);
+        }
+        r
     }
 
     /// Ask for the compositor's title bar, or for none.
@@ -76,8 +145,8 @@ impl Window {
     }
 
     /// The event that tells the program its size.
-    fn size_event(&self, id: u64) -> WindowEvent {
-        let ((w, h), (pw, ph)) = (self.top.size(), self.scale.pixels(self.top.size()));
+    fn size_event(&mut self, id: u64) -> WindowEvent {
+        let ((w, h), (pw, ph)) = *self.told.insert(self.sizes());
         WindowEvent::Size(id, w, h, pw, ph)
     }
 }
@@ -91,6 +160,10 @@ pub(super) struct Windows {
     viewporter: Option<wp_viewporter::WpViewporter>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     list: BTreeMap<u64, Window>,
+    /// The black around the pictures of smaller modes (D1228).
+    bars: Bars,
+    /// The connection's `wl_display`.
+    pub display: Option<NonNull<c_void>>,
     pub app_id: String,
     pub events: Vec<WindowEvent>,
 }
@@ -146,7 +219,11 @@ impl Windows {
             role: None,
             decoration: None,
             full: None,
+            mode: None,
+            wanted: None,
             decorated: true,
+            fitted: None,
+            told: None,
             viewport,
             fractional,
             scale,
@@ -174,8 +251,14 @@ impl Windows {
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         let mut steps = Vec::new();
         call(&mut w.top, &mut steps);
+        // One that leaves keeps its picture until the compositor's answer.
+        if w.top.fullscreen().is_some() && !w.top.moves() {
+            w.mode = w.wanted;
+        } else if !w.top.states().fullscreen {
+            w.mode = None;
+        }
         // The driver is kept out to the end of the steps (D1089).
-        let mut held = None;
+        let (mut held, mut failed) = (None, None);
         for step in steps {
             match step {
                 Step::Map(show) => {
@@ -199,8 +282,10 @@ impl Windows {
                     w.decorate();
                     w.surface.commit();
                     w.role = Some((xdg, toplevel));
+                    w.fitted = None;
                 }
                 Step::Unmap => {
+                    self.bars.hide(id);
                     if let Some(d) = w.decoration.take() {
                         d.destroy();
                     }
@@ -213,13 +298,10 @@ impl Windows {
                     w.frame = false;
                 }
                 Step::Hold => held = held.or_else(|| Some(present_gate::changing(id))),
-                Step::Resize((width, height)) => {
-                    w.fit((width, height));
-                    if let Some((xdg, _)) = &w.role {
-                        xdg.set_window_geometry(0, 0, width, height);
-                    }
-                }
+                Step::Resize(_) => failed = failed.or(w.fit(id, &mut self.bars, self.display).err()),
                 Step::Ack(serial) => {
+                    // Its state alone may change how the picture is shown.
+                    failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
                     if let Some((xdg, _)) = &w.role {
                         xdg.ack_configure(serial);
                     }
@@ -252,6 +334,13 @@ impl Windows {
                 Step::Expose => self.events.push(WindowEvent::Exposed(id)),
             }
         }
+        if w.top.drawable() {
+            failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
+            if w.told != Some(w.sizes()) {
+                self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
+            }
+        }
+        self.events.extend(failed.map(|e| WindowEvent::Error(id, e)));
         Ok(())
     }
 
@@ -289,8 +378,7 @@ impl Windows {
     /// Where a frame of window `id` goes; `None` while it may have none.
     pub(super) fn target(&self, id: u64) -> Result<Option<Target>, String> {
         let w = self.get(id)?;
-        let target =
-            || Target { surface: w.surface.clone(), size: w.scale.pixels(w.top.size()), transparent: w.transparent };
+        let target = || Target { surface: w.surface.clone(), size: w.sizes().1, transparent: w.transparent };
         Ok(w.top.drawable().then(target))
     }
 
@@ -325,16 +413,43 @@ impl Windows {
         Ok(())
     }
 
-    /// Window `id` is fullscreen on `output`, or no more.
+    /// The point `at` of window `id`'s surface in the window's units: those of
+    /// the mode it shows, if any.
+    pub(super) fn point(&self, id: Option<u64>, at: (f64, f64)) -> (f64, f64) {
+        match id.and_then(|id| self.list.get(&id)).and_then(Window::picture) {
+            Some((p, mode)) => {
+                let scale = |v: f64, size: i32, mode: i32| v * f64::from(mode) / f64::from(size.max(1));
+                (scale(at.0, p.size.0, mode.0), scale(at.1, p.size.1, mode.1))
+            }
+            None => at,
+        }
+    }
+
+    /// Read what the bars were sent; none of it is used.
+    pub(super) fn dispatch_bars(&mut self) {
+        self.bars.dispatch();
+    }
+
+    /// The connection is about to go.
+    pub(super) fn teardown(&mut self) {
+        self.bars.teardown();
+        self.display = None;
+    }
+
+    /// Window `id` is fullscreen on `output` in the program's `mode`, or no
+    /// more.
     pub(super) fn set_fullscreen(
         &mut self,
         id: u64,
         on: bool,
         output: Option<(u32, wl_output::WlOutput)>,
+        mode: Option<Size>,
         qh: &QueueHandle<State>,
     ) -> Result<(), String> {
         let (number, proxy) = output.unzip();
-        self.list.get_mut(&id).ok_or("unknown native window")?.full = proxy;
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        w.full = proxy;
+        w.wanted = mode;
         self.run(id, qh, |top, out| top.ask_fullscreen(on.then_some(number.unwrap_or(0)), out))
     }
 
@@ -360,12 +475,14 @@ impl Windows {
             _ if minimized => 1,
             _ => u32::from(s.maximized) << 1,
         };
-        Ok((w.top.output().or(w.output), w.scale.milli(), w.top.size(), w.scale.pixels(w.top.size()), state))
+        let (size, pixels) = w.sizes();
+        Ok((w.top.output().or(w.output), w.scale.milli(), size, pixels, state))
     }
 
     /// Window `id` goes, with all it has.
     pub(super) fn destroy(&mut self, id: u64, qh: &QueueHandle<State>) {
         let _ = self.run(id, qh, Toplevel::hide);
+        self.bars.forget(id);
         if let Some(w) = self.list.remove(&id) {
             // Both before their surface, as their protocols ask.
             if let Some(f) = &w.fractional {
@@ -413,7 +530,8 @@ impl Windows {
         }
         // A hidden window takes it at its next show.
         if w.top.drawable() {
-            w.fit(w.top.size());
+            let r = w.fit(id, &mut self.bars, self.display);
+            self.events.extend(r.err().map(|e| WindowEvent::Error(id, e)));
             self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
         }
         if let Some(output) = w.top.output() {

@@ -358,6 +358,25 @@ fn a_state_asked_of_a_hidden_window_comes_with_its_show() {
 }
 
 #[test]
+fn a_smaller_picture_sent_back_is_not_the_outputs_size() {
+    let (mut w, mut out, mut serial) = (Toplevel::new((320, 240)), Vec::new(), 0);
+    w.show(&mut out);
+    let mut send = |w: &mut Toplevel, size, states| {
+        serial += 1;
+        w.configure(1, size, states);
+        w.configured(1, serial, Instant::now(), &mut out);
+        w.size()
+    };
+    assert_eq!(send(&mut w, (1920, 1080), FULL), (1920, 1080));
+    w.shows((1440, 1080));
+    assert_eq!(send(&mut w, (1440, 1080), FULL), (1920, 1080));
+    w.shows((1920, 1080));
+    assert_eq!(send(&mut w, (1440, 1080), FULL), (1920, 1080), "a late one");
+    assert_eq!(send(&mut w, (2560, 1440), FULL), (2560, 1440), "the output changed");
+    assert_eq!(send(&mut w, (1440, 1080), FLOATS), (1440, 1080), "its own size again");
+}
+
+#[test]
 fn a_fullscreen_window_changes_its_output_and_comes_back() {
     let mut w = World::new((800, 600));
     assert_eq!(w.full(Some(2)), []);

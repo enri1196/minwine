@@ -119,7 +119,7 @@ mod tests {
     }
 }
 
-mod bars;
+pub(crate) mod bars;
 mod drawn;
 pub(crate) mod frame_pace;
 mod gamepad;
@@ -1658,7 +1658,7 @@ fn apart(a: (i32, i32), b: (i32, i32)) -> f64 {
     (shape(a) / shape(b)).ln().abs()
 }
 
-fn same_shape(a: (i32, i32), b: (i32, i32)) -> bool {
+pub(crate) fn same_shape(a: (i32, i32), b: (i32, i32)) -> bool {
     apart(a, b) <= SHAPE
 }
 
