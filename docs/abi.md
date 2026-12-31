@@ -6851,6 +6851,13 @@ whose keymap libxkbcommon reads (D1650). What is not built yet, such as
 menus, is missing or refused by name. Gamepads and sound work as always. There is
 no fallback, and any other value is an error at the start.
 
+A cursor of the desktop's is asked for by name (`wp_cursor_shape_manager_v1`).
+Where the compositor has no names it comes from the cursor theme that
+`XCURSOR_THEME` and `XCURSOR_SIZE` say, and without one it is minwine's own
+image. `MINWINE_WAYLAND_WITHOUT=<protocol>,...` makes minwine's own windows do
+without the named Wayland protocols, as if the compositor lacked them; it is
+for tests and for a compositor whose protocol does not work.
+
 ## M11 reopened files and symbolic links (D833)
 
 - **A reopen.** `NtCreateFile`/`NtOpenFile` with `RootDirectory` a file

@@ -263,7 +263,8 @@ impl<H: Host> Runtime<H> {
             self.video(Video::ShowCursor { show: false })
         } else {
             let Some(img) = img else { return };
-            let argb = if system.is_some() { Vec::new() } else { img.argb() };
+            // Of a system cursor too: a desktop may not have it.
+            let argb = img.argb();
             let cmd = Video::Cursor { key: cur, system, width: img.width, height: img.height, hot: img.hot, argb };
             self.video(cmd) && self.video(Video::ShowCursor { show: true })
         };

@@ -19,6 +19,7 @@ wayland-sys.workspace = true
 wayland-scanner.workspace = true
 wayland-protocols.workspace = true
 xkbcommon-dl.workspace = true
+xcursor.workspace = true
 
 [features]
 default = []

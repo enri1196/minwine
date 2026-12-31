@@ -7,6 +7,7 @@ use std::time::Instant;
 use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
+use super::cursor::{Cursors, Hand};
 use super::keyboard::Keyboard;
 use super::pointer::{Pointer, Turn};
 use super::windows::Windows;
@@ -22,7 +23,7 @@ struct Seat {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     keymap: Option<Keymap>,
     keys: Keyboard,
-    pointer: Option<wl_pointer::WlPointer>,
+    pointer: Option<Hand>,
     mouse: Pointer,
 }
 
@@ -41,10 +42,8 @@ impl Seat {
 
     /// The pointer goes, out of the window it is in.
     fn drop_pointer(&mut self, out: &mut Vec<WindowEvent>) -> bool {
-        let Some(p) = self.pointer.take() else { return false };
-        if p.version() >= wl_pointer::REQ_RELEASE_SINCE {
-            p.release();
-        }
+        let Some(hand) = self.pointer.take() else { return false };
+        hand.destroy();
         self.mouse.leave(out);
         true
     }
@@ -127,9 +126,23 @@ impl Seats {
         }
     }
 
-    /// The key repeats that are due `now`.
-    pub(super) fn tick(&mut self, now: Instant, out: &mut Vec<WindowEvent>) {
-        self.list.iter_mut().for_each(|s| s.keys.tick(now, &s.keymap, out));
+    /// The program changed its cursor.
+    pub(super) fn cursor_changed(&mut self, cursors: &mut Cursors, windows: &Windows, qh: &QueueHandle<State>) {
+        for s in &mut self.list {
+            if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
+                hand.update(id, cursors, windows, qh);
+            }
+        }
+    }
+
+    /// The key repeats and the moving cursors that are due `now`.
+    pub(super) fn tick(&mut self, now: Instant, cursors: &mut Cursors, windows: &mut Windows, qh: &QueueHandle<State>) {
+        for s in &mut self.list {
+            s.keys.tick(now, &s.keymap, &mut windows.events);
+            if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
+                hand.tick(now, id, cursors, windows, qh);
+            }
+        }
     }
 }
 
@@ -164,7 +177,7 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
         let Some(seat) = s.seats.get(global) else { return };
         match (bits & wl_seat::Capability::Pointer.bits() != 0, seat.pointer.is_some()) {
             (true, false) => {
-                seat.pointer = Some(proxy.get_pointer(qh, global));
+                seat.pointer = Some(Hand::new(proxy.get_pointer(qh, global), &s.cursors, qh));
                 out.push(WindowEvent::Pointers(true));
             }
             (false, true) => {
@@ -257,23 +270,25 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
         event: wl_pointer::Event,
         &global: &u32,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
-        let State { seats, windows, .. } = s;
-        let Some(Seat { mouse, .. }) = seats.get(global) else { return };
+        let State { seats, windows, cursors, .. } = s;
+        let Some(Seat { mouse, pointer: Some(hand), .. }) = seats.get(global) else { return };
         let horizontal = |axis| match axis {
             WEnum::Value(wl_pointer::Axis::VerticalScroll) => Some(false),
             WEnum::Value(wl_pointer::Axis::HorizontalScroll) => Some(true),
             _ => None,
         };
         match event {
-            wl_pointer::Event::Enter { serial: _, surface, surface_x, surface_y } => {
+            wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
                 if let Some(id) = window(windows, &surface) {
+                    hand.enter(serial, id, cursors, windows, qh);
                     mouse.enter(id, (surface_x, surface_y), &mut windows.events);
                 }
             }
             wl_pointer::Event::Leave { serial: _, surface } => {
                 if mouse.focus().is_some() && window(windows, &surface) == mouse.focus() {
+                    hand.leave();
                     mouse.leave(&mut windows.events);
                 }
             }

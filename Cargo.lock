@@ -2852,6 +2852,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-scanner",
  "wayland-sys",
+ "xcursor",
  "xkbcommon-dl",
 ]
 
@@ -3435,6 +3436,12 @@ dependencies = [
  "mfcore",
  "nt-types",
 ]
+
+[[package]]
+name = "xcursor"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xkbcommon-dl"

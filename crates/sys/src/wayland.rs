@@ -2,9 +2,10 @@
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
-//! the monitors, makes the windows and hears the keyboards and mice. What it does not do yet it refuses by
-//! name.
+//! the monitors, makes the windows, hears the keyboards and mice and shows the
+//! cursors. What it does not do yet it refuses by name.
 
+mod cursor;
 mod keyboard;
 mod outputs;
 mod pointer;
@@ -40,7 +41,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::sdl::{frame_pace, present_gate, shm_present};
-use crate::window::{DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow};
+use crate::window::{CursorShape, DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -119,6 +120,8 @@ struct Global {
 #[derive(Debug, Default)]
 struct State {
     globals: Vec<Global>,
+    /// The protocols that are treated as missing, by [`WITHOUT`].
+    without: String,
     /// The first list of globals is in: an output or a
     /// seat from now on is new.
     started: bool,
@@ -127,7 +130,12 @@ struct State {
     outputs: outputs::Outputs,
     windows: windows::Windows,
     seats: seat::Seats,
+    cursors: cursor::Cursors,
 }
+
+/// The variable of minwine's host environment that names, with commas between,
+/// protocols to do without.
+const WITHOUT: &str = "MINWINE_WAYLAND_WITHOUT";
 
 impl State {
     fn has(&self, interface: &str) -> bool {
@@ -196,7 +204,7 @@ impl Link {
         let mut queue = conn.new_event_queue::<State>();
         let qh = queue.handle();
         let registry = conn.display().get_registry(&qh, ());
-        let mut state = State::default();
+        let mut state = State { without: std::env::var(WITHOUT).unwrap_or_default(), ..State::default() };
         let failed = |e| format!("own windows: the registry: {e}");
         queue.roundtrip(&mut state).map_err(failed)?;
         let globals = state.globals.clone();
@@ -208,6 +216,7 @@ impl Link {
             state.add_output(&registry, g, &qh);
         }
         state.windows.bind(&registry, &globals, &qh);
+        state.cursors.bind(&registry, &globals, &qh);
         for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
             state.seats.add(&registry, g, &qh);
         }
@@ -227,6 +236,12 @@ impl Link {
         let mut v = self.state.displays();
         crate::sdl::output_order::mark_primary(self.conn.backend().display_ptr().cast(), &mut v);
         v
+    }
+
+    /// Every pointer in a window of the program's shows its cursor.
+    fn cursor_changed(&mut self) {
+        let State { seats, cursors, windows, .. } = &mut self.state;
+        seats.cursor_changed(cursors, windows, &self.queue.handle());
     }
 
     /// Send what is queued, read what has come and run it, without waiting.
@@ -418,6 +433,43 @@ impl Owner {
         Ok([display as i32, scale as i32, w, h, pw, ph, state as i32])
     }
 
+    /// Show the program's cursor `key`, making it at its first use: the
+    /// desktop's `system` one, or an image of `width` by `height` ARGB pixels
+    /// (top-down, 0xAARRGGBB) with its hot spot. That image also stands in for
+    /// a `system` cursor that the desktop does not have.
+    pub fn set_cursor(
+        &mut self,
+        key: u64,
+        system: Option<CursorShape>,
+        width: i32,
+        height: i32,
+        hot: (i32, i32),
+        argb: &[u8],
+    ) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.cursors.set(key, system, (width, height), hot, argb, &link.queue.handle())?;
+        link.cursor_changed();
+        Ok(())
+    }
+
+    /// Show or hide the cursor over the program's windows (ShowCursor's count,
+    /// D369).
+    pub fn show_cursor(&mut self, show: bool) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.cursors.show(show);
+        link.cursor_changed();
+        Ok(())
+    }
+
+    /// The program destroyed its cursor `key`.
+    pub fn free_cursor(&mut self, key: u64) {
+        if let Some(link) = &mut self.link
+            && link.state.cursors.free(key)
+        {
+            link.cursor_changed();
+        }
+    }
+
     /// Destroy window `id`. One that a Vulkan surface holds is hidden now and
     /// goes at its release: the driver uses its surface until then (D761).
     pub fn destroy_window(&mut self, id: u64) {
@@ -546,7 +598,8 @@ impl Owner {
         }
         let now = Instant::now();
         // After what has come: a key that went up repeats no more.
-        link.state.seats.tick(now, &mut link.state.windows.events);
+        let State { seats, cursors, windows, .. } = &mut link.state;
+        seats.tick(now, cursors, windows, &link.queue.handle());
         let changed = link.state.outputs.take_changed();
         if changed {
             let displays = link.displays();
@@ -624,6 +677,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
         qh: &QueueHandle<Self>,
     ) {
         match event {
+            wl_registry::Event::Global { interface, .. } if s.without.split(',').any(|w| w == interface) => {}
             wl_registry::Event::Global { name, interface, version } => {
                 let g = Global { name, interface, version };
                 if s.started && g.interface == wl_output::WlOutput::interface().name {

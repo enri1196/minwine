@@ -70,6 +70,12 @@ impl Scale {
         (self.of_buffer() * 1000 + ONE / 2) / ONE
     }
 
+    /// The screen's in thousandths, whatever the buffer has; 1000 where only
+    /// whole numbers are possible.
+    pub(super) fn screen_milli(&self) -> u32 {
+        if self.viewports { (self.of_window * 1000 + ONE / 2) / ONE } else { 1000 }
+    }
+
     /// `wl_surface.set_buffer_scale`'s, for a window without a viewport.
     pub(super) fn whole(&self) -> i32 {
         (self.of_buffer() / ONE) as i32
@@ -131,6 +137,7 @@ mod tests {
         let mut s = Scale::new(false, true, &[output(1, 2000)]);
         assert!(!s.set(Source::Fractional, 180));
         assert_eq!((s.pixels((641, 480)), s.milli(), s.whole()), ((641, 480), 1000, 1));
+        assert_eq!(s.screen_milli(), 1500);
     }
 
     #[test]
@@ -138,6 +145,7 @@ mod tests {
         let mut s = Scale::new(true, false, &[]);
         assert!(s.set(Source::Surface, 150));
         assert_eq!((s.pixels((641, 480)), s.whole()), ((1282, 960), 2));
+        assert_eq!(s.screen_milli(), 1000);
         assert!(!s.set(Source::Surface, 240));
     }
 

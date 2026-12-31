@@ -269,6 +269,14 @@ impl Command {
                 own.wsi_release(id, destroy);
                 return Ok(Vec::new());
             }
+            Self::Cursor { key, system, width, height, hot, argb } => {
+                return own.set_cursor(key, system, width, height, hot, &argb).map(|()| Vec::new());
+            }
+            Self::ShowCursor { show } => return own.show_cursor(show).map(|()| Vec::new()),
+            Self::FreeCursor { key } => {
+                own.free_cursor(key);
+                return Ok(Vec::new());
+            }
             Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }

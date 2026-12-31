@@ -199,6 +199,21 @@ impl Windows {
         Ok(&self.get(id)?.surface)
     }
 
+    /// The scale of window `id`'s screen, in thousandths.
+    pub(super) fn screen_milli(&self, id: u64) -> u32 {
+        self.list.get(&id).map_or(1000, |w| w.scale.screen_milli())
+    }
+
+    /// A surface that is no window's, for a cursor.
+    pub(super) fn bare_surface(
+        &self,
+        qh: &QueueHandle<State>,
+    ) -> Option<(wl_surface::WlSurface, Option<wp_viewport::WpViewport>)> {
+        let surface = self.compositor.as_ref()?.create_surface(qh, ());
+        let viewport = self.viewporter.as_ref().map(|v| v.get_viewport(&surface, qh, ()));
+        Some((surface, viewport))
+    }
+
     /// The program shows window `id`.
     pub(super) fn shown(&self, id: u64) -> Result<bool, String> {
         let top = &self.get(id)?.top;
