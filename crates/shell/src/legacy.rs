@@ -24,19 +24,37 @@ pub fn find_extension(t: &(impl Text + ?Sized)) -> usize {
 }
 
 /// `PathFindFileName`: after the last `\`, `/` or `:` that something other
-/// than a separator follows.
+/// than a separator follows. A component with a second `:` has none (run B39).
 pub fn find_file_name(t: &(impl Text + ?Sized)) -> usize {
-    let mut last = 0;
+    // Where the name starts, where it does without a `:`, and whether there was one.
+    let (mut last, mut component, mut colon) = (0, 0, false);
     let mut i = 0;
-    while t.at(i) != NUL {
+    loop {
         let c = t.at(i);
-        let next = t.at(i + 1);
-        if matches!(c, BACKSLASH | SLASH | COLON) && next != NUL && next != BACKSLASH && next != SLASH {
-            last = i + 1;
+        if c == NUL {
+            return last;
         }
         i += 1;
+        let more = !matches!(t.at(i), NUL | BACKSLASH | SLASH);
+        match c {
+            BACKSLASH | SLASH => {
+                if more {
+                    (last, component) = (i, i);
+                } else {
+                    component = last;
+                }
+                colon = false;
+            }
+            COLON if colon => last = component,
+            COLON => {
+                if more {
+                    last = i;
+                }
+                colon = true;
+            }
+            _ => {}
+        }
     }
-    last
 }
 
 /// `PathStripPath`: the file name [`find_file_name`] finds, moved with its
@@ -99,6 +117,10 @@ pub fn is_unc(t: &(impl Text + ?Sized), ext: bool) -> bool {
 /// result would not fit `MAX_PATH`.
 pub fn add_backslash(t: &mut (impl TextMut + ?Sized)) -> Option<usize> {
     let n = t.len();
+    // Nothing is said of a path that is too long already, `\` behind it or not (run B39).
+    if n >= MAX_PATH {
+        return None;
+    }
     if n == 0 || t.at(n - 1) == BACKSLASH {
         return Some(n);
     }
@@ -124,10 +146,10 @@ pub fn remove_backslash(t: &mut (impl TextMut + ?Sized), ext: bool) -> usize {
     p
 }
 
-/// `PathRemoveExtension`.
+/// `PathRemoveExtension`: a path of `MAX_PATH` units or more is left alone (run B39).
 pub fn remove_extension(t: &mut (impl TextMut + ?Sized)) {
     let e = find_extension(t);
-    if t.at(e) != NUL {
+    if t.at(e) != NUL && t.len() < MAX_PATH {
         t.put(e, NUL);
     }
 }
@@ -146,27 +168,23 @@ fn file_spec_root(t: &(impl Text + ?Sized), ext: bool) -> usize {
     }
 }
 
-/// `PathRemoveFileSpec`: cut at the separators before the last component;
-/// true if anything was cut.
+/// Where the last component's separator is, or the one before it when there are more:
+/// of a longer run the first ones stay (run B39). `root` is where the path's root ends;
+/// without a separator behind it that is the answer.
+pub(crate) fn last_separator(t: &(impl Text + ?Sized), root: usize, n: usize) -> usize {
+    let Some(last) = (root..n).rev().find(|&i| t.at(i) == BACKSLASH) else { return root };
+    if last > root && t.at(last - 1) == BACKSLASH { last - 1 } else { last }
+}
+
+/// `PathRemoveFileSpec`: cut at the separators before the last component
+/// ([`last_separator`]); true if anything was cut.
 pub fn remove_file_spec(t: &mut (impl TextMut + ?Sized), ext: bool) -> bool {
     let n = t.len();
     let root = file_spec_root(t, ext);
     if n <= root {
         return false;
     }
-    let mut cut = root;
-    let mut i = root;
-    while i < n {
-        if t.at(i) == BACKSLASH {
-            // The first of a run of separators.
-            let mut k = i;
-            while k > root && t.at(k - 1) == BACKSLASH {
-                k -= 1;
-            }
-            cut = k;
-        }
-        i += 1;
-    }
+    let cut = last_separator(t, root, n);
     t.put(cut, NUL);
     true
 }
@@ -194,17 +212,19 @@ pub(crate) fn strip_root_core(t: &mut (impl TextMut + ?Sized), ext: bool) -> u32
     crate::hr::S_OK
 }
 
-/// `PathUnquoteSpaces`: `"..."` loses its quotes.
+/// `PathUnquoteSpaces`: `"..."` loses its quotes. One quote alone is both of them (runs
+/// B38 and B39).
 pub fn unquote_spaces(t: &mut (impl TextMut + ?Sized)) -> bool {
     let n = t.len();
-    if n < 2 || t.at(0) != QUOTE || t.at(n - 1) != QUOTE {
+    if n < 1 || t.at(0) != QUOTE || t.at(n - 1) != QUOTE {
         return false;
     }
-    for k in 0..n - 2 {
+    let inside = n.saturating_sub(2);
+    for k in 0..inside {
         let c = t.at(k + 1);
         t.put(k, c);
     }
-    t.put(n - 2, NUL);
+    t.put(inside, NUL);
     true
 }
 
@@ -394,7 +414,8 @@ fn combine_into(
 }
 
 /// `PathAppend`: `PathCombine` of the path and `more` into the path, a
-/// `more` with one leading `\` read as relative.
+/// `more` with one leading `\` read as relative. In the A form (`ext` false) that is
+/// `\\?\` too, without both of its first (run B39).
 pub fn append(t: &mut (impl TextMut + ?Sized), more: Option<&(impl Text + ?Sized)>, ext: bool) -> bool {
     let n = t.len();
     if n >= MAX_PATH {
@@ -407,8 +428,13 @@ pub fn append(t: &mut (impl TextMut + ?Sized), more: Option<&(impl Text + ?Sized
     }
     let a: &[u16] = &copy[..n];
     let Some(more) = more else { return combine(t, Some(a), None::<&[u16]>, ext).is_some() };
-    if cch::root_ext(more, ext) == Root::Rooted {
-        let rest = Skip { t: more, n: 1 };
+    let slashes = match cch::root_ext(more, ext) {
+        Root::Rooted => 1,
+        Root::ExtOther if !ext => 2,
+        _ => 0,
+    };
+    if slashes > 0 {
+        let rest = Skip { t: more, n: slashes };
         return combine(t, Some(a), Some(&rest), ext).is_some();
     }
     combine(t, Some(a), Some(more), ext).is_some()

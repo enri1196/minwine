@@ -3005,6 +3005,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the basic plane; a picture, a time or a text that another thread changes during a call writes nothing past the program's
   room; long texts and UTF-8 are compared whole; odd arguments answer as native runs show. Cases
   `m11_kernelbase_text_edges`, `m11_kernelbase_text_own`, their 32-bit twins and `k32_collation_windows`.
+- kernelbase's shell functions (D1450), in both widths: `StrXxx`, `PathXxx`, `PathCchXxx`, `UrlXxx` and `QISearch` hold
+  when another thread changes a text during the call, and a bad pointer leaves nothing behind; what they answer to odd
+  paths, addresses, NULL and small rooms is what native runs B38 and B39 show, but for the values of the hashes and some
+  broken addresses. Cases `m11_kernelbase_shell_edges`, `m11_kernelbase_shell_own` and their 32-bit twins.
 - user32's windows, messages, texts, hooks, WinEvents, properties, styles and painting (D1499), in both widths: a window
   procedure, a hook, a callback or another thread may destroy or change the window while a call runs; a window can be
   destroyed again in its own WM_DESTROY; the style of another thread's window can be changed; a low-level hook that is late

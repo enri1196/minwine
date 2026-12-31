@@ -191,9 +191,7 @@ static void questions(void) {
     // Learn's rule would say TRUE (run 51923981536 for http: and file:).
     check("is-opaque-http", !UrlIsOpaqueW(L"http:box") && !UrlIsOpaqueA("https:/box") && !UrlIsOpaqueW(L"file:box"));
     check("compare", UrlCompareW(L"http://x/a", L"http://x/a", FALSE) == 0 && UrlCompareA("http://x/a/", "http://x/a", TRUE) == 0);
-    // One of the four is another on Windows (run 52106714478), which does not
-    // say which.
-    observe("compare case", UrlCompareA("http://x/A", "http://x/a", FALSE) < 0 ? -1 : 1);
+    // The order of two cases is not Wine's: m11_b_p17_urls_learn.c has it.
     observe("compare slash", UrlCompareW(L"http://x/a/", L"http://x/a", FALSE) < 0 ? -1 : 1);
     const WCHAR *url = L"http://box.test/a#part";
     check("location", AT(UrlGetLocationW(url), url) == 17 && !UrlGetLocationA("http://box.test/a"));

@@ -87,7 +87,8 @@ fn is_volume_guid(t: &(impl Text + ?Sized), at: usize) -> bool {
 }
 
 /// `\\server\share\` from `at` (just after the leading `\\` or
-/// `\\?\UNC\`): where it ends.
+/// `\\?\UNC\`): where it ends. An empty share is none, and its separator not the
+/// root's (run B39).
 fn unc_end(t: &(impl Text + ?Sized), at: usize) -> usize {
     let mut i = at;
     while t.at(i) != NUL && t.at(i) != BACKSLASH {
@@ -97,10 +98,11 @@ fn unc_end(t: &(impl Text + ?Sized), at: usize) -> usize {
         return i;
     }
     i += 1;
+    let share = i;
     while t.at(i) != NUL && t.at(i) != BACKSLASH {
         i += 1;
     }
-    if t.at(i) == BACKSLASH { i + 1 } else { i }
+    if t.at(i) == BACKSLASH && i > share { i + 1 } else { i }
 }
 
 /// Is the path extended (`\\?\`)?
@@ -321,7 +323,10 @@ fn canon<T: TextMut + ?Sized>(
         Root::ExtDrive { slash } => {
             out.push(src.at(4));
             out.push(COLON);
-            out.push(BACKSLASH);
+            // `\\?\C:a` is as relative as `C:a` (run B39).
+            if slash || src.at(6) == NUL {
+                out.push(BACKSLASH);
+            }
             6 + slash as usize
         }
         Root::ExtUnc { .. } => {
@@ -396,6 +401,9 @@ fn canon<T: TextMut + ?Sized>(
                 if pre && !sep && p == base && matches!(r, Root::Drive { slash: true } | Root::ExtDrive { slash: true })
                 {
                     out.w = base - 1;
+                } else if !sep && out.w > base && out.at(out.w - 1) == BACKSLASH {
+                    // As the last component it takes the separator before too.
+                    out.w -= 1;
                 }
             }
         } else {
@@ -423,6 +431,10 @@ fn canon<T: TextMut + ?Sized>(
             out.terminate();
             out.w = w;
         }
+    }
+    // What is left may be a drive alone, or look like one (`1:.`, run B39).
+    if out.w == 2 && out.at(1) == COLON && out.cap >= 4 {
+        out.push(BACKSLASH);
     }
     // An empty result is `\`, when there is room for it (run r2).
     if out.w == 0 && out.cap >= 2 {
@@ -569,7 +581,7 @@ pub fn add_extension(t: &mut (impl TextMut + ?Sized), cch: usize, ext: &(impl Te
     hr::S_OK
 }
 
-/// `PathCchRenameExtension`.
+/// `PathCchRenameExtension`. As much of the extension is written as has room (run B39).
 pub fn rename_extension(t: &mut (impl TextMut + ?Sized), cch: usize, ext: &(impl Text + ?Sized)) -> u32 {
     if cch == 0 || cch > MAX_CCH {
         return hr::E_INVALIDARG;
@@ -583,15 +595,12 @@ pub fn rename_extension(t: &mut (impl TextMut + ?Sized), cch: usize, ext: &(impl
         }
         return hr::S_OK;
     }
-    if e + 1 + len + 1 > cch {
-        return hr::INSUFFICIENT_BUFFER;
+    let end = cch.min(e + 1 + len + 1) - 1;
+    for i in e..end {
+        t.put(i, if i == e { DOT } else { ext.at(s + i - e - 1) });
     }
-    t.put(e, DOT);
-    for k in 0..len {
-        t.put(e + 1 + k, ext.at(s + k));
-    }
-    t.put(e + 1 + len, NUL);
-    hr::S_OK
+    t.put(end, NUL);
+    if end - e < 1 + len { hr::INSUFFICIENT_BUFFER } else { hr::S_OK }
 }
 
 /// `PathCchRemoveFileSpec`: like shlwapi's, except that a UNC root keeps
@@ -613,16 +622,7 @@ pub fn remove_file_spec(t: &mut (impl TextMut + ?Sized), cch: usize) -> u32 {
     if n <= root_end {
         return hr::S_FALSE;
     }
-    let mut cut = root_end;
-    for i in root_end..n {
-        if t.at(i) == BACKSLASH {
-            let mut k = i;
-            while k > root_end && t.at(k - 1) == BACKSLASH {
-                k -= 1;
-            }
-            cut = k;
-        }
-    }
+    let cut = crate::legacy::last_separator(t, root_end, n);
     // And so must the cut.
     if cut >= cch {
         return hr::E_INVALIDARG;
@@ -670,12 +670,12 @@ pub fn strip_to_root(t: &mut (impl TextMut + ?Sized), cch: usize) -> u32 {
     crate::legacy::strip_root_core(t, true)
 }
 
-/// `PathCchCanonicalizeEx`.
+/// `PathCchCanonicalizeEx`. A buffer over the limit is emptied (run B39).
 pub fn canonicalize_ex(out: &mut (impl TextMut + ?Sized), cch: usize, src: &(impl Text + ?Sized), f: u32) -> u32 {
-    if cch == 0 || cch > MAX_CCH {
+    if cch == 0 {
         return hr::E_INVALIDARG;
     }
-    if !flags_ok(f) {
+    if cch > MAX_CCH || !flags_ok(f) {
         out.put(0, NUL);
         return hr::E_INVALIDARG;
     }
@@ -708,8 +708,9 @@ pub fn canonicalize_ex(out: &mut (impl TextMut + ?Sized), cch: usize, src: &(imp
     }
     let too_long = if long { len >= MAX_CCH } else { len >= MAX_PATH };
     if !o.fits() || too_long {
-        let h =
-            if too_long || (!long && o.need > MAX_PATH) { hr::FILENAME_EXCED_RANGE } else { hr::INSUFFICIENT_BUFFER };
+        // It is the buffer that is too small below `MAX_PATH`, however long the path (run B39).
+        let limit = too_long || o.need > MAX_PATH && (!long || cch == MAX_PATH);
+        let h = if limit && cch >= MAX_PATH { hr::FILENAME_EXCED_RANGE } else { hr::INSUFFICIENT_BUFFER };
         out.put(0, NUL);
         return h;
     }
@@ -759,8 +760,11 @@ pub fn combine_ex(
         out.put(0, NUL);
         return hr::E_INVALIDARG;
     }
+    /// The options that say something of a long path alone.
+    const LONG: u32 =
+        flags::ALLOW_LONG_PATHS | flags::FORCE_ENABLE_LONG_NAME_PROCESS | flags::FORCE_DISABLE_LONG_NAME_PROCESS;
     let long = f & flags::ALLOW_LONG_PATHS != 0;
-    let Some(h) = combine_into(out, cch, a, b, f & !flags::ALLOW_LONG_PATHS) else {
+    let Some(h) = combine_into(out, cch, a, b, f & !LONG) else {
         out.put(0, NUL);
         return hr::E_INVALIDARG;
     };
@@ -816,12 +820,7 @@ pub fn append_ex(
     }
 }
 
-/// `PathCchCanonicalize`: the options none; a buffer over the limit is
-/// emptied.
+/// `PathCchCanonicalize`: the options none.
 pub fn canonicalize_cch(out: &mut (impl TextMut + ?Sized), cch: usize, src: &(impl Text + ?Sized)) -> u32 {
-    if cch > MAX_CCH {
-        out.put(0, NUL);
-        return hr::E_INVALIDARG;
-    }
     canonicalize_ex(out, cch, src, 0)
 }

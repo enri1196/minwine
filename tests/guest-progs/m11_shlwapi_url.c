@@ -102,7 +102,8 @@ static int weq(const wchar_t *a, const wchar_t *b) {
 }
 
 // Learn: ASCII_URI_COMPONENT percent-encodes every ASCII character outside
-// RFC 3986's unreserved set (A-Z a-z 0-9 - . _ ~), "%" included.
+// RFC 3986's unreserved set (A-Z a-z 0-9 - . _ ~), "%" included. On Windows "/" stays, and
+// "?" and "#" and what follows them, unless the text is a segment (native run B39, D1450).
 static void learn_check(const char *name, const wchar_t *url, DWORD flags, const wchar_t *want) {
     wchar_t buf[256];
     DWORD n = 256;
@@ -190,7 +191,7 @@ void entry(void) {
     if (learn_mode()) {
         const wchar_t *all = L"a b/c?d=e&f~g_h.i-j%#+";
         const wchar_t *want = L"a%20b%2Fc%3Fd%3De%26f~g_h.i-j%25%23%2B";
-        learn_check("component", all, 0x80000, want);
+        learn_check("component", all, 0x80000, L"a%20b/c?d=e&f~g_h.i-j%#+");
         learn_check("pspcsdk", all, 0x83000, want);
         learn_check("component_reserved", L"!*'();:@$,[]", 0x80000, L"%21%2A%27%28%29%3B%3A%40%24%2C%5B%5D");
         out(failures ? "m11_shlwapi_url learn failed\n" : "m11_shlwapi_url learn ok\n");

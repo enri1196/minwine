@@ -36,6 +36,12 @@ impl<'a> Search<'a> {
     /// The path of the file in `directory`, if it is there; the name as it is for an
     /// empty one.
     pub fn in_directory(&self, directory: &[u16]) -> R<Option<Text>> {
+        let found = self.anything_in(directory)?;
+        Ok(found.filter(|(_, attributes)| attributes & attribute::DIRECTORY == 0).map(|(path, _)| path))
+    }
+
+    /// The path of the file or directory in `directory` and its attributes, if it is there.
+    fn anything_in(&self, directory: &[u16]) -> R<Option<(Text, u32)>> {
         let mut path = with_room(directory.len() + self.name.len() + self.extension.len() + 2)?;
         path.extend_from_slice(directory);
         if directory.last().is_some_and(|&c| c != BACKSLASH) {
@@ -45,7 +51,7 @@ impl<'a> Search<'a> {
         path.extend_from_slice(self.extension);
         let path = Text::ended(path);
         let there = u16::path(path.ptr()).and_then(|mut nt| information(&mut nt));
-        Ok(there.is_ok_and(|info| info.attributes & attribute::DIRECTORY == 0).then_some(path))
+        Ok(there.ok().map(|info| (path, info.attributes)))
     }
 
     /// The first directory of `list`, separated by `;`, that has it.
@@ -144,6 +150,18 @@ pub(crate) fn search_for<T: Char>(path: GuestPtr<T>, name: GuestPtr<T>, extensio
         search.in_directory(&[])?
     };
     found.ok_or(Win32::FILE_NOT_FOUND)
+}
+
+/// The file or directory of a bare name in ntdll's list, for `PathSearchAndQualify`, which
+/// finds `system32` in Windows' directory (run B38).
+pub(crate) fn anything(name: &[u16]) -> R<Text> {
+    let (search, list) = (Search::new(name, &[]), search_path()?);
+    for directory in list.units().split(|&c| c == u16::from(b';')).filter(|directory| !directory.is_empty()) {
+        if let Some((found, _)) = search.anything_in(directory)? {
+            return Ok(found);
+        }
+    }
+    Err(Win32::FILE_NOT_FOUND)
 }
 
 /// `DWORD SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtension,

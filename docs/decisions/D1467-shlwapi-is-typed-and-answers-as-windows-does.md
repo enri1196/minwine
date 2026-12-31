@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1450
 - **Superseded by:** —
 
 **Decision.** shlwapi is converted as `docs/plans/typed-guest-dlls.md` says. The defects that this found are repaired, and

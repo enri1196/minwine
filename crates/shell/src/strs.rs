@@ -42,9 +42,9 @@ fn holds(
     })
 }
 
-/// `StrStr`, `StrStrN`: the first occurrence of `s` that lies within the
-/// first `max` units of `t` when given (Learn: the characters "in which to
-/// search for the substring"). An empty `s` is not found (inferred).
+/// `StrStr`, `StrStrN`: the first occurrence of `s` that starts among the
+/// first `max` units of `t` when given; it may go on past them (run B39). An
+/// empty `s` is not found.
 pub fn find_str(
     t: &(impl Text + ?Sized),
     max: Option<usize>,
@@ -56,7 +56,7 @@ pub fn find_str(
         return None;
     }
     let mut i = 0;
-    while max.is_none_or(|m| i + n <= m) && t.at(i) != NUL {
+    while max.is_none_or(|m| i < m) && t.at(i) != NUL {
         if holds(t, i, s, n, &eq) {
             return Some(i);
         }
@@ -157,15 +157,15 @@ pub fn cat_buff(dst: &mut (impl TextMut + ?Sized), src: &(impl Text + ?Sized), c
 /// `StrCatChainW`: `src` at unit `at` of a buffer of `cch` units, `None` for
 /// the end of what it holds; the terminator's offset. An offset just past the
 /// buffer ends the text in its last unit, and one further on writes nothing and
-/// comes back as it is (run 51923981536). A text without a terminator in the
-/// buffer is ended the same way (inferred).
+/// comes back as it is (run 51923981536). The end is that of the whole text,
+/// however long (run B39).
 pub fn cat_chain(
     dst: &mut (impl TextMut + ?Sized),
     cch: usize,
     at: Option<usize>,
     src: &(impl Text + ?Sized),
 ) -> usize {
-    let at = at.unwrap_or_else(|| (0..cch).find(|&i| dst.at(i) == NUL).unwrap_or(cch));
+    let at = at.unwrap_or_else(|| dst.len());
     match cch.checked_sub(at) {
         Some(0) if cch > 0 => {
             dst.put(cch - 1, NUL);
@@ -234,26 +234,42 @@ pub fn trim(t: &mut (impl TextMut + ?Sized), set: &(impl Text + ?Sized)) -> bool
     if start == 0 && end == n {
         return false;
     }
-    for i in start..end {
-        let c = t.at(i);
-        t.put(i - start, c);
+    // The end first, as Windows does: what is left behind the text shows it (run B39).
+    if end < n {
+        t.put(end, NUL);
     }
-    t.put(end - start, NUL);
+    if start > 0 {
+        for i in start..end {
+            let c = t.at(i);
+            t.put(i - start, c);
+        }
+        t.put(end - start, NUL);
+    }
     true
 }
 
+/// The lower case of an ASCII letter, as `StrCmpIC` compares.
+pub fn lower(c: u16) -> u16 {
+    if (0x41..=0x5A).contains(&c) { c + 32 } else { c }
+}
+
 /// `StrCmpC`, `StrCmpIC` and their counted forms: the difference between the
-/// first two units that differ among the first `max`, in lower case when
-/// `fold` (Learn: ASCII collation, and "returns z - d").
-pub fn compare_c(a: &(impl Text + ?Sized), b: &(impl Text + ?Sized), max: Option<usize>, fold: bool) -> i32 {
-    let lower = |c: u16| if fold && (0x41..=0x5A).contains(&c) { c + 32 } else { c };
+/// first two units that differ among the first `max`, by the `value` of each
+/// (Learn: ASCII collation, and "returns z - d").
+pub fn compare_c(
+    a: &(impl Text + ?Sized),
+    b: &(impl Text + ?Sized),
+    max: Option<usize>,
+    value: impl Fn(u16) -> i32,
+) -> i32 {
     let mut i = 0;
     while max.is_none_or(|m| i < m) {
-        let (x, y) = (lower(a.at(i)), lower(b.at(i)));
+        let c = a.at(i);
+        let (x, y) = (value(c), value(b.at(i)));
         if x != y {
-            return i32::from(x) - i32::from(y);
+            return x - y;
         }
-        if x == NUL {
+        if c == NUL {
             break;
         }
         i += 1;
@@ -361,7 +377,6 @@ mod tests {
     use super::*;
     extern crate std;
     use std::string::String;
-    use std::vec;
     use std::vec::Vec;
 
     /// A buffer that fails the test when it is read or written outside.
@@ -419,8 +434,8 @@ mod tests {
         assert_eq!(find_str(&t, None, &w("ck"), same), Some(2));
         assert_eq!(find_str(&t, None, &w("tock"), same), None);
         assert_eq!(find_str(&t, None, &w("tock"), ascii), Some(5));
-        assert_eq!(find_str(&t, Some(8), &w("Tock"), same), None);
-        assert_eq!(find_str(&t, Some(9), &w("Tock"), same), Some(5));
+        assert_eq!(find_str(&t, Some(5), &w("Tock"), same), None);
+        assert_eq!(find_str(&t, Some(6), &w("Tock"), same), Some(5));
         assert_eq!(find_str(&t, None, &w("ticker"), same), None);
         assert_eq!(find_str(&t, None, &w(""), same), None);
         assert_eq!(find_str(&w(""), None, &w("a"), same), None);
@@ -492,12 +507,17 @@ mod tests {
         assert_eq!(cat_chain(&mut b, 10, Some(11), &w("x")), 11);
         assert_eq!(cat_chain(&mut b, 0, Some(0), &w("x")), 0);
         assert_eq!(text(&b), "onetwothr");
-        // Just past the size, or no terminator within it: the text ends there.
+        // Just past the size: the text ends there.
         for at in [Some(3), None] {
-            let mut full = Buf(vec![u16::from(b'a'); 3]);
+            let mut full = w("aaa");
             assert_eq!(cat_chain(&mut full, 3, at, &w("b")), 2);
             assert_eq!(text(&full), "aa");
         }
+        // Longer than the size says (run B39).
+        let mut b = w("x+");
+        assert_eq!(cat_chain(&mut b, 0, None, &w("9")), 2);
+        assert_eq!(cat_chain(&mut b, 1, None, &w("9")), 2);
+        assert_eq!(text(&b), "x+");
     }
 
     #[test]
@@ -555,6 +575,9 @@ mod tests {
 
     #[test]
     fn c_order() {
+        let compare_c = |a: &Buf, b: &Buf, max, fold: bool| {
+            super::compare_c(a, b, max, |c| i32::from(if fold { lower(c) } else { c }))
+        };
         // The pages' example, whole and by its first four characters.
         assert_eq!(compare_c(&w("abczb"), &w("abcdefg"), None, true), i32::from(b'z') - i32::from(b'd'));
         assert!(compare_c(&w("abczb"), &w("abcdefg"), Some(4), false) > 0);
