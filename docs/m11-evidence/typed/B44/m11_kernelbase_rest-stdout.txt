@@ -1,0 +1,39 @@
+  type 3, 1 bytes, else 0: 1 0
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+  type 3, 1 bytes, else 1: 1 1
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+  type 3, 1 bytes, else 5: 1 1
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+  type 3, 0 bytes, else 0: 1 1
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+  type 3, 0 bytes, else 1: 1 1
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+  type 3, 0 bytes, else 5: 1 1
+FAIL R-answers: SHRegGetBoolUSValue (error 0)
+m11_kernelbase_rest asked failed, 2 of 3 parts
+told: T-title holds
+FAIL T-utf8: the text and what is inserted (error 122)
+FAIL T-utf8: in a process whose code page is UTF-8 (error 0)
+told: T-utf8 differs
+  A, the arguments: 100 calls leave 200 blocks and 0 handles
+FAIL L-format: a call with a bad pointer leaves nothing (error 259)
+  A, an argument: 100 calls leave 200 blocks and 0 handles
+FAIL L-format: a call with a bad pointer leaves nothing (error 259)
+  A, the room: 100 calls leave 100 blocks and 0 handles
+FAIL L-format: a call with a bad pointer leaves nothing (error 259)
+  A, the place: 100 calls leave 100 blocks and 0 handles
+FAIL L-format: a call with a bad pointer leaves nothing (error 259)
+  A, the room for a system's message: 100 calls leave 100 blocks and 0 handles
+FAIL L-format: a call with a bad pointer leaves nothing (error 259)
+told: L-format differs
+observe L-console: a call with a bad pointer leaves nothing: GetConsoleTitleA raises nothing
+observe L-console: a call with a bad pointer leaves nothing: WriteConsoleOutputCharacterW raises nothing
+observe L-console: a call with a bad pointer leaves nothing: WriteConsoleOutputCharacterA raises nothing
+observe L-console: a call with a bad pointer leaves nothing: WriteConsoleOutputAttribute raises nothing
+  ReadConsoleOutputW: 100 calls leave 100 blocks and 0 handles
+FAIL L-console: a call with a bad pointer leaves nothing (error 259)
+  WriteConsoleOutputW: 100 calls leave 100 blocks and 0 handles
+FAIL L-console: a call with a bad pointer leaves nothing (error 259)
+observe L-console: a call with a bad pointer leaves nothing: WriteConsoleInputW raises nothing
+observe L-console: a call with a bad pointer leaves nothing: ReadConsoleW raises nothing
+told: L-console differs

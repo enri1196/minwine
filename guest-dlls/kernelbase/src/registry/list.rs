@@ -144,9 +144,9 @@ pub fn enum_key<T: Form>(
     touch_out(to.class_size);
     let (name, room) = (room_of(to.name, to.name_size), room_of(to.class, to.class_size));
     let info = Key::of(key)?.entry(What::Keys, index, |key, index| nth_key(key, index, kc::NODE));
-    if info.as_ref().err() == Some(&NO_MORE_ITEMS) && !to.class_size.is_null() {
+    if info.as_ref().err() == Some(&NO_MORE_ITEMS) && T::NOTHING_PAST_THE_END {
         // Past the last key there is a class of no length (run B43).
-        to.class_size.write(0);
+        tell(to.class_size, 0);
     }
     let info = info?;
     // The places are not looked at before there is a key for them (run B32).

@@ -39,7 +39,8 @@ pub trait Form: Char {
     /// Does `RegEnumKeyEx` give the name of a key whose class does not fit? The W form gives
     /// nothing then, and 0 as the class's size (run B32).
     const NAME_WITHOUT_CLASS: bool;
-    /// `RegEnumValue` past the last value tells of one of no type (run B43).
+    /// `RegEnumValue` past the last value tells of one of no type, and `RegEnumKeyEx` past the
+    /// last key of a class of no length: the W form's alone (runs B43, B44).
     const NOTHING_PAST_THE_END: bool;
 
     /// The data of a text value in this form.

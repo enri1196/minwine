@@ -567,23 +567,27 @@ fn truth_of(value: &Value) -> Option<bool> {
     }
 }
 
-/// The truth of the value `name` of the key `path` below the roots, if it has one: a value of
-/// the user's that has none hides the machine's (run B43).
-fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool) -> Option<bool> {
+/// The truth of the value `name` of the key `path` below the roots, or `default`: a value of
+/// the user's that has none hides the machine's (run B43). Only of a value that is there the
+/// default comes back as it is, else as 0 or 1 (run B44).
+fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool, default: u32) -> u32 {
     // NULL faults too.
     path.read_once();
     touch!(name);
-    let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
-    let pair = Pair::open(path.units(), ka::QUERY_VALUE, Keys::ROOTS, ignore_user).ok()?;
-    let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
-    truth_of(&pair.keys().searched(false).find_map(value)?)
+    let find = || {
+        let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
+        let pair = Pair::open(path.units(), ka::QUERY_VALUE, Keys::ROOTS, ignore_user).ok()?;
+        let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
+        pair.keys().searched(false).find_map(value)
+    };
+    find().map_or(u32::from(default != 0), |value| truth_of(&value).map_or(default, u32::from))
 }
 
 /// `BOOL SHRegGetBoolUSValueA(PCSTR pszSubKey, PCSTR pszValue, BOOL fIgnoreHKCU,
 /// BOOL fDefault)`: `default` for a value that is no Boolean.
 #[unsafe(no_mangle)]
 pub extern "system" fn SHRegGetBoolUSValueA(path: GuestPtr<u8>, name: GuestPtr<u8>, ignore: u32, default: u32) -> u32 {
-    truth(path, name, ignore != 0).map_or(default, u32::from)
+    truth(path, name, ignore != 0, default)
 }
 
 /// `BOOL SHRegGetBoolUSValueW(PCWSTR pszSubKey, PCWSTR pszValue, BOOL fIgnoreHKCU,
@@ -595,7 +599,7 @@ pub extern "system" fn SHRegGetBoolUSValueW(
     ignore: u32,
     default: u32,
 ) -> u32 {
-    truth(path, name, ignore != 0).map_or(default, u32::from)
+    truth(path, name, ignore != 0, default)
 }
 
 /// Set a value of the key `path` below the roots that `flags` name, or leave one that is
