@@ -101,6 +101,7 @@ pub mod shl_com;
 pub mod shl_path;
 pub mod shl_reg;
 pub mod shl_str;
+mod shl_text;
 pub mod shl_url;
 pub mod shlwapi;
 pub mod symlink;

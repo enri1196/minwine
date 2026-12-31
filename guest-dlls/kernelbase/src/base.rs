@@ -1,13 +1,12 @@
 //! What every kernelbase function shares: last-error handling, the PEB
-//! and process parameters, heap buffers, object attributes and the ANSI <-> UTF-16 conversions of the `*A` functions.
+//! and process parameters, object attributes and the answers of the `*A` functions.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, write_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
-use crate::imports::{self, HeapBlock, ProcessHeap};
-use alloc::vec::Vec;
+use crate::imports;
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
@@ -24,15 +23,6 @@ pub const TRUE: u32 = 1;
 pub const FALSE: u32 = 0;
 /// `INVALID_HANDLE_VALUE`.
 pub const INVALID_HANDLE_VALUE: u64 = u64::MAX;
-
-/// `n` zeros in a `Vec` on the process heap: kernelbase's own scratch
-/// (D688 rule 7), `None` when the heap is out of memory.
-pub fn zeros<T: Copy + Default>(n: usize) -> Option<Vec<T, ProcessHeap>> {
-    let mut v = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(n).ok()?;
-    v.resize(n, T::default());
-    Some(v)
-}
 
 pub fn set_error(e: u32) {
     ptr::set_last_error(e)
@@ -85,39 +75,6 @@ pub const CURRENT_PROCESS: u64 = Handle::CURRENT_PROCESS.0;
 /// M8; both convert through code page 1252 until then.
 pub static FILE_APIS_ANSI: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
 
-/// A NUL-terminated UTF-16 copy of an ANSI string, on the process heap.
-pub struct Wide {
-    block: Option<HeapBlock>,
-}
-
-impl Wide {
-    /// From the NUL-terminated code page 1252 string at `s`; NULL gives a
-    /// NULL [`Wide::ptr`].
-    pub fn from_ansi(s: u64) -> Option<Wide> {
-        if s == 0 {
-            return Some(Wide { block: None });
-        }
-        Self::from_ansi_len(s, ptr::strlen(s))
-    }
-
-    pub fn from_ansi_len(s: u64, n: usize) -> Option<Wide> {
-        // Through the ANSI code page (D314).
-        let units = crate::ansi::decode_len(s, n);
-        let b = HeapBlock::new(2 * (units as u64 + 1))?;
-        let mut at = b.addr();
-        crate::ansi::decode(s, n, |u| {
-            write_u16(at, u);
-            at += 2;
-        });
-        write_u16(at, 0);
-        Some(Wide { block: Some(b) })
-    }
-
-    pub fn ptr(&self) -> u64 {
-        self.block.as_ref().map_or(0, HeapBlock::addr)
-    }
-}
-
 /// Copy the `n` UTF-16 units at `src` to `dst` in the ANSI code page (D314)
 /// with a NUL, if it fits in `size` bytes. Returns the bytes written
 /// without the NUL, or the size needed with it.
@@ -145,15 +102,4 @@ pub fn std_handle_slot(which: u32) -> Option<GuestPtr<nt_types::SPtr>> {
         0xFFFF_FFF4 => Some(field!(p, RtlUserProcessParameters.standard_error)),
         _ => None,
     }
-}
-
-/// The Win32 "string length" result convention: the units copied without
-/// the NUL if `n + 1 <= size`, else the size needed with it.
-pub fn copy_wide(src: u64, n: usize, dst: u64, size: usize) -> usize {
-    if n + 1 > size {
-        return n + 1;
-    }
-    ptr::copy(dst, src, 2 * n as u64);
-    GuestPtr::<u16>::new(dst).add(n).write(0);
-    n
 }

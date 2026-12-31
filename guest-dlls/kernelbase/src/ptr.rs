@@ -94,6 +94,9 @@ unsafe impl Pod for crate::tokens::QualityOfService {}
 unsafe impl Pod for crate::tokens::SidAndAttributes {}
 // SAFETY: `#[repr(C)]`: two handles, and no padding between or behind them.
 unsafe impl Pod for crate::shl_reg::Keys {}
+// SAFETY: `#[repr(C)]`: a pointer and a number; it is only read, and what is behind the
+// number is not looked at.
+unsafe impl Pod for crate::shl_com::Interface {}
 // SAFETY: a number.
 unsafe impl Pod for crate::nls::Lcid {}
 // SAFETY: a number.

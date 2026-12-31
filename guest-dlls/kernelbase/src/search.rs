@@ -131,7 +131,7 @@ pub(crate) fn standard(name: &[u16]) -> R<Text> {
 }
 
 /// `SearchPath`: with no path, ntdll's list.
-fn search_for<T: Char>(path: GuestPtr<T>, name: GuestPtr<T>, extension: GuestPtr<T>) -> R<Text> {
+pub(crate) fn search_for<T: Char>(path: GuestPtr<T>, name: GuestPtr<T>, extension: GuestPtr<T>) -> R<Text> {
     touch!(path, name, extension);
     let (path, name) = (Text::optional(path)?, Text::optional(name)?);
     let extension = Text::optional(extension)?;
