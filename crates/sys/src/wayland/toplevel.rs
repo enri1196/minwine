@@ -67,7 +67,7 @@ impl States {
     }
 
     /// The size is the window's own to choose.
-    fn floating(self) -> bool {
+    pub(super) fn floating(self) -> bool {
         !(self.maximized || self.fullscreen || self.tiled)
     }
 

@@ -12,12 +12,13 @@ use wayland_protocols::wp::tablet::zv2::client::{
 
 use super::cursor::{Cursors, Hand, Held};
 use super::keyboard::Keyboard;
-use super::pointer::{Pointer, Turn};
+use super::pointer::{LEFT, Pointer, Turn};
+use super::titlebar::{Grip, Surface, frame_of};
 use super::touch::{Pen, Touch};
 use super::windows::Windows;
 use super::xkb::{Characters, Keymap};
 use super::{Global, State};
-use crate::window::WindowEvent;
+use crate::window::{CursorShape, WindowEvent};
 
 #[derive(Debug)]
 struct Seat {
@@ -29,10 +30,14 @@ struct Seat {
     keys: Keyboard,
     pointer: Option<Hand>,
     mouse: Pointer,
+    /// The mouse on a window's own frame.
+    grip: Grip,
     screen: Option<wl_touch::WlTouch>,
     touch: Touch,
+    /// The finger on a window's own frame, and what it does.
+    tap: (Option<i32>, Grip),
     tablets: Option<zwp_tablet_seat_v2::ZwpTabletSeatV2>,
-    pens: Vec<(Hand, Pen)>,
+    pens: Vec<(Hand, Pen, Grip)>,
 }
 
 impl Seat {
@@ -68,7 +73,7 @@ impl Seat {
     /// The keyboard, a finger, a pen or the mouse is in window `id`.
     fn uses(&self, id: u64) -> bool {
         let focus = [self.keys.focus(), self.mouse.focus(), self.touch.focus()];
-        focus.into_iter().chain(self.pens.iter().map(|(_, pen)| pen.focus())).any(|f| f == Some(id))
+        focus.into_iter().chain(self.pens.iter().map(|(_, pen, _)| pen.focus())).any(|f| f == Some(id))
     }
 }
 
@@ -118,8 +123,10 @@ impl Seats {
             keys: Keyboard::default(),
             pointer: None,
             mouse: Pointer::default(),
+            grip: Grip::default(),
             screen: None,
             touch: Touch::default(),
+            tap: Default::default(),
             tablets,
             pens: Vec::new(),
         });
@@ -131,7 +138,7 @@ impl Seats {
         let mut seat = self.list.remove(at);
         let (keyboard, pointer) = (seat.drop_keyboard(out), seat.drop_pointer(out));
         seat.drop_screen(out);
-        for (hand, mut pen) in seat.pens.drain(..) {
+        for (hand, mut pen, _) in seat.pens.drain(..) {
             pen.gone(out);
             hand.destroy();
         }
@@ -185,7 +192,7 @@ impl Seats {
             s.keys.forget(id);
             s.mouse.forget(id, out);
             s.touch.forget(id, out);
-            s.pens.iter_mut().for_each(|(_, pen)| pen.forget(id, out));
+            s.pens.iter_mut().for_each(|(_, pen, _)| pen.forget(id, out));
         }
         self.hover = self.hover.filter(|&h| h != id);
     }
@@ -196,7 +203,7 @@ impl Seats {
             if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
                 hand.update(id, cursors, windows, qh);
             }
-            for (hand, pen) in &mut s.pens {
+            for (hand, pen, _) in &mut s.pens {
                 if let Some(id) = pen.focus() {
                     hand.update(id, cursors, windows, qh);
                 }
@@ -211,7 +218,7 @@ impl Seats {
             if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
                 hand.tick(now, id, cursors, windows, qh);
             }
-            for (hand, pen) in &mut s.pens {
+            for (hand, pen, _) in &mut s.pens {
                 if let Some(id) = pen.focus() {
                     hand.tick(now, id, cursors, windows, qh);
                 }
@@ -275,6 +282,57 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
 /// The window of `surface`, unless it is destroyed.
 fn window(windows: &Windows, surface: &wl_surface::WlSurface) -> Option<u64> {
     surface.data::<u64>().copied().filter(|id| windows.surface(*id).is_ok_and(|own| own == surface))
+}
+
+/// What happened to something on a window's own frame.
+enum Did {
+    /// It came, or went. It is nowhere on it before its first motion.
+    Enter(Option<(u64, Surface)>),
+    Motion((f64, f64)),
+    /// A button by its evdev code, with the event's serial.
+    Press(u32, u32),
+    Release(u32),
+}
+
+/// Do what `did` means on a window's own frame, by `seat`.
+fn frame(windows: &mut Windows, grip: &mut Grip, seat: &wl_seat::WlSeat, did: Did, qh: &QueueHandle<State>) {
+    let was = grip.on();
+    let act = match did {
+        Did::Enter(on) => {
+            grip.enter(on);
+            None
+        }
+        Did::Motion(at) => was.and_then(|on| windows.part(on, at)).and_then(|part| grip.motion(at, part)),
+        Did::Press(code, serial) => {
+            if let Some((id, _)) = was {
+                windows.dismiss(id, qh);
+            }
+            grip.press(code, serial, Instant::now())
+        }
+        Did::Release(code) => grip.release(code),
+    };
+    if let Some((id, _)) = was {
+        windows.set_hot(id, grip.hot().filter(|_| grip.on() == was), qh);
+        if let Some(act) = act {
+            windows.act(id, act, seat, qh);
+        }
+    }
+}
+
+/// `hand` shows the cursor of the part at `at` of a window's own frame; with
+/// `serial` it came just now.
+fn frame_cursor(
+    hand: &mut Hand,
+    serial: Option<u32>,
+    on: (u64, Surface),
+    at: (f64, f64),
+    cursors: &mut Cursors,
+    windows: &Windows,
+    qh: &QueueHandle<State>,
+) {
+    if let Some(part) = windows.part(on, at) {
+        hand.over(serial, on.0, part.cursor(), cursors, windows, qh);
+    }
 }
 
 impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
@@ -358,7 +416,7 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
         qh: &QueueHandle<Self>,
     ) {
         let State { seats, windows, cursors, .. } = s;
-        let Some(Seat { mouse, pointer: Some(hand), .. }) = seats.get(global) else { return };
+        let Some(Seat { seat, mouse, grip, pointer: Some(hand), .. }) = seats.get(global) else { return };
         let horizontal = |axis| match axis {
             WEnum::Value(wl_pointer::Axis::VerticalScroll) => Some(false),
             WEnum::Value(wl_pointer::Axis::HorizontalScroll) => Some(true),
@@ -366,19 +424,38 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
         };
         match event {
             wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
+                let on = frame_of(&surface);
+                frame(windows, grip, seat, Did::Enter(on), qh);
+                if let Some(on) = on {
+                    frame_cursor(hand, Some(serial), on, (surface_x, surface_y), cursors, windows, qh);
+                    frame(windows, grip, seat, Did::Motion((surface_x, surface_y)), qh);
+                }
                 if let Some(id) = window(windows, &surface) {
                     hand.enter(serial, id, cursors, windows, qh);
                     mouse.enter(id, windows.point(Some(id), (surface_x, surface_y)), &mut windows.events);
                 }
             }
             wl_pointer::Event::Leave { serial: _, surface } => {
+                if grip.on().is_some() && frame_of(&surface) == grip.on() {
+                    hand.leave();
+                    frame(windows, grip, seat, Did::Enter(None), qh);
+                }
                 if mouse.focus().is_some() && window(windows, &surface) == mouse.focus() {
                     hand.leave();
                     mouse.leave(&mut windows.events);
                 }
             }
             wl_pointer::Event::Motion { time: _, surface_x, surface_y } => {
+                if let Some(on) = grip.on() {
+                    frame_cursor(hand, None, on, (surface_x, surface_y), cursors, windows, qh);
+                    frame(windows, grip, seat, Did::Motion((surface_x, surface_y)), qh);
+                }
                 mouse.motion(windows.point(mouse.focus(), (surface_x, surface_y)));
+            }
+            wl_pointer::Event::Button { serial, time: _, button, state } if grip.on().is_some() => {
+                let down = state == WEnum::Value(wl_pointer::ButtonState::Pressed);
+                let did = if down { Did::Press(button, serial) } else { Did::Release(button) };
+                frame(windows, grip, seat, did, qh);
             }
             wl_pointer::Event::Button { serial: _, time: _, button, state } => match state {
                 WEnum::Value(wl_pointer::ButtonState::Pressed) => mouse.button(button, true, &mut windows.events),
@@ -419,10 +496,33 @@ impl Dispatch<wl_touch::WlTouch, u32> for State {
         event: wl_touch::Event,
         &global: &u32,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         let State { seats, windows, .. } = s;
-        let Some(Seat { touch, .. }) = seats.get(global) else { return };
+        let Some(Seat { seat, touch, tap: (finger, grip), .. }) = seats.get(global) else { return };
+        match event {
+            wl_touch::Event::Down { serial, ref surface, id, x, y, .. } if finger.is_none() => {
+                if let Some(on) = frame_of(surface) {
+                    *finger = Some(id);
+                    for did in [Did::Enter(Some(on)), Did::Motion((x, y)), Did::Press(LEFT, serial)] {
+                        frame(windows, grip, seat, did, qh);
+                    }
+                }
+            }
+            wl_touch::Event::Motion { id, x, y, .. } if *finger == Some(id) => {
+                frame(windows, grip, seat, Did::Motion((x, y)), qh);
+            }
+            wl_touch::Event::Up { id, .. } if *finger == Some(id) => {
+                *finger = None;
+                frame(windows, grip, seat, Did::Release(LEFT), qh);
+                frame(windows, grip, seat, Did::Enter(None), qh);
+            }
+            wl_touch::Event::Cancel => {
+                *finger = None;
+                frame(windows, grip, seat, Did::Enter(None), qh);
+            }
+            _ => {}
+        }
         let at = |at| windows.point(touch.focus(), at);
         match event {
             wl_touch::Event::Down { serial: _, time: _, surface, id, x, y } => {
@@ -457,7 +557,7 @@ impl Dispatch<zwp_tablet_seat_v2::ZwpTabletSeatV2, u32> for State {
             zwp_tablet_seat_v2::Event::ToolAdded { id } => {
                 let hand = Hand::new(Held::Pen(id), &s.cursors, qh);
                 if let Some(seat) = s.seats.get(global) {
-                    seat.pens.push((hand, Pen::default()));
+                    seat.pens.push((hand, Pen::default(), Grip::default()));
                 }
             }
             // The buttons on the tablet itself are not the program's.
@@ -484,30 +584,46 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
     ) {
         use zwp_tablet_tool_v2::Event;
         let State { seats, windows, cursors, .. } = s;
-        let is = |(hand, _): &(Hand, Pen)| hand.pen() == Some(tool);
-        let Some(pens) = seats.list.iter_mut().map(|s| &mut s.pens).find(|p| p.iter().any(is)) else { return };
+        let is = |(hand, ..): &(Hand, Pen, Grip)| hand.pen() == Some(tool);
+        let Some(Seat { seat, pens, .. }) = seats.list.iter_mut().find(|s| s.pens.iter().any(is)) else { return };
         let Some(at) = pens.iter().position(is) else { return };
-        let (hand, pen) = &mut pens[at];
+        let (hand, pen, grip) = &mut pens[at];
+        let on = grip.on();
         match event {
             Event::ProximityIn { serial, tablet: _, surface } => {
+                let on = frame_of(&surface);
+                frame(windows, grip, seat, Did::Enter(on), qh);
+                if let Some((id, _)) = on {
+                    hand.over(Some(serial), id, CursorShape::Arrow, cursors, windows, qh);
+                }
                 if let Some(id) = window(windows, &surface) {
                     hand.enter(serial, id, cursors, windows, qh);
                     pen.near(id);
                 }
             }
             Event::ProximityOut => {
+                frame(windows, grip, seat, Did::Enter(None), qh);
                 hand.leave();
                 pen.away();
             }
+            Event::Down { serial } if on.is_some() => frame(windows, grip, seat, Did::Press(LEFT, serial), qh),
+            Event::Up if on.is_some() => frame(windows, grip, seat, Did::Release(LEFT), qh),
             Event::Down { serial: _ } => pen.tip(true),
             Event::Up => pen.tip(false),
+            Event::Motion { x, y } if on.is_some() => {
+                if let Some(on) = on {
+                    frame_cursor(hand, None, on, (x, y), cursors, windows, qh);
+                }
+                frame(windows, grip, seat, Did::Motion((x, y)), qh);
+            }
+            Event::Button { .. } if on.is_some() => {}
             Event::Motion { x, y } => pen.motion(windows.point(pen.focus(), (x, y))),
             Event::Button { serial: _, button, state } => {
                 pen.button(button, state == WEnum::Value(zwp_tablet_tool_v2::ButtonState::Pressed));
             }
             Event::Frame { time: _ } => pen.frame(&mut windows.events),
             Event::Removed => {
-                let (hand, mut pen) = pens.remove(at);
+                let (hand, mut pen, _) = pens.remove(at);
                 pen.gone(&mut windows.events);
                 hand.destroy();
                 return seats.settle(&mut windows.events);

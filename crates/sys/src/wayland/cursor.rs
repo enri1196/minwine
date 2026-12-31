@@ -273,13 +273,14 @@ impl Cursors {
     }
 
     /// What a pointer shows over a window whose screen has a scale of `milli`
-    /// thousandths.
-    fn look(&mut self, milli: u32, qh: &QueueHandle<State>) -> Look {
-        if self.hidden {
+    /// thousandths: the program's cursor, or `over` that is not the program's.
+    fn look(&mut self, over: Option<CursorShape>, milli: u32, qh: &QueueHandle<State>) -> Look {
+        if self.hidden && over.is_none() {
             return Look::Hidden;
         }
-        let made = self.current.and_then(|key| self.made.get(&key));
-        let (shape, own) = made.map_or((Some(CursorShape::Arrow), None), |m| (m.shape, Some(m.own.clone())));
+        let made = self.current.filter(|_| over.is_none()).and_then(|key| self.made.get(&key));
+        let arrow = over.unwrap_or(CursorShape::Arrow);
+        let (shape, own) = made.map_or((Some(arrow), None), |m| (m.shape, Some(m.own.clone())));
         if let Some(shape) = shape {
             if self.names.is_some() {
                 return Look::Named(shape);
@@ -319,6 +320,8 @@ pub(super) struct Hand {
     shows: Option<(Pictures, usize, Instant)>,
     /// The scale the images were taken for.
     milli: u32,
+    /// The cursor of the part of minwine's own frame that it is over.
+    over: Option<CursorShape>,
 }
 
 impl Hand {
@@ -327,7 +330,7 @@ impl Hand {
             Held::Mouse(p) => m.get_pointer(p, qh, ()),
             Held::Pen(t) => m.get_tablet_tool_v2(t, qh, ()),
         });
-        Hand { held, device, surface: None, serial: 0, shows: None, milli: 0 }
+        Hand { held, device, surface: None, serial: 0, shows: None, milli: 0, over: None }
     }
 
     /// The pen it is.
@@ -355,8 +358,25 @@ impl Hand {
         windows: &Windows,
         qh: &QueueHandle<State>,
     ) {
-        self.serial = serial;
+        (self.serial, self.over) = (serial, None);
         self.update(id, cursors, windows, qh);
+    }
+
+    /// It is over a part of window `id`'s own frame that has the cursor
+    /// `shape`; with `serial` it came just now.
+    pub(super) fn over(
+        &mut self,
+        serial: Option<u32>,
+        id: u64,
+        shape: CursorShape,
+        cursors: &mut Cursors,
+        windows: &Windows,
+        qh: &QueueHandle<State>,
+    ) {
+        self.serial = serial.unwrap_or(self.serial);
+        if self.over.replace(shape) != Some(shape) || serial.is_some() {
+            self.update(id, cursors, windows, qh);
+        }
     }
 
     /// It left: another program's cursor shows.
@@ -364,11 +384,11 @@ impl Hand {
         self.shows = None;
     }
 
-    /// Show the program's cursor; it is in window `id`.
+    /// Show the cursor there is for it; it is in window `id`.
     pub(super) fn update(&mut self, id: u64, cursors: &mut Cursors, windows: &Windows, qh: &QueueHandle<State>) {
         self.shows = None;
         self.milli = windows.screen_milli(id);
-        match cursors.look(self.milli, qh) {
+        match cursors.look(self.over, self.milli, qh) {
             Look::Hidden => self.set_surface(None, (0, 0)),
             Look::Named(shape) => {
                 if let Some(d) = &self.device {

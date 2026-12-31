@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::Instant;
 
-use wayland_client::protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_surface};
+use wayland_client::protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
@@ -19,7 +19,7 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surfa
 use super::cursor::Picture as Image;
 use super::extras::{Extras, Managers};
 use super::scale::{Scale, Source};
-use super::titlebar::{self, Look, TitleBar};
+use super::titlebar::{self, Act, Button, Look, Part, TitleBar};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
 use crate::sdl::bars::{Bars, Objects, Picture};
@@ -53,6 +53,7 @@ struct Popup {
     told: (Size, Size),
     /// The program shows it. While the parent is hidden it is not to be seen.
     wanted: bool,
+    tooltip: bool,
 }
 
 /// Where a popup goes.
@@ -89,6 +90,8 @@ struct Window {
     bar: Option<TitleBar>,
     /// The bar changed and no frame of the program's is to come for it.
     stale: bool,
+    /// The bar's button that the mouse is on, and whether it is down.
+    hot: Option<(titlebar::Button, bool)>,
     /// The output it is to be fullscreen on; `None` leaves the choice to the
     /// compositor.
     full: Option<wl_output::WlOutput>,
@@ -173,7 +176,7 @@ impl Window {
             geometry: around.map(|p| p.output).or(picture.map(|p| p.size)).unwrap_or((own.0, own.1 + bar)),
             whole: self.scale.whole(),
         };
-        let titled = self.title_bar(&by.titles);
+        let titled = self.title_bar(id, &by.titles);
         r = r.and(titled.as_ref().map(|_| ()).map_err(Clone::clone));
         if self.fitted.replace(fit) == Some(fit) {
             self.stale |= titled == Ok(true);
@@ -193,7 +196,7 @@ impl Window {
 
     /// minwine's own title bar as the window is now, from the next commit on.
     /// Whether it changed.
-    fn title_bar(&mut self, by: &titlebar::Bars) -> Result<bool, String> {
+    fn title_bar(&mut self, id: u64, by: &titlebar::Bars) -> Result<bool, String> {
         let states = self.top.states();
         let look = (self.top.bar() > 0).then(|| Look {
             width: self.top.size().0,
@@ -201,11 +204,21 @@ impl Window {
             title: self.title.clone(),
             active: states.activated,
             maximized: states.maximized,
+            hot: self.hot,
         });
+        let border = (look.is_some() && states.floating()).then(|| self.whole());
         if self.bar.is_none() && look.is_some() && self.role.is_some() {
-            self.bar = TitleBar::new(by, &self.surface);
+            self.bar = TitleBar::new(by, id, &self.surface);
         }
-        self.bar.as_mut().map_or(Ok(false), |b| b.set(by, look))
+        let Some(b) = &mut self.bar else { return Ok(false) };
+        let resized = b.set_border(border);
+        Ok(b.set(by, look)? || resized)
+    }
+
+    /// The window's size with minwine's title bar.
+    fn whole(&self) -> Size {
+        let (w, h) = self.top.size();
+        (w, h + self.top.bar())
     }
 
     /// Show what of the title bar changed alone. The driver commits the same
@@ -339,6 +352,7 @@ impl Windows {
             undecorated: false,
             bar: None,
             stale: false,
+            hot: None,
             full: None,
             mode: None,
             wanted: None,
@@ -372,7 +386,7 @@ impl Windows {
     ) -> Result<(), String> {
         let output = self.get(parent)?.output;
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
-        w.popup = Some(Popup { parent, at, shown: w.top.size(), told: ((0, 0), (0, 0)), wanted: false });
+        w.popup = Some(Popup { parent, at, shown: w.top.size(), told: ((0, 0), (0, 0)), wanted: false, tooltip });
         w.output = output;
         if let Some(c) = self.compositor.as_ref().filter(|_| tooltip) {
             let nothing = c.create_region(qh, ());
@@ -631,6 +645,50 @@ impl Windows {
         if let Some(w) = self.list.get_mut(&id) {
             w.top.committed(now);
             w.frame = true;
+        }
+    }
+
+    /// The part of window `id`'s frame at `at` of its `surface`.
+    pub(super) fn part(&self, (id, surface): (u64, titlebar::Surface), at: (f64, f64)) -> Option<Part> {
+        Some(Part::at(surface, self.list.get(&id)?.whole(), at))
+    }
+
+    /// The mouse is on button `hot` of window `id`'s title bar, or on none.
+    pub(super) fn set_hot(&mut self, id: u64, hot: Option<(titlebar::Button, bool)>, qh: &QueueHandle<State>) {
+        if let Some(w) = self.list.get_mut(&id)
+            && std::mem::replace(&mut w.hot, hot) != hot
+        {
+            let _ = self.run(id, qh, |_, _| {});
+        }
+    }
+
+    /// The user does `act` to window `id` on its frame, by `seat`.
+    pub(super) fn act(&mut self, id: u64, act: Act, seat: &wl_seat::WlSeat, qh: &QueueHandle<State>) {
+        let Some(w) = self.list.get(&id) else { return };
+        let Some(toplevel) = w.toplevel() else { return };
+        match act {
+            Act::Move(serial) => toplevel._move(seat, serial),
+            Act::Resize(serial, edge) => toplevel.resize(seat, serial, edge),
+            Act::Menu(serial, (x, y)) => toplevel.show_window_menu(seat, serial, x, y),
+            Act::Press(Button::Close) => self.events.push(WindowEvent::Close(id)),
+            Act::Press(Button::Minimize) => {
+                let _ = self.run(id, qh, |top, out| top.ask(1, out));
+            }
+            Act::Press(Button::Maximize) => {
+                let state = if w.top.states().maximized { 0 } else { 2 };
+                let _ = self.run(id, qh, |top, out| top.ask(state, out));
+            }
+        }
+    }
+
+    /// The menus and lists of window `id` go, as the user clicked elsewhere.
+    pub(super) fn dismiss(&mut self, id: u64, qh: &QueueHandle<State>) {
+        for popup in self.popups(id, true) {
+            self.dismiss(popup, qh);
+            if self.list.get(&popup).and_then(|w| w.popup).is_some_and(|p| !p.tooltip) {
+                let _ = self.run(popup, qh, Toplevel::hide);
+                self.events.push(WindowEvent::Close(popup));
+            }
         }
     }
 
