@@ -13,10 +13,10 @@ use crate::answer::{
     self, BAD_PATHNAME, FILENAME_EXCED_RANGE, GEN_FAILURE, R, TIMEOUT, Win32, boolean, check, given, of_status, or,
     or_null,
 };
-use crate::base;
 use crate::handle::Handle;
 use crate::namespace::{self, Held};
 use crate::nt::{self, OBJ_INHERIT, Param, Timeout, imports as ntdll};
+use crate::process::std_handle;
 use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
 use crate::text::{Char, Text, Units, with_room};
 
@@ -42,7 +42,7 @@ fn wait_result(s: NtStatus) -> u32 {
 fn real(h: Handle) -> Handle {
     match h.wide() as u32 {
         v @ 0xFFFF_FFF4..=0xFFFF_FFF6 if matches!(h.wide() >> 32, 0 | 0xFFFF_FFFF) => {
-            base::std_handle_slot(v).map_or(h, |slot| Handle::from_wide(nt_types::wide(slot.read())))
+            std_handle(v).map_or(h, GuestPtr::read)
         }
         _ => h,
     }

@@ -9,7 +9,6 @@ use nt_types::NtStatus;
 use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
 
 use crate::answer::*;
-use crate::base;
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::nt::PebLock;
 use crate::nt::imports as ntdll;
@@ -107,7 +106,7 @@ pub extern "system" fn SetEnvironmentVariableA(name: GuestPtr<u8>, value: GuestP
 /// lock is held.
 pub(crate) fn block(_: &PebLock) -> GuestSlice<u16> {
     let at: GuestPtr<u16> =
-        GuestPtr::new(nt_types::wide(field!(base::params(), RtlUserProcessParameters.environment).read()));
+        GuestPtr::new(nt_types::wide(field!(ptr::process_parameters(), RtlUserProcessParameters.environment).read()));
     let end = (0..).find(|&i| at.add(i).read() == 0 && at.add(i + 1).read() == 0).unwrap_or(0);
     GuestSlice::new(at, end + 2)
 }
@@ -251,7 +250,7 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: GuestPtr<u8>, dst: GuestPt
 /// `LPWSTR GetCommandLineW(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCommandLineW() -> GuestPtr<u16> {
-    field!(field!(base::params(), RtlUserProcessParameters.command_line), UnicodeString.buffer).read().into()
+    field!(field!(ptr::process_parameters(), RtlUserProcessParameters.command_line), UnicodeString.buffer).read().into()
 }
 
 static COMMAND_LINE_A: AtomicU64 = AtomicU64::new(0);

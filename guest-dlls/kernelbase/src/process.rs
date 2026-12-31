@@ -12,7 +12,6 @@ use nt_types::abi::{
 use nt_types::file::duplicate as dup;
 
 use crate::answer::{HResult, R, Win32, boolean, check, of_status, or, set_last};
-use crate::base;
 use crate::handle::Handle;
 use crate::imports::HeapBlock;
 use crate::nt::{self, CURRENT_PROCESS, CURRENT_THREAD, OBJ_INHERIT, imports as ntdll};
@@ -97,7 +96,7 @@ fn parameter(text: GuestPtr<UnicodeString>) -> GuestPtr<u16> {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStartupInfoW(si: GuestPtr<StartupInfoW>) {
     type P = RtlUserProcessParameters;
-    let p = base::params();
+    let p = ptr::process_parameters();
     // cbReserved2 and lpReserved2: the creator's C runtime data, from
     // RuntimeData (D674 item 7); 0 and NULL without it.
     let runtime_data = field!(p, P.runtime_data);
@@ -147,7 +146,7 @@ fn startup_text(kept: &AtomicUsize, text: GuestPtr<u16>) -> R<GuestPtr<u8>> {
 pub extern "system" fn GetStartupInfoA(si: GuestPtr<StartupInfoW>) {
     // STARTUPINFOA has STARTUPINFOW's layout.
     GetStartupInfoW(si);
-    let p = base::params();
+    let p = ptr::process_parameters();
     let text = |kept, text| startup_text(kept, parameter(text)).unwrap_or(GuestPtr::null()).arg();
     let desktop = text(&DESKTOP_A, field!(p, RtlUserProcessParameters.desktop_info));
     let title = text(&TITLE_A, field!(p, RtlUserProcessParameters.window_title));
@@ -333,7 +332,14 @@ pub extern "system" fn SetHandleInformation(h: Handle, mask: u32, flags: u32) ->
 /// Where the process parameters have the handle `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` or
 /// `STD_ERROR_HANDLE`; `ERROR_INVALID_HANDLE` for another number.
 pub(crate) fn std_handle(which: u32) -> R<GuestPtr<Handle>> {
-    base::std_handle_slot(which).map(GuestPtr::cast).ok_or(Win32::INVALID_HANDLE)
+    let p = ptr::process_parameters();
+    let slot = match which {
+        0xFFFF_FFF6 => field!(p, RtlUserProcessParameters.standard_input),
+        0xFFFF_FFF5 => field!(p, RtlUserProcessParameters.standard_output),
+        0xFFFF_FFF4 => field!(p, RtlUserProcessParameters.standard_error),
+        _ => return Err(Win32::INVALID_HANDLE),
+    };
+    Ok(slot.cast())
 }
 
 /// `HANDLE GetStdHandle(DWORD nStdHandle)`

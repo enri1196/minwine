@@ -24,7 +24,6 @@ use nt_types::{NtStatus, narrow, wide};
 use crate::answer::{
     self, DISCARDED, N, NOACCESS, NOT_LOCKED, R, Win32, boolean, check, given, of_status, or, or_null,
 };
-use crate::base;
 use crate::handle::Handle;
 use crate::nt::{CURRENT_PROCESS, imports};
 use crate::ptr::{self, GuestPtr, GuestSlice};
@@ -37,11 +36,8 @@ guest_common::handle_types! {
 
 /// The heap `GetProcessHeap` returns.
 fn process_heap() -> HHeap {
-    HHeap::from_wide(base::process_heap())
+    HHeap::from_wide(guest_common::heap::process_heap())
 }
-
-/// `GetCurrentProcess()`.
-const THIS_PROCESS: Handle = Handle::from_wide(base::CURRENT_PROCESS);
 
 const PAGE: usize = nt_types::layout::PAGE_SIZE as usize;
 
@@ -81,7 +77,7 @@ pub extern "system" fn VirtualAllocEx(
 /// `LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualAlloc(at: GuestPtr<u8>, size: usize, kind: u32, protect: u32) -> GuestPtr<u8> {
-    address(allocate(THIS_PROCESS, at, size, kind, protect))
+    address(allocate(CURRENT_PROCESS, at, size, kind, protect))
 }
 
 /// `LPVOID VirtualAllocExNuma(..., DWORD nndPreferred)`: one node.
@@ -119,7 +115,7 @@ pub extern "system" fn VirtualAlloc2(
     parameters: GuestPtr<ExtendedParameter>,
     count: u32,
 ) -> GuestPtr<u8> {
-    let process = if process.is_null() { THIS_PROCESS } else { process };
+    let process = if process.is_null() { CURRENT_PROCESS } else { process };
     let (mut base, mut size) = (at, size);
     let s = imports::NtAllocateVirtualMemoryEx(
         process,
@@ -168,7 +164,7 @@ pub extern "system" fn VirtualFreeEx(process: Handle, at: GuestPtr<u8>, size: us
 /// `BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualFree(at: GuestPtr<u8>, size: usize, kind: u32) -> u32 {
-    VirtualFreeEx(THIS_PROCESS, at, size, kind)
+    VirtualFreeEx(CURRENT_PROCESS, at, size, kind)
 }
 
 /// A fiber's stack (fiber.rs, D795): addresses, all but the lowest page of
@@ -181,9 +177,10 @@ pub(crate) struct Stack {
 
 impl Stack {
     pub fn new(reserve: usize) -> R<Stack> {
-        let base = allocate(THIS_PROCESS, GuestPtr::null(), reserve, MEM_RESERVE, PAGE_READWRITE).map_err(of_status)?;
+        let base =
+            allocate(CURRENT_PROCESS, GuestPtr::null(), reserve, MEM_RESERVE, PAGE_READWRITE).map_err(of_status)?;
         let stack = Stack { base, size: reserve };
-        allocate(THIS_PROCESS, stack.limit(), reserve - PAGE, MEM_COMMIT, PAGE_READWRITE).map_err(of_status)?;
+        allocate(CURRENT_PROCESS, stack.limit(), reserve - PAGE, MEM_COMMIT, PAGE_READWRITE).map_err(of_status)?;
         Ok(stack)
     }
 
@@ -212,7 +209,7 @@ impl Stack {
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        let _ = release(THIS_PROCESS, self.base, 0, MEM_RELEASE);
+        let _ = release(CURRENT_PROCESS, self.base, 0, MEM_RELEASE);
     }
 }
 
@@ -241,7 +238,7 @@ pub extern "system" fn VirtualProtectEx(
 /// `BOOL VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD lpflOldProtect)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualProtect(at: GuestPtr<u8>, size: usize, new: u32, old: GuestPtr<u32>) -> u32 {
-    VirtualProtectEx(THIS_PROCESS, at, size, new, old)
+    VirtualProtectEx(CURRENT_PROCESS, at, size, new, old)
 }
 
 /// 0, or `(UINT)-1` with the last error from the status.
@@ -263,14 +260,14 @@ pub extern "system" fn GetWriteWatch(
     count: GuestPtr<usize>,
     granularity: GuestPtr<u32>,
 ) -> u32 {
-    watched(imports::NtGetWriteWatch(THIS_PROCESS, flags, base, size, addresses, count, granularity))
+    watched(imports::NtGetWriteWatch(CURRENT_PROCESS, flags, base, size, addresses, count, granularity))
 }
 
 /// `UINT ResetWriteWatch(LPVOID lpBaseAddress, SIZE_T dwRegionSize)`
 /// (D730): 0, or `(UINT)-1` with the last error (r1 `rw-*`).
 #[unsafe(no_mangle)]
 pub extern "system" fn ResetWriteWatch(base: GuestPtr<u8>, size: usize) -> u32 {
-    watched(imports::NtResetWriteWatch(THIS_PROCESS, base, size))
+    watched(imports::NtResetWriteWatch(CURRENT_PROCESS, base, size))
 }
 
 /// `SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress,
@@ -297,7 +294,7 @@ pub extern "system" fn VirtualQueryEx(
 /// `SIZE_T VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualQuery(at: GuestPtr<u8>, info: GuestPtr<MemoryBasicInformation>, length: usize) -> usize {
-    VirtualQueryEx(THIS_PROCESS, at, info, length)
+    VirtualQueryEx(CURRENT_PROCESS, at, info, length)
 }
 
 /// `BOOL VirtualLock(LPVOID lpAddress, SIZE_T dwSize)` (D1111): the pages
@@ -1183,7 +1180,7 @@ fn is_bad(p: GuestPtr<u8>, n: usize, ok: &[u32]) -> bool {
     loop {
         let mut m = MemoryBasicInformation::default();
         let asked = imports::NtQueryVirtualMemory(
-            THIS_PROCESS,
+            CURRENT_PROCESS,
             GuestPtr::new(at as u64),
             MEMORY_BASIC_INFORMATION,
             GuestPtr::of(&mut m).cast(),
@@ -1253,7 +1250,7 @@ fn is_bad_text<T: ptr::Pod + PartialEq + Default>(text: GuestPtr<T>, most: usize
             return true;
         }
         let to = GuestPtr::of(&mut part).cast();
-        if !imports::NtReadVirtualMemory(THIS_PROCESS, at.cast(), to, bytes, GuestPtr::null()).is_success() {
+        if !imports::NtReadVirtualMemory(CURRENT_PROCESS, at.cast(), to, bytes, GuestPtr::null()).is_success() {
             return true;
         }
         if part[..n].contains(&T::default()) {

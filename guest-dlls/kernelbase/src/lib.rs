@@ -44,7 +44,6 @@ pub mod actctx;
 pub mod ansi;
 mod answer;
 pub mod audit;
-mod base;
 pub mod beep;
 pub mod codepage;
 pub mod comm;

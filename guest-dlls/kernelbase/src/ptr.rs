@@ -54,6 +54,8 @@ unsafe impl Pod for crate::shl_reg::HUsKey {}
 // SAFETY: a number.
 unsafe impl Pod for actctx::HActCtx {}
 // SAFETY: a number.
+unsafe impl Pod for crate::console::HPcon {}
+// SAFETY: a number.
 unsafe impl Pod for actctx::Cookie {}
 // SAFETY: as above; the hole before the size is a member.
 unsafe impl Pod for pss::SectionBasic {}
