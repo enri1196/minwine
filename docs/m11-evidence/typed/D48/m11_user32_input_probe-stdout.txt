@@ -1,0 +1,179 @@
+-- bad-places
+GetCursorPos: 0/998
+GetPhysicalCursorPos: 0/998
+ClipCursor: 0/998
+GetClipCursor: 0/998
+GetLastInputInfo: exception c0000005
+TrackMouseEvent: 0/998
+GetKeyboardState: 0/998
+SetKeyboardState: 0/998
+GetKeyboardLayoutList: 0/998
+GetKeyboardLayoutNameW: 0/998
+GetKeyboardLayoutNameA: exception c0000005
+LoadKeyboardLayoutW: exception c0000005
+LoadKeyboardLayoutA: exception c0000005
+GetKeyNameTextW: 0/998
+GetKeyNameTextA: exception c0000005, blocks lost
+ToUnicode_state: 0/998
+ToUnicode_out: exception c0000005
+ToAscii_state: 0/998
+ToAscii_out: exception c0000005
+SendInput: 0/998
+RegisterRawInputDevices: 0/998
+GetRegisteredRawInputDevices: 4294967295/998
+GetRawInputDeviceList: 4294967295/998
+GetRawInputDeviceInfoW: 4294967295/998
+GetRawInputBuffer: exception c0000005
+GetRawInputData: 4294967295/6
+CreateAcceleratorTableW: 0/5
+CreateAcceleratorTableA: exception c0000005
+CopyAcceleratorTableW: 0/998
+CopyAcceleratorTableA: 0/998
+LoadAcceleratorsW: 0/87
+LoadAcceleratorsA: 0/87
+TranslateAcceleratorW: exception c0000005
+TranslateAcceleratorA: exception c0000005
+GetMouseMovePointsEx_in: -1/998
+GetMouseMovePointsEx_out: -1/998
+SetGestureConfig: 0/998
+GetGestureConfig: 0/998
+GetGestureConfig_count: 0/998
+GetGestureInfo: exception c0000005
+IsTouchWindow: 0/5
+GetWindowInfo: exception c0000005
+FlashWindowEx: 0/998
+ChangeWindowMessageFilterEx: 0/5
+GetPointerType: 0/487
+GetPointerDevices: 0/998
+DefRawInputProc: 0/5
+bad-places: ok
+-- enumerations
+windows, 0: 3 2 1 0 -> 1/5
+windows, 1: 3 -> 1/1400
+windows, 2: 3 made 1 2 1 0 -> 1/5
+windows, 3: 3 -> 0/77
+windows, 4: 3 -> 0/0
+windows, 5: 3 2 1 0 -> 1/5
+children, 0: 0 1 2 3 -> 1/5
+children, 1: 0 -> 1/1400
+children, 2: 0 made 1 1 2 3 -> 1/5
+children, 3: 0 -> 0/77
+children, 4: 0 -> 0/0
+children, 5: 0 1 2 3 -> 1/5
+of the thread, 0: 3 2 1 0 -> 1/5
+of the thread, 1: 3 -> 1/1400
+of the thread, 2: 3 made 1 2 1 0 -> 1/5
+of the thread, 3: 3 -> 0/77
+of the thread, 4: 3 -> 0/0
+of the thread, 5: 3 2 1 0 -> 1/5
+no such thread 1/87
+no such window 0/1400
+enumerations: ok
+-- no-callback
+windows c0000005
+children c0000005
+thread c0000005
+no-callback: ok
+-- raise-windows
+e0001234, the DPI context stays: 1, blocks lost: yes
+raise-windows: ok
+-- raise-children
+e0001234, the DPI context stays: 1, blocks lost: yes
+raise-children: ok
+-- raise-thread
+e0001234, the DPI context stays: 1, blocks lost: yes
+raise-thread: ok
+-- focus-goes
+focus 0: first:kill(second) second:set(first) -> was first/0, now second
+capture 0: first:capture-to-second -> was first/5, now second
+focus 1: first:kill(second) second:kill(main) main:set(second) -> was first/0, now main
+capture 1: first:capture-to-second -> was first/5, now none
+focus 2: first:kill(second) second:set(first) -> was none/0, now second
+capture 2: first:capture-to-second -> was none/5, now second
+focus 3: first:kill(second) second:kill(main) main:set(second) -> was first/0, now main
+capture 3: first:capture-to-second second:capture-to-main -> was first/5, now main
+focus 4: first:kill(second) second:set(first) -> was first/0, now second
+capture 4: first:capture-to-second -> was first/77, now second
+focus 5: first:kill(second) second:set(first) second:kill(main) main:set(second) -> was first/0, now main
+capture 5: first:capture-to-second -> was first/5, now second
+SetFocus(none): 0/1400
+SetActiveWindow(none): 0/1400
+SetCapture(none): 0/1400
+SetForegroundWindow(none): 0/1400
+SetFocus(NULL): 1/0
+SetFocus(NULL): 0/5
+ReleaseCapture(): 1/5
+GetWindow(none, GW_OWNER): 0/1400
+GetWindow(main_one, 77): 0/1443
+GetAncestor(none, GA_ROOT): 0/1400
+GetAncestor(main_one, 9): 0/87
+IsChild(none, main_one): 0/1400
+GetTopWindow(none): 0/1400
+GetDlgCtrlID(none): 0/1400
+BringWindowToTop(none): 0/1400
+GetLastActivePopup(none): 0/1400
+ChildWindowFromPoint(none, ((POINT){0, 0})): 0/1400
+ShowOwnedPopups(none, TRUE): 0/1400
+FlashWindow(none, TRUE): 0/87
+focus-goes: ok
+-- focus-leaves
+focus-leaves: CRASHED (e0001234 in KERNELBASE.dll)
+focus-leaves: FAIL
+-- menu-key
+alt, alone: command f100
+alt, another key: command f100
+alt, another key of another thread: command f100
+alt, a key with it: nothing
+f10, alone: command f100
+f10, another key: command f100
+f10, another key of another thread: command f100
+f10, a key with it: nothing
+menu-key: ok
+-- accelerators
+accelerator 0: 116(0,0) 117(0,0) 111(65543,0) 125(0,0) -> 1/5
+accelerator 1: 116(0,0) -> 1/0
+accelerator 2: 116(0,0) 117(0,0) 125(0,0) -> 1/5
+accelerator 3: 116(0,0) 117(0,0) 125(0,0) -> 1/5
+accelerator 4: 116(0,0) 117(0,0) 111(65543,0) 125(0,0) -> 1/5
+accelerator 5: 116(0,0) 117(0,0) 125(0,0) -> 1/5
+accelerator 6: 116(0,0) 117(0,0) 125(0,0) -> 1/5
+A to W e9 ac
+W to A e9 ac
+accelerators: ok
+-- key-names
+size -1: A 0/8 [zzzz] W 0/998 [zzzz]
+size 0: A 0/5 [] W 0/5 [zzzz]
+size 1: A 0/5 [] W 0/5 []
+size 2: A 1/5 [C] W 1/5 [C]
+size 3: A 2/5 [Ct] W 2/5 [Ct]
+size 100: A 4/5 [Ctrl] W 4/5 [Ctrl]
+size 2147483647: A 4/5 [Ctrl] W 0/998 [zzzz]
+key-names: ok
+-- gestures
+a bad second one: set 0/87 get 1/5: 1, want 0 block 1
+two: set 1/5 get 1/5: 1, want 0 block 1
+gestures: ok
+-- swapped
+over the window: 1
+left: 201(1, left 1 right 0) async left 1 right 0 202(0, left 0 right 0)
+right: 204(2, left 0 right 1) async left 0 right 1 205(0, left 0 right 0)
+left, swapped: 204(2, left 0 right 1) async left 1 right 0 205(0, left 0 right 0)
+right, swapped: 201(1, left 1 right 0) async left 0 right 1 202(0, left 0 right 0)
+swapped: ok
+-- drags
+the capture is released: [taken away] over 1 -> 0/5 then, capture 0
+the window goes: over 1 -> 1/1460 then, capture 0
+escape: over 1 -> 1/1460 then, capture 0
+drags: ok
+-- drags-more
+a posted cancel: over 1 -> 1/1460 then, capture 0
+a sent cancel: over 1 -> 1/1460 then, capture 0
+another key: over 1 -> 1/1460 then, capture 0
+drags-more: ok
+-- idle
+no handle: ffffffff/6
+itself: ffffffff/1471
+a thread: ffffffff/87
+an event: ffffffff/6
+idle: ok
+failures: 1
