@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T17 are done. Next: **T18**.
+- **Status:** T01 to T18 are done. Next: **T19**.
 
 ## How to use this list
 
@@ -57,7 +57,7 @@ Nothing changes for programs. Each task is checked with the existing cases and o
 | **T15** **[DONE]** fd0611b7 | **Layouts.** Match the keymap to our tables, layout changes, lock keys, dead keys and compose for other layouts. Records **D**. | `m9_keyboard` gives the same on both (it passes on neither in a headless sway; a real desktop runs it at T35), and in the script a German and a French keymap type the right characters |
 | **T16** **[DONE]** 5b006a19 | **Mouse.** Motion, buttons, wheel, enter and leave. | the script's motion, buttons, double click and wheel match SDL's (clicks in a menu wait for T22) |
 | **T17** **[DONE]** 28872b52 | **Cursors.** Named shapes, a program's own images, hidden, and the cursor theme where named shapes are missing. Adds `xcursor`. | the cursor lines of `m9_focus` pass on both, and screenshots under sway show the right cursor, also with `cursor-shape` turned off |
-| **T18** | **Touch and pen** as mouse events, as today. | a scripted test passes. **You:** a touch screen or pen, if there is one |
+| **T18** **[DONE]** 58cb3dbd | **Touch and pen** as mouse events, as today. | a scripted test passes. **You:** a touch screen or pen, if there is one |
 
 After T18, Notepad++ can be used with our backend.
 
