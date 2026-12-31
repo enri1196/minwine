@@ -269,7 +269,7 @@ pub fn look(id: u64) -> bool {
 }
 
 /// SDL is about to show window `id`, or to hide it.
-pub(super) fn visibility(id: u64, shown: bool) {
+pub(crate) fn visibility(id: u64, shown: bool) {
     if let Some(w) = lock(&WINDOWS).get(&id) {
         w.end_wait(|s| {
             s.cancel();
@@ -287,7 +287,7 @@ pub(super) fn visibility(id: u64, shown: bool) {
 
 /// The refresh rate of window `id`'s display, in thousandths of a hertz; 0 when
 /// it is not known.
-pub(super) fn refresh(id: u64, mhz: u32) {
+pub(crate) fn refresh(id: u64, mhz: u32) {
     if let Some(w) = lock(&WINDOWS).get(&id) {
         lock(&w.state).clock.set_refresh(mhz);
     }
@@ -300,7 +300,7 @@ pub(super) fn refresh(id: u64, mhz: u32) {
 ///
 /// `display` is SDL's live `wl_display` and `surface` the window's live
 /// `wl_surface`; both stay live until [`close`].
-pub(super) unsafe fn open(id: u64, display: u64, surface: u64, hidden: bool, mhz: u32) {
+pub(crate) unsafe fn open(id: u64, display: u64, surface: u64, hidden: bool, mhz: u32) {
     let Ok(wake) = crate::notify::wake_eventfd() else { return };
     let state = State {
         raw: Some((display, surface)),
@@ -315,14 +315,14 @@ pub(super) unsafe fn open(id: u64, display: u64, surface: u64, hidden: bool, mhz
 
 /// The frame callback of window `id` may never come, or late: its next frame
 /// goes at once, one that waits too.
-pub(super) fn cancel(id: u64) {
+pub(crate) fn cancel(id: u64) {
     if let Some(w) = lock(&WINDOWS).get(&id) {
         w.end_wait(State::cancel);
     }
 }
 
 /// Window `id` is given back.
-pub(super) fn close(id: u64) {
+pub(crate) fn close(id: u64) {
     let w = lock(&WINDOWS).remove(&id);
     if let Some(w) = w {
         w.end_wait(|s| {
@@ -334,7 +334,7 @@ pub(super) fn close(id: u64) {
 
 /// SDL is about to disconnect the display: every window is given back, and
 /// no thread is left that waits on it.
-pub(super) fn close_all() {
+pub(crate) fn close_all() {
     let windows = std::mem::take(&mut *lock(&WINDOWS));
     for w in windows.into_values() {
         w.end_wait(|s| {

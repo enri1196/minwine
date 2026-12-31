@@ -121,7 +121,7 @@ mod tests {
 
 mod bars;
 mod drawn;
-mod frame_pace;
+pub(crate) mod frame_pace;
 mod gamepad;
 pub(crate) mod output_order;
 pub(crate) mod present_gate;

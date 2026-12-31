@@ -35,8 +35,8 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
 
-use crate::sdl::{present_gate, shm_present};
-use crate::window::{DisplayInfo, Presented, WindowEvent};
+use crate::sdl::{frame_pace, present_gate, shm_present};
+use crate::window::{DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -265,6 +265,12 @@ pub struct Owner {
     refused: std::collections::BTreeSet<String>,
     /// Drawn frames in `wl_shm` buffers (D1031).
     shm: shm_present::Presenter<shm_present::wayland::Wayland>,
+    /// Windows a Vulkan surface holds: no drawn frame is shown in them (D754).
+    wsi: std::collections::BTreeSet<u64>,
+    /// Those of them that go at their release (D761).
+    wsi_doomed: std::collections::BTreeSet<u64>,
+    /// The graphics driver was told the display and may use it at any time.
+    lent: bool,
 }
 
 impl Owner {
@@ -356,11 +362,15 @@ impl Owner {
     /// Show or hide window `id`. A show ends with the compositor's first
     /// configure, so its size is among the events then.
     pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+        if self.link()?.state.windows.shown(id)? == show {
+            return Ok(());
+        }
         if show {
             self.shm.reset(id);
         } else {
             self.shm.hide(id);
         }
+        frame_pace::visibility(id, show);
         let link = self.link()?;
         let qh = link.queue.handle();
         // The driver's presents of it wait meanwhile (D1089).
@@ -395,7 +405,14 @@ impl Owner {
         Ok([display as i32, scale as i32, w, h, pw, ph, state as i32])
     }
 
+    /// Destroy window `id`. One that a Vulkan surface holds is hidden now and
+    /// goes at its release: the driver uses its surface until then (D761).
     pub fn destroy_window(&mut self, id: u64) {
+        if self.wsi.contains(&id) {
+            let _ = self.show_window(id, false);
+            self.wsi_doomed.insert(id);
+            return;
+        }
         // The presenter lets go of the surface before it is destroyed (D1031).
         if let Some(m) = self.shm.forget(id) {
             self.events.push(WindowEvent::Error(id, m));
@@ -404,6 +421,64 @@ impl Owner {
             let _changing = present_gate::changing(id);
             link.state.windows.destroy(id, &link.queue.handle());
         }
+    }
+
+    /// The refresh rate of window `id`'s monitor, in thousandths of a hertz; 0
+    /// when it is not known.
+    fn refresh_of(&self, id: u64) -> u32 {
+        let Some(link) = &self.link else { return 0 };
+        let on = link.state.windows.place(id).ok().and_then(|p| p.0);
+        let displays = link.displays();
+        displays.iter().find(|d| Some(d.id) == on).or(displays.first()).map_or(0, |d| d.refresh_mhz)
+    }
+
+    /// Give window `id` to a Vulkan surface: what
+    /// [`crate::sdl::Owner::wsi_acquire`] does (D754 "Acquire").
+    pub fn wsi_acquire(&mut self, id: u64) -> Result<WsiWindow, String> {
+        let link = self.link()?;
+        let display = link.conn.backend().display_ptr() as u64;
+        let surface = link.state.windows.surface(id)?.id().as_ptr() as u64;
+        let hidden = !link.state.windows.shown(id)?;
+        if self.wsi_doomed.contains(&id) {
+            return Err("the window is being destroyed".into());
+        }
+        if display == 0 || surface == 0 {
+            return Err("the window has no Wayland surface".into());
+        }
+        let (size, refresh) = (self.wsi_size_of(id)?, self.refresh_of(id));
+        self.lent = true;
+        self.wsi.insert(id);
+        self.shm.suspend(id);
+        // SAFETY: the link's live display and window `id`'s live surface.
+        // `wsi_release` closes the pacing before the surface is destroyed,
+        // which waits for it (D761), and `disconnect` before the link goes.
+        unsafe { frame_pace::open(id, display, surface, hidden, refresh) };
+        Ok(WsiWindow { display, surface, size })
+    }
+
+    /// Window `id`'s size and scale as a Vulkan surface sees them (D754).
+    pub fn wsi_size_of(&mut self, id: u64) -> Result<WsiSize, String> {
+        let (_, scale_milli, _, (width, height), _) = self.link()?.state.windows.place(id)?;
+        Ok(WsiSize { width: width as u32, height: height as u32, scale_milli, minimized: false })
+    }
+
+    /// Give window `id` back to GDI (D754 "Release"); with `destroy`, or when
+    /// its destruction waited for this, it goes now.
+    pub fn wsi_release(&mut self, id: u64, destroy: bool) {
+        self.wsi.remove(&id);
+        frame_pace::close(id);
+        if self.wsi_doomed.remove(&id) || destroy {
+            self.destroy_window(id);
+        } else {
+            self.shm.resume(id);
+        }
+    }
+
+    /// The connection's `wl_display`, for Vulkan's presentation support.
+    pub fn wayland_display(&mut self) -> Result<u64, String> {
+        let display = self.link()?.conn.backend().display_ptr() as u64;
+        self.lent = true;
+        Ok(display)
     }
 
     /// Show rectangle `r` of a frame on window `id`: what
@@ -455,7 +530,8 @@ impl Owner {
             self.lost(e);
             return;
         }
-        if link.state.outputs.take_changed() {
+        let changed = link.state.outputs.take_changed();
+        if changed {
             let displays = link.displays();
             link.state.windows.outputs_changed(&displays);
             self.events.push(WindowEvent::Displays(displays));
@@ -464,14 +540,25 @@ impl Owner {
         let _ = self.shm.dispatch();
         let (now, qh) = (Instant::now(), link.queue.handle());
         link.state.windows.frames(&qh, now, |id| self.shm.waiting(id, now));
+        if changed {
+            for &id in &self.wsi {
+                frame_pace::refresh(id, self.refresh_of(id));
+            }
+        }
     }
 
     pub fn drain_window_events(&mut self) -> Vec<WindowEvent> {
         let windows = self.link.as_mut().map(|l| std::mem::take(&mut l.state.windows.events)).unwrap_or_default();
         for e in &windows {
-            // The next frame is whole and waits for nothing (D1031, D1034).
-            if let WindowEvent::Exposed(id) = e {
-                self.shm.reset(*id);
+            match e {
+                // The next frame is whole and waits for nothing (D1031,
+                // D1034, D1089).
+                WindowEvent::Exposed(id) => {
+                    self.shm.reset(*id);
+                    frame_pace::cancel(*id);
+                }
+                WindowEvent::Display(id, ..) => frame_pace::refresh(*id, self.refresh_of(*id)),
+                _ => {}
             }
         }
         self.events.extend(windows);
@@ -487,8 +574,14 @@ impl Owner {
     }
 
     fn disconnect(&mut self) {
+        frame_pace::close_all();
         self.shm.teardown();
-        self.link = None;
+        let link = self.link.take();
+        if self.lent {
+            // Memory only: the socket of a lost connection is of no use, and
+            // at the shutdown the process ends.
+            std::mem::forget(link);
+        }
     }
 
     /// Hide every window and disconnect.

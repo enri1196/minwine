@@ -194,6 +194,17 @@ impl Windows {
         Ok(())
     }
 
+    /// Window `id`'s `wl_surface`.
+    pub(super) fn surface(&self, id: u64) -> Result<&wl_surface::WlSurface, String> {
+        Ok(&self.get(id)?.surface)
+    }
+
+    /// The program shows window `id`.
+    pub(super) fn shown(&self, id: u64) -> Result<bool, String> {
+        let top = &self.get(id)?.top;
+        Ok(top.drawable() || top.waiting())
+    }
+
     /// The first configure of window `id`'s show has not come.
     pub(super) fn waiting(&self, id: u64) -> bool {
         self.list.get(&id).is_some_and(|w| w.top.waiting())

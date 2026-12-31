@@ -263,6 +263,13 @@ impl Command {
                 own.destroy_window(id);
                 return Ok(Vec::new());
             }
+            Self::WsiAcquire { id } => return own.wsi_acquire(id).map(|w| encode_wsi(&w)),
+            Self::WsiSize { id } => return own.wsi_size_of(id).map(|s| encode_wsi_size(&s)),
+            Self::WsiRelease { id, destroy } => {
+                own.wsi_release(id, destroy);
+                return Ok(Vec::new());
+            }
+            Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }
         let name = format!("{self:?}");
