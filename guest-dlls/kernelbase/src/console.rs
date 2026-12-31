@@ -45,7 +45,6 @@ use crate::answer::*;
 use crate::codepage::{self, CodePage};
 use crate::handle::Handle;
 use crate::list::{List, Node};
-use crate::memory::IsBadWritePtr;
 use crate::nt::{self, Param};
 use crate::process::std_handle;
 use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice, Pod};
@@ -745,12 +744,17 @@ fn rect_io(h: Handle, grid: Grid, region: GuestPtr<SmallRect>, flags: u32, way: 
             let y1 = (y + rows as i32 - 1).min(all[3]);
             for x in (all[0]..=all[2]).step_by(cols) {
                 let x1 = (x + cols as i32 - 1).min(all[2]);
-                let cells = |[x, y, x1, y1]: Sides| (y..=y1).flat_map(move |y| (x..=x1).map(move |x| (x, y)));
+                // For each row of `sides` what the program has of it, where it is behind `ours`, and
+                // how many cells it has.
+                let rows_of = |[x, y, x1, y1]: Sides, ours: GuestPtr<CharInfo>| {
+                    let n = (x1 - x + 1) as usize;
+                    (y..=y1).enumerate().map(move |(row, y)| (cell_at(x, y), ours.add(row * n), n))
+                };
                 let n = ((x1 - x + 1) * (y1 - y + 1)) as usize;
                 request.write(RectRequest { region: small_rect([x, y, x1, y1]), flags });
                 let done = if way == Way::ToScreen {
-                    let sent = GuestSlice::new(request.add(1).cast::<CharInfo>(), n);
-                    cells([x, y, x1, y1]).enumerate().for_each(|(k, (x, y))| sent.set(k, cell_at(x, y).read()));
+                    rows_of([x, y, x1, y1], request.add(1).cast())
+                        .for_each(|(theirs, ours, n)| ptr::copy_places(ours, theirs, n));
                     let mut done = SmallRect::default();
                     send(output_op::WRITE_RECT, n, bytes_of(&mut done))?;
                     done
@@ -765,8 +769,7 @@ fn rect_io(h: Handle, grid: Grid, region: GuestPtr<SmallRect>, flags: u32, way: 
                     continue;
                 }
                 if way == Way::FromScreen {
-                    let got = GuestSlice::new(reply.add(1).cast::<CharInfo>(), n);
-                    cells(done).enumerate().for_each(|(k, (x, y))| cell_at(x, y).write(got.get(k)));
+                    rows_of(done, reply.add(1).cast()).for_each(|(theirs, ours, n)| ptr::copy_places(theirs, ours, n));
                 }
                 union = Some(match union {
                     None => done,
@@ -1011,8 +1014,8 @@ pub extern "system" fn ReadConsoleA(
 fn input_records(h: Handle, buf: GuestPtr<InputRecord>, n: u32, count: GuestPtr<u32>, flags: u32) -> u32 {
     let room = GuestSlice::new(buf, (n as usize).min(MAX_TRANSFER as usize / size_of::<InputRecord>()));
     let go = || {
-        if !room.is_empty() && IsBadWritePtr(buf.cast(), size_of::<InputRecord>()) != 0 {
-            return Err(NOACCESS);
+        if !room.is_empty() {
+            nt::writable(buf)?;
         }
         let mut iosb = IoStatusBlock::default();
         let io_status = GuestPtr::of(&mut iosb).addr(); // raw-address: the request has it as a number
