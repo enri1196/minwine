@@ -100,6 +100,14 @@ struct Line {
     polled: bool,
 }
 
+impl Line {
+    /// Nobody needs it any more. Whoever tries its first call finds it again, or the
+    /// call would be lost.
+    fn is_over(&self) -> bool {
+        self.trying.is_none() && self.calls.is_empty()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct LineId(u64);
 
@@ -204,8 +212,7 @@ impl State {
         }
         let mut polled = false;
         self.lines.retain(|l| {
-            // Whoever tries a call finds its line again.
-            let stays = l.s != s || l.trying.is_some() || !l.calls.is_empty();
+            let stays = l.s != s || !l.is_over();
             polled |= !stays && l.polled;
             stays
         });
@@ -335,7 +342,7 @@ pub fn wait_behind(call: Call) -> R<()> {
         let line = &mut state.lines[i];
         // One place stays for a call that comes back from its turn.
         if line.calls.try_reserve(2).is_err() {
-            if line.calls.is_empty() && line.trying.is_none() {
+            if line.is_over() {
                 state.lines.remove(i);
             }
             return Err(WSAENOBUFS);
@@ -533,7 +540,7 @@ pub fn thread_ends() {
                     .enumerate()
                     .find_map(|(l, line)| line.calls.iter().position(is_mine).map(|i| (l, i)))?;
                 let call = state.lines[l].calls.remove(i);
-                if state.lines[l].calls.is_empty() {
+                if state.lines[l].is_over() {
                     state.lines.remove(l);
                 }
                 Some(call)

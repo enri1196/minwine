@@ -516,19 +516,20 @@ static void c_datagram(void) {
 enum { BIG = 64 << 20 };
 static char *big;
 
-static struct call *big_send(SOCKET c) {
+static struct call *big_send_through(SOCKET c, int buffer) {
     if (!big)
         big = VirtualAlloc(NULL, BIG, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     struct call *w = new_call();
     WSABUF b = {BIG, big};
-    // With a buffer Windows takes 64 MiB at once (run B46).
-    int none = 0;
-    p_setsockopt(c, SOL_SOCKET, SO_SNDBUF, (const char *)&none, sizeof none);
+    p_setsockopt(c, SOL_SOCKET, SO_SNDBUF, (const char *)&buffer, sizeof buffer);
     int r = p_WSASend(c, &b, 1, NULL, 0, &w->ov, NULL);
     check(is_pending(r), "the send waits");
     Sleep(200);
     return w;
 }
+
+// With a buffer Windows takes 64 MiB at once (run B46).
+static struct call *big_send(SOCKET c) { return big_send_through(c, 0); }
 
 // Read all there is: the bytes, how it ended, and whether "after" came last.
 static unsigned drained(SOCKET s, int *last, int *after) {
@@ -741,6 +742,84 @@ static void c_race(void) {
     p_closesocket(s);
 }
 
+// ---------------------------------------------------------------- a thread that ends
+
+static DWORD WINAPI sends_and_ends(void *p) {
+    struct call *c = new_call();
+    WSABUF b = {6, "behind"};
+    p_WSASend((SOCKET)p, &b, 1, NULL, 0, &c->ov, NULL);
+    CloseHandle(c->ov.hEvent);
+    return 0;
+}
+
+static DWORD WINAPI receives_and_ends(void *p) {
+    struct helper *h = p;
+    posts(h);
+    return 0;
+}
+
+static void run_to_its_end(LPTHREAD_START_ROUTINE work, void *arg) {
+    HANDLE t = CreateThread(NULL, 0, work, arg, 0, NULL);
+    check(WaitForSingleObject(t, 5000) == WAIT_OBJECT_0, "a thread that ends");
+    CloseHandle(t);
+}
+
+static DWORD WINAPI reads_all(void *p) {
+    static char buf[1 << 16];
+    unsigned total = 0;
+    int n;
+    while (total < BIG && (n = p_recv((SOCKET)p, buf, sizeof buf, 0)) > 0)
+        total += n;
+    return total;
+}
+
+// With a thread its own calls end. The big send before them is another thread's, and
+// parts of it go out while they do.
+static void c_ends(void) {
+    SOCKET c, s;
+    pair(&c, &s);
+    struct helper other = {.s = s};
+    struct call *first = posted(s);
+    run_to_its_end(receives_and_ends, &other);
+    check(over(other.c, 2000), "the receive of a thread that has ended");
+    tell("the receive of a thread that has ended", other.c);
+    tell("the receive before it", first);
+    p_closesocket(c);
+    p_closesocket(s);
+
+    pair(&c, &s);
+    first = big_send(c);
+    run_to_its_end(sends_and_ends, (void *)c);
+    tell("the big send before one of a thread that has ended", first);
+    p_closesocket(c);
+    p_closesocket(s);
+
+    int threads = 0, lost = 0, less = 0;
+    ULONGLONG until = GetTickCount64() + 6000;
+    for (int i = 0; i < 10 && GetTickCount64() < until && !lost && !less; i++) {
+        pair(&c, &s);
+        // Without a buffer the host sends 64 MiB too slowly for this.
+        struct call *w = big_send_through(c, 1 << 18);
+        HANDLE reader = CreateThread(NULL, 0, reads_all, (void *)s, 0, NULL);
+        for (; !over(w, 0) && GetTickCount64() < until; threads++)
+            run_to_its_end(sends_and_ends, (void *)c);
+        lost = !over(w, 3000);
+        DWORD total = 0;
+        check(WaitForSingleObject(reader, 5000) == WAIT_OBJECT_0, "the reader ends");
+        GetExitCodeThread(reader, &total);
+        CloseHandle(reader);
+        less = total < BIG;
+        printf("seen the big send: %s, status %lx, moved %s; the peer gets %s\n", lost ? "waits on" : "has ended",
+               (DWORD)w->ov.Internal, share(w->ov.InternalHigh), share(total));
+        lost |= (DWORD)w->ov.Internal != 0;
+        p_closesocket(c);
+        p_closesocket(s);
+    }
+    printf("seen threads that ended meanwhile: %s\n", threads > 100 ? "many" : threads ? "some" : "none");
+    check(!lost, "the big send ends well");
+    check(!less, "the peer gets all of it");
+}
+
 // ---------------------------------------------------------------- only asked
 
 static void a_port(void) {
@@ -831,9 +910,36 @@ static void a_blocking(void) {
 
 // ---------------------------------------------------------------- all of them
 
+// Whether the parts that nobody watches here run as processes of their own.
+static volatile int whole;
+
+// A part in a process of its own, so that one that gets stuck costs no other's answer.
+static int apart(const char *name) {
+    char path[MAX_PATH], line[MAX_PATH + 40];
+    GetModuleFileNameA(NULL, path, sizeof path);
+    snprintf(line, sizeof line, "\"%s\" %s", path, name);
+    STARTUPINFOA si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessA(path, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+        return 1;
+    DWORD code = 1;
+    if (WaitForSingleObject(pi.hProcess, 25000) == WAIT_OBJECT_0)
+        GetExitCodeProcess(pi.hProcess, &code);
+    else {
+        printf("FAIL %s: stuck\n", name);
+        TerminateProcess(pi.hProcess, 98);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return code;
+}
+
 static DWORD WINAPI watches(void *p) {
     (void)p;
     Sleep(100000);
+    if (whole)
+        return 0;
     printf("FAIL %s: stuck\n", part);
     fflush(stdout);
     TerminateProcess(GetCurrentProcess(), 98);
@@ -851,7 +957,8 @@ int main(int argc, char **argv) {
         {"C-thread", c_thread, 0}, {"C-routine", c_routine, 0},   {"C-none", c_none, 0},
         {"C-wrong", c_wrong, 0},   {"C-datagram", c_datagram, 0}, {"C-behind", c_behind, 1},
         {"C-send", c_send, 1},     {"C-shutdown", c_shutdown, 1}, {"C-closed", c_closed, 1},
-        {"C-number", c_number, 1}, {"C-race", c_race, 1},         {"A-port", a_port, 1},
+        {"C-number", c_number, 1}, {"C-race", c_race, 1},         {"C-ends", c_ends, 1},
+        {"A-port", a_port, 1},
         {"A-duplicate", a_duplicate, 1}, {"A-blocking", a_blocking, 1},
     };
     const char *only = argc > 1 ? argv[1] : "";
@@ -862,6 +969,12 @@ int main(int argc, char **argv) {
         if (asked ? parts[i].own : own ? !parts[i].own : *only && strcmp(only, parts[i].name))
             continue;
         part = parts[i].name;
+        if (parts[i].own && !*only) {
+            whole = 1;
+            fflush(stdout);
+            told += apart(part);
+            continue;
+        }
         // C-pipe unloads what it has loaded.
         if (!loaded && parts[i].run != c_pipe)
             loaded = load();
@@ -869,10 +982,6 @@ int main(int argc, char **argv) {
         parts[i].run();
         printf("%s %s\n", part, failures == before ? "holds" : "differs");
         fflush(stdout);
-        if (parts[i].own && !*only) {
-            told += failures - before;
-            failures = before;
-        }
     }
     if (told)
         printf("told only: %d\n", told);
