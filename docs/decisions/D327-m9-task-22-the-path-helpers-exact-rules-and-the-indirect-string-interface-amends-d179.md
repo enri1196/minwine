@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1450
 - **Superseded by:** —
 
 **Decision.** shlwapi's `Path*` helpers and the `PathCch*` functions are

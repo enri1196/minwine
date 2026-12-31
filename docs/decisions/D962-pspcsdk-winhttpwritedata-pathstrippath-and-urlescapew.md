@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-18
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1450
 - **Superseded by:** —
 
 minwine exports `WinHttpWriteData` (winhttp), `PathStripPathA`,
