@@ -3,7 +3,8 @@
 //!
 //! `scripted_desktop.exe` runs on a headless sway of its own and prints what
 //! reaches it. Here a virtual keyboard and pointer type, hold keys, click, turn
-//! the wheel, open menus and copy text, a finger and a pen (`hands.rs`) touch,
+//! the wheel, open menus and copy text, also from and to another program
+//! (`peer.rs`), a finger and a pen (`hands.rs`) touch,
 //! and the focus goes and comes back. After each step the program must have
 //! printed exactly the step's lines, so an event that comes twice, or late,
 //! fails too.
@@ -15,6 +16,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use crate::hands::{Does, Hands};
+use crate::peer::Peer;
 use crate::probe::Probe;
 use crate::util::Result;
 use crate::wayland::{self, KeyEvent, PointerHold};
@@ -23,7 +25,7 @@ const READY: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_secs(2);
 const LIMIT: Duration = Duration::from_secs(10);
 /// How long a step's lines may take.
-const ANSWER: Duration = Duration::from_secs(5);
+const ANSWER: Duration = Duration::from_secs(10);
 /// How long the program must then stay silent.
 const SILENCE: Duration = Duration::from_millis(300);
 /// Between a person's acts: a menu opens, a click is not a double click.
@@ -68,6 +70,10 @@ enum Act {
     /// What this finger does.
     Finger(u32, Does),
     Pen(Does),
+    /// Another program copies this text, or something that it never gives.
+    Copies(Option<&'static str>),
+    /// Another program pastes, which is the answer's first line.
+    Pastes,
 }
 
 use Act::*;
@@ -280,7 +286,20 @@ const STEPS: &[Step] = &[
         lines: &["edit \"H\"", "edit \"Hi\"", "edit \"Hi \"", "edit \"Hi 5\""],
     },
     Step { name: "copying", acts: &[Key("shift+Home"), Key("ctrl+c")], lines: &["clipboard \"Hi 5\""] },
+    Step { name: "another program pastes", acts: &[Pastes], lines: &["pasted \"Hi 5\""] },
     Step { name: "pasting", acts: &[Key("End"), Key("ctrl+v")], lines: &["edit \"Hi 5Hi 5\""] },
+    Step { name: "another program copies", acts: &[Copies(Some(" there"))], lines: &["clipboard \" there\""] },
+    Step { name: "pasting its text", acts: &[Key("ctrl+v")], lines: &["edit \"Hi 5Hi 5 there\""] },
+    Step {
+        name: "another program copies and does not answer",
+        acts: &[Copies(None)],
+        lines: &["clipboard without text"],
+    },
+    Step {
+        name: "copying again",
+        acts: &[Key("shift+Home"), Key("ctrl+c"), Wait(200), Pastes],
+        lines: &["pasted \"Hi 5Hi 5 there\"", "clipboard \"Hi 5Hi 5 there\""],
+    },
     Step {
         name: "leaving",
         acts: &[Move(500.0, 300.0), Click(LEFT), Key("alt+f"), Key("q")],
@@ -300,10 +319,11 @@ struct Person<'a> {
     keyboard: wayland::Keyboard,
     pointer: PointerHold,
     hands: Hands,
+    peer: Peer,
 }
 
 impl Person<'_> {
-    fn act(&mut self, act: Act) -> Result<()> {
+    fn act(&mut self, act: Act) -> Result<Option<String>> {
         match act {
             Key(k) => self.keyboard.send(&wayland::combo_events(k)?, Duration::from_millis(10), LIMIT)?,
             Type(t) => self.keyboard.send(&wayland::text_events(t)?, Duration::from_millis(10), LIMIT)?,
@@ -340,9 +360,11 @@ impl Person<'_> {
             Wheel(n) => self.pointer.wheel(n, LIMIT)?,
             Finger(n, does) => self.hands.finger(n, does)?,
             Pen(does) => self.hands.pen(does)?,
+            Copies(text) => self.peer.copy(text)?,
+            Pastes => return Ok(Some(self.peer.paste(LIMIT).map_or_else(|e| e, |text| format!("pasted {text:?}")))),
         }
         std::thread::sleep(PAUSE);
-        Ok(())
+        Ok(None)
     }
 
     fn click(&mut self, button: u32) -> Result<()> {
@@ -372,6 +394,7 @@ pub fn run(root: &Path, repeat: u32) -> Result<()> {
         keyboard: wayland::Keyboard::hold(&socket, LIMIT)?,
         pointer: wayland::hold_pointer(&socket, LIMIT)?,
         hands: Hands::new(socket.with_file_name("hands"), &socket)?,
+        peer: Peer::new(&socket, LIMIT)?,
     };
     let mut text = String::new();
     let mut failed = 0;
@@ -388,10 +411,12 @@ pub fn run(root: &Path, repeat: u32) -> Result<()> {
         std::thread::sleep(SETTLE);
         while rx.try_recv().is_ok() {}
         for step in STEPS {
+            // What another program pasted is part of the answer.
+            let mut got = Vec::new();
             for act in step.acts {
-                person.act(*act)?;
+                got.extend(person.act(*act)?);
             }
-            let got = answer(&rx, step.lines.len(), ANSWER, SILENCE);
+            got.extend(answer(&rx, step.lines.len(), ANSWER, SILENCE));
             let ok = got == step.lines;
             text.push_str(&format!("{round}\t{}\t{}\n", if ok { "pass" } else { "FAIL" }, step.name));
             if !ok {

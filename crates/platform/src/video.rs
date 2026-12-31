@@ -1,9 +1,9 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{ClipboardProvider, set_clipboard_provider};
 pub use sys::window::{
-    CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize, WsiWindow,
+    ClipboardProvider, CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent,
+    WsiSize, WsiWindow, set_clipboard_provider,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,6 +292,7 @@ impl Command {
             Self::Warp { id, x, y } => return own.warp_mouse(id, x, y).map(|()| Vec::new()),
             Self::MouseRect { id, rect } => return own.mouse_rect(id, rect).map(|()| Vec::new()),
             Self::RelativeMouse { id, on } => return own.relative_mouse(id, on).map(|()| Vec::new()),
+            Self::ClipboardOffer { mimes } => return own.offer_clipboard(&mimes).map(|()| Vec::new()),
             Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }

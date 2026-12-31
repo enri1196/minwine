@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use crate::util::Result;
 
-const DISPLAY: u32 = 1;
-const REGISTRY: u32 = 2;
+pub const DISPLAY: u32 = 1;
+pub const REGISTRY: u32 = 2;
 const CALLBACK: u32 = 3;
 const LIST: u32 = 4;
 pub const TOPLEVEL_LIST: &str = "ext_foreign_toplevel_list_v1";
@@ -86,8 +86,8 @@ impl Args<'_> {
 }
 
 /// A connection with an event buffer.
-struct Conn {
-    s: UnixStream,
+pub struct Conn {
+    pub s: UnixStream,
     buf: Vec<u8>,
 }
 
@@ -147,7 +147,7 @@ impl Conn {
 }
 
 /// `wl_display.error`: the object, the code and the message.
-fn display_error(args: &[u8]) -> String {
+pub fn display_error(args: &[u8]) -> String {
     let mut a = Args { b: args };
     let (obj, code) = (a.u32().unwrap_or(0), a.u32().unwrap_or(0));
     format!("wayland: protocol error on object {obj}, code {code}: {}", a.string().unwrap_or_default())
@@ -156,9 +156,9 @@ fn display_error(args: &[u8]) -> String {
 /// Connect, read the registry, and return the connection and its globals
 /// (`(name, interface, version)`), in the order they were announced.
 /// A global: its name, interface and version.
-type Global = (u32, String, u32);
+pub type Global = (u32, String, u32);
 
-fn registry(socket: &Path, limit: Duration) -> Result<(Conn, Vec<Global>)> {
+pub fn registry(socket: &Path, limit: Duration) -> Result<(Conn, Vec<Global>)> {
     let mut c = Conn::open(socket)?;
     let mut args = Vec::new();
     put_u32(&mut args, REGISTRY);

@@ -2,9 +2,10 @@
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
-//! the monitors, makes the windows, hears the keyboards and mice and shows the
-//! cursors. What it does not do yet it refuses by name.
+//! the monitors, makes the windows, hears the keyboards and mice, shows the
+//! cursors and shares the clipboard. What it does not do yet it refuses by name.
 
+mod clipboard;
 mod cursor;
 mod extras;
 mod hold;
@@ -134,6 +135,7 @@ struct State {
     outputs: outputs::Outputs,
     windows: windows::Windows,
     seats: seat::Seats,
+    clipboard: clipboard::Clipboard,
     cursors: cursor::Cursors,
 }
 
@@ -149,6 +151,11 @@ impl State {
     /// The monitors, but for the primary that KDE names.
     fn displays(&self) -> Vec<DisplayInfo> {
         self.outputs.displays(!self.has(wp_viewporter::WpViewporter::interface().name))
+    }
+
+    fn add_seat(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<Self>) {
+        let seat = self.seats.add(registry, g, qh);
+        self.clipboard.add(g.name, &seat, qh);
     }
 
     /// Bind output `g`; its events follow.
@@ -188,6 +195,8 @@ fn offer(globals: &[Global]) -> (Vec<String>, Result<(), String>) {
 /// configure comes later gets its picture then.
 const CONFIGURE_LIMIT: Duration = Duration::from_secs(5);
 
+pub use clipboard::Reading;
+
 /// The live connection.
 #[derive(Debug)]
 struct Link {
@@ -223,8 +232,9 @@ impl Link {
         state.windows.bind(&registry, &globals, &qh);
         state.cursors.bind(&registry, &globals, &qh);
         state.seats.bind(&registry, &globals, &qh);
+        state.clipboard.bind(&registry, &globals, &qh);
         for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
-            state.seats.add(&registry, g, &qh);
+            state.add_seat(&registry, g, &qh);
         }
         state.started = true;
         // An output's or a seat's facts are sent when it is bound.
@@ -601,6 +611,24 @@ impl Owner {
         Ok(())
     }
 
+    /// Offer other programs what this one copied, with these MIME types
+    /// (D368). A window of the program's has to have the keyboard (D403).
+    pub fn offer_clipboard(&mut self, mimes: &[String]) -> Result<(), String> {
+        let link = self.link()?;
+        let by = link.state.seats.keyed().ok_or("own windows: no window has the keyboard")?;
+        link.state.clipboard.offer(mimes, by, &link.queue.handle())
+    }
+
+    /// Ask for what another program copied as `mime` (D368). It may answer
+    /// late or never, so another thread waits for it.
+    pub fn read_clipboard(&mut self, mime: &str) -> Result<Reading, String> {
+        let link = self.link()?;
+        let seat = link.state.seats.keyed().map(|(seat, _)| seat);
+        let pipe = link.state.clipboard.ask(mime, seat)?;
+        link.dispatch().map_err(|e| self.lost(e))?;
+        Ok(Reading(pipe))
+    }
+
     /// The program destroyed its cursor `key`.
     pub fn free_cursor(&mut self, key: u64) {
         if let Some(link) = &mut self.link
@@ -830,7 +858,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 if s.started && g.interface == wl_output::WlOutput::interface().name {
                     s.add_output(registry, &g, qh);
                 } else if s.started && g.interface == wl_seat::WlSeat::interface().name {
-                    s.seats.add(registry, &g, qh);
+                    s.add_seat(registry, &g, qh);
                 }
                 s.globals.push(g);
             }
@@ -839,6 +867,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 if let Some(id) = s.outputs.remove(name) {
                     s.windows.output_gone(id);
                 }
+                s.clipboard.remove(name);
                 s.seats.remove(name, &mut s.windows.events);
             }
             _ => {}

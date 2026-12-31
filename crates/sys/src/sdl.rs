@@ -1496,17 +1496,6 @@ impl Drop for Owner {
     }
 }
 
-/// Answers a peer's read of this process's selection: the bytes for a MIME
-/// type, from the runtime's snapshot (M9 Task 26, D368).
-pub type ClipboardProvider = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
-
-static CLIPBOARD_PROVIDER: std::sync::Mutex<Option<ClipboardProvider>> = std::sync::Mutex::new(None);
-
-/// Install the process's clipboard provider.
-pub fn set_clipboard_provider(p: ClipboardProvider) {
-    *CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p);
-}
-
 /// One offer's state: its MIME strings and the last answer, which SDL
 /// reads until the next callback or the cleanup.
 struct Offer {
@@ -1528,9 +1517,7 @@ unsafe extern "C" fn clipboard_data(
         // SAFETY: SDL passes a valid NUL-terminated C string.
         unsafe { std::ffi::CStr::from_ptr(mime) }.to_string_lossy().into_owned()
     };
-    let provider = CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    let bytes = provider.and_then(|p| p(&mime));
-    match bytes {
+    match crate::window::clipboard_bytes(&mime) {
         Some(v) => {
             offer.last = v;
             // SAFETY: SDL's out pointer.

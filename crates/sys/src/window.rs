@@ -108,6 +108,23 @@ pub enum WindowEvent {
     PointerIgnored,
 }
 
+/// Answers another program's read of this process's selection: the bytes for a
+/// MIME type, from the runtime's snapshot (D368).
+pub type ClipboardProvider = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+
+static CLIPBOARD_PROVIDER: std::sync::Mutex<Option<ClipboardProvider>> = std::sync::Mutex::new(None);
+
+/// Install the process's clipboard provider.
+pub fn set_clipboard_provider(p: ClipboardProvider) {
+    *CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p);
+}
+
+/// What the program copied, as `mime`.
+pub(crate) fn clipboard_bytes(mime: &str) -> Option<Vec<u8>> {
+    let provider = CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    provider?(mime)
+}
+
 /// The modifiers and locks the key path reads (D406, D419), as the compositor
 /// has them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -25,9 +25,13 @@ use crate::wayland::{Args, message, put_u32};
 
 const DISPLAY: u32 = 1;
 /// The compositor's own ids start here. sway makes none unless there is a
-/// tablet or something to paste, so the first ones are free.
+/// tablet or something to paste. Those it makes after ours follow them.
 const TABLET: u32 = 0xFF00_0000;
 const PEN: u32 = TABLET + 1;
+const OURS: u32 = 2;
+/// The serial of what we do. A program may keep the highest it has seen and
+/// show it to the compositor, whose own are higher.
+const SERIAL: u32 = 1;
 
 /// What the program's ids stand for.
 #[derive(Debug, Default)]
@@ -39,6 +43,10 @@ struct Ids {
     tablets: BTreeSet<u32>,
     /// Those of `tablets` with a seat, and whether the pen is there.
     pens: BTreeMap<u32, bool>,
+    /// The `wl_data_device_manager`s, and the devices made of them, whose offers
+    /// have ids of the compositor's.
+    managers: BTreeSet<u32>,
+    devices: BTreeSet<u32>,
     /// Each `xdg_surface`'s `wl_surface`.
     roles: BTreeMap<u32, u32>,
     /// The toplevel's surface.
@@ -64,6 +72,11 @@ impl Ids {
         Pass::As(message(DISPLAY, 0, &id.to_ne_bytes()))
     }
 
+    /// How far the compositor's own ids are moved for the program.
+    fn moved(&self) -> u32 {
+        if self.ours.contains_key(&TABLET) { OURS } else { 0 }
+    }
+
     /// A request of the program's.
     fn request(&mut self, obj: u32, op: u16, args: &[u8]) -> Result<Pass> {
         let mut a = Args { b: args };
@@ -78,6 +91,9 @@ impl Ids {
             }
             return Ok(Pass::Not(back));
         }
+        if obj >= TABLET {
+            return Ok(Pass::As(message(obj - self.moved(), op, args)));
+        }
         match op {
             1 if obj == DISPLAY => drop(self.registries.insert(a.u32()?)),
             0 if self.registries.contains(&obj) => {
@@ -85,6 +101,7 @@ impl Ids {
                 match interface.as_str() {
                     "wl_seat" => drop(self.seats.insert(id)),
                     "wp_cursor_shape_manager_v1" => drop(self.shapes.insert(id)),
+                    "wl_data_device_manager" => drop(self.managers.insert(id)),
                     "xdg_wm_base" => drop(self.shells.insert(id)),
                     "zwp_tablet_manager_v2" => drop(self.tablets.insert(id)),
                     _ => {}
@@ -96,6 +113,7 @@ impl Ids {
                 return Ok(self.take(id, 0));
             }
             2 if self.shapes.contains(&obj) => return Ok(self.take(a.u32()?, 0)),
+            1 if self.managers.contains(&obj) => drop(self.devices.insert(a.u32()?)),
             0 if self.tablets.contains(&obj) => drop(self.pens.insert(a.u32()?, false)),
             2 if self.shells.contains(&obj) => drop(self.roles.insert(a.u32()?, a.u32()?)),
             1 if self.roles.contains_key(&obj) => self.window = self.roles.get(&obj).copied(),
@@ -107,6 +125,13 @@ impl Ids {
     /// An event of the compositor's.
     fn event(&mut self, obj: u32, op: u16, args: &[u8]) -> Result<Option<Vec<u8>>> {
         let first = Args { b: args }.u32().unwrap_or(0);
+        if obj >= TABLET {
+            return Ok(Some(message(obj + self.moved(), op, args)));
+        }
+        // A new offer, and the one that is the selection. Nothing is dragged.
+        if matches!(op, 0 | 5) && self.devices.contains(&obj) && first >= TABLET {
+            return Ok(Some(message(obj, op, &(first + self.moved()).to_ne_bytes())));
+        }
         // The callback that stands for an object of ours, and its end.
         if self.ours.contains_key(&obj) || (obj, op) == (DISPLAY, 1) && self.ours.contains_key(&first) {
             return Ok(None);
@@ -120,14 +145,14 @@ impl Ids {
 
 /// One way of a connection: what came of it and has not gone on.
 #[derive(Debug, Default)]
-struct Way {
+pub struct Way {
     bytes: Vec<u8>,
-    fds: Vec<OwnedFd>,
+    pub fds: Vec<OwnedFd>,
 }
 
 impl Way {
     /// Wait for more; false at the end.
-    fn read(&mut self, from: &UnixStream) -> bool {
+    pub fn read(&mut self, from: &UnixStream) -> bool {
         let mut chunk = [0; 4096];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(28))];
         let mut control = RecvAncillaryBuffer::new(&mut space);
@@ -143,7 +168,7 @@ impl Way {
     }
 
     /// The next whole message: its object, its opcode and its arguments.
-    fn next(&mut self) -> Option<(u32, u16, Vec<u8>)> {
+    pub fn next(&mut self) -> Option<(u32, u16, Vec<u8>)> {
         let word = |at: usize| Some(u32::from_ne_bytes(self.bytes.get(at..at + 4)?.try_into().ok()?));
         let (obj, w) = (word(0)?, word(4)?);
         let args = self.bytes.get(8..(w >> 16) as usize)?.to_vec();
@@ -153,7 +178,7 @@ impl Way {
 }
 
 /// Send all of it. The error is empty when the other side has ended.
-fn send(to: &UnixStream, mut bytes: &[u8], fds: &mut Vec<OwnedFd>) -> Result<()> {
+pub fn send(to: &UnixStream, mut bytes: &[u8], fds: &mut Vec<OwnedFd>) -> Result<()> {
     while !bytes.is_empty() {
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(28))];
         let mut control = SendAncillaryBuffer::new(&mut space);
@@ -271,11 +296,9 @@ impl Hands {
     /// `finger` comes down at a place of the window's, moves there, or goes up.
     pub fn finger(&self, finger: u32, does: Does) -> Result<()> {
         let (program, window, touch) = self.at("finger", |ids| ids.touch)?;
-        // A serial of its own: the compositor's never grow so far here.
-        let serial = 0x4000_0000;
         let mut m = match does {
-            Does::Down(x, y) => event(touch, 0, &[serial, self.time(), window, finger, fixed(x), fixed(y)]),
-            Does::Up => event(touch, 1, &[serial, self.time(), finger]),
+            Does::Down(x, y) => event(touch, 0, &[SERIAL, self.time(), window, finger, fixed(x), fixed(y)]),
+            Does::Up => event(touch, 1, &[SERIAL, self.time(), finger]),
             Does::Move(x, y) => event(touch, 2, &[self.time(), finger, fixed(x), fixed(y)]),
         };
         m.extend(event(touch, 3, &[]));
@@ -291,7 +314,6 @@ impl Hands {
             ids.ours.extend([(TABLET, 0), (PEN, 1)]);
             Some(new.then_some(seat))
         })?;
-        let serial = 0x4000_0000;
         let mut m = Vec::new();
         if let Some(seat) = new {
             m.extend(event(seat, 0, &[TABLET]));
@@ -303,11 +325,11 @@ impl Hands {
         }
         match does {
             Does::Move(x, y) => {
-                m.extend(event(PEN, 6, &[serial, TABLET, window]));
+                m.extend(event(PEN, 6, &[SERIAL, TABLET, window]));
                 m.extend(event(PEN, 10, &[fixed(x), fixed(y)]));
             }
             Does::Down(x, y) => {
-                m.extend(event(PEN, 8, &[serial]));
+                m.extend(event(PEN, 8, &[SERIAL]));
                 m.extend(event(PEN, 10, &[fixed(x), fixed(y)]));
             }
             Does::Up => {
@@ -368,6 +390,21 @@ mod tests {
         assert_eq!(ids.event(DISPLAY, 1, &words(&[4])).unwrap(), None);
         assert_eq!(ids.request(4, 0, &[]).unwrap(), Pass::Not(event(DISPLAY, 1, &[4])), "released");
         assert_eq!(ids.touch, None);
+    }
+
+    #[test]
+    fn the_compositor_s_offers_come_after_the_pen() {
+        let mut ids = with_seat();
+        ids.managers.insert(8);
+        ids.request(8, 1, &words(&[9, 3])).unwrap();
+        assert_eq!(ids.event(9, 0, &words(&[TABLET])).unwrap(), Some(event(9, 0, &[TABLET])));
+        ids.ours.extend([(TABLET, 0), (PEN, 1)]);
+        let theirs = PEN + 1;
+        assert_eq!(ids.event(9, 0, &words(&[TABLET])).unwrap(), Some(event(9, 0, &[theirs])));
+        assert_eq!(ids.event(TABLET, 0, &[]).unwrap(), Some(event(theirs, 0, &[])));
+        assert_eq!(ids.event(9, 5, &words(&[TABLET])).unwrap(), Some(event(9, 5, &[theirs])));
+        assert_eq!(ids.event(9, 5, &words(&[0])).unwrap(), Some(event(9, 5, &[0])), "no selection");
+        assert_eq!(ids.request(theirs, 2, &[]).unwrap(), Pass::As(event(TABLET, 2, &[])));
     }
 
     #[test]

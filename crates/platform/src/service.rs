@@ -355,6 +355,9 @@ fn too_large(command: &Command) -> bool {
         if stream_name.len() > crate::audio::MAX_STREAM_NAME)
 }
 
+/// What gives a command's answer on a thread of its own: it may wait.
+pub type Later = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
+
 /// Safe injection point for deterministic lifecycle/race tests. Production
 /// implements it with the non-Send sys SDL owner, never a guest callback.
 pub trait Backend {
@@ -364,6 +367,11 @@ pub trait Backend {
     fn shutdown(&mut self);
     fn window(&mut self, _command: crate::video::Command) -> Result<Vec<u8>, String> {
         Err("window backend unavailable".into())
+    }
+    /// Ask another program for its selection as `mime` and answer later;
+    /// `None` when [`Backend::window`] is to do it, on this thread.
+    fn read_clipboard(&mut self, _mime: &str) -> Option<Result<Later, String>> {
+        None
     }
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         Vec::new()
@@ -550,6 +558,10 @@ impl Backend for SdlBackend {
             None => command.run(&mut self.owner),
         }
     }
+    fn read_clipboard(&mut self, mime: &str) -> Option<Result<Later, String>> {
+        let reading = self.own.as_mut()?.read_clipboard(mime);
+        Some(reading.map(|r| Box::new(move || r.finish()) as Later))
+    }
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         match &mut self.own {
             Some(own) => own.drain_window_events(),
@@ -709,6 +721,10 @@ impl<B: Backend> Owner<B> {
                 state.queue.pop_front()
             };
             if let Some(Job { id, command }) = job {
+                let later = match &command {
+                    Command::Window(crate::video::Command::ClipboardGet { mime }) => self.backend.read_clipboard(mime),
+                    _ => None,
+                };
                 // A window shown presents its whole frame (after SDL's
                 // show, which waits for the compositor's configure).
                 let shown = match &command {
@@ -717,6 +733,10 @@ impl<B: Backend> Owner<B> {
                 };
                 let gamepad = matches!(command, Command::Gamepad(_));
                 let payload = match command {
+                    _ if let Some(later) = later => match later.and_then(|l| self.answer_later(id, l)) {
+                        Ok(()) => continue,
+                        Err(e) => Err(Error::Native(e)),
+                    },
                     Command::Identity(p) => Ok(p),
                     Command::Window(command) => self
                         .backend
@@ -790,6 +810,21 @@ impl<B: Backend> Owner<B> {
     }
 }
 impl<B: Backend> Owner<B> {
+    /// Answer command `id` with what `later` gives, from a thread that ends
+    /// with it. Whoever waits may give up or be stopped meanwhile.
+    fn answer_later(&self, id: CommandId, later: Later) -> Result<(), String> {
+        let (shared, owner_tid, pumps) = (Arc::downgrade(&self.client.shared), self.backend.tid(), self.pumps);
+        let answer = move || {
+            let answer = later().map(|payload| Completion { id, owner_tid, pumps, payload }).map_err(Error::Native);
+            let Some(shared) = shared.upgrade() else { return };
+            let waits = lock(&shared.state).pending.remove(&id);
+            if let Some(tx) = waits {
+                let _ = tx.send(answer);
+            }
+        };
+        std::thread::Builder::new().name("minwine-paste".into()).spawn(answer).map(drop).map_err(|e| e.to_string())
+    }
+
     /// The audio part is on (D467).
     fn audio_on(&self) -> bool {
         self.audio == Audio::On && self.backend.audio_on()
@@ -1022,6 +1057,43 @@ mod tests {
         assert_eq!(t[0], "init");
         assert!(t.iter().position(|x| *x == "detach").unwrap() < t.iter().position(|x| *x == "destroy").unwrap());
     }
+    /// A program that does not answer keeps nobody but its reader waiting.
+    #[test]
+    fn a_late_answer_holds_up_no_other_command() {
+        struct Late(Option<mpsc::Receiver<Vec<u8>>>);
+        impl Backend for Late {
+            fn tid(&self) -> u32 {
+                123
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {}
+            fn shutdown(&mut self) {}
+            fn read_clipboard(&mut self, _: &str) -> Option<Result<Later, String>> {
+                let Some(rx) = self.0.take() else { return Some(Err("nothing there".into())) };
+                Some(Ok(Box::new(move || rx.recv().map_err(|e| e.to_string()))))
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        let (mut owner, c) = Owner::new(Late(Some(rx)));
+        let user = std::thread::spawn(move || {
+            let ask = || {
+                let get = crate::video::Command::ClipboardGet { mime: "text/plain".into() };
+                c.submit(c.generation(), Command::Window(get)).unwrap()
+            };
+            let (soon, late) = (Duration::from_secs(10), ask());
+            let other = c.submit(c.generation(), Command::Identity(vec![1])).unwrap().wait(soon);
+            assert_eq!(other.unwrap().payload, [1]);
+            assert_eq!(ask().wait(soon), Err(Error::Native("nothing there".into())));
+            tx.send(vec![2]).unwrap();
+            assert_eq!(late.wait(soon).unwrap().payload, [2]);
+            c.stop();
+        });
+        owner.run(|| {});
+        user.join().unwrap();
+    }
+
     /// D1326: with a bell the owner sleeps on nothing else.
     #[test]
     fn a_bell_wakes_the_owner_for_commands_others_and_the_stop() {

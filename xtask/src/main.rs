@@ -33,6 +33,7 @@ mod mono;
 mod nvapi;
 mod oracle;
 mod package;
+mod peer;
 mod physical;
 mod privatesink;
 mod probe;
