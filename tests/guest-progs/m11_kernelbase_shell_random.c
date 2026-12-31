@@ -246,9 +246,14 @@ static void one(int number, const struct function *f, int wide, FARPROC p) {
     P("\n");
 }
 
+#ifndef SEED
+#define SEED 1
+#define CALLS 60
+#endif
+
 int main(int argc, char **argv) {
-    const unsigned seed = argc > 1 ? strtoul(argv[1], NULL, 10) : 1;
-    const int calls = argc > 2 ? (int)strtoul(argv[2], NULL, 10) : 60;
+    const unsigned seed = argc > 1 ? strtoul(argv[1], NULL, 10) : SEED;
+    const int calls = argc > 2 ? (int)strtoul(argv[2], NULL, 10) : CALLS;
     const HMODULE k = GetModuleHandleW(L"kernelbase.dll"), other = LoadLibraryW(L"shlwapi.dll");
     setvbuf(stdout, NULL, _IOFBF, 1 << 16);
     memset(room, 7, sizeof room);
