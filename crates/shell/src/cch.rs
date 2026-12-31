@@ -641,18 +641,20 @@ pub fn strip_prefix(t: &mut (impl TextMut + ?Sized), cch: usize) -> u32 {
         Root::ExtUnc { .. } => 6,
         _ => return hr::S_FALSE,
     };
-    let n = t.len();
-    let from = if skip == 6 {
+    let mut to = if skip == 6 {
         t.put(1, BACKSLASH);
         2
     } else {
         0
     };
-    for k in from..=n - skip {
-        let c = t.at(k + skip);
-        t.put(k, c);
+    loop {
+        let c = t.at(to + skip);
+        t.put(to, c);
+        if c == NUL {
+            return hr::S_OK;
+        }
+        to += 1;
     }
-    hr::S_OK
 }
 
 /// `PathCchStripToRoot`.

@@ -225,7 +225,8 @@ pub fn to_int(t: &(impl Text + ?Sized), hex: bool) -> Option<i64> {
 /// there were any.
 pub fn trim(t: &mut (impl TextMut + ?Sized), set: &(impl Text + ?Sized)) -> bool {
     let n = t.len();
-    let start = span(t, set);
+    // Another thread may have made the text longer since.
+    let start = span(t, set).min(n);
     let mut end = n;
     while end > start && in_set(set, t.at(end - 1), &|a, b| a == b) {
         end -= 1;

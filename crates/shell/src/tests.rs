@@ -219,3 +219,49 @@ fn url_escape_schemes() {
     assert_eq!(esc("file:////srv/x", 0), "file://srv/x");
     assert_eq!(esc("file:x/y", 0), "file:x/y");
 }
+
+/// A text that another thread writes over at one of the function's reads: it says `then`
+/// from the read number `at` on. Reading or writing outside of its room fails the test.
+struct Changing {
+    units: core::cell::RefCell<std::vec::Vec<u16>>,
+    then: std::vec::Vec<u16>,
+    left: core::cell::Cell<usize>,
+}
+
+impl Changing {
+    /// Both texts in a room of 32 units.
+    fn new(now: &str, then: &str, at: usize) -> Changing {
+        let room = |text: &str| text.encode_utf16().chain(core::iter::repeat(0)).take(32).collect::<std::vec::Vec<_>>();
+        Changing { units: room(now).into(), then: room(then), left: at.into() }
+    }
+}
+
+impl crate::text::Text for Changing {
+    fn at(&self, i: usize) -> u16 {
+        if self.left.get() == 0 {
+            self.units.borrow_mut().clone_from(&self.then);
+        }
+        self.left.set(self.left.get().wrapping_sub(1));
+        self.units.borrow()[i]
+    }
+}
+
+impl crate::text::TextMut for Changing {
+    fn put(&mut self, i: usize, c: u16) {
+        self.units.borrow_mut()[i] = c;
+    }
+}
+
+/// The functions that change a text where it is stay in its room (D1450).
+#[test]
+fn a_text_that_another_thread_changes() {
+    for at in 0..200 {
+        for (now, then) in [("b", "    a   "), ("    a   ", "b"), ("  c,12  ", "9"), ("c,1", "c,-  x")] {
+            crate::strs::trim(&mut Changing::new(now, then, at), &[0x20u16][..]);
+            crate::paths::icon_location(&mut Changing::new(now, then, at));
+        }
+        for (now, then) in [(r"\\?\C:\abc", "a"), (r"\\?\UNC\s\t", r"\\"), (r"\\?\C:", r"\\?\UNC\server\share")] {
+            crate::cch::strip_prefix(&mut Changing::new(now, then, at), 32);
+        }
+    }
+}
