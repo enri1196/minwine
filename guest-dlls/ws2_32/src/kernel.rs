@@ -131,7 +131,8 @@ pub fn event(kind: EventKind) -> Result<Owned, NtStatus> {
 }
 
 /// ws2_32 stays loaded from now on: code of it runs later, on a thread of its
-/// own or as an APC of the program's.
+/// own or as an APC of the program's. So kernelbase may have a function of it for
+/// `CancelIo` (D1453), and has it before a call can wait.
 pub fn pin() {
     static PINNED: AtomicBool = AtomicBool::new(false);
     if PINNED.load(Ordering::Acquire) {
@@ -140,6 +141,7 @@ pub fn pin() {
     let mut module = crate::handle::HModule::NULL;
     let here = GuestPtr::new(ptr::fn_addr(pin as *const ()));
     if im::GetModuleHandleExW(PIN_FROM_ADDRESS, here, GuestPtr::of(&mut module)) != 0 {
+        im::minwine_cancel_on_socket(FnPtr::of(crate::pending::cancel as crate::pending::Cancel));
         PINNED.store(true, Ordering::Release);
     }
 }

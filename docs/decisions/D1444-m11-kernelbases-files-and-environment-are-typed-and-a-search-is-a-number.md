@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-28
 - **Milestone:** M11
-- **Amended by:** D1447, D1449
+- **Amended by:** D1447, D1449, D1453
 - **Superseded by:** —
 
 **Decision.** The first area of kernelbase.dll is converted as kernel32 was (D1443; `docs/plans/typed-guest-dlls.md`, row B): files, searches, copies, links, notifications, pipes, serial ports, completion ports, volumes, device names, data files and the environment. A search's handle is a number, no address. A text or place of the program is looked at once, before anything is made that a fault would lose. Where Windows' answers were asked for, they are followed function by function. Native runs B25 to B30 (`docs/m11-evidence/typed/`) say what Windows does; run C11 of the C runtime's work has four more answers. The other areas are D1445 (memory, waits, threads, processes, modules, security) and D1446 (activation contexts, resources, versions, languages); registry, languages, console and the rest follow. It amends D1304.

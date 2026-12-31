@@ -1,0 +1,24 @@
+seen ws2_32 after FreeLibrary: gone
+C-pipe done
+FAIL C-one: the second waits on (error 995)
+FAIL C-one: the second gets the data (error 0)
+FAIL C-one: the receive waits (error 0)
+FAIL C-one: the first gets the data (error 0)
+FAIL C-one: the receive waits (error 0)
+FAIL C-one: CancelIoEx before a wait (error 1168)
+FAIL C-one: WSAGetOverlappedResult that waits (error 0)
+C-one FAILED
+C-all done
+FAIL C-thread: it leaves this thread's two (error 995)
+C-thread FAILED
+seen the routine: error 995, bytes 0, flags 0; its event is not set
+C-routine done
+C-none done
+C-wrong done
+C-datagram done
+FAIL C-send: the send waits (error 0)
+FAIL C-send: the big send waits on (error 995)
+FAIL C-send: the cancel of the big send (error 1168)
+FAIL C-send: the big send ends (error 1168)
+seen the big send: well, error 0, status 0, moved all
+FAIL C-send: stuck

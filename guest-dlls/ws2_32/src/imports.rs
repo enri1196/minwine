@@ -75,6 +75,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetModuleHandleExW(
         flags: u32, name: (crate::ptr::GuestPtr<u16>), module: (crate::ptr::GuestPtr<crate::handle::HModule>),
     ) -> u32;
+    // D1453, private: `CancelIo` and `CancelIoEx` reach the overlapped calls.
+    fn minwine_cancel_on_socket(cancel: (crate::ptr::FnPtr<crate::pending::Cancel>)) -> ();
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above

@@ -23,8 +23,9 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::sync::NoStop;
-use nt_types::Ptr;
+use nt_types::abi::Overlapped;
 use nt_types::socket::{self as ns, info_flags, op, ready};
+use nt_types::{NtStatus, Ptr};
 
 use winsock::overlapped::Ended;
 
@@ -33,7 +34,7 @@ use crate::error::*;
 use crate::handle::Socket;
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel::{self, Changes};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use crate::request::ask_host;
 use crate::sock::{self, Waker};
 use crate::text::{Bytes, bytes};
@@ -188,6 +189,31 @@ impl State {
 
     fn takes_calls(&self, s: Socket) -> R<()> {
         if self.closing.contains(&s) { Err(WSAENOTSOCK) } else { Ok(()) }
+    }
+
+    /// Take the calls of `s` that `is_meant` picks out of its lines, and the lines
+    /// that nobody needs any more: all of the calls or, without memory, none.
+    fn take_calls(&mut self, s: Socket, is_meant: impl Fn(&Call) -> bool) -> R<List<Call>> {
+        let count = |line: &Line| if line.s == s { line.calls.iter().filter(|c| is_meant(c)).count() } else { 0 };
+        let mut taken = list();
+        taken.try_reserve_exact(self.lines.iter().map(count).sum()).map_err(|_| WSAENOBUFS)?;
+        for line in self.lines.iter_mut().filter(|l| l.s == s) {
+            while let Some(i) = line.calls.iter().position(&is_meant) {
+                taken.push(line.calls.remove(i));
+            }
+        }
+        let mut polled = false;
+        self.lines.retain(|l| {
+            // Whoever tries a call finds its line again.
+            let stays = l.s != s || l.trying.is_some() || !l.calls.is_empty();
+            polled |= !stays && l.polled;
+            stays
+        });
+        if polled {
+            // There is a reactor: it lets go of the socket.
+            let Start(_) = self.wake();
+        }
+        Ok(taken)
     }
 
     /// See to it that the reactor looks at line `i`.
@@ -524,6 +550,43 @@ pub fn thread_ends() {
     TURNS.tell();
     for call in over {
         call.abort(Ended::CANCELLED);
+    }
+}
+
+/// The type of [`cancel`].
+pub type Cancel = extern "system" fn(Socket, GuestPtr<Overlapped>, u32) -> NtStatus;
+
+/// The part of `CancelIo` and `CancelIoEx` that is about sockets, for kernelbase
+/// (D1453): the calls that wait on `s` end with `WSA_OPERATION_ABORTED`, all of them
+/// or the one with `block`, and for a `thread` other than 0 only its own.
+/// `STATUS_NOT_FOUND` if there is none.
+///
+/// A call that is being tried is waited for: it ends, and then there is nothing to
+/// cancel, or it waits again. All are taken out in one look, so that none can be of a
+/// later socket with the number of the first one's.
+pub extern "system" fn cancel(s: Socket, block: GuestPtr<Overlapped>, thread: u32) -> NtStatus {
+    // The number may be a file's now, and the lines those of a socket that
+    // `CloseHandle` closed.
+    if !USED.load(Ordering::SeqCst) || sock::info(s).is_err() {
+        return NtStatus::NOT_FOUND;
+    }
+    // The end of the sending side is no call of the program's.
+    let is_meant = |call: &Call| {
+        call.thread != 0 && (thread == 0 || call.thread == thread) && (block.is_null() || call.ending.is_of(block))
+    };
+    let is_tried = |line: &Line| line.s == s && line.trying.is_some_and(|by| thread == 0 || by == thread);
+    // Who has taken the calls out is not ended before it has told the program.
+    let _stop = NoStop::new();
+    match once_idle(is_tried, |state| state.take_calls(s, is_meant)) {
+        Err(_) => NtStatus::NO_MEMORY,
+        Ok(calls) if calls.is_empty() => NtStatus::NOT_FOUND,
+        Ok(calls) => {
+            TURNS.tell();
+            for call in calls {
+                call.abort(Ended::CANCELLED);
+            }
+            NtStatus::SUCCESS
+        }
     }
 }
 
