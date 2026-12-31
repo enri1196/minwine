@@ -15,7 +15,7 @@ use self::imports as ntdll;
 use crate::answer::*;
 use crate::handle::{FileHandle, Handle};
 use crate::owned::{File, Owned, set};
-use crate::ptr::{FnPtr, GuestPtr, GuestSlice, Pod, start_of_mut};
+use crate::ptr::{FnPtr, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
 use crate::text::zeroed;
 
 pub const OBJ_INHERIT: u32 = 2;
@@ -427,6 +427,26 @@ pub fn peek<T: Pod + Default>(at: GuestPtr<T>) -> Option<T> {
     let to = GuestPtr::of(&mut value).cast();
     let status = ntdll::NtReadVirtualMemory(CURRENT_PROCESS, at.cast(), to, size_of::<T>(), GuestPtr::null());
     (status == NtStatus::SUCCESS).then_some(value)
+}
+
+/// The program's `from`, copied to `to`; `ERROR_NOACCESS` where nothing can be read.
+pub fn take<T: Pod>(from: GuestSlice<T>, to: GuestPtr<T>) -> R<()> {
+    if from.is_empty() {
+        return Ok(());
+    }
+    let (at, bytes) = (from.ptr().cast(), from.byte_len());
+    let status = ntdll::NtReadVirtualMemory(CURRENT_PROCESS, at, to.cast(), bytes, GuestPtr::null());
+    if status == NtStatus::SUCCESS { Ok(()) } else { Err(NOACCESS) }
+}
+
+/// `from`, copied to the program's `to`; `ERROR_NOACCESS` where nothing can be written.
+pub fn give<T: Pod>(to: GuestPtr<T>, from: &[T]) -> R<()> {
+    if from.is_empty() {
+        return Ok(());
+    }
+    let (at, bytes) = (start_of(from).cast(), size_of_val(from));
+    let status = ntdll::NtWriteVirtualMemory(CURRENT_PROCESS, to.cast(), at, bytes, GuestPtr::null());
+    if status == NtStatus::SUCCESS { Ok(()) } else { Err(NOACCESS) }
 }
 
 /// `NtCurrentProcess()`.

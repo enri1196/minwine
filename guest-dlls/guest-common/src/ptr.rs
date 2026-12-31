@@ -639,6 +639,26 @@ pod!(
     nt_types::abi::NmTvDispInfoW,
     nt_types::abi::NmTvCustomDraw,
 );
+// The other blocks of the console calls, which kernelbase makes and reads (D1451).
+pod!(
+    nt_types::abi::ConsoleCursorInfo,
+    nt_types::abi::InputRecord,
+    nt_types::console::AllocReply,
+    nt_types::console::AllocRequest,
+    nt_types::console::AttachRequest,
+    nt_types::console::ClosePseudoRequest,
+    nt_types::console::CreatePseudoRequest,
+    nt_types::console::CreateScreenBufferRequest,
+    nt_types::console::FillRequest,
+    nt_types::console::GenerateRequest,
+    nt_types::console::InputHeader,
+    nt_types::console::ReadAttrsRequest,
+    nt_types::console::ReadCharsRequest,
+    nt_types::console::ResizePseudoRequest,
+    nt_types::console::ScrollRequest,
+    nt_types::console::SetCpRequest,
+    nt_types::console::WindowInfoRequest,
+);
 // The up-down control and ComboBoxEx (D1223, D1224).
 pod!(
     nt_types::abi::UdAccel,

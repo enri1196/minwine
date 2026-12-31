@@ -8,7 +8,6 @@ use nt_types::file::attribute;
 use rtl::path::{SEARCH_PATH_ORDER, STANDARD_SEARCH_ORDER, SearchDir, is_bare_name};
 
 use crate::answer::*;
-use crate::base;
 use crate::env;
 use crate::fileops::{self, answer_path, full_path, information};
 use crate::nt::imports as ntdll;
@@ -89,7 +88,7 @@ impl<'a> Search<'a> {
 
 /// The directory of the process's executable.
 fn application() -> R<Units> {
-    let image = field!(base::params(), RtlUserProcessParameters.image_path_name);
+    let image = field!(ptr::process_parameters(), RtlUserProcessParameters.image_path_name);
     let mut path = copy_in(ptr::wide_str(field!(image, UnicodeString.buffer).read().into()), 0)?;
     path.truncate(path.iter().rposition(|&c| c == BACKSLASH).unwrap_or(0));
     Ok(path)

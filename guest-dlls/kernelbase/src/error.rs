@@ -1,21 +1,19 @@
 //! `FormatMessage`: messages from a string, a module's message table
 //! (`FORMAT_MESSAGE_FROM_HMODULE`, through `RtlFindMessage`) or the system's
 //! (`FORMAT_MESSAGE_FROM_SYSTEM`, the texts of the `win32-messages` crate,
-//! D1115), with inserts.
-//!
-//! Inserts: `%1`..`%99`, optionally `!fmt!` with one printf conversion
-//! (`s`, `S`, `c`, `C`, `d`, `i`, `u`, `x`, `X`, `o`, `p`, with the flags
-//! `-+ #0`, a width, a precision and the `l`, `h`, `I64` prefixes; `*`
-//! widths are not supported); `%0` ends the message without a newline,
-//! `%n` is CR LF, and `%%`, `%.`, `%!`, `%\ ` and `%t` stand for
-//! themselves.
+//! D1115). `RtlFormatMessage` makes the text of them (D1451, run B43): the
+//! W form writes into the program's buffer as it goes, the A form gives a whole
+//! text or none.
 
-use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, read_ptr, write_ptr};
+use core::ffi::c_void;
 
-use crate::base::{self, err};
-use crate::imports::{self, HeapBlock};
-use nt_types::Ptr;
+use crate::answer::*;
+use crate::handle::HModule;
+use crate::imports::HeapBlock;
+use crate::nt::{Param, imports as ntdll};
+use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::text::{self, Char, Text, Units};
+use nt_types::NtStatus;
 
 const ALLOCATE_BUFFER: u32 = 0x100;
 const IGNORE_INSERTS: u32 = 0x200;
@@ -25,377 +23,42 @@ const FROM_SYSTEM: u32 = 0x1000;
 const ARGUMENT_ARRAY: u32 = 0x2000;
 const MAX_WIDTH_MASK: u32 = 0xFF;
 
-/// Most units a message produces.
-const MAX_MESSAGE: usize = 32 * 1024;
-
-/// An output buffer of UTF-16 units.
-struct Out {
-    buf: HeapBlock,
-    len: usize,
-}
-
-impl Out {
-    fn push(&mut self, c: u16) {
-        if self.len < MAX_MESSAGE {
-            GuestPtr::<u16>::new(self.buf.addr()).add(self.len).write(c);
-            self.len += 1;
-        }
-    }
-
-    fn push_str(&mut self, s: &str) {
-        for c in s.encode_utf16() {
-            self.push(c);
-        }
-    }
-}
-
-impl rtl::message::Out for Out {
-    fn unit(&mut self, u: u16) {
-        self.push(u);
-    }
-}
-
-/// D188: use the native-tested NT text engine for public wide messages.
-/// The existing insert formatter remains this adapter's bounded subset.
-/// `wide_args`: `%s` takes wide strings (`FormatMessageW`), else ANSI ones,
-/// as a table's wide message has them in `FormatMessageA` (inferred).
-fn format_wide(src: u64, flags: u32, slots: u64, wide_args: bool, out: &mut Out) -> bool {
-    let opts = rtl::message::Options {
-        width: flags & MAX_WIDTH_MASK,
-        ignore_inserts: flags & IGNORE_INSERTS != 0,
-        array: flags & ARGUMENT_ARRAY != 0,
-        has_args: slots != 0,
-    };
-    rtl::message::format(
-        |i| GuestPtr::<u16>::new(src).add(i).read(),
-        opts,
-        out,
-        |ins, put| {
-            let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
-            let mut text = Out { buf, len: 0 };
-            insert(
-                &mut text,
-                &ins.spec[..ins.len],
-                nt_types::wide(GuestPtr::<nt_types::Ptr>::new(slots).add(ins.slot).read()),
-                wide_args,
-            );
-            for i in 0..text.len {
-                put(GuestPtr::<u16>::new(text.buf.addr()).add(i).read());
-            }
-            Ok(())
-        },
-    )
-    .is_ok()
-}
-
-/// How one insert is laid out: printf flags, width and precision.
-#[derive(Clone, Copy, Default)]
-struct Layout {
-    left: bool,
-    zero: bool,
-    plus: bool,
-    space: bool,
-    alt: bool,
-    width: usize,
-    precision: Option<usize>,
-}
-
-impl Layout {
-    fn pad(&self, out: &mut Out, len: usize) {
-        for _ in len..self.width {
-            out.push(b' ' as u16);
-        }
-    }
-}
-
-/// A number in `base`, laid out by `l`.
-fn number(out: &mut Out, v: i128, base: u32, upper: bool, l: &Layout) {
-    let mut digits = [0u16; 48];
-    let mut n = 0;
-    let neg = v < 0;
-    let mut x = v.unsigned_abs();
-    while x != 0 || (n == 0 && l.precision != Some(0)) {
-        let d = (x % base as u128) as u8;
-        digits[n] = match d {
-            0..=9 => (b'0' + d) as u16,
-            _ => (if upper { b'A' } else { b'a' } + d - 10) as u16,
-        };
-        n += 1;
-        x /= base as u128;
-    }
-    let sign: &[u8] = if neg {
-        b"-"
-    } else if l.plus && base == 10 {
-        b"+"
-    } else if l.space && base == 10 {
-        b" "
-    } else if l.alt && v != 0 && base == 16 {
-        if upper { b"0X" } else { b"0x" }
-    } else if l.alt && v != 0 && base == 8 {
-        b"0"
-    } else {
-        b""
-    };
-    let zeros = l.precision.map_or(0, |p| p.saturating_sub(n));
-    // Zero padding fills the width unless a precision is given.
-    let fill = if l.zero && !l.left && l.precision.is_none() { l.width.saturating_sub(sign.len() + n) } else { 0 };
-    let total = sign.len() + zeros + fill + n;
-    if !l.left {
-        l.pad(out, total);
-    }
-    for &c in sign {
-        out.push(c as u16);
-    }
-    for _ in 0..zeros + fill {
-        out.push(b'0' as u16);
-    }
-    for i in (0..n).rev() {
-        out.push(digits[i]);
-    }
-    if l.left {
-        l.pad(out, total);
-    }
-}
-
-/// One insert: argument `arg` formatted by the printf conversion `fmt`.
-fn insert(out: &mut Out, fmt: &[u16], arg: u64, wide: bool) {
-    let at = |i: usize| fmt.get(i).map_or(0, |&c| c as u8);
-    let mut i = 0;
-    let mut l = Layout::default();
-    loop {
-        match at(i) {
-            b'-' => l.left = true,
-            b'0' => l.zero = true,
-            b'+' => l.plus = true,
-            b' ' => l.space = true,
-            b'#' => l.alt = true,
-            _ => break,
-        }
-        i += 1;
-    }
-    while at(i).is_ascii_digit() {
-        l.width = (l.width * 10 + (at(i) - b'0') as usize).min(MAX_MESSAGE);
-        i += 1;
-    }
-    if at(i) == b'.' {
-        i += 1;
-        let mut p = 0usize;
-        while at(i).is_ascii_digit() {
-            p = (p * 10 + (at(i) - b'0') as usize).min(MAX_MESSAGE);
-            i += 1;
-        }
-        l.precision = Some(p);
-    }
-    let mut size = 32;
-    loop {
-        match at(i) {
-            b'l' => {
-                size = 32;
-                i += 1;
-            }
-            b'h' => {
-                size = 16;
-                i += 1;
-            }
-            b'I' if at(i + 1) == b'6' && at(i + 2) == b'4' => {
-                size = 64;
-                i += 3;
-            }
-            _ => break,
-        }
-    }
-    let signed = |v: u64| -> i128 {
-        match size {
-            16 => v as i16 as i128,
-            64 => v as i64 as i128,
-            _ => v as i32 as i128,
-        }
-    };
-    let unsigned = |v: u64| -> i128 {
-        match size {
-            16 => v as u16 as i128,
-            64 => v as i128,
-            _ => v as u32 as i128,
-        }
-    };
-    match at(i) {
-        b'd' | b'i' => number(out, signed(arg), 10, false, &l),
-        b'u' => number(out, unsigned(arg), 10, false, &l),
-        b'x' => number(out, unsigned(arg), 16, false, &l),
-        b'X' => number(out, unsigned(arg), 16, true, &l),
-        b'o' => number(out, unsigned(arg), 8, false, &l),
-        b'p' => number(out, arg as i128, 16, true, &Layout { width: 16, zero: true, ..l }),
-        b'c' | b'C' => {
-            if !l.left {
-                l.pad(out, 1);
-            }
-            out.push(arg as u16);
-            if l.left {
-                l.pad(out, 1);
-            }
-        }
-        b'S' => string(out, arg, !wide, &l),
-        b's' => string(out, arg, wide, &l),
-        // Anything else is not a conversion that takes a string pointer:
-        // print nothing rather than guess.
-        _ => {}
-    }
-}
-
-/// A NUL-terminated string argument, wide or ANSI.
-fn string(out: &mut Out, p: u64, wide: bool, l: &Layout) {
-    if p == 0 {
-        out.push_str("(null)");
-        return;
-    }
-    let mut n = if wide { ptr::wcslen(p) } else { ptr::strlen(p) };
-    if let Some(max) = l.precision {
-        n = n.min(max);
-    }
-    if !l.left {
-        l.pad(out, n);
-    }
-    for i in 0..n {
-        out.push(if wide {
-            GuestPtr::<u16>::new(p).add(i).read()
-        } else {
-            rtl::cp1252::to_unicode(GuestPtr::<u8>::new(p).add(i).read())
-        });
-    }
-    if l.left {
-        l.pad(out, n);
-    }
-}
-
-/// Format the message at `src` (`wide` units, else ANSI) into `out`.
-/// Arguments are 8-byte slots from `args` (the `va_list` contents, or the
-/// argument array). Returns false for a bad insert.
-fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
-    let get = |i: u64| {
-        if wide {
-            GuestPtr::<u16>::new(src).add(i as usize).read()
-        } else {
-            rtl::cp1252::to_unicode(GuestPtr::<u8>::new(src).add(i as usize).read())
-        }
-    };
-    let n = if wide { ptr::wcslen(src) } else { ptr::strlen(src) } as u64;
-    let mut i = 0u64;
-    let ignore_breaks = flags & MAX_WIDTH_MASK == MAX_WIDTH_MASK;
-    while i < n {
-        let c = get(i);
-        i += 1;
-        if c != b'%' as u16 {
-            if ignore_breaks && (c == b'\r' as u16 || c == b'\n' as u16) {
-                if c == b'\r' as u16 && i < n && get(i) == b'\n' as u16 {
-                    i += 1;
-                }
-                out.push(b' ' as u16);
-            } else {
-                out.push(c);
-            }
-            continue;
-        }
-        if i >= n {
-            break;
-        }
-        let d = get(i);
-        i += 1;
-        match d as u8 {
-            b'0' => return true,
-            b'n' => {
-                out.push(b'\r' as u16);
-                out.push(b'\n' as u16);
-            }
-            b't' => out.push(b'\t' as u16),
-            b'r' => out.push(b'\r' as u16),
-            b'1'..=b'9' => {
-                let mut index = (d - b'0' as u16) as u64;
-                if i < n && (b'0' as u16..=b'9' as u16).contains(&get(i)) {
-                    index = index * 10 + (get(i) - b'0' as u16) as u64;
-                    i += 1;
-                }
-                let start = i - 1 - (index >= 10) as u64;
-                let mut fmt = [0u16; 16];
-                let mut flen = 0;
-                if i < n && get(i) == b'!' as u16 {
-                    let mut j = i + 1;
-                    while j < n && get(j) != b'!' as u16 {
-                        if flen < fmt.len() {
-                            fmt[flen] = get(j);
-                            flen += 1;
-                        }
-                        j += 1;
-                    }
-                    if j >= n {
-                        return false;
-                    }
-                    i = j + 1;
-                }
-                if flags & IGNORE_INSERTS != 0 {
-                    // Copied as written.
-                    for k in start - 1..i {
-                        out.push(get(k));
-                    }
-                    continue;
-                }
-                if args == 0 {
-                    return false;
-                }
-                let arg = nt_types::wide(GuestPtr::<nt_types::Ptr>::new(args).add(index as usize - 1).read());
-                let f: &[u16] = if flen == 0 { &[b's' as u16] } else { &fmt[..flen] };
-                insert(out, f, arg, wide);
-            }
-            _ => out.push(d),
-        }
-    }
-    true
-}
+const MR_MID_NOT_FOUND: Win32 = Win32(317);
+/// `ERROR_NO_WORK_DONE`, of a message without a character.
+const NO_WORK_DONE: Win32 = Win32(235);
+const MUI_FILE_NOT_FOUND: Win32 = Win32(15100);
+const MUI_FILE_NOT_LOADED: Win32 = Win32(15105);
 
 /// `RT_MESSAGETABLE`.
 const RT_MESSAGETABLE: u32 = 11;
-/// `ERROR_MUI_FILE_NOT_FOUND` and `ERROR_MUI_FILE_NOT_LOADED`.
-const MUI_FILE_NOT_FOUND: u32 = 15100;
-const MUI_FILE_NOT_LOADED: u32 = 15105;
 /// The highest primary language [MS-LCID] assigns. `FormatMessage` calls 0x3FF,
 /// 0x3333 and 0xFFFF invalid (D1262); that the limit lies here is inferred.
 const LAST_LANGUAGE: u32 = 0x93;
 
-/// A NUL-terminated copy of `n` units.
-fn text(n: usize, unit: impl Fn(usize) -> u16) -> Result<HeapBlock, u32> {
-    let buf = HeapBlock::new(2 * (n as u64 + 1)).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let to = GuestPtr::<u16>::new(buf.addr());
-    for i in 0..n {
-        to.add(i).write(unit(i));
-    }
-    to.add(n).write(0);
-    Ok(buf)
-}
-
-/// Message `id` of `module`'s message table (NULL: the program's, Learn).
+/// The entry of message `id` of `module`'s message table (NULL: the program's, Learn).
 /// Language 0 is any, in the loader's order; another one is only itself
 /// (Learn). The errors are the status's: 1813 for no table, 1815 for no such
 /// language, 317 for no such message.
-fn module_message(module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
-    use nt_types::abi::Peb;
-    let module = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { nt_types::narrow(module) };
-    let mut entry = 0u64;
-    let s = imports::RtlFindMessage(nt_types::wide(module), RT_MESSAGETABLE, lang, id, ptr::addr_of(&mut entry));
-    if s != 0 {
-        return Err(imports::RtlNtStatusToDosError(s));
-    }
+fn module_message(module: HModule, id: u32, lang: u32) -> R<Text> {
+    let module = if module.is_null() { crate::module::exe() } else { module };
+    let mut entry = GuestPtr::null();
+    check(ntdll::RtlFindMessage(module, RT_MESSAGETABLE, lang, id, GuestPtr::of(&mut entry)))?;
     // MESSAGE_RESOURCE_ENTRY: Length (with this header), Flags, the text,
     // NUL-padded; `RtlFindMessage` has checked that it is in the table.
-    let head = GuestPtr::<u16>::new(entry);
+    let head = entry.cast::<u16>();
     let bytes = usize::from(head.read()).saturating_sub(rtl::message_table::ENTRY_HEADER);
-    let from = entry + rtl::message_table::ENTRY_HEADER as u64;
+    let from = entry.add(rtl::message_table::ENTRY_HEADER);
     if head.add(1).read() == rtl::message_table::UNICODE {
-        let at = |i: usize| GuestPtr::<u16>::new(from).add(i).read();
-        text((0..bytes / 2).find(|&i| at(i) == 0).unwrap_or(bytes / 2), at)
+        padded(GuestSlice::new(from.cast::<u16>(), bytes / 2))
     } else {
-        let at = |i: usize| GuestPtr::<u8>::new(from).add(i).read();
-        let n = (0..bytes).find(|&i| at(i) == 0).unwrap_or(bytes);
-        text(n, |i| rtl::cp1252::to_unicode(at(i)))
+        padded(GuestSlice::new(from, bytes))
     }
+}
+
+/// The text of `entry` before its padding.
+fn padded<T: Char>(entry: GuestSlice<T>) -> R<Text> {
+    let n = entry.iter().position(|c| c == T::default()).unwrap_or(entry.len());
+    Text::counted(GuestSlice::new(entry.ptr(), n))
 }
 
 /// The system's message `id` (D1115), which ends in a line break as Windows'
@@ -406,26 +69,23 @@ fn module_message(module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
 /// stand for every English of another country and every other language is
 /// inferred). The Italian of no country, 0x10, was `ERROR_MUI_FILE_NOT_LOADED`
 /// in that run, for a reason that nothing shows; it is not followed here.
-fn system_message(id: u32, lang: u32) -> Result<HeapBlock, u32> {
+fn system_message(id: u32, lang: u32) -> R<Text> {
     match lang {
         0 | 0x409 => {}
-        _ if lang & 0x3FF > LAST_LANGUAGE => return Err(err::INVALID_PARAMETER),
+        _ if lang & 0x3FF > LAST_LANGUAGE => return Err(Win32::INVALID_PARAMETER),
         9 => return Err(MUI_FILE_NOT_FOUND),
         _ if lang & 0x3FF == 9 => return Err(MUI_FILE_NOT_LOADED),
         _ => return Err(MUI_FILE_NOT_FOUND),
     }
-    let message = win32_messages::text(id).ok_or(err::MR_MID_NOT_FOUND)?;
-    let units = || message.encode_utf16().chain("\r\n".encode_utf16());
-    let buf = text(units().count(), |_| 0)?;
-    for (i, u) in units().enumerate() {
-        GuestPtr::<u16>::new(buf.addr()).add(i).write(u);
-    }
-    Ok(buf)
+    let message = win32_messages::text(id).ok_or(MR_MID_NOT_FOUND)?;
+    let mut units = text::with_room(message.len() + 3)?;
+    units.extend(message.encode_utf16().chain("\r\n".encode_utf16()));
+    Ok(Text::ended(units))
 }
 
 /// The message a `FROM_HMODULE` or `FROM_SYSTEM` call names. With both, the
 /// module's table first, then the system's (Learn).
-fn table_message(flags: u32, module: u64, id: u32, lang: u32) -> Result<HeapBlock, u32> {
+fn table_message(flags: u32, module: HModule, id: u32, lang: u32) -> R<Text> {
     // Every sublanguage of LANG_NEUTRAL looks like 0 (inferred).
     let lang = if lang & 0x3FF == 0 { 0 } else { lang & 0xFFFF };
     if flags & FROM_HMODULE != 0 {
@@ -437,73 +97,189 @@ fn table_message(flags: u32, module: u64, id: u32, lang: u32) -> Result<HeapBloc
     system_message(id, lang)
 }
 
-/// The shared body: returns the units written without the NUL, or 0.
-#[allow(clippy::too_many_arguments)]
-fn format_message(flags: u32, source: u64, id: u32, lang: u32, buffer: u64, size: u32, args: u64, wide: bool) -> u32 {
-    let from_string = flags & FROM_STRING != 0;
-    if buffer == 0 || (from_string && source == 0) || flags & (FROM_STRING | FROM_SYSTEM | FROM_HMODULE) == 0 {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
-    }
-    let table = if from_string {
-        None
-    } else {
-        match table_message(flags, source, id, lang) {
-            Ok(m) => Some(m),
-            Err(e) => {
-                base::set_error(e);
-                return 0;
-            }
+/// The arguments of the inserts: a `va_list`, which is where the first one's address is, or
+/// with `FORMAT_MESSAGE_ARGUMENT_ARRAY` the first one of an array.
+type Arguments = GuestPtr<Param>;
+
+/// How a message is made of its text, apart from the text itself.
+#[derive(Clone, Copy)]
+struct Form {
+    flags: u32,
+    /// The program's strings are bytes: `FormatMessageA`, also with a table's wide message
+    /// (inferred).
+    ansi: bool,
+    arguments: Arguments,
+}
+
+impl Form {
+    /// Format the text at `from` into `to`: how many units it has there, or `None` when they
+    /// do not fit, and then as many as do.
+    fn format(self, from: GuestPtr<u16>, to: GuestSlice<u16>) -> R<Option<usize>> {
+        let Form { flags, ansi, arguments } = self;
+        let is = |flag: u32| u8::from(flags & flag != 0);
+        let mut written = 0u32;
+        // More room than this is none that a message fills.
+        let size = 2 * to.len().min(i32::MAX as usize) as u32;
+        let status = ntdll::RtlFormatMessage(
+            from,
+            flags & MAX_WIDTH_MASK,
+            is(IGNORE_INSERTS),
+            ansi.into(),
+            is(ARGUMENT_ARRAY),
+            arguments,
+            to.ptr(),
+            size,
+            GuestPtr::of(&mut written),
+        );
+        match status {
+            NtStatus::BUFFER_OVERFLOW => Ok(None),
+            // The length has the NUL in it.
+            status => check(status).map(|()| Some(written as usize / 2 - 1)),
         }
-    };
-    let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return 0;
-    };
-    let mut out = Out { buf, len: 0 };
-    // A va_list is a pointer to the arguments; an argument array is the
-    // arguments.
-    let slots = if args == 0 {
-        0
-    } else if flags & ARGUMENT_ARRAY != 0 {
-        args
-    } else {
-        read_ptr(args)
-    };
-    let ok = match &table {
-        Some(m) => format_wide(m.addr(), flags, slots, wide, &mut out),
-        None if wide => format_wide(source, flags, slots, true, &mut out),
-        None => format(source, false, flags, slots, &mut out),
-    };
-    if !ok {
-        base::set_error(err::INVALID_PARAMETER);
-        return 0;
     }
-    let n = out.len;
-    let unit = if wide { 2 } else { 1 };
-    let (dst, room) = if flags & ALLOCATE_BUFFER != 0 {
-        let Some(p) = HeapBlock::new(unit * (n as u64 + 1).max(size as u64)) else {
-            base::set_error(err::NOT_ENOUGH_MEMORY);
-            return 0;
-        };
-        // The program's, for `LocalFree`.
-        let p = p.into_raw();
-        write_ptr(buffer, p);
-        (p, n + 1)
-    } else {
-        (buffer, size as usize)
+
+    /// The whole message, however long.
+    fn whole(self, from: GuestPtr<u16>) -> R<Units> {
+        let mut room = 500;
+        loop {
+            let (mut units, n) = ptr::keeping(text::zeroed(room)?, |units: &mut Units| {
+                self.format(from, GuestSlice::new(ptr::start_of_mut(units), room))
+            });
+            if let Some(n) = n? {
+                units.truncate(n);
+                return Ok(units);
+            }
+            room *= 4;
+        }
+    }
+}
+
+/// A form of `FormatMessage`: what it does with its strings and with its answer.
+trait Letter: Char {
+    const ANSI: bool;
+    /// `form` of the text at `from` to the program's `room`.
+    fn give(form: Form, from: GuestPtr<u16>, room: GuestSlice<Self>) -> R<usize>;
+    /// The program's text at `at`, for as long as `body` runs.
+    fn source<S>(at: GuestPtr<Self>, body: impl FnOnce(GuestPtr<u16>) -> R<S>) -> R<S>;
+    /// The units of the block that `FORMAT_MESSAGE_ALLOCATE_BUFFER` gives, when the text and
+    /// its NUL have `n` and the program asks for `least`.
+    fn block(n: usize, least: usize) -> usize;
+}
+
+impl Letter for u16 {
+    const ANSI: bool = false;
+
+    fn give(form: Form, from: GuestPtr<u16>, room: GuestSlice<u16>) -> R<usize> {
+        if room.ptr().is_null() {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let n = form.format(from, room)?;
+        if n.is_none() && !room.is_empty() {
+            // What fits stays there.
+            room.set(room.len() - 1, 0);
+        }
+        n.ok_or(Win32::INSUFFICIENT_BUFFER)
+    }
+
+    fn source<S>(at: GuestPtr<u16>, body: impl FnOnce(GuestPtr<u16>) -> R<S>) -> R<S> {
+        body(at)
+    }
+
+    fn block(n: usize, least: usize) -> usize {
+        n.max(least)
+    }
+}
+
+impl Letter for u8 {
+    const ANSI: bool = true;
+
+    /// Windows counts in 16 bits here: the text, and the program's room (run B43).
+    fn give(form: Form, from: GuestPtr<u16>, room: GuestSlice<u8>) -> R<usize> {
+        let bytes = narrowed(&form.whole(from)?)?;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        if bytes.len() >= usize::from(room.len() as u16) {
+            return Err(Win32::INSUFFICIENT_BUFFER);
+        }
+        let (bytes, ()) = ptr::keeping(bytes, |bytes| {
+            text::put(room.ptr(), bytes);
+            room.set(bytes.len(), 0);
+        });
+        Ok(bytes.len())
+    }
+
+    fn source<S>(at: GuestPtr<u8>, body: impl FnOnce(GuestPtr<u16>) -> R<S>) -> R<S> {
+        let text = Text::new(at)?;
+        if text.units().len() >= 0x7FFF {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        ptr::keeping(text, |text| body(text.ptr())).1
+    }
+
+    fn block(n: usize, _least: usize) -> usize {
+        n
+    }
+}
+
+/// `units` in the ANSI code page: `ERROR_INVALID_PARAMETER` when they or their bytes, each
+/// with a NUL, have no size of 16 bits.
+fn narrowed(units: &[u16]) -> R<text::Bytes> {
+    if units.len() >= 0x7FFF {
+        return Err(Win32::INVALID_PARAMETER);
+    }
+    let bytes = text::narrowed(units)?;
+    if bytes.len() >= 0xFFFF { Err(Win32::INVALID_PARAMETER) } else { Ok(bytes) }
+}
+
+/// The message of `form` and the text at `from` in a block for the program, which frees it.
+fn allocated<T: Letter>(form: Form, from: GuestPtr<u16>, place: GuestPtr<GuestPtr<T>>, least: u32) -> R<usize> {
+    let units = form.whole(from)?;
+    if units.is_empty() {
+        return Ok(0);
+    }
+    // Windows counts the bytes in 32 bits, and its room, in units, has one for the NUL.
+    let least = least.wrapping_add(1);
+    if least > u32::MAX / 2 {
+        return Err(Win32::NOT_ENOUGH_MEMORY);
+    }
+    let n = if T::ANSI { narrowed(&units)?.len() } else { units.len() };
+    let len = T::block(n + 1, least as usize);
+    let block = HeapBlock::new((len * size_of::<T>()) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
+    T::put(&units, block.ptr())?;
+    block.ptr::<T>().add(n).write(T::default());
+    let (block, ()) = ptr::keeping(block, |block| place.write(block.ptr()));
+    // It is the program's now.
+    block.into_ptr::<T>();
+    Ok(n)
+}
+
+/// The shared body: the characters written without the NUL.
+fn message<T: Letter>(
+    source: GuestPtr<c_void>,
+    [id, lang]: [u32; 2],
+    buffer: GuestPtr<T>,
+    size: u32,
+    form: Form,
+) -> R<u32> {
+    let place = (form.flags & ALLOCATE_BUFFER != 0).then_some(buffer.cast::<GuestPtr<T>>());
+    // The place has NULL whatever becomes of the call then (run B43).
+    let begin = || place.map_or(Ok(()), |place| given(place).map(|place| place.write(GuestPtr::null())));
+    let made = |from| match place {
+        Some(place) => allocated(form, from, place, size),
+        None => T::give(form, from, GuestSlice::new(buffer, size as usize)),
     };
-    if n + 1 > room {
-        base::set_error(err::INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    if wide {
-        ptr::copy(dst, out.buf.addr(), 2 * n as u64);
-        GuestPtr::<u16>::new(dst).add(n).write(0);
+    let n = if form.flags & FROM_STRING != 0 {
+        T::source(source.cast(), |from| begin().and_then(|()| made(from)))
     } else {
-        base::to_ansi(out.buf.addr(), n, dst, room);
-    }
-    n as u32
+        begin()?;
+        if form.flags & (FROM_SYSTEM | FROM_HMODULE) == 0 {
+            return Err(Win32::INVALID_PARAMETER);
+        }
+        let module = HModule::from_wide(source.addr()); // raw-address: the argument is a module or a text
+        ptr::keeping(table_message(form.flags, module, id, lang)?, |text| made(text.ptr())).1
+    }?;
+    if n == 0 { Err(NO_WORK_DONE) } else { Ok(n as u32) }
 }
 
 /// `DWORD FormatMessageW(DWORD dwFlags, LPCVOID lpSource, DWORD dwMessageId,
@@ -511,32 +287,26 @@ fn format_message(flags: u32, source: u64, id: u32, lang: u32, buffer: u64, size
 #[unsafe(no_mangle)]
 pub extern "system" fn FormatMessageW(
     flags: u32,
-    source: Ptr,
+    source: GuestPtr<c_void>,
     id: u32,
     lang: u32,
-    buffer: Ptr,
+    buffer: GuestPtr<u16>,
     size: u32,
-    args: Ptr,
+    arguments: Arguments,
 ) -> u32 {
-    let source = nt_types::wide(source);
-    let buffer = nt_types::wide(buffer);
-    let args = nt_types::wide(args);
-    format_message(flags, source, id, lang, buffer, size, args, true)
+    or_zero(message(source, [id, lang], buffer, size, Form { flags, ansi: u16::ANSI, arguments }))
 }
 
 /// `DWORD FormatMessageA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FormatMessageA(
     flags: u32,
-    source: Ptr,
+    source: GuestPtr<c_void>,
     id: u32,
     lang: u32,
-    buffer: Ptr,
+    buffer: GuestPtr<u8>,
     size: u32,
-    args: Ptr,
+    arguments: Arguments,
 ) -> u32 {
-    let source = nt_types::wide(source);
-    let buffer = nt_types::wide(buffer);
-    let args = nt_types::wide(args);
-    format_message(flags, source, id, lang, buffer, size, args, false)
+    or_zero(message(source, [id, lang], buffer, size, Form { flags, ansi: u8::ANSI, arguments }))
 }

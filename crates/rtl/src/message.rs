@@ -6,14 +6,19 @@
 //! units to an [`Out`]; each insert goes to the caller, who formats its
 //! argument (ntdll uses `crt::printf`). Learn's FormatMessage: `%1`..`%99`
 //! with an optional `!printf!` (default `s`), `%0` ends the message, `%n`
-//! is a hard line break, `%t` a tab, `%r` a carriage return, and any other
-//! character after `%` stands for itself. An asterisk in the printf
+//! is a hard line break, `%t` a tab, `%r` a carriage return, `%b` a space, and any
+//! other character after `%` stands for itself, or with ignored inserts for both
+//! (Windows 26100, run B43). What `!printf!` has from a character on that converts
+//! nothing is text (`%1!q!`, B43). An asterisk in the printf
 //! format takes the width or precision from the insert's own argument
 //! slots: with an argument array the next inserts keep their numbers;
 //! with a `va_list` each extra slot shifts them (Learn's two examples).
+//! A `va_list` is walked once: an insert whose number has not been met takes the
+//! arguments up to its own from it, the last as wide as its format says, and one that
+//! has been met has the slot of then (B43).
 //!
 //! Width 0 keeps the message's line breaks, written CR LF (a lone CR or
-//! LF too, as the oracle does); 0xFF turns them into spaces and adds none;
+//! LF too, and LF CR; run B43); 0xFF turns them into spaces and adds none;
 //! other widths break at the last space when the line reaches `width`,
 //! splitting a word when necessary (Windows 26100.33674, D187).
 
@@ -33,11 +38,15 @@ pub enum Error {
     Invalid,
 }
 
-/// One insert: the slot of its first argument (the width and precision
-/// of `*` come first), and its printf format without the `%`.
+/// One insert: the slots of its arguments, and its printf format without the `%`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Insert {
-    pub slot: usize,
+    /// The slots of what the format takes: one, and another for each `*`, which come first.
+    pub slots: [usize; 3],
+    /// How many `*` there are, two at most.
+    pub stars: usize,
+    /// The argument has two slots, of 32 bits each: it is an `I64` of a `va_list`.
+    pub double: bool,
     pub spec: [u16; MAX_SPEC],
     pub len: usize,
 }
@@ -56,6 +65,67 @@ pub struct Options {
     pub array: bool,
     /// An argument list was given.
     pub has_args: bool,
+    /// A slot has 32 bits.
+    pub narrow: bool,
+}
+
+/// Where the arguments of a message are, by the slots of a `va_list` that is walked as the
+/// inserts are met, or of an array.
+struct Slots {
+    array: bool,
+    /// The slots of the inserts `%1`, `%2`, ... that the walk has passed.
+    met: [u16; 99],
+    count: usize,
+    next: usize,
+}
+
+impl Slots {
+    /// The slots of insert `number`, whose value has two when `double`, and of its `*`s; and
+    /// whether the value does have two.
+    fn of(&mut self, number: usize, stars: usize, double: bool) -> ([usize; 3], bool) {
+        let index = number.saturating_sub(1).min(self.met.len() - 1);
+        if self.array {
+            return ([index, index + 1, index + 2], false);
+        }
+        let mut two = false;
+        while self.count <= index {
+            self.met[self.count] = self.next as u16;
+            two = double && self.count == index;
+            self.next += 1 + usize::from(two);
+            self.count += 1;
+        }
+        let second = self.next;
+        // Windows leaves the third argument of `*.*` to the next insert too.
+        self.next += usize::from(stars != 0);
+        ([self.met[index].into(), second, second + 1], two)
+    }
+}
+
+/// Where in the printf format `spec` a character is that converts nothing: what begins there
+/// is text. `None` for a format that converts.
+fn text_in(spec: &[u16]) -> Option<usize> {
+    let at = |i: usize| spec.get(i).and_then(|&u| u8::try_from(u).ok()).unwrap_or(0);
+    let mut i = 0;
+    while matches!(at(i), b'-' | b'+' | b' ' | b'#' | b'0'..=b'9' | b'*' | b'.') {
+        i += 1;
+    }
+    loop {
+        i += match [at(i), at(i + 1), at(i + 2)] {
+            [b'I', b'6', b'4'] | [b'I', b'3', b'2'] => 3,
+            [b'I' | b'h' | b'l' | b'w' | b'z' | b'j' | b'L', ..] => 1,
+            _ => break,
+        };
+    }
+    let converts = matches!(at(i), b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' | b'c' | b'C' | b's' | b'S' | b'Z' | b'%')
+        // Of these the caller makes a letter.
+        || matches!(at(i), b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' | b'n');
+    (!converts && !spec.is_empty()).then_some(i)
+}
+
+/// Does `spec` take a value of 64 bits?
+fn is_wide(spec: &[u16]) -> bool {
+    let has = |what: &[u8]| spec.windows(what.len()).any(|w| w.iter().zip(what).all(|(&u, &b)| u == b.into()));
+    has(b"I64") || has(b"ll")
 }
 
 const CR: u16 = 0x0d;
@@ -175,7 +245,7 @@ pub fn format<O: Out>(
         wrap: Wrap { out, width: opts.width as usize, line: [0; LINE], len: 0, space: None },
         mode: opts.width,
     };
-    let mut shift = 0usize;
+    let mut slots = Slots { array: opts.array, met: [0; 99], count: 0, next: 0 };
     let mut i = 0;
     loop {
         let c = at(i);
@@ -184,7 +254,8 @@ pub fn format<O: Out>(
         }
         i += 1;
         if c == CR || c == LF {
-            if c == CR && at(i) == LF {
+            let other = if c == CR { LF } else { CR };
+            if at(i) == other {
                 i += 1;
             }
             lines.source_break();
@@ -244,20 +315,32 @@ pub fn format<O: Out>(
                 if !opts.has_args {
                     return Err(Error::Invalid);
                 }
-                let stars = spec[..len].iter().filter(|&&u| u == u16::from(b'*')).count();
-                let slot = number - 1 + if opts.array { 0 } else { shift };
-                if !opts.array {
-                    shift += usize::from(stars != 0);
-                }
+                let text = text_in(&spec[..len]);
+                let printf = text.unwrap_or(len);
+                let stars = spec[..printf].iter().filter(|&&u| u == u16::from(b'*')).count().min(2);
+                let double = opts.narrow && stars == 0 && is_wide(&spec[..printf]);
+                let (slots, double) = slots.of(number, stars, double);
                 if opts.width == 0 {
                     lines.wrap.out.begin_insert();
                 }
-                insert(&Insert { slot, spec, len }, &mut |u| lines.unit(u))?;
+                if text.is_none() {
+                    // A `%` behind a conversion starts none.
+                    let len = len - usize::from(len > 1 && spec[len - 1] == PERCENT);
+                    insert(&Insert { slots, stars, double, spec, len }, &mut |u| lines.unit(u))?;
+                } else {
+                    spec[printf..len].iter().for_each(|&u| lines.unit(u));
+                }
                 if opts.width == 0 {
                     lines.wrap.out.end_insert();
                 }
             }
-            _ => lines.unit(d),
+            b'b' => lines.unit(SPACE),
+            _ => {
+                if opts.ignore_inserts {
+                    lines.unit(PERCENT);
+                }
+                lines.unit(d);
+            }
         }
     }
     lines.finish();
@@ -280,15 +363,23 @@ mod tests {
 
     /// Format with inserts printed as "<slot:spec>".
     fn run(msg: &str, width: u32, ignore: bool, array: bool) -> Result<String, Error> {
+        run_in(msg, width, ignore, array, false)
+    }
+
+    /// [`run`] with slots of 32 bits when `narrow`: a value of two is "<slot+:spec>".
+    fn run_in(msg: &str, width: u32, ignore: bool, array: bool, narrow: bool) -> Result<String, Error> {
         let m: Vec<u16> = msg.encode_utf16().collect();
         let mut out = V(Vec::new());
-        let opts = Options { width, ignore_inserts: ignore, array, has_args: true };
+        let opts = Options { width, ignore_inserts: ignore, array, has_args: true, narrow };
         format(
             |i| m.get(i).copied().unwrap_or(0),
             opts,
             &mut out,
             |ins, put| {
-                let s = std::format!("<{}:{}>", ins.slot, String::from_utf16(&ins.spec[..ins.len]).unwrap());
+                let mut slots = std::format!("{}", ins.slots[0]);
+                ins.slots[1..=ins.stars].iter().for_each(|slot| slots += &std::format!(",{slot}"));
+                let two = if ins.double { "+" } else { "" };
+                let s = std::format!("<{slots}{two}:{}>", String::from_utf16(&ins.spec[..ins.len]).unwrap());
                 s.encode_utf16().for_each(put);
                 Ok(())
             },
@@ -304,19 +395,41 @@ mod tests {
         assert_eq!(run("abc%", 0, false, true), Err(Error::Invalid));
         assert_eq!(run("<%1!d>", 0, false, true), Err(Error::Invalid));
         assert_eq!(run("a%qb", 0, false, true).unwrap(), "aqb");
+        assert_eq!(run("a%bb%%c%.%\u{e9}", 0, false, true).unwrap(), "a b%c.\u{e9}");
+        assert_eq!(run("a%bb%%c%.%\u{e9}%-1", 0, true, true).unwrap(), "a b%%c%.%\u{e9}%-1");
     }
 
     #[test]
     fn star_slots() {
         // Learn's examples: the array keeps numbers, the va_list shifts.
-        assert_eq!(run("%1!*.*s! %4 %5!*s!", 0, false, true).unwrap(), "<0:*.*s> <3:s> <4:*s>");
-        assert_eq!(run("%1!*.*s! %3 %4!*s!", 0, false, false).unwrap(), "<0:*.*s> <3:s> <4:*s>");
+        assert_eq!(run("%1!*.*s! %4 %5!*s!", 0, false, true).unwrap(), "<0,1,2:*.*s> <3:s> <4,5:*s>");
+        assert_eq!(run("%1!*.*s! %3 %4!*s!", 0, false, false).unwrap(), "<0,1,2:*.*s> <3:s> <4,5:*s>");
+    }
+
+    #[test]
+    fn a_va_list_is_walked_once() {
+        // Run B43: `%2!d! %1!*d! %2!d!` of 5, 6, 7 is "6     7 6".
+        assert_eq!(run("%2!d! %1!*d! %2!d! %3", 0, false, false).unwrap(), "<1:d> <0,2:*d> <1:d> <3:s>");
+        assert_eq!(run_in("%1!I64d! %2!d!", 0, false, false, true).unwrap(), "<0+:I64d> <2:d>");
+        assert_eq!(run_in("%1!lld! %3!I64d! %4", 0, false, false, true).unwrap(), "<0+:lld> <3+:I64d> <5:s>");
+        assert_eq!(run_in("%2!d! %1!I64x!", 0, false, false, true).unwrap(), "<1:d> <0:I64x>");
+        assert_eq!(run_in("%1!I64d! %2!d!", 0, false, true, true).unwrap(), "<0:I64d> <1:d>");
+        assert_eq!(run("%1!I64d! %99!d!", 0, false, false).unwrap(), "<0:I64d> <98:d>");
+    }
+
+    #[test]
+    fn what_converts_nothing_is_text() {
+        let text = |spec: &str| run(&std::format!("%1!{spec}!"), 0, false, true).unwrap();
+        assert_eq!([text("q"), text("-5k"), text("'5d"), text("5"), text("")], ["q", "k", "'5d", "", "<0:>"]);
+        assert_eq!([text("s%"), text("%d"), text("dx"), text("%")], ["<0:s>", "<0:%d>", "<0:dx>", "<0:%>"]);
     }
 
     #[test]
     fn line_breaks() {
         assert_eq!(run("a\r\nb\nc\rd", 0, false, true).unwrap(), "a\r\nb\r\nc\r\nd");
         assert_eq!(run("a\r\r\nb", 0, false, true).unwrap(), "a\r\n\r\nb");
+        assert_eq!(run("a\n\rb\n\nc", 0, false, true).unwrap(), "a\r\nb\r\n\r\nc");
+        assert_eq!(run("a\n\rb", 0xff, false, true).unwrap(), "a b");
         assert_eq!(run("a\r\nb\nc %n d", 0xff, false, true).unwrap(), "a b c \r\n d");
     }
 
@@ -332,8 +445,8 @@ mod tests {
     fn native_boundary_and_single_star() {
         assert_eq!(run("one two", 3, false, true).unwrap(), "one\r\n\r\ntwo\r\n");
         assert_eq!(run("x\ty z", 3, false, true).unwrap(), "x\ty\r\n z");
-        assert_eq!(run("%1!*s! %2", 0, false, false).unwrap(), "<0:*s> <2:s>");
-        assert_eq!(run("%1!*.*s! %2", 0, false, false).unwrap(), "<0:*.*s> <2:s>");
-        assert_eq!(run("%1!*s! %2", 0, false, true).unwrap(), "<0:*s> <1:s>");
+        assert_eq!(run("%1!*s! %2", 0, false, false).unwrap(), "<0,1:*s> <2:s>");
+        assert_eq!(run("%1!*.*s! %2", 0, false, false).unwrap(), "<0,1,2:*.*s> <2:s>");
+        assert_eq!(run("%1!*s! %2", 0, false, true).unwrap(), "<0,1:*s> <1:s>");
     }
 }

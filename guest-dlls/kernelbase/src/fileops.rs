@@ -4,7 +4,7 @@
 //! The `*A` forms convert through the ANSI code page (D314); the OEM code page of
 //! `SetFileApisToOEM` is not there (D48).
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{
@@ -14,7 +14,6 @@ use nt_types::file::{access as acc, attribute, disposition, info_class as ic, op
 use nt_types::{NtStatus, wide};
 
 use crate::answer::*;
-use crate::base;
 use crate::copy::{self, COPY_FILE_FAIL_IF_EXISTS, Progress, Reporter, copy_file};
 use crate::env;
 use crate::nt::{self, Basic, NetworkOpen, NtPath, OBJ_CASE_INSENSITIVE, Param, imports as ntdll};
@@ -945,22 +944,26 @@ pub extern "system" fn NeedCurrentDirectoryForExePathA(name: GuestPtr<u8>) -> u3
     need_current(name)
 }
 
+/// Are the `*A` file functions ANSI or OEM? Only the program is told: they take the ANSI code
+/// page either way.
+static FILE_APIS_ANSI: AtomicBool = AtomicBool::new(true);
+
 /// `BOOL AreFileApisANSI(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn AreFileApisANSI() -> u32 {
-    base::FILE_APIS_ANSI.load(Ordering::Relaxed) as u32
+    FILE_APIS_ANSI.load(Ordering::Relaxed) as u32
 }
 
 /// `void SetFileApisToANSI(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFileApisToANSI() {
-    base::FILE_APIS_ANSI.store(true, Ordering::Relaxed)
+    FILE_APIS_ANSI.store(true, Ordering::Relaxed)
 }
 
 /// `void SetFileApisToOEM(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFileApisToOEM() {
-    base::FILE_APIS_ANSI.store(false, Ordering::Relaxed)
+    FILE_APIS_ANSI.store(false, Ordering::Relaxed)
 }
 
 /// For the volume functions: the volume of `root` (a drive root such as `C:\`, or

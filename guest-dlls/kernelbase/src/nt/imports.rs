@@ -489,6 +489,15 @@ guest_common::imports! { "minwine_ntdll", raw_typed;
     fn NtLoadKeyEx(target: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), file: (crate::ptr::GuestPtr<nt_types::abi::ObjectAttributes>), flags: u32, trust: (crate::handle::HKey), event: (crate::handle::Handle), access: u32, root: (crate::ptr::GuestPtr<crate::handle::HKey>), iosb: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>)) -> (nt_types::NtStatus);
     fn NtSaveKeyEx(key: (crate::handle::HKey), file: (crate::handle::FileHandle), format: u32) -> (nt_types::NtStatus);
     fn NtRestoreKey(key: (crate::handle::HKey), file: (crate::handle::FileHandle), flags: u32) -> (nt_types::NtStatus);
+    fn RtlFormatMessage(
+        format: (crate::ptr::GuestPtr<u16>), width: u32, ignore_inserts: u8, ansi: u8, array: u8,
+        arguments: (crate::ptr::GuestPtr<crate::nt::Param>), buffer: (crate::ptr::GuestPtr<u16>), size: u32,
+        written: (crate::ptr::GuestPtr<u32>),
+    ) -> (nt_types::NtStatus);
+    fn RtlFindMessage(
+        module: (crate::handle::HModule), table: u32, language: u32, id: u32,
+        entry: (crate::ptr::GuestPtr<crate::ptr::GuestPtr<u8>>),
+    ) -> (nt_types::NtStatus);
     fn RtlNormalizeString(
         form: (crate::nls::NormForm), from: (crate::ptr::GuestPtr<u16>), len: i32, to: (crate::ptr::GuestPtr<u16>),
         to_len: (crate::ptr::GuestPtr<i32>),
