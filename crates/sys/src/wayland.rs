@@ -2,13 +2,16 @@
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
-//! the monitors and makes the windows. What it does not do yet it refuses by
+//! the monitors, makes the windows and hears the keyboards. What it does not do yet it refuses by
 //! name.
 
+mod keyboard;
 mod outputs;
 mod scale;
+mod seat;
 mod toplevel;
 mod windows;
+mod xkb;
 
 use wayland_client::protocol::{
     wl_compositor, wl_data_device_manager, wl_output, wl_registry, wl_seat, wl_shm, wl_subcompositor,
@@ -115,12 +118,14 @@ struct Global {
 #[derive(Debug, Default)]
 struct State {
     globals: Vec<Global>,
-    /// The first list of globals is in: an output from now on was plugged in.
+    /// The first list of globals is in: an output or a
+    /// seat from now on is new.
     started: bool,
     /// Bound before the first output, where there is one.
     logical: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     outputs: outputs::Outputs,
     windows: windows::Windows,
+    seats: seat::Seats,
 }
 
 impl State {
@@ -185,6 +190,7 @@ impl Link {
         if !wayland_sys::client::is_lib_available() {
             return Err("own windows: libwayland-client could not be loaded".into());
         }
+        xkb::available()?;
         let conn = Connection::connect_to_env().map_err(|e| format!("own windows: no Wayland compositor: {e}"))?;
         let mut queue = conn.new_event_queue::<State>();
         let qh = queue.handle();
@@ -201,8 +207,11 @@ impl Link {
             state.add_output(&registry, g, &qh);
         }
         state.windows.bind(&registry, &globals, &qh);
+        for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
+            state.seats.add(&registry, g, &qh);
+        }
         state.started = true;
-        // An output's facts are sent when it is bound.
+        // An output's or a seat's facts are sent when it is bound.
         queue.roundtrip(&mut state).map_err(failed)?;
         state.outputs.sort();
         state.outputs.take_changed();
@@ -419,6 +428,7 @@ impl Owner {
         }
         if let Some(link) = &mut self.link {
             let _changing = present_gate::changing(id);
+            link.state.seats.forget(id);
             link.state.windows.destroy(id, &link.queue.handle());
         }
     }
@@ -530,6 +540,9 @@ impl Owner {
             self.lost(e);
             return;
         }
+        let now = Instant::now();
+        // After what has come: a key that went up repeats no more.
+        link.state.seats.tick(now, &mut link.state.windows.events);
         let changed = link.state.outputs.take_changed();
         if changed {
             let displays = link.displays();
@@ -538,7 +551,7 @@ impl Owner {
         }
         // A broken connection is reported by the next present.
         let _ = self.shm.dispatch();
-        let (now, qh) = (Instant::now(), link.queue.handle());
+        let qh = link.queue.handle();
         link.state.windows.frames(&qh, now, |id| self.shm.waiting(id, now));
         if changed {
             for &id in &self.wsi {
@@ -611,6 +624,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 let g = Global { name, interface, version };
                 if s.started && g.interface == wl_output::WlOutput::interface().name {
                     s.add_output(registry, &g, qh);
+                } else if s.started && g.interface == wl_seat::WlSeat::interface().name {
+                    s.seats.add(registry, &g, qh);
                 }
                 s.globals.push(g);
             }
@@ -619,6 +634,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 if let Some(id) = s.outputs.remove(name) {
                     s.windows.output_gone(id);
                 }
+                s.seats.remove(name, &mut s.windows.events);
             }
             _ => {}
         }

@@ -3,8 +3,8 @@
 // cflags: -ffreestanding -fno-builtin
 // A window with a menu bar, a context menu and an edit control that prints
 // what a person at the desktop does to it, one line for each: a key, a click
-// and its place, the wheel, a menu and its command, the edit control's text
-// and the clipboard's. `cargo xtask scripted-desktop` is the person. It ends
+// and its place, the wheel, a menu and its command, the edit control's text,
+// the clipboard's, and when the program is active. `cargo xtask scripted-desktop` is the person. It ends
 // with File, Quit.
 
 #include "k32.h"
@@ -12,6 +12,7 @@
 enum { NEW = 101, QUIT = 102, SOMETHING = 201, EDIT = 301 };
 static HWND edit;
 static HMENU context;
+static int in_use; // from "ready" to File, Quit
 
 static void text(const char *label, const WCHAR *w) {
     char b[128];
@@ -57,6 +58,10 @@ static void clipboard(HWND h) {
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     static WCHAR now[128];
     switch (m) {
+    case WM_ACTIVATEAPP:
+        if (in_use)
+            out(w ? "active\n" : "inactive\n");
+        break;
     case WM_KEYDOWN: number("key down", (long long)w); break;
     case WM_KEYUP: number("key up", (long long)w); break;
     case WM_CHAR: number("character", (long long)w); break;
@@ -83,8 +88,10 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         number("command", LOWORD(w));
-        if (LOWORD(w) == QUIT)
+        if (LOWORD(w) == QUIT) {
+            in_use = 0;
             DestroyWindow(h);
+        }
         return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
@@ -117,6 +124,7 @@ void entry(void) {
     }
     SetFocus(h);
     out("ready\n");
+    in_use = 1;
     MSG msg;
     while (GetMessageW(&msg, 0, 0, 0) > 0) {
         TranslateMessage(&msg);

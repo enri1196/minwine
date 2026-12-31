@@ -661,6 +661,13 @@ pub fn combo_events(combo: &str) -> Result<Vec<KeyEvent>> {
     Ok(with_modifiers(&mods, &[KeyEvent::Key(code, true), KeyEvent::Key(code, false)]))
 }
 
+/// The events of key `sym` alone, `down` or up; no other modifier is held.
+pub fn half_events(sym: &str, down: bool) -> Result<Vec<KeyEvent>> {
+    let code = key_code(sym).ok_or_else(|| format!("no key {sym:?} in the keymap"))?;
+    let mask = MODIFIERS.iter().find(|(_, s, _)| *s == sym).map(|(_, _, mask)| KeyEvent::Mods(mask * u32::from(down)));
+    Ok(std::iter::once(KeyEvent::Key(code, down)).chain(mask).collect())
+}
+
 /// The events typing `text` on the US layout, Shift where a character
 /// needs it.
 pub fn text_events(text: &str) -> Result<Vec<KeyEvent>> {

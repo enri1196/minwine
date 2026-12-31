@@ -66,7 +66,12 @@ impl Probe {
 
     /// Does the compositor have a window titled `title`?
     pub fn has_window(&self, title: &str) -> Result<bool> {
-        Ok(sway::swaymsg(&self.swaymsg, self.sway(), &["-t", "get_tree"])?.contains(title))
+        Ok(self.swaymsg(&["-t", "get_tree"])?.contains(title))
+    }
+
+    /// What the compositor answers to `args`.
+    pub fn swaymsg(&self, args: &[&str]) -> Result<String> {
+        sway::swaymsg(&self.swaymsg, self.sway(), args)
     }
 
     /// Keep the report beside the metadata, and print it.

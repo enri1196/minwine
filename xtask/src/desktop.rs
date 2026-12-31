@@ -2,8 +2,8 @@
 //! backends (`docs/plans/wayland-without-sdl-tasks.md`, T04).
 //!
 //! `scripted_desktop.exe` runs on a headless sway of its own and prints what
-//! reaches it. Here a virtual keyboard and pointer type, click, turn the
-//! wheel, open menus and copy text. After each step the program must have
+//! reaches it. Here a virtual keyboard and pointer type, hold keys, click, turn
+//! the wheel, open menus and copy text, and the focus goes and comes back. After each step the program must have
 //! printed exactly the step's lines, so an event that comes twice, or late,
 //! fails too.
 
@@ -39,6 +39,13 @@ enum Act {
     /// A key with its modifiers (`wayland::combo_events`).
     Key(&'static str),
     Type(&'static str),
+    /// A key that goes down, or up.
+    Down(&'static str),
+    Up(&'static str),
+    /// Wait this long, in milliseconds.
+    Wait(u64),
+    /// A command to sway.
+    Sway(&'static str),
     Move(f64, f64),
     Click(u32),
     DoubleClick,
@@ -60,6 +67,37 @@ const STEPS: &[Step] = &[
         name: "a key with Shift",
         acts: &[Key("shift+a")],
         lines: &["key down 16", "key down 65", "character 65", "key up 65", "key up 16"],
+    },
+    // Repeats at 300 and 500 ms, far from the release.
+    Step {
+        name: "a held key",
+        acts: &[
+            Sway("input type:keyboard repeat_rate 5"),
+            Sway("input type:keyboard repeat_delay 300"),
+            Down("b"),
+            Wait(400),
+            Up("b"),
+        ],
+        lines: &[
+            "key down 66",
+            "character 98",
+            "key down 66",
+            "character 98",
+            "key down 66",
+            "character 98",
+            "key up 66",
+        ],
+    },
+    Step {
+        name: "the focus goes while a key is held",
+        acts: &[Down("a"), Sway("workspace 2"), Wait(400), Up("a"), Sway("workspace 1")],
+        lines: &["key down 65", "character 97", "inactive", "active"],
+    },
+    // It shifts, but no message tells of a key that went down elsewhere.
+    Step {
+        name: "the focus comes while Shift is held",
+        acts: &[Sway("workspace 2"), Down("Shift_L"), Sway("workspace 1"), Key("a"), Up("Shift_L")],
+        lines: &["inactive", "active", "key down 65", "character 65", "key up 65", "key up 16"],
     },
     Step {
         name: "a click",
@@ -119,16 +157,21 @@ const STEPS: &[Step] = &[
     },
 ];
 
-struct Person {
+struct Person<'a> {
+    probe: &'a Probe,
     keyboard: Keyboard,
     pointer: PointerHold,
 }
 
-impl Person {
+impl Person<'_> {
     fn act(&mut self, act: Act) -> Result<()> {
         match act {
             Key(k) => self.keyboard.send(&wayland::combo_events(k)?, Duration::from_millis(10), LIMIT)?,
             Type(t) => self.keyboard.send(&wayland::text_events(t)?, Duration::from_millis(10), LIMIT)?,
+            Down(k) => self.keyboard.send(&wayland::half_events(k, true)?, Duration::ZERO, LIMIT)?,
+            Up(k) => self.keyboard.send(&wayland::half_events(k, false)?, Duration::ZERO, LIMIT)?,
+            Wait(ms) => std::thread::sleep(Duration::from_millis(ms)),
+            Sway(command) => drop(self.probe.swaymsg(&[command])?),
             Move(x, y) => {
                 // The corner stops the pointer, so its place is known.
                 self.pointer.motion(-10_000.0, -10_000.0, LIMIT)?;
@@ -173,8 +216,11 @@ fn answer(rx: &Receiver<String>, count: usize, limit: Duration, silence: Duratio
 pub fn run(root: &Path, repeat: u32) -> Result<()> {
     let probe = Probe::new(root, "scripted-desktop", "scripted_desktop")?;
     let socket = probe.sway().socket();
-    let mut person =
-        Person { keyboard: Keyboard::hold(&socket, LIMIT)?, pointer: wayland::hold_pointer(&socket, LIMIT)? };
+    let mut person = Person {
+        probe: &probe,
+        keyboard: Keyboard::hold(&socket, LIMIT)?,
+        pointer: wayland::hold_pointer(&socket, LIMIT)?,
+    };
     let mut text = String::new();
     let mut failed = 0;
     for round in 1..=repeat {
@@ -216,6 +262,7 @@ mod tests {
             match act {
                 Key(k) => drop(wayland::combo_events(k).unwrap()),
                 Type(t) => drop(wayland::text_events(t).unwrap()),
+                Down(k) | Up(k) => drop(wayland::half_events(k, true).unwrap()),
                 _ => {}
             }
         }
