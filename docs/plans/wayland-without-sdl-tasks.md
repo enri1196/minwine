@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T33 are done. Next: **T34**.
+- **Status:** T01 to T34 are done. Next: **T35**.
 
 ## How to use this list
 
@@ -97,7 +97,7 @@ After T26, OpenTTD and Chocolate Doom run with our backend.
 | | task | done when |
 |---|---|---|
 | **T33** **[DONE]** 14ce6c5b | **Every window case on both, in CI.** | CI runs the list with each backend, and no case is left out without a reason |
-| **T34** | **Compare the numbers** of the plan's section 8, old and new runs interleaved. | no number is worse, or the user accepts it |
+| **T34** **[DONE]** 36b0e96c | **Compare the numbers** of the plan's section 8, old and new runs interleaved. | no number is worse, or the user accepts it |
 | **T35** | **Real desktops. You:** the plan's checklist on KDE, GNOME and COSMIC, one run on NVIDIA if possible, and nested gamescope. | the results are filed and every fault is fixed or listed |
 | **T36** | **Switch the default.** SDL's windows stay behind the setting. **The task with the most risk.** | the five target programs and games pass with the default. **The user says when** |
 
