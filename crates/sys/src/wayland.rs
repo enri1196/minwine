@@ -1,8 +1,11 @@
 //! minwine's own Wayland connection (`docs/plans/wayland-without-sdl.md`):
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
-//! It connects, reads what the compositor offers and names what is missing.
-//! The windows follow; until then every window command is refused.
+//! It connects, reads what the compositor offers, names what is missing and
+//! lists the monitors. The windows follow; until then every window command is
+//! refused.
+
+mod outputs;
 
 use wayland_client::protocol::{
     wl_compositor, wl_data_device_manager, wl_output, wl_registry, wl_seat, wl_shm, wl_subcompositor,
@@ -17,12 +20,14 @@ use wayland_protocols::wp::{
     text_input::zv3::client::zwp_text_input_manager_v3, viewporter::client::wp_viewporter,
 };
 use wayland_protocols::xdg::{
-    activation::v1::client::xdg_activation_v1, decoration::zv1::client::zxdg_decoration_manager_v1,
-    shell::client::xdg_wm_base, toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1,
-    xdg_output::zv1::client::zxdg_output_manager_v1,
+    activation::v1::client::xdg_activation_v1,
+    decoration::zv1::client::zxdg_decoration_manager_v1,
+    shell::client::xdg_wm_base,
+    toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1,
+    xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1},
 };
 
-use crate::window::WindowEvent;
+use crate::window::{DisplayInfo, WindowEvent};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -101,6 +106,24 @@ struct Global {
 #[derive(Debug, Default)]
 struct State {
     globals: Vec<Global>,
+    /// The first list of globals is in: an output from now on was plugged in.
+    started: bool,
+    /// Bound before the first output, where there is one.
+    logical: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
+    outputs: outputs::Outputs,
+}
+
+impl State {
+    fn has(&self, interface: &str) -> bool {
+        self.globals.iter().any(|g| g.interface == interface)
+    }
+
+    /// Bind output `g`; its events follow.
+    fn add_output(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<Self>) {
+        let output: wl_output::WlOutput = registry.bind(g.name, g.version.min(4), qh, g.name);
+        let logical = self.logical.as_ref().map(|m| m.get_xdg_output(&output, qh, g.name));
+        self.outputs.add(g.name, output, logical);
+    }
 }
 
 /// What `globals` have of [`used`], in a line for the log, and one for what
@@ -145,10 +168,32 @@ impl Link {
         }
         let conn = Connection::connect_to_env().map_err(|e| format!("own windows: no Wayland compositor: {e}"))?;
         let mut queue = conn.new_event_queue::<State>();
-        let _registry = conn.display().get_registry(&queue.handle(), ());
+        let qh = queue.handle();
+        let registry = conn.display().get_registry(&qh, ());
         let mut state = State::default();
-        queue.roundtrip(&mut state).map_err(|e| format!("own windows: the registry: {e}"))?;
+        let failed = |e| format!("own windows: the registry: {e}");
+        queue.roundtrip(&mut state).map_err(failed)?;
+        let globals = state.globals.clone();
+        let logical = zxdg_output_manager_v1::ZxdgOutputManagerV1::interface().name;
+        if let Some(g) = globals.iter().find(|g| g.interface == logical) {
+            state.logical = Some(registry.bind(g.name, g.version.min(3), &qh, ()));
+        }
+        for g in globals.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
+            state.add_output(&registry, g, &qh);
+        }
+        state.started = true;
+        // An output's facts are sent when it is bound.
+        queue.roundtrip(&mut state).map_err(failed)?;
+        state.outputs.sort();
+        state.outputs.take_changed();
         Ok(Link { conn, queue, state })
+    }
+
+    /// The monitors as the compositor last described them.
+    fn displays(&self) -> Vec<DisplayInfo> {
+        let mut v = self.state.outputs.displays(!self.state.has(wp_viewporter::WpViewporter::interface().name));
+        crate::sdl::output_order::mark_primary(self.conn.backend().display_ptr().cast(), &mut v);
+        v
     }
 
     /// Send what is queued, read what has come and run it, without waiting.
@@ -225,12 +270,27 @@ impl Owner {
         e
     }
 
+    /// Every monitor, the likely primary first.
+    pub fn displays(&mut self) -> Result<Vec<DisplayInfo>, String> {
+        self.initialize_video()?;
+        Ok(self.link.as_ref().map(Link::displays).unwrap_or_default())
+    }
+
+    /// The primary monitor's logical size and its refresh rate in hertz.
+    pub fn display(&mut self) -> Result<(i32, i32, i32), String> {
+        let v = self.displays()?;
+        let d = v.first().ok_or("own windows: the compositor has no monitor")?;
+        Ok((d.w, d.h, (f64::from(d.refresh_mhz) / 1000.0).round() as i32))
+    }
+
     pub fn pump(&mut self) {
         let Some(link) = &mut self.link else { return };
         if let Err(e) = link.dispatch() {
             self.link = None;
             self.events.push(WindowEvent::Report(e.clone()));
             self.failed = Some(e);
+        } else if link.state.outputs.take_changed() {
+            self.events.push(WindowEvent::Displays(link.displays()));
         }
     }
 
@@ -248,21 +308,56 @@ impl Owner {
 impl Dispatch<wl_registry::WlRegistry, ()> for State {
     fn event(
         s: &mut Self,
-        _: &wl_registry::WlRegistry,
+        registry: &wl_registry::WlRegistry,
         event: wl_registry::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         match event {
             wl_registry::Event::Global { name, interface, version } => {
-                s.globals.push(Global { name, interface, version });
+                let g = Global { name, interface, version };
+                if s.started && g.interface == wl_output::WlOutput::interface().name {
+                    s.add_output(registry, &g, qh);
+                }
+                s.globals.push(g);
             }
-            wl_registry::Event::GlobalRemove { name } => s.globals.retain(|g| g.name != name),
+            wl_registry::Event::GlobalRemove { name } => {
+                s.globals.retain(|g| g.name != name);
+                s.outputs.remove(name);
+            }
             _ => {}
         }
     }
 }
+
+impl Dispatch<wl_output::WlOutput, u32> for State {
+    fn event(
+        s: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        &global: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        s.outputs.output_event(global, event);
+    }
+}
+
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, u32> for State {
+    fn event(
+        s: &mut Self,
+        _: &zxdg_output_v1::ZxdgOutputV1,
+        event: zxdg_output_v1::Event,
+        &global: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        s.outputs.logical_event(global, event);
+    }
+}
+
+wayland_client::delegate_noop!(State: zxdg_output_manager_v1::ZxdgOutputManagerV1);
 
 #[cfg(test)]
 mod tests {

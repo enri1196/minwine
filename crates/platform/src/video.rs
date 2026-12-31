@@ -240,8 +240,16 @@ impl Command {
         }
     }
 
-    /// The command for minwine's own windows: none is built yet.
+    /// The command for minwine's own windows, as far as they are built.
     pub(crate) fn run_own(self, own: &mut sys::wayland::Owner) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Displays => return Ok(encode_displays(&own.displays()?)),
+            Self::Display => {
+                let (w, h, hz) = own.display()?;
+                return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
+            }
+            _ => {}
+        }
         let name = format!("{self:?}");
         Err(own.refuse(name.split([' ', '{']).next().unwrap_or_default()))
     }

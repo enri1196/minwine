@@ -123,7 +123,7 @@ mod bars;
 mod drawn;
 mod frame_pace;
 mod gamepad;
-mod output_order;
+pub(crate) mod output_order;
 mod present_gate;
 mod shm_present;
 mod xwayland;
@@ -1030,19 +1030,7 @@ impl Owner {
         // The primary KWin announces (D947), else XWayland's RandR primary
         // (D950), read on this owner thread.
         let display = self.wayland_display().unwrap_or(0) as *mut std::ffi::c_void;
-        let announced = output_order::query(display);
-        let outputs = announced.as_ref().map_or(&[][..], |a| &a.outputs[..]);
-        let found = {
-            let shown: Vec<(&str, i32, i32)> = out.iter().map(|d| (d.name.as_str(), d.x, d.y)).collect();
-            announced
-                .as_ref()
-                .and_then(|a| a.order.as_ref()?.first())
-                .and_then(|p| output_order::primary_index(&shown, outputs, p))
-                .or_else(|| xwayland::primary_index(&shown, outputs, &xwayland::query()?))
-        };
-        if let Some(i) = found {
-            out[i].compositor_primary = true;
-        }
+        output_order::mark_primary(display, &mut out);
         Ok(out)
     }
 

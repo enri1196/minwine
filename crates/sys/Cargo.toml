@@ -47,3 +47,9 @@ harness = false
 [[test]]
 name = "supervise"
 harness = false
+
+# The monitors of `wayland` against SDL's, on a headless sway; SDL wants the
+# main thread.
+[[test]]
+name = "displays"
+harness = false

@@ -48,6 +48,7 @@ mod generated {
     wayland_scanner::generate_client_code!("protocols/kde-output-order-v1.xml");
 }
 
+use crate::window::DisplayInfo;
 use generated::kde_output_order_v1::{self, KdeOutputOrderV1};
 
 /// `kde_output_order_v1`'s events as they arrive: `output` events build a
@@ -116,6 +117,25 @@ pub(crate) fn primary_index(displays: &[(&str, i32, i32)], outputs: &[OutputInfo
         name.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',')).any(|w| !w.is_empty() && w == primary)
     };
     one(&(0..displays.len()).filter(|&i| word(displays[i].0)).collect::<Vec<_>>())
+}
+
+/// Mark the monitor that is the user's primary, where that can be known: the
+/// first KWin announces on `display` (D947), else XWayland's RandR primary
+/// (D950). `display` is as for [`query`].
+pub(crate) fn mark_primary(display: *mut c_void, shown: &mut [DisplayInfo]) {
+    let announced = query(display);
+    let outputs = announced.as_ref().map_or(&[][..], |a| &a.outputs[..]);
+    let found = {
+        let shown: Vec<(&str, i32, i32)> = shown.iter().map(|d| (d.name.as_str(), d.x, d.y)).collect();
+        announced
+            .as_ref()
+            .and_then(|a| a.order.as_ref()?.first())
+            .and_then(|p| primary_index(&shown, outputs, p))
+            .or_else(|| super::xwayland::primary_index(&shown, outputs, &super::xwayland::query()?))
+    };
+    if let Some(i) = found {
+        shown[i].compositor_primary = true;
+    }
 }
 
 /// `wl_output`'s version with `name` and `description`.
