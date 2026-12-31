@@ -89,19 +89,14 @@ pub fn delete(flags: u32, user: impl FnOnce() -> u32, machine: impl FnOnce() -> 
     }
 }
 
-/// The truth of a registry string: "yes", "true" and a number that is not 0,
-/// or "no", "false" and 0 (inferred; Learn only says "a Boolean value").
+/// The truth of a registry string: "yes", "true" and "1", or "no", "false" and "0"; no other
+/// number has one (run B43, D1451).
 pub fn truth(t: &(impl Text + ?Sized)) -> Option<bool> {
     let is = |s: &str| t.len() == s.len() && s.bytes().enumerate().all(|(i, b)| upper(t.at(i)) == u16::from(b));
-    if is("YES") || is("TRUE") {
+    if is("YES") || is("TRUE") || is("1") {
         return Some(true);
     }
-    if is("NO") || is("FALSE") {
-        return Some(false);
-    }
-    let n = t.len();
-    let digits = n > 0 && (0..n).all(|i| (0x30..0x3A).contains(&t.at(i)));
-    digits.then(|| (0..n).any(|i| t.at(i) != 0x30))
+    (is("NO") || is("FALSE") || is("0")).then_some(false)
 }
 
 #[cfg(test)]
@@ -128,8 +123,8 @@ mod tests {
     #[test]
     fn truths() {
         let t = |s: &str| truth(&s.encode_utf16().collect::<Vec<_>>()[..]);
-        assert_eq!([t("Yes"), t("true"), t("1"), t("010")], [Some(true); 4]);
+        assert_eq!([t("Yes"), t("true"), t("1")], [Some(true); 3]);
         assert_eq!([t("no"), t("FALSE"), t("0")], [Some(false); 3]);
-        assert_eq!([t(""), t("maybe"), t("-1")], [None; 3]);
+        assert_eq!([t(""), t("maybe"), t("-1"), t("2"), t("00"), t("01"), t("10")], [None; 7]);
     }
 }
