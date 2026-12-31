@@ -1,56 +1,27 @@
 //! shlwapi's newer path helpers (`api-ms-win-downlevel-shlwapi-l1-1-0`, M11,
-//! D1324): kernelbase's copy, which shlwapi.dll forwards to. The rules are
+//! D1324, D1450): kernelbase's copy, which shlwapi.dll forwards to. The rules are
 //! `shell::paths`'; a NULL path is no path (inferred).
 
-use alloc::vec::Vec;
-
-use guest_common::ptr;
-use guest_common::ptr::GuestPtr;
-use guest_common::{exports, exports_aw};
-use shell::text::{Text, TextMut};
+use shell::text::BACKSLASH;
 use shell::{hr, matchspec, paths};
 
-use crate::base::{self, Wide};
-use crate::imports::ProcessHeap;
-use crate::pathcch::G;
-use crate::shl_str::{fold, g};
+use crate::answer::*;
+use crate::env::variable;
+use crate::fileops::full_path;
+use crate::ptr::{GuestPtr, GuestSlice, keeping};
+use crate::search::search_for;
+use crate::shl_str::fold;
+use crate::shl_text::{FALSE, InPlace, Unit, characters, copies_of, give_whole, measured, place, widths};
+use crate::text::{Text, Units, with_room};
 
-const FALSE: u32 = 0;
-
-/// An argument in UTF-16: its own text, or a copy of an ANSI one.
-pub(crate) fn widened(p: u64, wide: bool) -> Option<(u64, Option<Wide>)> {
-    if wide {
-        return Some((p, None));
-    }
-    let w = Wide::from_ansi(p)?;
-    Some((w.ptr(), Some(w)))
+/// `TRUE` if `rule` says so of the text at `path`, which NULL is not.
+fn is<T: Unit>(path: GuestPtr<T>, rule: impl FnOnce(&InPlace<T>) -> bool) -> u32 {
+    (!path.is_null() && rule(&InPlace(path))).into()
 }
 
-/// `text` with its terminator at `dst` when it fits in `cch` characters:
-/// their count without it.
-pub(crate) fn put_whole(text: &[u16], dst: u64, cch: usize, wide: bool) -> Option<usize> {
-    let src = text.as_ptr() as u64;
-    let n = if wide { base::copy_wide(src, text.len(), dst, cch) } else { base::to_ansi(src, text.len(), dst, cch) };
-    (dst != 0 && n < cch).then_some(n)
-}
-
-/// The text a function with `GetFullPathName`'s size protocol writes.
-fn sized(call: impl Fn(u32, u64) -> u32) -> Option<Vec<u16, ProcessHeap>> {
-    let mut size = paths::MAX_PATH as u32;
-    loop {
-        let mut v = base::zeros::<u16>(size as usize)?;
-        let n = call(size, v.as_mut_ptr() as u64);
-        if n < size {
-            v.truncate(n as usize);
-            return (n > 0).then_some(v);
-        }
-        size = n + 1;
-    }
-}
-
-/// The environment variable `name`, if it is set to something.
-fn environment(name: &str) -> Option<Vec<u16, ProcessHeap>> {
-    crate::env::variable(name)
+/// [`is`] of two texts.
+fn are<T: Unit>(a: GuestPtr<T>, b: GuestPtr<T>, rule: impl FnOnce(&InPlace<T>, &InPlace<T>) -> bool) -> u32 {
+    (!a.is_null() && !b.is_null() && rule(&InPlace(a), &InPlace(b))).into()
 }
 
 /// The variables of Learn's table that name a folder, longest match first,
@@ -59,11 +30,11 @@ const FOLDERS: [&str; 6] = ["ALLUSERSPROFILE", "APPDATA", "ProgramFiles", "Syste
 
 /// `path` with its first folders as an environment string; `None` when no
 /// variable's value begins it.
-fn unexpand(path: &G) -> Option<Vec<u16, ProcessHeap>> {
-    let up = fold(true);
+fn unexpand(path: &[u16]) -> Option<Units> {
+    let up = fold::<u16>();
     let mut best: Option<(usize, usize, &str)> = None;
     for name in FOLDERS {
-        let Some(value) = environment(name) else { continue };
+        let Some(value) = variable(name) else { continue };
         if let Some(n) = paths::env_prefix(path, &value[..], up)
             && best.is_none_or(|(_, b, _)| n > b)
         {
@@ -71,163 +42,183 @@ fn unexpand(path: &G) -> Option<Vec<u16, ProcessHeap>> {
         }
     }
     // The system's name is a server's: `\\name\share` (inferred).
-    if best.is_none() && path.at(0) == 0x5C && path.at(1) == 0x5C {
-        let name = environment("COMPUTERNAME")?;
-        let server = G::w(path.at_addr(2));
-        best = paths::env_prefix(&server, &name[..], up).map(|n| (2, n + 2, "COMPUTERNAME"));
+    if let (None, [BACKSLASH, BACKSLASH, server @ ..]) = (best, path) {
+        let name = variable("COMPUTERNAME")?;
+        best = paths::env_prefix(server, &name[..], up).map(|n| (2, n + 2, "COMPUTERNAME"));
     }
     let (start, end, name) = best?;
-    let mut out = Vec::new_in(ProcessHeap::new());
-    out.try_reserve(path.len() - end + start + name.len() + 2).ok()?;
-    out.extend((0..start).map(|i| path.at(i)));
-    out.push(u16::from(b'%'));
-    out.extend(name.bytes().map(u16::from));
-    out.push(u16::from(b'%'));
-    out.extend((end..path.len()).map(|i| path.at(i)));
-    Some(out)
+    let mut text = with_room(path.len() - end + start + name.len() + 2).ok()?;
+    text.extend_from_slice(&path[..start]);
+    text.extend(b"%".iter().chain(name.as_bytes()).chain(b"%").map(|&b| u16::from(b)));
+    text.extend_from_slice(&path[end..]);
+    Some(text)
 }
 
-fn char_type(c: u16) -> u32 {
-    paths::char_type(c)
+/// Where the text at `path` leads: a name alone is searched for as `SearchPath` does, and
+/// anything not found that way gets its full path (inferred; Learn only says that the
+/// buffer receives "the path to be referenced").
+fn qualified<T: Unit>(path: GuestPtr<T>) -> R<Units> {
+    let path = Text::new(path)?;
+    let name = path.units();
+    if !name.is_empty() && paths::is_file_spec(name) {
+        let found = search_for(GuestPtr::null(), path.ptr(), GuestPtr::null());
+        if let Some(found) = or(found.and_then(|found| full_path(found.ptr())).map(Some), None) {
+            return Ok(found.0);
+        }
+    }
+    full_path(path.ptr()).map(|(path, _)| path)
 }
 
-exports_aw! {
+/// Is the flag one of `PathMatchSpecEx`'s?
+fn is_match_flag(flags: u32) -> bool {
+    flags & !(matchspec::PMSF_MULTIPLE | matchspec::PMSF_DONT_STRIP_SPACES) == 0
+}
+
+fn matched(yes: bool) -> HResult {
+    HResult(if yes { hr::S_OK } else { hr::S_FALSE })
+}
+
+widths! {
     /// `int PathCommonPrefix(PCTSTR pszFile1, PCTSTR pszFile2, PTSTR
     /// achPath)`: "set to NULL" without one (Learn) is an empty string.
-    fn PathCommonPrefixA/PathCommonPrefixW(a: Ptr, b: Ptr, out: Ptr; wide) -> i32 {
-        let n = if a == 0 || b == 0 { 0 } else { paths::common_prefix(&g(a, wide), &g(b, wide), fold(wide)) };
-        if out != 0 {
-            let n = n.min(paths::MAX_PATH - 1);
-            let mut o = g(out, wide);
-            (0..n).for_each(|i| o.put(i, g(a, wide).at(i)));
-            o.put(n, 0);
+    fn PathCommonPrefixA/PathCommonPrefixW(a: GuestPtr<T>, b: GuestPtr<T>, to: GuestPtr<T>) -> i32 {
+        let one = a.is_null() || b.is_null();
+        let mut n = if one { 0 } else { paths::common_prefix(&InPlace(a), &InPlace(b), fold::<T>()) };
+        if !to.is_null() {
+            n = n.min(paths::MAX_PATH - 1);
+            (0..n).for_each(|i| to.add(i).write(a.add(i).read()));
+            to.add(n).write(T::default());
         }
         n as i32
     }
     /// `BOOL PathIsPrefix(PCTSTR pszPrefix, PCTSTR pszPath)`
-    fn PathIsPrefixA/PathIsPrefixW(prefix: Ptr, path: Ptr; wide) -> u32 {
-        u32::from(prefix != 0 && path != 0 && paths::is_prefix(&g(prefix, wide), &g(path, wide), fold(wide)))
+    fn PathIsPrefixA/PathIsPrefixW(prefix: GuestPtr<T>, path: GuestPtr<T>) -> u32 {
+        are(prefix, path, |prefix, path| paths::is_prefix(prefix, path, fold::<T>()))
     }
     /// `BOOL PathIsSameRoot(PCTSTR pszPath1, PCTSTR pszPath2)`
-    fn PathIsSameRootA/PathIsSameRootW(a: Ptr, b: Ptr; wide) -> u32 {
-        u32::from(a != 0 && b != 0 && paths::is_same_root(&g(a, wide), &g(b, wide), wide, fold(wide)))
+    fn PathIsSameRootA/PathIsSameRootW(a: GuestPtr<T>, b: GuestPtr<T>) -> u32 {
+        are(a, b, |a, b| paths::is_same_root(a, b, T::WIDE, fold::<T>()))
     }
     /// `BOOL PathRelativePathTo(PTSTR pszPath, PCTSTR pszFrom, DWORD
     /// dwAttrFrom, PCTSTR pszTo, DWORD dwAttrTo)`: `dwAttrTo` changes nothing.
     /// A result longer than `MAX_PATH` fails (inferred).
-    fn PathRelativePathToA/PathRelativePathToW(out: Ptr, from: Ptr, from_attr: u32, to: Ptr, _to_attr: u32; wide) -> u32 {
+    fn PathRelativePathToA/PathRelativePathToW(
+        to: GuestPtr<T>,
+        from: GuestPtr<T>,
+        from_attributes: u32,
+        target: GuestPtr<T>,
+        _target_attributes: u32,
+    ) -> u32 {
         const DIRECTORY: u32 = 0x10;
-        if out == 0 {
+        if to.is_null() {
             return FALSE;
         }
-        let mut o = g(out, wide);
-        if from == 0 || to == 0 {
-            o.put(0, 0);
+        if from.is_null() || target.is_null() {
+            to.write(T::default());
             return FALSE;
         }
-        let Some(target) = crate::shlwapi::copy_of(to, wide) else { return FALSE };
-        let Some(start) = crate::shlwapi::copy_of(from, wide) else { return FALSE };
-        let (from, to) = (g(start.addr(), wide), g(target.addr(), wide));
-        let mut n = 0;
-        if let Some(units) = paths::relative(&from, from_attr & DIRECTORY != 0, &to, fold(wide)) {
-            for u in units {
-                if n + 1 >= paths::MAX_PATH {
-                    n = 0;
-                    break;
+        let Ok((Some(from), Some(target))) = copies_of(from, target) else { return FALSE };
+        keeping((from, target), |(from, target)| {
+            let is_folder = from_attributes & DIRECTORY != 0;
+            let mut n = 0;
+            if let Some(units) = paths::relative(&from[..], is_folder, &target[..], fold::<T>()) {
+                for c in units {
+                    if n + 1 >= paths::MAX_PATH {
+                        n = 0;
+                        break;
+                    }
+                    to.add(n).write(T::of(c));
+                    n += 1;
                 }
-                o.put(n, u);
-                n += 1;
             }
-        }
-        o.put(n, 0);
-        u32::from(n > 0)
+            to.add(n).write(T::default());
+            u32::from(n > 0)
+        })
+        .1
     }
     /// `PTSTR PathFindNextComponent(PCTSTR pszPath)`
-    fn PathFindNextComponentA/PathFindNextComponentW(p: Ptr; wide) -> u64 {
-        if p == 0 {
-            return 0;
-        }
-        paths::next_component(&g(p, wide)).map_or(0, |i| g(p, wide).at_addr(i))
+    fn PathFindNextComponentA/PathFindNextComponentW(path: GuestPtr<T>) -> GuestPtr<T> {
+        if path.is_null() { path } else { place(path, paths::next_component(&InPlace(path))) }
     }
     /// `PTSTR PathGetArgs(PCTSTR pszPath)`
-    fn PathGetArgsA/PathGetArgsW(p: Ptr; wide) -> u64 {
-        if p == 0 { 0 } else { g(p, wide).at_addr(paths::args(&g(p, wide))) }
+    fn PathGetArgsA/PathGetArgsW(path: GuestPtr<T>) -> GuestPtr<T> {
+        if path.is_null() { path } else { path.add(paths::args(&InPlace(path))) }
     }
     /// `BOOL PathIsFileSpec(PCTSTR pszPath)`
-    fn PathIsFileSpecA/PathIsFileSpecW(p: Ptr; wide) -> u32 {
-        u32::from(p != 0 && paths::is_file_spec(&g(p, wide)))
+    fn PathIsFileSpecA/PathIsFileSpecW(path: GuestPtr<T>) -> u32 {
+        is(path, paths::is_file_spec)
     }
     /// `BOOL PathIsLFNFileSpec(PCTSTR pszName)`
-    fn PathIsLFNFileSpecA/PathIsLFNFileSpecW(p: Ptr; wide) -> u32 {
-        u32::from(p != 0 && paths::is_long_name(&g(p, wide)))
+    fn PathIsLFNFileSpecA/PathIsLFNFileSpecW(path: GuestPtr<T>) -> u32 {
+        is(path, paths::is_long_name)
     }
     /// `BOOL PathIsUNCServer(PCTSTR pszPath)`
-    fn PathIsUNCServerA/PathIsUNCServerW(p: Ptr; wide) -> u32 {
-        u32::from(p != 0 && paths::unc_parts(&g(p, wide)) == Some(1))
+    fn PathIsUNCServerA/PathIsUNCServerW(path: GuestPtr<T>) -> u32 {
+        is(path, |path| paths::unc_parts(path) == Some(1))
     }
     /// `BOOL PathIsUNCServerShare(PCTSTR pszPath)`
-    fn PathIsUNCServerShareA/PathIsUNCServerShareW(p: Ptr; wide) -> u32 {
-        u32::from(p != 0 && paths::unc_parts(&g(p, wide)) == Some(2))
+    fn PathIsUNCServerShareA/PathIsUNCServerShareW(path: GuestPtr<T>) -> u32 {
+        is(path, |path| paths::unc_parts(path) == Some(2))
     }
     /// `int PathParseIconLocation(PTSTR pszIconFile)`
-    fn PathParseIconLocationA/PathParseIconLocationW(p: Ptr; wide) -> i32 {
-        if p == 0 { 0 } else { paths::icon_location(&mut g(p, wide)) }
+    fn PathParseIconLocationA/PathParseIconLocationW(path: GuestPtr<T>) -> i32 {
+        if path.is_null() { 0 } else { paths::icon_location(&mut InPlace(path)) }
     }
-    /// `HRESULT PathMatchSpecEx(PCTSTR pszFile, PCTSTR pszSpec, DWORD
-    /// dwFlags)`: an unknown flag, or a NULL string, is `E_INVALIDARG`
-    /// (inferred).
-    fn PathMatchSpecExA/PathMatchSpecExW(file: Ptr, spec: Ptr, flags: u32; wide) -> u32 {
-        if file == 0 || spec == 0 || flags & !(matchspec::PMSF_MULTIPLE | matchspec::PMSF_DONT_STRIP_SPACES) != 0 {
-            return hr::E_INVALIDARG;
-        }
-        let (Some((file, _f)), Some((spec, _s))) = (widened(file, wide), widened(spec, wide)) else {
-            return hr::E_OUTOFMEMORY;
-        };
-        if matchspec::match_spec(&G::w(file), &G::w(spec), flags) { hr::S_OK } else { hr::S_FALSE }
-    }
-    /// `BOOL PathSearchAndQualify(PCTSTR pszPath, PTSTR pszBuf, UINT cchBuf)`:
-    /// a name alone is searched for as `SearchPath` does, and anything not
-    /// found that way gets its full path (inferred; Learn only says that the
-    /// buffer receives "the path to be referenced"). FALSE when it does not
-    /// fit.
-    fn PathSearchAndQualifyA/PathSearchAndQualifyW(p: Ptr, buf: Ptr, cch: u32; wide) -> u32 {
-        if p == 0 || buf == 0 {
+    /// `BOOL PathSearchAndQualify(PCTSTR pszPath, PTSTR pszBuf, UINT cchBuf)`: [`qualified`],
+    /// FALSE when it does not fit.
+    fn PathSearchAndQualifyA/PathSearchAndQualifyW(path: GuestPtr<T>, to: GuestPtr<T>, size: u32) -> u32 {
+        if path.is_null() || to.is_null() {
             return FALSE;
         }
-        let Some((path, _w)) = widened(p, wide) else { return FALSE };
-        if paths::is_file_spec(&G::w(path))
-            && !G::w(path).is_empty()
-            && let Some(found) = sized(|size, out| {
-                let (name, none) = (GuestPtr::new(path), GuestPtr::null());
-                crate::search::SearchPathW(none, name, none, size, GuestPtr::new(out), GuestPtr::null())
-            })
-        {
-            return u32::from(put_whole(&found, buf, cch as usize, wide).is_some());
-        }
-        let full = sized(|size, out| {
-            crate::fileops::GetFullPathNameW(GuestPtr::new(path), size, GuestPtr::new(out), GuestPtr::null())
-        });
-        u32::from(full.is_some_and(|f| put_whole(&f, buf, cch as usize, wide).is_some()))
+        or(qualified(path).map(|path| give_whole(path, GuestSlice::new(to, size as usize)).into()), FALSE)
     }
     /// `BOOL PathUnExpandEnvStrings(PCTSTR pszPath, PTSTR pszBuf, UINT
     /// cchBuf)`: without a folder to replace, or room, the buffer is left
     /// alone (inferred).
-    fn PathUnExpandEnvStringsA/PathUnExpandEnvStringsW(p: Ptr, buf: Ptr, cch: u32; wide) -> u32 {
-        if p == 0 || buf == 0 {
+    fn PathUnExpandEnvStringsA/PathUnExpandEnvStringsW(path: GuestPtr<T>, to: GuestPtr<T>, size: u32) -> u32 {
+        if path.is_null() || to.is_null() {
             return FALSE;
         }
-        let saved = ptr::last_error();
-        let Some((path, _w)) = widened(p, wide) else { return FALSE };
-        let text = unexpand(&G::w(path));
         // Variables that are not set are no error of the caller's.
-        ptr::set_last_error(saved);
-        u32::from(text.is_some_and(|t| put_whole(&t, buf, cch as usize, wide).is_some()))
+        let error = last();
+        let text = characters(measured(path)).ok().and_then(|path| unexpand(&path));
+        set_last(error);
+        text.is_some_and(|text| give_whole(text, GuestSlice::new(to, size as usize))).into()
     }
 }
 
-exports! {
-    /// `UINT PathGetCharTypeW(WCHAR ch)`
-    fn PathGetCharTypeW(c: u16) -> u32 { char_type(c) }
-    /// `UINT PathGetCharTypeA(UCHAR ch)`
-    fn PathGetCharTypeA(c: u8) -> u32 { char_type(u16::from(c)) }
+/// `HRESULT PathMatchSpecExW(PCWSTR pszFile, PCWSTR pszSpec, DWORD dwFlags)`: an unknown
+/// flag, or a NULL string, is `E_INVALIDARG` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn PathMatchSpecExW(name: GuestPtr<u16>, spec: GuestPtr<u16>, flags: u32) -> HResult {
+    if name.is_null() || spec.is_null() || !is_match_flag(flags) {
+        return HResult::INVALID_ARG;
+    }
+    matched(matchspec::match_spec(&InPlace(name), &InPlace(spec), flags))
+}
+
+/// `HRESULT PathMatchSpecExA(PCSTR pszFile, PCSTR pszSpec, DWORD dwFlags)`: of the
+/// characters, as `?` is one.
+#[unsafe(no_mangle)]
+pub extern "system" fn PathMatchSpecExA(name: GuestPtr<u8>, spec: GuestPtr<u8>, flags: u32) -> HResult {
+    if name.is_null() || spec.is_null() || !is_match_flag(flags) {
+        return HResult::INVALID_ARG;
+    }
+    let (name, spec) = (measured(name), measured(spec));
+    match characters(name).and_then(|name| Ok((name, characters(spec)?))) {
+        Ok((name, spec)) => matched(matchspec::match_spec(&name[..], &spec[..], flags)),
+        Err(e) => HResult::no_memory(e),
+    }
+}
+
+/// `UINT PathGetCharTypeW(WCHAR ch)`
+#[unsafe(no_mangle)]
+pub extern "system" fn PathGetCharTypeW(c: u16) -> u32 {
+    paths::char_type(c)
+}
+
+/// `UINT PathGetCharTypeA(UCHAR ch)`
+#[unsafe(no_mangle)]
+pub extern "system" fn PathGetCharTypeA(c: u8) -> u32 {
+    paths::char_type(c.into())
 }

@@ -1,118 +1,93 @@
-//! shlwapi's URL functions but `UrlEscape` (`api-ms-win-core-url-l1-1-0`, M11,
-//! D1324): kernelbase's copy, which shlwapi.dll forwards to. The rules are
-//! `shell::urls`'. The A forms work on bytes, as a URL's escape sequences do;
-//! only what is UTF-8 by a flag goes through UTF-16.
+//! shlwapi's URL functions (`api-ms-win-core-url-l1-1-0`, M9 Task 22, D325; M11,
+//! D1324, D1450): kernelbase's copy, which shlwapi.dll forwards to. The rules are
+//! `shell::urls`' and `shell::url`'s. The A forms work on bytes, as a URL's escape
+//! sequences do; only what is UTF-8 by a flag goes through UTF-16.
 //!
-//! Learn's size protocol, for all of them: with room for the result and its
-//! terminator S_OK and the count without it, else `E_POINTER` and the count
-//! with it, nothing written. A NULL argument is `E_INVALIDARG` (inferred).
+//! All of them answer by [`SizedRoom`]. A NULL argument is `E_INVALIDARG` (inferred).
 
-use alloc::vec::Vec;
-
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of};
-use guest_common::{exports, exports_aw, field};
+use guest_common::field;
 use nt_types::registry::value_type;
-use nt_types::{Ptr, narrow};
-use shell::text::{Text, TextMut, upper};
+use shell::text::upper;
 use shell::urls::{self, Part};
-use shell::{hr, paths};
+use shell::{hr, paths, url};
 
-use crate::base::{self, Wide};
-use crate::imports::ProcessHeap;
+use crate::answer::*;
 use crate::memory::LocalBlock;
+use crate::ptr::{GuestPtr, GuestSlice, keeping};
 use crate::registry;
-use crate::shl_path::widened;
-use crate::shl_str::g;
+use crate::shl_text::{
+    FALSE, InPlace, SizedRoom, Unit, characters, copies_of, copy_of, give_whole, measured, optional, place, widths,
+};
+use crate::text::{Units, put, units_with, with_room, zeroed};
 
-const FALSE: u32 = 0;
 /// `URL_E_INVALID_SYNTAX` (intshcut.h).
-const INVALID_SYNTAX: u32 = 0x8004_1001;
+const INVALID_SYNTAX: HResult = HResult(0x8004_1001);
+const INVALID_ARG: HResult = HResult::INVALID_ARG;
+/// The most bytes of a hash.
+const LONGEST_HASH: u32 = 256;
 
-type Units = Vec<u16, ProcessHeap>;
-
-/// The units of a guest string, a byte each of an ANSI one.
-fn units(p: u64, wide: bool) -> Option<Units> {
-    let t = g(p, wide);
-    let mut v = base::zeros::<u16>(t.len())?;
-    v.iter_mut().enumerate().for_each(|(i, u)| *u = t.at(i));
-    Some(v)
+/// Either answer is the function's.
+fn hresult(answer: Result<HResult, HResult>) -> HResult {
+    answer.unwrap_or_else(|e| e)
 }
 
-/// [`units`], but UTF-16 of an ANSI string when `utf8` says that the function
-/// needs its characters.
-fn characters(p: u64, wide: bool, utf8: bool) -> Option<Units> {
-    let (p, _w) = if utf8 { widened(p, wide)? } else { (p, None::<Wide>) };
-    units(p, wide || utf8)
-}
-
-/// The result by the size protocol; `utf8` as in [`characters`].
-fn answer(text: &[u16], dst: u64, pcch: u64, wide: bool, utf8: bool) -> u32 {
-    let have = if dst == 0 { 0 } else { ptr::read_u32(pcch) as usize };
-    let src = text.as_ptr() as u64;
-    let n = if utf8 && !wide { base::to_ansi(src, text.len(), dst, have) } else { text.len() };
-    if n >= have {
-        let need = if utf8 && !wide { n } else { n + 1 };
-        ptr::write_u32(pcch, need as u32);
-        return hr::E_POINTER;
-    }
-    if wide || !utf8 {
-        let mut d = g(dst, wide);
-        text.iter().enumerate().for_each(|(i, &u)| d.put(i, u));
-        d.put(n, 0);
-    }
-    ptr::write_u32(pcch, n as u32);
-    hr::S_OK
-}
+/// A URL that a function makes of others.
+type Url = Result<Units, HResult>;
 
 /// What `make` writes to a buffer for the result of `n` units, given a scratch
 /// buffer of the same size.
-fn made(n: usize, make: impl FnOnce(&mut [u16], &mut [u16]) -> Option<usize>) -> Result<Units, u32> {
-    let (Some(mut scratch), Some(mut out)) = (base::zeros(urls::bound(n)), base::zeros(urls::bound(n))) else {
-        return Err(hr::E_OUTOFMEMORY);
-    };
-    let n = make(&mut scratch, &mut out).ok_or(hr::E_INVALIDARG)?;
+fn made(n: usize, make: impl FnOnce(&mut [u16], &mut [u16]) -> Option<usize>) -> Url {
+    let room = || zeroed::<u16>(urls::bound(n)).map_err(HResult::no_memory);
+    let (mut scratch, mut out) = (room()?, room()?);
+    let n = make(&mut scratch, &mut out).ok_or(INVALID_ARG)?;
     out.truncate(n);
     Ok(out)
 }
 
+/// The units of a text, or its characters when `utf8` says that the function needs them.
+fn read<T: Unit>(text: GuestSlice<T>, utf8: bool) -> Url {
+    if utf8 { characters(text) } else { T::copied(text) }.map_err(HResult::no_memory)
+}
+
+/// `text`, which [`read`] and the same `utf8` gave, to the program.
+fn tell<T: Unit>(text: Units, utf8: bool, room: SizedRoom<T>) -> HResult {
+    if utf8 { room.give_characters(text) } else { room.give(text) }
+}
+
 /// `urls::clean` of an argument.
-fn clean(p: u64, wide: bool, flags: u32, path: bool) -> Result<Units, u32> {
-    let t = characters(p, wide, flags & urls::AS_UTF8 != 0).ok_or(hr::E_OUTOFMEMORY)?;
-    made(t.len(), |scratch, out| Some(urls::clean(&t, flags, path, scratch, out)))
+fn clean<T: Unit>(url: GuestSlice<T>, flags: u32, path: bool) -> Url {
+    let text = read(url, flags & urls::AS_UTF8 != 0)?;
+    made(text.len(), |scratch, out| Some(urls::clean(&text, flags, path, scratch, out)))
 }
 
-fn combined(base: u64, relative: u64, wide: bool, flags: u32) -> Result<Units, u32> {
-    let b = if base == 0 { Units::new_in(ProcessHeap::new()) } else { clean(base, wide, flags, true)? };
-    let r = clean(relative, wide, flags, base == 0)?;
-    made(b.len() + r.len(), |scratch, out| Some(urls::combine(&b, &r, flags, scratch, out)))
+/// `relative` as seen from `base`, which may be none.
+fn combined<T: Unit>(base: GuestPtr<T>, relative: GuestPtr<T>, flags: u32) -> Url {
+    let (base, relative) = (optional(base), measured(relative));
+    let start = base.map_or(Ok(None), |base| clean(base, flags, true).map(Some))?;
+    let relative = clean(relative, flags, start.is_none())?;
+    let start = start.as_deref().unwrap_or(&[]);
+    made(start.len() + relative.len(), |scratch, out| Some(urls::combine(start, &relative, flags, scratch, out)))
 }
 
-fn give(text: Result<Units, u32>, dst: u64, pcch: u64, wide: bool, utf8: bool) -> u32 {
-    match text {
-        Ok(t) => answer(&t, dst, pcch, wide, utf8),
-        Err(e) => e,
-    }
-}
-
-fn text(units: impl Iterator<Item = u16> + Clone) -> Option<Units> {
-    let mut v = Units::new_in(ProcessHeap::new());
-    v.try_reserve(units.clone().count()).ok()?;
-    v.extend(units);
-    (!v.is_empty()).then_some(v)
+/// `units` as a text of our own, `None` for an empty one.
+fn some(units: impl Iterator<Item = u16> + Clone) -> Option<Units> {
+    let mut text = with_room(units.clone().count()).ok()?;
+    text.extend(units);
+    (!text.is_empty()).then_some(text)
 }
 
 /// The start of a URL that the registry gives a host's name, whose values are
 /// the names' beginnings, or else that `urls::guess` does.
-fn guessed_prefix(t: &[u16]) -> Option<Units> {
+fn guessed_prefix(text: &[u16]) -> Option<Units> {
     let begins = |name: &[u16]| {
-        !name.is_empty() && name.len() <= t.len() && name.iter().zip(t).all(|(&a, &b)| upper(a) == upper(b))
+        !name.is_empty() && name.len() <= text.len() && name.iter().zip(text).all(|(&a, &b)| upper(a) == upper(b))
     };
     let found = registry::machine_key(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\Prefixes").ok().and_then(|key| {
         let mut values = (0..).map_while(|index| key.nth_value(index).ok());
         let value = values.find(|value| value.kind == value_type::SZ && begins(value.name()))?;
-        text(value.text().iter().copied())
+        some(value.text().iter().copied())
     });
-    found.or_else(|| text(urls::guess(t)?.bytes().map(u16::from)))
+    found.or_else(|| some(urls::guess(text)?.bytes().map(u16::from)))
 }
 
 /// The scheme of a URL that says nothing: the registry's, "typically http"
@@ -120,8 +95,8 @@ fn guessed_prefix(t: &[u16]) -> Option<Units> {
 fn default_prefix() -> Option<Units> {
     let key = registry::machine_key(r"SOFTWARE\Microsoft\Windows\CurrentVersion\URL\DefaultPrefix");
     let value = key.and_then(|key| key.value(&[])).ok().filter(|value| value.kind == value_type::SZ);
-    let prefix = value.and_then(|value| text(value.text().iter().copied()));
-    prefix.or_else(|| text("http://".bytes().map(u16::from)))
+    let prefix = value.and_then(|value| some(value.text().iter().copied()));
+    prefix.or_else(|| some("http://".bytes().map(u16::from)))
 }
 
 /// `URL_APPLY_*`.
@@ -134,277 +109,340 @@ mod apply {
 
 /// The URL that `UrlApplyScheme` makes of a text; `None` for one that has a
 /// scheme already, or gets none.
-fn applied(t: &[u16], flags: u32) -> Option<Units> {
-    if urls::is_url(t) && flags & apply::FORCEAPPLY == 0 {
+fn applied(text: &[u16], flags: u32) -> Option<Units> {
+    if urls::is_url(text) && flags & apply::FORCEAPPLY == 0 {
         return None;
     }
-    if flags & apply::GUESSFILE != 0 && urls::looks_like_path(t) {
-        return made(t.len(), |scratch, out| urls::from_path(t, scratch, out)).ok();
+    if flags & apply::GUESSFILE != 0 && urls::looks_like_path(text) {
+        return made(text.len(), |scratch, out| urls::from_path(text, scratch, out)).ok();
     }
-    let guess = (flags & apply::GUESSSCHEME != 0).then(|| guessed_prefix(t)).flatten();
-    let mut url = match guess {
-        Some(p) => p,
+    let guess = (flags & apply::GUESSSCHEME != 0).then(|| guessed_prefix(text)).flatten();
+    let prefix = match guess {
+        Some(prefix) => prefix,
         None if flags & apply::DEFAULT != 0 => default_prefix()?,
         None => return None,
     };
-    url.try_reserve(t.len()).ok()?;
-    url.extend(t.iter().copied());
+    let mut url = units_with(&prefix, text.len()).ok()?;
+    url.extend_from_slice(text);
     Some(url)
 }
 
 /// `URLIS`: not 0 for yes, and 4 for a URL without history, as Windows answers
 /// (run 51923981536).
-fn is(t: &[u16], what: u32) -> u32 {
-    let yes = match what {
-        0 => urls::is_url(t),
-        1 => urls::is_opaque(t),
-        2 if urls::has_scheme(t, &urls::NO_HISTORY) => return 4,
-        3 => urls::has_scheme(t, &["file"]),
-        // A URL has its scheme already (run 51923981536).
-        4 => applied(t, apply::GUESSSCHEME | apply::GUESSFILE).is_some(),
-        5 => urls::is_directory(t),
-        6 => urls::has_query(t),
-        _ => false,
-    };
-    u32::from(yes)
-}
-
-fn url_is(p: u64, what: u32, wide: bool) -> u32 {
-    if p == 0 {
+fn is<T: Unit>(url: GuestPtr<T>, what: u32) -> u32 {
+    if url.is_null() {
         return FALSE;
     }
-    units(p, wide).map_or(FALSE, |t| is(&t, what))
+    let Ok(text) = copy_of(url) else { return FALSE };
+    let yes = match what {
+        0 => urls::is_url(&text),
+        1 => urls::is_opaque(&text),
+        2 if urls::has_scheme(&text, &urls::NO_HISTORY) => return 4,
+        3 => urls::has_scheme(&text, &["file"]),
+        // A URL has its scheme already (run 51923981536).
+        4 => applied(&text, apply::GUESSSCHEME | apply::GUESSFILE).is_some(),
+        5 => urls::is_directory(&text),
+        6 => urls::has_query(&text),
+        _ => false,
+    };
+    yes.into()
 }
 
 /// `PARSEDURLA` and `PARSEDURLW`.
 #[repr(C)]
-struct ParsedUrl {
+struct ParsedUrl<T: Unit> {
     size: u32,
-    protocol: Ptr,
+    protocol: GuestPtr<T>,
     protocol_len: u32,
-    suffix: Ptr,
+    suffix: GuestPtr<T>,
     suffix_len: u32,
     scheme: u32,
 }
 
-fn hash_to(data: impl Iterator<Item = u8>, out: u64, count: u32) {
-    urls::hash(data, count as usize, |i, b| GuestPtr::<u8>::new(out).add(i).write(b));
+/// The hash of `data` to `to`.
+fn hash(data: impl Iterator<Item = u8>, to: GuestSlice<u8>) {
+    urls::hash(data, to.len(), |i, byte| to.set(i, byte));
 }
 
 /// The DOS path of a file URL.
-fn path_of(url: u64, wide: bool) -> Result<Units, u32> {
-    let t = clean(url, wide, 0, false)?;
-    made(t.len(), |_, out| urls::to_path(&t, out))
+fn path_of<T: Unit>(url: GuestPtr<T>) -> Url {
+    let text = clean(measured(url), 0, false)?;
+    made(text.len(), |_, out| urls::to_path(&text, out))
 }
 
-exports_aw! {
+widths! {
+    /// `HRESULT UrlEscape(PCTSTR pszUrl, PTSTR pszEscaped, DWORD *pcchEscaped, DWORD
+    /// dwFlags)`: `E_INVALIDARG` for any NULL and for a buffer of no size (run r2).
+    fn UrlEscapeA/UrlEscapeW(url: GuestPtr<T>, to: GuestPtr<T>, count: GuestPtr<u32>, flags: u32) -> HResult {
+        if url.is_null() || to.is_null() || count.is_null() {
+            return INVALID_ARG;
+        }
+        let room = SizedRoom::new(to, count);
+        if room.is_empty() {
+            return INVALID_ARG;
+        }
+        hresult(read(measured(url), flags & url::URL_ESCAPE_AS_UTF8 != 0).and_then(|text| {
+            let mut n = 0;
+            url::escape(&text[..], flags, |_| n += 1);
+            let mut escaped = with_room(n).map_err(HResult::no_memory)?;
+            url::escape(&text[..], flags, |c| escaped.push(c));
+            drop(text);
+            // What is escaped is ASCII, and the rest the form's own units.
+            Ok(room.give(escaped))
+        }))
+    }
     /// `HRESULT UrlCanonicalize(PCTSTR pszUrl, PTSTR pszCanonicalized, DWORD
     /// *pcchCanonicalized, DWORD dwFlags)`
-    fn UrlCanonicalizeA/UrlCanonicalizeW(url: Ptr, out: Ptr, pcch: Ptr, flags: u32; wide) -> u32 {
-        if url == 0 || out == 0 || pcch == 0 {
-            return hr::E_INVALIDARG;
+    fn UrlCanonicalizeA/UrlCanonicalizeW(
+        url: GuestPtr<T>,
+        to: GuestPtr<T>,
+        count: GuestPtr<u32>,
+        flags: u32,
+    ) -> HResult {
+        if url.is_null() || to.is_null() || count.is_null() {
+            return INVALID_ARG;
         }
-        give(combined(0, url, wide, flags), out, pcch, wide, flags & urls::AS_UTF8 != 0)
+        let room = SizedRoom::new(to, count);
+        hresult(combined(GuestPtr::null(), url, flags).map(|url| tell(url, flags & urls::AS_UTF8 != 0, room)))
     }
     /// `HRESULT UrlCombine(PCTSTR pszBase, PCTSTR pszRelative, PTSTR
     /// pszCombined, DWORD *pcchCombined, DWORD dwFlags)`: the buffer may be
     /// NULL (Learn: optional), which asks for the count.
-    fn UrlCombineA/UrlCombineW(base: Ptr, relative: Ptr, out: Ptr, pcch: Ptr, flags: u32; wide) -> u32 {
-        if base == 0 || relative == 0 || pcch == 0 {
-            return hr::E_INVALIDARG;
+    fn UrlCombineA/UrlCombineW(
+        base: GuestPtr<T>,
+        relative: GuestPtr<T>,
+        to: GuestPtr<T>,
+        count: GuestPtr<u32>,
+        flags: u32,
+    ) -> HResult {
+        if base.is_null() || relative.is_null() || count.is_null() {
+            return INVALID_ARG;
         }
-        give(combined(base, relative, wide, flags), out, pcch, wide, flags & urls::AS_UTF8 != 0)
+        let room = SizedRoom::new(to, count);
+        hresult(combined(base, relative, flags).map(|url| tell(url, flags & urls::AS_UTF8 != 0, room)))
     }
     /// `HRESULT UrlCreateFromPath(PCTSTR pszPath, PTSTR pszUrl, DWORD
     /// *pcchUrl, DWORD dwFlags)`: `E_INVALIDARG` for a `\\?\` path (Learn: not
     /// supported; the error is inferred).
-    fn UrlCreateFromPathA/UrlCreateFromPathW(path: Ptr, out: Ptr, pcch: Ptr, _reserved: u32; wide) -> u32 {
-        if path == 0 || out == 0 || pcch == 0 {
-            return hr::E_INVALIDARG;
+    fn UrlCreateFromPathA/UrlCreateFromPathW(
+        path: GuestPtr<T>,
+        to: GuestPtr<T>,
+        count: GuestPtr<u32>,
+        _reserved: u32,
+    ) -> HResult {
+        if path.is_null() || to.is_null() || count.is_null() {
+            return INVALID_ARG;
         }
-        let Some(t) = units(path, wide) else { return hr::E_OUTOFMEMORY };
-        if urls::is_url(&t) {
-            let r = answer(&t, out, pcch, wide, false);
-            return if r == hr::S_OK { hr::S_FALSE } else { r };
-        }
-        give(made(t.len(), |scratch, out| urls::from_path(&t, scratch, out)), out, pcch, wide, false)
+        let room = SizedRoom::new(to, count);
+        hresult(read(measured(path), false).and_then(|path| {
+            if urls::is_url(&path) {
+                return Ok(or_false(room.give(path), true));
+            }
+            let url = made(path.len(), |scratch, out| urls::from_path(&path, scratch, out))?;
+            drop(path);
+            Ok(room.give(url))
+        }))
     }
     /// `HRESULT PathCreateFromUrl(PCTSTR pszUrl, PTSTR pszPath, DWORD
     /// *pcchPath, DWORD dwFlags)`: `E_INVALIDARG` when it is no file URL
     /// (inferred).
-    fn PathCreateFromUrlA/PathCreateFromUrlW(url: Ptr, out: Ptr, pcch: Ptr, _reserved: u32; wide) -> u32 {
-        if url == 0 || out == 0 || pcch == 0 {
-            return hr::E_INVALIDARG;
+    fn PathCreateFromUrlA/PathCreateFromUrlW(
+        url: GuestPtr<T>,
+        to: GuestPtr<T>,
+        count: GuestPtr<u32>,
+        _reserved: u32,
+    ) -> HResult {
+        if url.is_null() || to.is_null() || count.is_null() {
+            return INVALID_ARG;
         }
-        give(path_of(url, wide), out, pcch, wide, false)
+        let room = SizedRoom::new(to, count);
+        hresult(path_of(url).map(|path| room.give(path)))
     }
     /// `HRESULT UrlUnescape(PTSTR pszUrl, PTSTR pszUnescaped, DWORD
     /// *pcchUnescaped, DWORD dwFlags)`
-    fn UrlUnescapeA/UrlUnescapeW(url: Ptr, out: Ptr, pcch: Ptr, flags: u32; wide) -> u32 {
-        const INPLACE: u32 = 0x10_0000;
-        let in_place = flags & INPLACE != 0;
-        if url == 0 || (!in_place && (out == 0 || pcch == 0)) {
-            return hr::E_INVALIDARG;
+    fn UrlUnescapeA/UrlUnescapeW(url: GuestPtr<T>, to: GuestPtr<T>, count: GuestPtr<u32>, flags: u32) -> HResult {
+        const IN_PLACE: u32 = 0x10_0000;
+        let in_place = flags & IN_PLACE != 0;
+        if url.is_null() || (!in_place && (to.is_null() || count.is_null())) {
+            return INVALID_ARG;
         }
-        let utf8 = flags & urls::AS_UTF8 != 0;
-        let Some(t) = characters(url, wide, utf8) else { return hr::E_OUTOFMEMORY };
-        let Some(mut u) = base::zeros::<u16>(t.len()) else { return hr::E_OUTOFMEMORY };
-        let mut n = 0;
-        urls::unescape(&t, flags, |_| false, |c| {
-            u[n] = c;
-            n += 1;
-        });
-        if !in_place {
-            return answer(&u[..n], out, pcch, wide, utf8);
-        }
-        // What is decoded is never longer than its sequences.
-        let mut room = g(url, wide).len() as u32 + 1;
-        answer(&u[..n], url, addr_of(&mut room), wide, utf8)
+        let (url, utf8) = (measured(url), flags & urls::AS_UTF8 != 0);
+        let room = if in_place { SizedRoom::over(url) } else { SizedRoom::new(to, count) };
+        hresult(read(url, utf8).and_then(|text| {
+            // What is decoded is never longer than its sequences.
+            let mut decoded = with_room(text.len()).map_err(HResult::no_memory)?;
+            urls::unescape(&text, flags, |_| false, |c| decoded.push(c));
+            drop(text);
+            Ok(tell(decoded, utf8, room))
+        }))
     }
     /// `HRESULT UrlApplyScheme(PCTSTR pszIn, PTSTR pszOut, DWORD *pcchOut,
     /// DWORD dwFlags)`: with S_FALSE nothing is written (inferred).
-    fn UrlApplySchemeA/UrlApplySchemeW(url: Ptr, out: Ptr, pcch: Ptr, flags: u32; wide) -> u32 {
-        if url == 0 || out == 0 || pcch == 0 {
-            return hr::E_INVALIDARG;
+    fn UrlApplySchemeA/UrlApplySchemeW(url: GuestPtr<T>, to: GuestPtr<T>, count: GuestPtr<u32>, flags: u32) -> HResult {
+        if url.is_null() || to.is_null() || count.is_null() {
+            return INVALID_ARG;
         }
-        let Some(t) = units(url, wide) else { return hr::E_OUTOFMEMORY };
-        applied(&t, flags).map_or(hr::S_FALSE, |u| answer(&u, out, pcch, wide, false))
+        let room = SizedRoom::new(to, count);
+        hresult(read(measured(url), false).map(|text| {
+            let url = applied(&text, flags);
+            drop(text);
+            url.map_or(HResult(hr::S_FALSE), |url| room.give(url))
+        }))
     }
     /// `HRESULT UrlGetPart(PCTSTR pszIn, PTSTR pszOut, DWORD *pcchOut, DWORD
     /// dwPart, DWORD dwFlags)`: an empty answer is `S_FALSE`, a part that is
     /// missing an error ([`urls::part`]); part 0 is `E_INVALIDARG`, one after
     /// the query `E_UNEXPECTED` (all in run 51923981536).
-    fn UrlGetPartA/UrlGetPartW(url: Ptr, out: Ptr, pcch: Ptr, part: u32, flags: u32; wide) -> u32 {
+    fn UrlGetPartA/UrlGetPartW(
+        url: GuestPtr<T>,
+        to: GuestPtr<T>,
+        count: GuestPtr<u32>,
+        part: u32,
+        flags: u32,
+    ) -> HResult {
         const KEEPSCHEME: u32 = 1;
-        if url == 0 || out == 0 || pcch == 0 || part == 0 {
-            return hr::E_INVALIDARG;
+        if url.is_null() || to.is_null() || count.is_null() || part == 0 {
+            return INVALID_ARG;
         }
-        let Some(which) = Part::from_number(part) else { return hr::E_UNEXPECTED };
-        let Some(t) = units(url, wide) else { return hr::E_OUTOFMEMORY };
-        let (found, scheme) = match urls::part(&t, which) {
-            Ok(p) => p,
-            Err(e) => return e,
-        };
-        if flags & KEEPSCHEME == 0 || scheme.is_empty() {
-            let r = answer(found, out, pcch, wide, false);
-            return if r == hr::S_OK && found.is_empty() { hr::S_FALSE } else { r };
-        }
-        let colon = [u16::from(b':')];
-        match text(scheme.iter().chain(&colon).chain(found).copied()) {
-            Some(u) => answer(&u, out, pcch, wide, false),
-            None => hr::E_OUTOFMEMORY,
-        }
+        let Some(part) = Part::from_number(part) else { return HResult(hr::E_UNEXPECTED) };
+        let room = SizedRoom::new(to, count);
+        hresult(read(measured(url), false).and_then(|url| {
+            let (found, scheme) = urls::part(&url, part).map_err(HResult)?;
+            let scheme = if flags & KEEPSCHEME != 0 { scheme } else { &[] };
+            let empty = found.is_empty() && scheme.is_empty();
+            let mut text = with_room(scheme.len() + 1 + found.len()).map_err(HResult::no_memory)?;
+            text.extend_from_slice(scheme);
+            text.extend((!scheme.is_empty()).then_some(u16::from(b':')));
+            text.extend_from_slice(found);
+            drop(url);
+            Ok(or_false(room.give(text), empty))
+        }))
     }
     /// `PCTSTR UrlGetLocation(PCTSTR pszURL)`
-    fn UrlGetLocationA/UrlGetLocationW(url: Ptr; wide) -> u64 {
-        if url == 0 { 0 } else { urls::location(&g(url, wide)).map_or(0, |i| g(url, wide).at_addr(i)) }
+    fn UrlGetLocationA/UrlGetLocationW(url: GuestPtr<T>) -> GuestPtr<T> {
+        if url.is_null() { url } else { place(url, urls::location(&InPlace(url))) }
     }
     /// `int UrlCompare(PCTSTR psz1, PCTSTR psz2, BOOL fIgnoreSlash)`: NULL is
     /// an empty string (inferred).
-    fn UrlCompareA/UrlCompareW(a: Ptr, b: Ptr, ignore_slash: u32; wide) -> i32 {
-        let read = |p| if p == 0 { Some(Units::new_in(ProcessHeap::new())) } else { units(p, wide) };
-        match (read(a), read(b)) {
-            (Some(a), Some(b)) => urls::compare(&a, &b, ignore_slash != 0),
-            // No memory: not equal.
-            _ => -1,
-        }
+    fn UrlCompareA/UrlCompareW(a: GuestPtr<T>, b: GuestPtr<T>, ignore_slash: u32) -> i32 {
+        // No memory: not equal.
+        copies_of(a, b).map_or(-1, |(a, b)| {
+            urls::compare(a.as_deref().unwrap_or(&[]), b.as_deref().unwrap_or(&[]), ignore_slash != 0)
+        })
     }
     /// `HRESULT UrlHash(PCTSTR pszUrl, BYTE *pbHash, DWORD cbHash)`: of the
     /// URL as ANSI text, so that both forms agree (inferred).
-    fn UrlHashA/UrlHashW(url: Ptr, out: Ptr, count: u32; wide) -> u32 {
-        if url == 0 || out == 0 || count > 256 {
-            return hr::E_INVALIDARG;
+    fn UrlHashA/UrlHashW(url: GuestPtr<T>, to: GuestPtr<u8>, count: u32) -> HResult {
+        if url.is_null() || to.is_null() || count > LONGEST_HASH {
+            return INVALID_ARG;
         }
-        if !wide {
-            let t = g(url, false);
-            hash_to((0..t.len()).map(|i| t.at(i) as u8), out, count);
-            return hr::S_OK;
-        }
-        let n = g(url, true).len();
-        let size = base::to_ansi(url, n, 0, 0);
-        let Some(mut b) = base::zeros::<u8>(size) else { return hr::E_OUTOFMEMORY };
-        base::to_ansi(url, n, b.as_mut_ptr() as u64, size);
-        hash_to(b[..size - 1].iter().copied(), out, count);
-        hr::S_OK
+        hresult(read(measured(url), false).and_then(|url| {
+            let bytes = if T::WIDE { u8::encoded(url).map_err(HResult::no_memory)? } else { url };
+            keeping(bytes, |bytes| hash(bytes.iter().map(|&b| b as u8), GuestSlice::new(to, count as usize)));
+            Ok(HResult::OK)
+        }))
     }
     /// `BOOL UrlIs(PCTSTR pszUrl, URLIS UrlIs)`
-    fn UrlIsA/UrlIsW(url: Ptr, what: u32; wide) -> u32 { url_is(url, what, wide) }
+    fn UrlIsA/UrlIsW(url: GuestPtr<T>, what: u32) -> u32 {
+        is(url, what)
+    }
     /// `BOOL UrlIsNoHistory(PCTSTR pszURL)`
-    fn UrlIsNoHistoryA/UrlIsNoHistoryW(url: Ptr; wide) -> u32 { url_is(url, 2, wide) }
+    fn UrlIsNoHistoryA/UrlIsNoHistoryW(url: GuestPtr<T>) -> u32 {
+        is(url, 2)
+    }
     /// `BOOL UrlIsOpaque(PCTSTR pszURL)`
-    fn UrlIsOpaqueA/UrlIsOpaqueW(url: Ptr; wide) -> u32 { url_is(url, 1, wide) }
+    fn UrlIsOpaqueA/UrlIsOpaqueW(url: GuestPtr<T>) -> u32 {
+        is(url, 1)
+    }
     /// `BOOL PathIsURL(PCTSTR pszPath)`
-    fn PathIsURLA/PathIsURLW(path: Ptr; wide) -> u32 { url_is(path, 0, wide) }
+    fn PathIsURLA/PathIsURLW(path: GuestPtr<T>) -> u32 {
+        is(path, 0)
+    }
     /// `HRESULT ParseURL(PCTSTR pcszURL, PARSEDURL *ppu)`: a structure of
     /// another size is `E_INVALIDARG` (inferred).
-    fn ParseURLA/ParseURLW(url: Ptr, out: Ptr; wide) -> u32 {
-        let p = GuestPtr::<ParsedUrl>::new(out);
-        if url == 0 || out == 0 || field!(p, ParsedUrl.size).read() != size_of::<ParsedUrl>() as u32 {
-            return hr::E_INVALIDARG;
+    fn ParseURLA/ParseURLW(url: GuestPtr<T>, to: GuestPtr<ParsedUrl<T>>) -> HResult {
+        const SIZE: u32 = size_of::<ParsedUrl<T>>() as u32;
+        if url.is_null() || to.is_null() || field!(to, ParsedUrl<T>.size).read() != SIZE {
+            return INVALID_ARG;
         }
-        let Some(t) = units(url, wide) else { return hr::E_OUTOFMEMORY };
-        let Some((protocol, suffix, scheme)) = urls::parse(&t) else { return INVALID_SYNTAX };
-        field!(p, ParsedUrl.protocol).write(narrow(url));
-        field!(p, ParsedUrl.protocol_len).write(protocol as u32);
-        field!(p, ParsedUrl.suffix).write(narrow(g(url, wide).at_addr(suffix)));
-        field!(p, ParsedUrl.suffix_len).write((t.len() - suffix) as u32);
-        field!(p, ParsedUrl.scheme).write(scheme as u32);
-        hr::S_OK
+        hresult(read(measured(url), false).and_then(|text| {
+            let (protocol, suffix, scheme) = urls::parse(&text).ok_or(INVALID_SYNTAX)?;
+            let suffix_len = (text.len() - suffix) as u32;
+            drop(text);
+            field!(to, ParsedUrl<T>.protocol).write(url);
+            field!(to, ParsedUrl<T>.protocol_len).write(protocol as u32);
+            field!(to, ParsedUrl<T>.suffix).write(url.add(suffix));
+            field!(to, ParsedUrl<T>.suffix_len).write(suffix_len);
+            field!(to, ParsedUrl<T>.scheme).write(scheme as u32);
+            Ok(HResult::OK)
+        }))
     }
 }
 
-exports! {
-    /// `HRESULT PathCreateFromUrlAlloc(PCWSTR pszIn, PWSTR *ppszOut, DWORD
-    /// dwFlags)`: Learn does not say what frees the path; it is a `LocalAlloc`
-    /// block (inferred), which is a block of the process heap as
-    /// `CoTaskMemAlloc`'s are.
-    fn PathCreateFromUrlAlloc(url: Ptr, out: Ptr, flags: u32) -> u32 {
-        if out == 0 {
-            return hr::E_INVALIDARG;
-        }
-        ptr::write_ptr(out, 0);
-        if url == 0 || flags != 0 {
-            return hr::E_INVALIDARG;
-        }
-        let path = match path_of(url, true) {
-            Ok(p) => p,
-            Err(e) => return e,
+/// `S_FALSE` for `S_OK` when `no`.
+fn or_false(answer: HResult, no: bool) -> HResult {
+    if no && answer == HResult::OK { HResult(hr::S_FALSE) } else { answer }
+}
+
+/// `HRESULT PathCreateFromUrlAlloc(PCWSTR pszIn, PWSTR *ppszOut, DWORD
+/// dwFlags)`: Learn does not say what frees the path; it is a `LocalAlloc`
+/// block (inferred), which is a block of the process heap as
+/// `CoTaskMemAlloc`'s are.
+#[unsafe(no_mangle)]
+pub extern "system" fn PathCreateFromUrlAlloc(url: GuestPtr<u16>, to: GuestPtr<GuestPtr<u16>>, flags: u32) -> HResult {
+    if to.is_null() {
+        return INVALID_ARG;
+    }
+    to.write(GuestPtr::null());
+    if url.is_null() || flags != 0 {
+        return INVALID_ARG;
+    }
+    hresult(path_of(url).and_then(|path| {
+        let units = path.len().max(paths::MAX_PATH) + 1;
+        let block = LocalBlock::new((units * size_of::<u16>()) as u64).ok_or(HResult(hr::E_OUTOFMEMORY))?;
+        let text = block.ptr::<u16>();
+        put(text, &path);
+        text.add(path.len()).write(0);
+        drop(path);
+        let (block, ()) = keeping(block, |_| to.write(text));
+        block.into_ptr::<u16>();
+        Ok(HResult::OK)
+    }))
+}
+
+/// `HRESULT UrlFixupW(PCWSTR pcszUrl, PWSTR pszTranslatedUrl, DWORD
+/// cchMax)`: S_FALSE copies the URL as it is; a buffer too small is
+/// `STRSAFE_E_INSUFFICIENT_BUFFER` and an empty string (both inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn UrlFixupW(url: GuestPtr<u16>, to: GuestPtr<u16>, size: u32) -> HResult {
+    if url.is_null() || to.is_null() || size == 0 {
+        return INVALID_ARG;
+    }
+    hresult(read(measured(url), false).and_then(|url| {
+        let fixed = made(url.len(), |_, out| urls::fixup(&url, out));
+        let (text, answer) = match fixed {
+            Ok(fixed) => {
+                drop(url);
+                (fixed, hr::S_OK)
+            }
+            Err(INVALID_ARG) => (url, hr::S_FALSE),
+            Err(e) => return Err(e),
         };
-        let bytes = 2 * path.len().max(paths::MAX_PATH) as u64 + 2;
-        let Some(block) = LocalBlock::new(bytes) else { return hr::E_OUTOFMEMORY };
-        let mut size = bytes as u32 / 2;
-        let r = answer(&path, block.addr(), addr_of(&mut size), true, false);
-        ptr::write_ptr(out, block.into_raw());
-        r
-    }
-    /// `HRESULT UrlFixupW(PCWSTR pcszUrl, PWSTR pszTranslatedUrl, DWORD
-    /// cchMax)`: S_FALSE copies the URL as it is; a buffer too small is
-    /// `STRSAFE_E_INSUFFICIENT_BUFFER` and an empty string (both inferred).
-    fn UrlFixupW(url: Ptr, out: Ptr, cch: u32) -> u32 {
-        if url == 0 || out == 0 || cch == 0 {
-            return hr::E_INVALIDARG;
+        if give_whole(text, GuestSlice::new(to, size as usize)) {
+            return Ok(HResult(answer));
         }
-        let Some(t) = units(url, true) else { return hr::E_OUTOFMEMORY };
-        let fixed = made(t.len(), |_, out| urls::fixup(&t, out));
-        let (text, r) = match &fixed {
-            Ok(u) => (&u[..], hr::S_OK),
-            Err(hr::E_INVALIDARG) => (&t[..], hr::S_FALSE),
-            Err(e) => return *e,
-        };
-        let mut room = cch;
-        if answer(text, out, addr_of(&mut room), true, false) != hr::S_OK {
-            g(out, true).put(0, 0);
-            return hr::INSUFFICIENT_BUFFER;
-        }
-        r
+        to.write(0);
+        Err(HResult(hr::INSUFFICIENT_BUFFER))
+    }))
+}
+
+/// `HRESULT HashData(BYTE *pbData, DWORD cbData, BYTE *pbHash, DWORD
+/// cbHash)`: more than 256 bytes are `E_INVALIDARG` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn HashData(data: GuestPtr<u8>, size: u32, to: GuestPtr<u8>, count: u32) -> HResult {
+    if data.is_null() || to.is_null() || count > LONGEST_HASH {
+        return INVALID_ARG;
     }
-    /// `HRESULT HashData(BYTE *pbData, DWORD cbData, BYTE *pbHash, DWORD
-    /// cbHash)`: more than 256 bytes are `E_INVALIDARG` (inferred).
-    fn HashData(data: Ptr, size: u32, out: Ptr, count: u32) -> u32 {
-        if data == 0 || out == 0 || count > 256 {
-            return hr::E_INVALIDARG;
-        }
-        hash_to(GuestSlice::new(GuestPtr::<u8>::new(data), size as usize).iter(), out, count);
-        hr::S_OK
-    }
+    hash(GuestSlice::new(data, size as usize).iter(), GuestSlice::new(to, count as usize));
+    HResult::OK
 }

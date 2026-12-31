@@ -277,8 +277,10 @@ pub fn icon_location(t: &mut (impl TextMut + ?Sized)) -> i32 {
         let minus = t.at(i) == u16::from(b'-');
         i += usize::from(minus);
         let (first, mut value) = (i, 0i32);
-        while is_digit(t.at(i)) {
-            value = value.wrapping_mul(10).wrapping_add(i32::from(t.at(i) - u16::from(b'0')));
+        while let c = t.at(i)
+            && is_digit(c)
+        {
+            value = value.wrapping_mul(10).wrapping_add(i32::from(c - u16::from(b'0')));
             i += 1;
         }
         while t.at(i) == SPACE {
