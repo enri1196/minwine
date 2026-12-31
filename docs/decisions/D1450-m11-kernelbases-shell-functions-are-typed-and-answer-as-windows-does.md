@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-31
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1452
 - **Superseded by:** —
 
 **Decision.** The last area of kernelbase.dll that programs know from shlwapi is converted as D1444 to D1448 did the others: `StrXxx`, `PathXxx`, `PathCchXxx`, `UrlXxx`, `ParseURL`, `HashData` and `QISearch`, which shlwapi.dll and the API sets forward to. The rules stay in `crates/shell`. They answer as native runs B38 and B39 show (`docs/m11-evidence/typed/`). It amends D325, D327, D962, D1324, D1418 and D1467, which had other answers for some of these calls. On 2026-12-31 the user allowed repairs in shared code that a typing job runs into; `crates/shell` and `crates/crt` changed under that.

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1418 entries: 1405 active, 13 superseded.
+1419 entries: 1406 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1375,8 +1375,9 @@ is in `claude.md`, section "Decisions".
 | D1447 | M11: kernelbase's registry is typed, and a key that is used stays open | active | M11 | D1449 | — | [D1447-m11-kernelbases-registry-is-typed-and-a-key-that-is-used-stays-open.md](D1447-m11-kernelbases-registry-is-typed-and-a-key-that-is-used-stays-open.md) |
 | D1448 | M11: kernelbase's texts, locales and code pages are typed, and order texts as Windows does | active | M11 | — | — | [D1448-m11-kernelbases-texts-locales-and-code-pages-are-typed-and-order-texts-as-windows-does.md](D1448-m11-kernelbases-texts-locales-and-code-pages-are-typed-and-order-texts-as-windows-does.md) |
 | D1449 | M11: kernelbase alone keeps the block of an HUSKEY | active | M11 | — | — | [D1449-m11-kernelbase-alone-keeps-the-block-of-an-huskey.md](D1449-m11-kernelbase-alone-keeps-the-block-of-an-huskey.md) |
-| D1450 | M11: kernelbase's shell functions are typed, and answer as Windows does | active | M11 | — | — | [D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md](D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md) |
+| D1450 | M11: kernelbase's shell functions are typed, and answer as Windows does | active | M11 | D1452 | — | [D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md](D1450-m11-kernelbases-shell-functions-are-typed-and-answer-as-windows-does.md) |
 | D1451 | M11: the rest of kernelbase is typed, and answers as Windows does | active | M11 | — | — | [D1451-m11-the-rest-of-kernelbase-is-typed-and-answers-as-windows-does.md](D1451-m11-the-rest-of-kernelbase-is-typed-and-answers-as-windows-does.md) |
+| D1452 | M11: searches without case are fast again, and the hashes are Windows' | active | M11 | — | — | [D1452-m11-searches-without-case-are-fast-and-hashes-are-windows.md](D1452-m11-searches-without-case-are-fast-and-hashes-are-windows.md) |
 | D1460 | The C++ exception runtime is typed, and an exception object lives until its last handler ends | active | M11 | D1462 | — | [D1460-the-c-exception-runtime-is-typed-and-an-exception-object-lives-until-its-last-handler-ends.md](D1460-the-c-exception-runtime-is-typed-and-an-exception-object-lives-until-its-last-handler-ends.md) |
 | D1461 | The C runtimes' shared functions are typed, and their shared state is locked | active | M11 | D1463 | — | [D1461-the-c-runtimes-shared-functions-are-typed-and-their-shared-state-is-locked.md](D1461-the-c-runtimes-shared-functions-are-typed-and-their-shared-state-is-locked.md) |
 | D1462 | Exceptions leave the program's code as on Windows | active | M11 | — | — | [D1462-exceptions-leave-the-programs-code-as-on-windows.md](D1462-exceptions-leave-the-programs-code-as-on-windows.md) |
