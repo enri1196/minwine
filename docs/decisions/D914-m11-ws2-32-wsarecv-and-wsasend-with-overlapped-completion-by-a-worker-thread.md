@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1441
+- **Amended by:** D1441, D1453
 - **Superseded by:** —
 
 ws2_32 exports `WSARecv` (ordinal 91), `WSASend` (96) and

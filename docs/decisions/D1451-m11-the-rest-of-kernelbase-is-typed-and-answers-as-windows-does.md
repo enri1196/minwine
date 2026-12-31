@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-31
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1453
 - **Superseded by:** —
 
 **Decision.** What D1444 to D1450 left of kernelbase.dll is converted as they did it: `FormatMessage`, the console, and the single places in the other files. The list of ntdll's functions that take plain numbers (`imports.rs`, 808 places) is gone but for six that do take a number. FormatMessage, bad pointers of the console calls, user-specific registry values and the ends of a key answer as native runs B43 and B44 show (`docs/m11-evidence/typed/`). It amends D183 and D1115 (what a message is made of), D654 (the limit of 64 control handlers) and D1324 (which texts are a Boolean).
