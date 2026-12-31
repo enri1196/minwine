@@ -62,7 +62,7 @@ Methods are those of `sys::sdl::Owner` in `crates/sys/src/sdl.rs`. Callers are i
 | Resizing | `set_size` :463 ← `geometry.rs`; size events in `pump` :1198 | configure, `set_window_geometry`, viewport |
 | Fullscreen, smaller modes | `set_fullscreen` :787, `fullscreen_mode` :1729, `place_picture` :873 ← `geometry.rs` :2322 | `set_fullscreen` on an output and a `wp_viewport`. The black surface of D1228 (`bars.rs`) stays |
 | Scaling | the high-density flag and window scale inside SDL (D340) | `fractional-scale` and `viewporter`; else the output's whole-number scale |
-| Monitors | `displays` :965, `window_refresh` :952 ← `geometry.rs` :790 | `wl_output` and `xdg-output`. KWin's order (D1035) and the RandR question to Xwayland (D950) stay as they are |
+| Monitors | `displays` :965, `window_refresh` :952 ← `geometry.rs` :790 | `wl_output` and `xdg-output`. KWin's order (D1035) and the RandR question to Xwayland (D950) stay as they are. SDL also asks GNOME over D-Bus which monitor is the primary; there we use XWayland's answer, or a guess |
 | Keyboard, layouts | `pump` :1225 to :1274, `keymap` :1575, `crates/keyboard/src/keymap.rs` | `wl_keyboard` and libxkbcommon. Key repeat becomes ours, with the compositor's rate |
 | Dead keys and compose | SDL's text, for layouts without our own table (D407, D413, D419) | libxkbcommon's compose tables |
 | Input methods | `text_input` :499, `text_area` :512, `clear_composition` :520 ← `imm.rs` | `text-input-v3`. SDL's second way over D-Bus goes (section 7) |
