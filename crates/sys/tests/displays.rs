@@ -1,6 +1,7 @@
 //! minwine's own list of monitors against SDL's (task T09 of
 //! `docs/plans/wayland-without-sdl-tasks.md`), on a headless sway of the
 //! test's own: one and two of them, scaled and turned, plugged in and out.
+//! A window of our own shows meanwhile and outlives every change (D1100).
 //! Without sway on `PATH` it says so and passes.
 //!
 //! SDL runs on the process's main thread only, hence no test harness.
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sys::window::{DisplayInfo, WindowEvent};
+use sys::window::{DisplayInfo, Presented, WindowEvent};
 
 /// Set for the process that compares, which is this program again: SDL reads
 /// the display's name from its environment. `start` compares once, `steps`
@@ -112,12 +113,24 @@ fn plain(v: &[DisplayInfo]) -> Vec<DisplayInfo> {
     v.iter().map(|d| DisplayInfo { id: 0, ..d.clone() }).collect()
 }
 
+/// Show a grey frame of the window's size.
+fn draw(own: &mut sys::wayland::Owner, id: u64) -> Presented {
+    let [_, _, _, _, width, height, _] = own.window_place(id).unwrap();
+    let pixels = vec![0x80; (width * height * 4) as usize];
+    own.present(id, width as u32, height as u32, &pixels, [0, 0, width, height], false, false).unwrap()
+}
+
 fn compare(steps: &[(&str, usize)]) {
     let mut sdl = sys::sdl::Owner::new().unwrap();
     let mut own = sys::wayland::Owner::new();
     let first = own.displays().unwrap();
     assert_eq!(plain(&first), plain(&sdl.displays().unwrap()), "at the start");
     println!("at the start: {first:?}");
+    const WINDOW: u64 = 7;
+    own.create_window(WINDOW, "monitors", 640, 480, false).unwrap();
+    assert_eq!(draw(&mut own, WINDOW), Presented::Skipped, "a hidden window has no picture");
+    own.show_window(WINDOW, true).unwrap();
+    assert_eq!(draw(&mut own, WINDOW), Presented::Shown);
     for &(command, count) in steps {
         let before = own.displays().unwrap();
         let out = Command::new("swaymsg").arg(command).output().unwrap();
@@ -145,9 +158,20 @@ fn compare(steps: &[(&str, usize)]) {
         }
         assert_eq!(told.as_ref(), Some(&last[0]), "{command}: what was told is what is");
         println!("{command}: {:?}", last[0]);
+        // The window has a size and a monitor, and is drawn again.
+        while draw(&mut own, WINDOW) != Presented::Shown {
+            assert!(start.elapsed() < LIMIT, "{command}: the window is not drawn");
+            std::thread::sleep(Duration::from_millis(10));
+            own.pump();
+        }
+        let [on, _, width, height, ..] = own.window_place(WINDOW).unwrap();
+        assert!(width > 640 && height > 480, "{command}: a tile of {width}x{height}");
+        assert!(last[0].iter().any(|d| d.id as i32 == on), "{command}: on monitor {on}");
         // A monitor that stays keeps its number.
         assert_eq!(last[0][0].id, before[0].id, "{command}");
     }
+    own.destroy_window(WINDOW);
+    assert!(own.window_place(WINDOW).is_err());
     own.shutdown();
     sdl.shutdown();
 }

@@ -248,6 +248,21 @@ impl Command {
                 let (w, h, hz) = own.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
             }
+            Self::Create { id, title, width, height, high_density: _, transparent } => {
+                own.create_window(id, &title, width, height, transparent)?;
+                return Ok(own.initialize_video()?.into_bytes());
+            }
+            Self::Show { id, visible, activate: _ } => return own.show_window(id, visible).map(|()| Vec::new()),
+            Self::Resize { id, width, height } => return own.set_size(id, width, height).map(|()| Vec::new()),
+            Self::Title { id, title } => return own.set_title(id, &title).map(|()| Vec::new()),
+            Self::Identity { app_id, name: _, version: _ } => return own.set_identity(&app_id).map(|()| Vec::new()),
+            Self::Place { id } => {
+                return Ok(own.window_place(id)?.iter().flat_map(|v| v.to_le_bytes()).collect());
+            }
+            Self::Destroy { id } => {
+                own.destroy_window(id);
+                return Ok(Vec::new());
+            }
             _ => {}
         }
         let name = format!("{self:?}");

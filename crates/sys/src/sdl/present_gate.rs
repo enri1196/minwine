@@ -65,7 +65,7 @@ pub struct Presenting<'a> {
 /// The window changes until this drops.
 #[derive(Debug)]
 #[must_use]
-pub(super) struct Changing {
+pub(crate) struct Changing {
     gate: &'static Gate,
 }
 
@@ -75,7 +75,7 @@ pub fn presenting(windows: &[u64]) -> Presenting<'_> {
 }
 
 /// Before SDL hides or shows window `id`: waits for its presents under way.
-pub(super) fn changing(id: u64) -> Changing {
+pub(crate) fn changing(id: u64) -> Changing {
     GATE.changing(id)
 }
 

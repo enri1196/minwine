@@ -168,6 +168,10 @@ impl Toplevel {
         self.size
     }
 
+    pub(super) fn states(&self) -> States {
+        self.states
+    }
+
     /// A buffer may be committed: the first configure is acknowledged.
     pub(super) fn drawable(&self) -> bool {
         self.phase == Phase::Shown

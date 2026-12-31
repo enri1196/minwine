@@ -1,13 +1,13 @@
 //! minwine's own Wayland connection (`docs/plans/wayland-without-sdl.md`):
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
-//! It connects, reads what the compositor offers, names what is missing and
-//! lists the monitors. The windows follow; until then every window command is
-//! refused.
+//! It connects, reads what the compositor offers, names what is missing, lists
+//! the monitors and makes the windows. What it does not do yet it refuses by
+//! name.
 
 mod outputs;
-#[cfg_attr(not(test), expect(dead_code, reason = "the first window uses it (T11)"))]
 mod toplevel;
+mod windows;
 
 use wayland_client::protocol::{
     wl_compositor, wl_data_device_manager, wl_output, wl_registry, wl_seat, wl_shm, wl_subcompositor,
@@ -29,7 +29,13 @@ use wayland_protocols::xdg::{
     xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1},
 };
 
-use crate::window::{DisplayInfo, WindowEvent};
+use std::ptr::NonNull;
+use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags};
+
+use crate::sdl::{present_gate, shm_present};
+use crate::window::{DisplayInfo, Presented, WindowEvent};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -113,6 +119,7 @@ struct State {
     /// Bound before the first output, where there is one.
     logical: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     outputs: outputs::Outputs,
+    windows: windows::Windows,
 }
 
 impl State {
@@ -153,6 +160,10 @@ fn offer(globals: &[Global]) -> (Vec<String>, Result<(), String>) {
     (lines, Err(e))
 }
 
+/// How long a show waits for the compositor's first configure. A window whose
+/// configure comes later gets its picture then.
+const CONFIGURE_LIMIT: Duration = Duration::from_secs(5);
+
 /// The live connection.
 #[derive(Debug)]
 struct Link {
@@ -183,6 +194,7 @@ impl Link {
         for g in globals.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
             state.add_output(&registry, g, &qh);
         }
+        state.windows.bind(&registry, &globals, &qh);
         state.started = true;
         // An output's facts are sent when it is bound.
         queue.roundtrip(&mut state).map_err(failed)?;
@@ -215,6 +227,24 @@ impl Link {
         }
         self.queue.dispatch_pending(&mut self.state).map(|_| ()).map_err(|e| failed(&e))
     }
+
+    /// Run events until window `id`'s show has its first configure, for
+    /// [`CONFIGURE_LIMIT`] at most.
+    fn wait_configured(&mut self, id: u64) -> Result<(), String> {
+        let end = Instant::now() + CONFIGURE_LIMIT;
+        loop {
+            self.dispatch()?;
+            let left = end.saturating_duration_since(Instant::now());
+            if !self.state.windows.waiting(id) || left.is_zero() {
+                return Ok(());
+            }
+            let Some(read) = self.queue.prepare_read() else { continue };
+            let mut fds = [PollFd::from_borrowed_fd(read.connection_fd(), PollFlags::IN)];
+            let left = rustix::event::Timespec { tv_sec: left.as_secs() as i64, tv_nsec: left.subsec_nanos().into() };
+            let _ = rustix::event::poll(&mut fds, Some(&left));
+            // The next round reads.
+        }
+    }
 }
 
 /// The owner of the connection and of everything made on it, on the
@@ -227,6 +257,8 @@ pub struct Owner {
     events: Vec<WindowEvent>,
     /// The commands refused so far: each is reported once.
     refused: std::collections::BTreeSet<String>,
+    /// Drawn frames in `wl_shm` buffers (D1031).
+    shm: shm_present::Presenter<shm_present::wayland::Wayland>,
 }
 
 impl Owner {
@@ -285,24 +317,177 @@ impl Owner {
         Ok((d.w, d.h, (f64::from(d.refresh_mhz) / 1000.0).round() as i32))
     }
 
-    pub fn pump(&mut self) {
-        let Some(link) = &mut self.link else { return };
-        if let Err(e) = link.dispatch() {
-            self.link = None;
-            self.events.push(WindowEvent::Report(e.clone()));
-            self.failed = Some(e);
-        } else if link.state.outputs.take_changed() {
-            self.events.push(WindowEvent::Displays(link.displays()));
+    /// The connection, made when there is none.
+    fn link(&mut self) -> Result<&mut Link, String> {
+        self.initialize_video()?;
+        self.link.as_mut().ok_or_else(|| "own windows: not connected".into())
+    }
+
+    /// The app id of the windows shown from now on.
+    pub fn set_identity(&mut self, app_id: &str) -> Result<(), String> {
+        self.link()?.state.windows.app_id = app_id.replace('\0', "");
+        Ok(())
+    }
+
+    /// A hidden window of `width` by `height` logical units, with an alpha
+    /// channel when it is `transparent` (D443).
+    pub fn create_window(
+        &mut self,
+        id: u64,
+        title: &str,
+        width: i32,
+        height: i32,
+        transparent: bool,
+    ) -> Result<(), String> {
+        let link = self.link()?;
+        link.state.windows.create(id, title, (width, height), transparent, &link.queue.handle())
+    }
+
+    /// Show or hide window `id`. A show ends with the compositor's first
+    /// configure, so its size is among the events then.
+    pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+        if show {
+            self.shm.reset(id);
+        } else {
+            self.shm.hide(id);
+        }
+        let link = self.link()?;
+        let qh = link.queue.handle();
+        // The driver's presents of it wait meanwhile (D1089).
+        let _changing = present_gate::changing(id);
+        let r = if show {
+            link.state.windows.run(id, &qh, toplevel::Toplevel::show)?;
+            link.wait_configured(id)
+        } else {
+            link.state.windows.run(id, &qh, toplevel::Toplevel::hide)?;
+            link.dispatch()
+        };
+        r.map_err(|e| self.lost(e))
+    }
+
+    /// Size window `id`, in logical units.
+    pub fn set_size(&mut self, id: u64, width: i32, height: i32) -> Result<(), String> {
+        let link = self.link()?;
+        let qh = link.queue.handle();
+        link.state.windows.run(id, &qh, |top, out| top.resize((width, height), out))
+    }
+
+    pub fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {
+        self.link()?.state.windows.set_title(id, title)
+    }
+
+    /// Where window `id` is: its display, the scale in thousandths, its
+    /// logical and its pixel size, and its state (2 maximized, 4 fullscreen).
+    pub fn window_place(&mut self, id: u64) -> Result<[i32; 7], String> {
+        let link = self.link()?;
+        let (output, (w, h), state) = link.state.windows.place(id)?;
+        let display = output.or_else(|| link.displays().first().map(|d| d.id)).unwrap_or(0);
+        Ok([display as i32, 1000, w, h, w, h, state as i32])
+    }
+
+    pub fn destroy_window(&mut self, id: u64) {
+        // The presenter lets go of the surface before it is destroyed (D1031).
+        if let Some(m) = self.shm.forget(id) {
+            self.events.push(WindowEvent::Error(id, m));
+        }
+        if let Some(link) = &mut self.link {
+            let _changing = present_gate::changing(id);
+            link.state.windows.destroy(id, &link.queue.handle());
         }
     }
 
+    /// Show rectangle `r` of a frame on window `id`: what
+    /// [`crate::sdl::Owner::present`] does, on a window of our own.
+    #[allow(clippy::too_many_arguments)]
+    pub fn present(
+        &mut self,
+        id: u64,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        r: [i32; 4],
+        fit: bool,
+        alpha: bool,
+    ) -> Result<Presented, String> {
+        let Some(link) = &mut self.link else { return Ok(Presented::Skipped) };
+        let Some(target) = link.state.windows.target(id)? else { return Ok(Presented::Skipped) };
+        let display = NonNull::new(link.conn.backend().display_ptr().cast()).ok_or("own windows: no wl_display")?;
+        let surface = shm_present::Surface {
+            ptr: NonNull::new(target.surface.id().as_ptr().cast()).ok_or("own windows: the window has no surface")?,
+            width: target.size.0,
+            height: target.size.1,
+            transparent: target.transparent,
+        };
+        let source = shm_present::copy::Source { pixels, width, height };
+        let frame = shm_present::Frame { source, dirty: r, fit, alpha };
+        let now = Instant::now();
+        // SAFETY: the link's live display; the presenter is torn down before
+        // the link goes (`disconnect`).
+        let open = || unsafe { shm_present::wayland::Wayland::open(display) };
+        // SAFETY: window `id`'s live surface on that display; `destroy_window`
+        // forgets the window before it destroys the surface, and `disconnect`
+        // tears the presenter down before the link goes.
+        let shown = unsafe { self.shm.present(id, open, surface, frame, now) }?;
+        if shown == Presented::Shown {
+            link.state.windows.committed(id, now);
+        }
+        Ok(shown)
+    }
+
+    /// Window `id`'s last commit is not drawn yet (D1034).
+    pub fn waiting(&mut self, id: u64) -> bool {
+        self.shm.waiting(id, Instant::now())
+    }
+
+    pub fn pump(&mut self) {
+        let Some(link) = &mut self.link else { return };
+        if let Err(e) = link.dispatch() {
+            self.lost(e);
+            return;
+        }
+        if link.state.outputs.take_changed() {
+            self.events.push(WindowEvent::Displays(link.displays()));
+        }
+        // A broken connection is reported by the next present.
+        let _ = self.shm.dispatch();
+        let (now, qh) = (Instant::now(), link.queue.handle());
+        link.state.windows.frames(&qh, now, |id| self.shm.waiting(id, now));
+    }
+
     pub fn drain_window_events(&mut self) -> Vec<WindowEvent> {
+        let windows = self.link.as_mut().map(|l| std::mem::take(&mut l.state.windows.events)).unwrap_or_default();
+        for e in &windows {
+            // The next frame is whole and waits for nothing (D1031, D1034).
+            if let WindowEvent::Exposed(id) = e {
+                self.shm.reset(*id);
+            }
+        }
+        self.events.extend(windows);
         std::mem::take(&mut self.events)
     }
 
-    /// Disconnect.
-    pub fn shutdown(&mut self) {
+    /// The connection ended with error `e`: no window is possible any more.
+    fn lost(&mut self, e: String) -> String {
+        self.disconnect();
+        self.events.push(WindowEvent::Report(e.clone()));
+        self.failed = Some(e.clone());
+        e
+    }
+
+    fn disconnect(&mut self) {
+        self.shm.teardown();
         self.link = None;
+    }
+
+    /// Hide every window and disconnect.
+    pub fn shutdown(&mut self) {
+        for id in self.link.as_ref().map(|l| l.state.windows.ids()).unwrap_or_default() {
+            self.destroy_window(id);
+        }
+        if let Some(link) = &self.link {
+            let _ = link.conn.flush();
+        }
+        self.disconnect();
         self.events.clear();
     }
 }
@@ -326,7 +511,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             }
             wl_registry::Event::GlobalRemove { name } => {
                 s.globals.retain(|g| g.name != name);
-                s.outputs.remove(name);
+                if let Some(id) = s.outputs.remove(name) {
+                    s.windows.output_gone(id);
+                }
             }
             _ => {}
         }

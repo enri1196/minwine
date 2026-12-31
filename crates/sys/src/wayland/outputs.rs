@@ -112,10 +112,19 @@ impl Outputs {
         self.list.push(Output { global, id, proxy, logical, coming, now: None });
     }
 
-    pub(super) fn remove(&mut self, global: u32) {
-        if let Some(i) = self.list.iter().position(|o| o.global == global) {
-            self.changed |= self.list.remove(i).now.is_some();
-        }
+    /// The output `global` was; `None` when it was none.
+    pub(super) fn remove(&mut self, global: u32) -> Option<u32> {
+        let i = self.list.iter().position(|o| o.global == global)?;
+        let o = self.list.remove(i);
+        self.changed |= o.now.is_some();
+        Some(o.id)
+    }
+
+    /// The number of the output that an event names. `None` for one that is
+    /// gone, which libwayland passes as null, and for an object of another
+    /// queue ([`crate::sdl::output_order`] binds the outputs too).
+    pub(super) fn id_of(&self, proxy: &wl_output::WlOutput) -> Option<u32> {
+        self.list.iter().find(|o| o.proxy == *proxy).map(|o| o.id)
     }
 
     /// Whether the monitors changed since the last call.
