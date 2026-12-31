@@ -251,8 +251,8 @@ pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText
 // Not yet ported to i686 (D1127): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GlyphMetrics, GradientRect, GradientTriangle,
-    NewTextMetricW, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader,
+    DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed, GradientRect, GradientTriangle, NewTextMetricW, PointFx,
+    TriVertex, TtPolyCurveHead, TtPolygonHeader,
 };
 // GDI+'s regions use it (D1623).
 #[cfg(target_pointer_width = "32")]
@@ -264,8 +264,8 @@ pub use gdi::{
     D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
     D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
     D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults,
-    LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
-    OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, TextMetricA, TextMetricW,
+    GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA,
+    NewTextMetricExW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{
     BitmapData, ColorPaletteHead, GdiplusStartupInput, GdiplusStartupOutput, GpRect, ImageCodecInfo, PointF, RectF,
