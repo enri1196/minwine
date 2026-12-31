@@ -90,7 +90,7 @@ After T26, OpenTTD and Chocolate Doom run with our backend.
 | **T29** **[DONE]** 08fd6f08 | **Clipboard,** both ways, without blocking the main thread. | the script copies and pastes with another Wayland program on both; a program that never answers does not freeze ours |
 | **T30** **[DONE]** eca5de6d | **Input methods** through `text-input-v3`. Records **E**. | a scripted composition passes. **You:** one real input method |
 | **T31** **[DONE]** 24b1d9ae | **Activation.** Raise, ask for attention, and the start-up token. | the activation lines of `m9_focus` pass on both |
-| **T32** **[DONE]** 793e3a19 | **Sleep until something happens.** A small thread reads the connection and wakes the main loop. Sound and late frames get wake-ups of their own. Records **G**. | T01 and T02 are measured again with our backend; an idle window without a pad does not poll |
+| **T32** **[DONE]** 2d4d7991 | **Sleep until something happens.** A small thread reads the connection and wakes the main loop. Sound and late frames get wake-ups of their own. Records **G**. | T01 and T02 are measured again with our backend; an idle window without a pad does not poll |
 
 ## Step 8: our backend becomes the default
 
