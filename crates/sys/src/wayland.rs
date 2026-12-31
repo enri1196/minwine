@@ -3,8 +3,10 @@
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
 //! the monitors, makes the windows, hears the keyboards and mice, shows the
-//! cursors, shares the clipboard and has the input methods. What it does not do yet it refuses by name.
+//! cursors, shares the clipboard, has the input methods and asks for
+//! windows to be raised. What it does not do yet it refuses by name.
 
+mod activation;
 mod clipboard;
 mod cursor;
 mod extras;
@@ -138,6 +140,7 @@ struct State {
     seats: seat::Seats,
     clipboard: clipboard::Clipboard,
     methods: ime::InputMethods,
+    activation: activation::Activation,
     cursors: cursor::Cursors,
 }
 
@@ -237,6 +240,7 @@ impl Link {
         state.seats.bind(&registry, &globals, &qh);
         state.clipboard.bind(&registry, &globals, &qh);
         state.methods.bind(&registry, &globals, &qh);
+        state.activation.bind(&registry, &globals, &qh);
         for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
             state.add_seat(&registry, g, &qh);
         }
@@ -447,8 +451,9 @@ impl Owner {
 
     /// Show or hide window `id`. A show ends with the compositor's first
     /// configure, so its size is among the events then. The popups go and come
-    /// with their parent.
-    pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+    /// with their parent. One that is to `activate`, and is no popup, asks to be raised; the
+    /// first of those has the token of who started the program (D367).
+    pub fn show_window(&mut self, id: u64, show: bool, activate: bool) -> Result<(), String> {
         if !self.link()?.state.windows.want(id, show)? && show {
             return Ok(());
         }
@@ -457,10 +462,21 @@ impl Owner {
                 self.map_window(popup, false)?;
             }
         }
+        let windows = &self.link()?.state.windows;
+        let raise = show && activate && !windows.shown(id)? && windows.keyboard_of(id) == id;
         self.map_window(id, show)?;
+        if raise {
+            match crate::hostenv::take(activation::TOKEN) {
+                Some(token) => {
+                    let State { activation, windows, .. } = &self.link()?.state;
+                    activation.activate(token, windows.surface(id)?);
+                }
+                None => self.raise_window(id)?,
+            }
+        }
         if show {
             for popup in self.link()?.state.windows.popups(id, true) {
-                self.show_window(popup, true)?;
+                self.show_window(popup, true, false)?;
             }
         }
         Ok(())
@@ -488,6 +504,28 @@ impl Owner {
             link.dispatch()
         };
         r.map_err(|e| self.lost(e))
+    }
+
+    /// Ask the compositor to raise window `id` and give it the keyboard (D367).
+    /// It may refuse without telling, and otherwise the focus comes.
+    pub fn raise_window(&mut self, id: u64) -> Result<(), String> {
+        self.ask(id, true)
+    }
+
+    /// Ask for the user's attention for window `id` (D367).
+    pub fn flash_window(&mut self, id: u64) -> Result<(), String> {
+        self.ask(id, false)
+    }
+
+    /// `offer` has named a missing protocol.
+    fn ask(&mut self, id: u64, raise: bool) -> Result<(), String> {
+        let link = self.link()?;
+        let State { activation, windows, seats, .. } = &mut link.state;
+        windows.surface(id)?;
+        let (from, press) = seats.last();
+        let from = from.and_then(|id| windows.surface(id).ok());
+        activation.ask(id, from, press.filter(|_| raise), &link.queue.handle());
+        Ok(())
     }
 
     /// Size window `id`, in logical units.
@@ -678,7 +716,7 @@ impl Owner {
     /// goes at its release: the driver uses its surface until then (D761).
     pub fn destroy_window(&mut self, id: u64) {
         if self.wsi.contains(&id) {
-            let _ = self.show_window(id, false);
+            let _ = self.show_window(id, false, false);
             self.wsi_doomed.insert(id);
             return;
         }
@@ -693,6 +731,7 @@ impl Owner {
             let _changing = present_gate::changing(id);
             link.state.seats.forget(id, &mut link.state.windows.events);
             link.state.methods.forget(id);
+            link.state.activation.forget(id);
             link.state.windows.destroy(id, &link.queue.handle());
         }
     }

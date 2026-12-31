@@ -256,7 +256,11 @@ impl Command {
                 own.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?;
                 return Ok(own.initialize_video()?.into_bytes());
             }
-            Self::Show { id, visible, activate: _ } => return own.show_window(id, visible).map(|()| Vec::new()),
+            Self::Show { id, visible, activate } => {
+                return own.show_window(id, visible, activate).map(|()| Vec::new());
+            }
+            Self::Raise { id } => return own.raise_window(id).map(|()| Vec::new()),
+            Self::Attention { id } => return own.flash_window(id).map(|()| Vec::new()),
             Self::Resize { id, width, height } => return own.set_size(id, width, height).map(|()| Vec::new()),
             Self::Fullscreen { id, on, display, mode } => {
                 return own.set_fullscreen(id, on, display, mode).map(|()| Vec::new());

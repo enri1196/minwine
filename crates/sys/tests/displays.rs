@@ -129,7 +129,7 @@ fn compare(steps: &[(&str, usize)]) {
     const WINDOW: u64 = 7;
     own.create_window(WINDOW, "monitors", 640, 480, true, false).unwrap();
     assert_eq!(draw(&mut own, WINDOW), Presented::Skipped, "a hidden window has no picture");
-    own.show_window(WINDOW, true).unwrap();
+    own.show_window(WINDOW, true, true).unwrap();
     assert_eq!(draw(&mut own, WINDOW), Presented::Shown);
     for &(command, count) in steps {
         let before = own.displays().unwrap();

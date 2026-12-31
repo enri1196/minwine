@@ -172,6 +172,18 @@ pub fn restore() -> Vec<String> {
     names
 }
 
+/// Take variable `name` out of the process environment, and out of what
+/// [`restore`] puts back: its value, unless it is not text.
+pub fn take(name: &str) -> Option<String> {
+    let mut guard = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let value = std::env::var(name).ok()?;
+    Process.apply(&Change::Unset(name.into()));
+    if let Some(k) = guard.as_mut() {
+        k.vars.remove(name.as_bytes());
+    }
+    Some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +241,16 @@ mod tests {
         );
         // Nothing changed: nothing to do.
         assert!(restore_with(&mut env, &kept).is_empty());
+    }
+
+    /// A variable taken is gone, and a second time there is none.
+    #[test]
+    fn a_variable_is_taken_once() {
+        let name = "MINWINE_TEST_TAKEN_ONCE";
+        assert_eq!(take(name), None);
+        Process.apply(&Change::Set(name.into(), b"token".to_vec()));
+        assert_eq!(take(name).as_deref(), Some("token"));
+        assert_eq!(take(name), None);
     }
 
     #[test]

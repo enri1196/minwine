@@ -32,6 +32,9 @@ struct Seat {
     /// The serial of the last input, which shows the compositor that the user
     /// did something.
     serial: u32,
+    /// And that of the last key, button, finger or pen that went down, or of the
+    /// keyboard's coming, if that was later.
+    pressed: Option<u32>,
     pointer: Option<Hand>,
     mouse: Pointer,
     hold: Option<Hold>,
@@ -144,6 +147,7 @@ impl Seats {
             keymap: None,
             keys: Keyboard::default(),
             serial: 0,
+            pressed: None,
             pointer: None,
             mouse: Pointer::default(),
             hold: None,
@@ -215,6 +219,16 @@ impl Seats {
     /// input.
     pub(super) fn keyed(&self) -> Option<(u32, u32)> {
         self.list.iter().find(|s| s.keys.focus().is_some()).map(|s| (s.global, s.serial))
+    }
+
+    /// The window the user is in, and the last thing they pressed.
+    pub(super) fn last(&self) -> (Option<u64>, Option<(&wl_seat::WlSeat, u32)>) {
+        let first = |has: fn(&Seat) -> bool| self.list.iter().find(|s| has(s));
+        let seat = first(|s| s.keys.focus().is_some())
+            .or_else(|| first(|s| s.mouse.focus().is_some()))
+            .or_else(|| first(|s| s.pressed.is_some()));
+        let Some(s) = seat else { return (None, None) };
+        (s.keys.focus().or(s.mouse.focus()), s.pressed.map(|serial| (&s.seat, serial)))
     }
 
     /// The mouse of seat `global`, while it is held.
@@ -465,7 +479,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
         _: &QueueHandle<Self>,
     ) {
         let State { seats: Seats { list, told, .. }, windows, .. } = s;
-        let Some(Seat { keymap, keys, serial: last, .. }) = list.iter_mut().find(|s| s.global == global) else {
+        let Some(Seat { keymap, keys, serial: last, pressed, .. }) = list.iter_mut().find(|s| s.global == global)
+        else {
             return;
         };
         match event {
@@ -484,6 +499,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
             }
             wl_keyboard::Event::Enter { serial, surface, keys: held } => {
                 *last = serial;
+                *pressed = Some(serial);
                 if let Some(id) = window(windows, &surface).map(|id| windows.keyboard_of(id)) {
                     let held = held.as_chunks::<4>().0.iter().filter_map(|k| u32::from_ne_bytes(*k).try_into().ok());
                     keys.enter(id, held.collect(), &mut windows.events);
@@ -518,6 +534,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                     WEnum::Value(wl_keyboard::KeyState::Released) => false,
                     _ => return,
                 };
+                if down {
+                    *pressed = Some(serial);
+                }
                 if let Ok(raw) = u16::try_from(key) {
                     keys.key(raw, down, time, Instant::now(), keymap, &mut windows.events);
                     let error = keymap.as_mut().and_then(Keymap::compose_error);
@@ -540,14 +559,19 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
         qh: &QueueHandle<Self>,
     ) {
         let State { seats, windows, cursors, .. } = s;
-        let Some(Seat { seat, mouse, grip, serial: last, pointer: Some(hand), .. }) = seats.get(global) else { return };
+        let Some(Seat { seat, mouse, grip, serial: last, pressed, pointer: Some(hand), .. }) = seats.get(global) else {
+            return;
+        };
         let horizontal = |axis| match axis {
             WEnum::Value(wl_pointer::Axis::VerticalScroll) => Some(false),
             WEnum::Value(wl_pointer::Axis::HorizontalScroll) => Some(true),
             _ => None,
         };
-        if let wl_pointer::Event::Button { serial, .. } = event {
+        if let wl_pointer::Event::Button { serial, state, .. } = event {
             *last = serial;
+            if state == WEnum::Value(wl_pointer::ButtonState::Pressed) {
+                *pressed = Some(serial);
+            }
         }
         match event {
             wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
@@ -626,9 +650,12 @@ impl Dispatch<wl_touch::WlTouch, u32> for State {
         qh: &QueueHandle<Self>,
     ) {
         let State { seats, windows, .. } = s;
-        let Some(Seat { seat, touch, serial: last, tap: (finger, grip), .. }) = seats.get(global) else { return };
+        let Some(Seat { seat, touch, serial: last, pressed, tap: (finger, grip), .. }) = seats.get(global) else {
+            return;
+        };
         if let wl_touch::Event::Down { serial, .. } = event {
             *last = serial;
+            *pressed = Some(serial);
         }
         match event {
             wl_touch::Event::Down { serial, ref surface, id, x, y, .. } if finger.is_none() => {
@@ -715,7 +742,9 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
         use zwp_tablet_tool_v2::Event;
         let State { seats, windows, cursors, .. } = s;
         let is = |(hand, ..): &(Hand, Pen, Grip)| hand.pen() == Some(tool);
-        let Some(Seat { seat, pens, serial: last, .. }) = seats.list.iter_mut().find(|s| s.pens.iter().any(is)) else {
+        let Some(Seat { seat, pens, serial: last, pressed, .. }) =
+            seats.list.iter_mut().find(|s| s.pens.iter().any(is))
+        else {
             return;
         };
         let Some(at) = pens.iter().position(is) else { return };
@@ -742,6 +771,7 @@ impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
             Event::Up if on.is_some() => frame(windows, grip, seat, Did::Release(LEFT), qh),
             Event::Down { serial } => {
                 *last = serial;
+                *pressed = Some(serial);
                 pen.tip(true);
             }
             Event::Up => pen.tip(false),
