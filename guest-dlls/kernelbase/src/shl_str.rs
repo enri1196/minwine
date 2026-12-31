@@ -8,7 +8,7 @@
 
 use core::cmp::Ordering;
 
-use crt::windows_collation::same_letter;
+use crt::windows_collation::{Letter, same_letter};
 use shell::strs;
 
 use crate::ansi::Page;
@@ -42,33 +42,35 @@ pub(crate) enum Case {
     Ignored,
 }
 
+/// The character that a unit is, but in UTF-8.
+fn character<T: Unit>(c: u16) -> u16 {
+    if T::WIDE { c } else { rtl::cp1252::to_unicode(c as u8) }
+}
+
 /// Do two units match? Without regard to case it is `CompareString` that says so, of the
 /// two alone: `^` is U+02C6 then (run B39).
 pub(crate) fn matcher<T: Unit>(case: Case) -> impl Fn(u16, u16) -> bool + Copy {
-    let (page, utf8) = (Page::process(), !T::WIDE && crate::ansi::utf8());
+    let utf8 = !T::WIDE && crate::ansi::utf8();
     move |a, b| {
         a == b
             || match (case, a < 0x80 && b < 0x80) {
                 (Case::Kept, _) => false,
                 (Case::Ignored, true) => shell::text::upper(a) == shell::text::upper(b),
                 (Case::Ignored, false) if utf8 => false,
-                (Case::Ignored, false) => {
-                    let character = |c| if T::WIDE { c } else { rtl::cp1252::to_unicode(c as u8) };
-                    same_letter(character(a), character(b)).unwrap_or_else(|| {
-                        let (mut a, mut b) = (T::of(a), T::of(b));
-                        let (a, b) = (GuestPtr::of(&mut a), GuestPtr::of(&mut b));
-                        nls::compare(NORM_IGNORECASE, page, (a, 1), (b, 1)).is_ok_and(Ordering::is_eq)
-                    })
-                }
+                (Case::Ignored, false) => same_letter(character::<T>(a), character::<T>(b)),
             }
     }
 }
 
 /// What a `Str*Chr` function takes for `c`: the A forms take a `WORD`,
-/// whose high byte is a double-byte character's second (none here).
+/// whose high byte is a double-byte character's second (none here). It answers as
+/// [`matcher`] does, and looks at `c` once.
 fn wanted<T: Unit>(c: u16, case: Case) -> impl Fn(u16) -> bool {
-    let (c, same) = (T::of(c).into(), matcher::<T>(case));
-    move |unit| same(unit, c)
+    let c: u16 = T::of(c).into();
+    let same = matcher::<T>(case);
+    // Two bytes of UTF-8 are not one letter in two cases, which `matcher` knows.
+    let letter = (case == Case::Ignored && (T::WIDE || !crate::ansi::utf8())).then(|| Letter::new(character::<T>(c)));
+    move |unit| letter.map_or_else(|| same(unit, c), |letter| letter.is(character::<T>(unit)))
 }
 
 fn chr<T: Unit>(text: GuestPtr<T>, c: u16, most: Option<u32>, case: Case) -> GuestPtr<T> {
