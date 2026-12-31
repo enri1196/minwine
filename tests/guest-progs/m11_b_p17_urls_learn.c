@@ -182,6 +182,10 @@ int main(void) {
     check("is-query", UrlIsW(L"http://box.test/a?b", URLIS_HASQUERY) && !UrlIsA("http://box.test/a", URLIS_HASQUERY));
     check("inferred no-history", UrlIsNoHistoryA("javascript:a()") && !UrlIsNoHistoryW(L"http://box.test/"));
 
+    // The order of StrCmp, which has small letters first (run B39, D1450; one of
+    // m11_b_p17_urls' was another in run 52106714478).
+    check("compare case", UrlCompareA("http://x/A", "http://x/a", FALSE) > 0 && UrlCompareW(L"http://x/a", L"http://x/A", FALSE) < 0);
+
     // Learn's program and its output.
     fix = (fixup_t)(void *)proc_of("shlwapi.dll", "UrlFixupW");
     fixup("fix right", L"http://www.microsoft.com", L"http://www.microsoft.com");

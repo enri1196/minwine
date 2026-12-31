@@ -23,7 +23,6 @@ use nt_types::abi::Teb;
 
 pub(crate) use compare::{Compared, compare};
 pub use map::NormForm;
-pub(crate) use map::is_space;
 
 use crate::ansi::Page;
 use crate::answer::*;

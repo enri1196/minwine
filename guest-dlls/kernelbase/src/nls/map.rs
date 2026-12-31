@@ -275,12 +275,6 @@ impl Kind {
     }
 }
 
-/// Whether `unit` is white space (`C1_SPACE`).
-pub(crate) fn is_space(unit: u16) -> bool {
-    const C1_SPACE: u16 = 8;
-    Kind::Class.mask(unit).is_some_and(|mask| mask & C1_SPACE != 0)
-}
-
 /// The body of `GetStringType*`: a `WORD` at `to` for each character of `from`, whose units
 /// `unit` makes. Nothing is written if one of them is in no table.
 fn string_type<T: Form>(kind: u32, from: GuestPtr<T>, n: i32, to: GuestPtr<u16>, unit: impl Fn(T) -> u16) -> R<()> {

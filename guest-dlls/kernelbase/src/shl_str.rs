@@ -3,12 +3,15 @@
 //! `shell::strs`' over the caller's buffers; the comparisons that sort as
 //! people do are `CompareString`'s.
 //!
-//! A NULL string is answered as an absent one, without a fault (inferred):
-//! nothing is found in it, its length is 0, it sorts before every other.
+//! A NULL string is answered as an absent one where Windows does so (runs B38 and B39):
+//! nothing is found in it and its length is 0. Elsewhere it faults.
+
+use core::cmp::Ordering;
 
 use shell::strs;
 
 use crate::ansi::Page;
+use crate::answer::or;
 use crate::memory::LocalBlock;
 use crate::nls;
 use crate::ptr::{GuestPtr, GuestSlice, copy_places, keeping};
@@ -33,15 +36,27 @@ pub(crate) fn fold<T: Unit>() -> impl Fn(u16) -> u16 + Copy {
 
 /// How a search takes two letters that differ in case alone.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Case {
+pub(crate) enum Case {
     Kept,
     Ignored,
 }
 
-/// Do two units match?
-fn matcher<T: Unit>(case: Case) -> impl Fn(u16, u16) -> bool + Copy {
-    let f = fold::<T>();
-    move |a, b| a == b || (case == Case::Ignored && f(a) == f(b))
+/// Do two units match? Without regard to case it is `CompareString` that says so, of the
+/// two alone: `^` is U+02C6 then (run B39).
+pub(crate) fn matcher<T: Unit>(case: Case) -> impl Fn(u16, u16) -> bool + Copy {
+    let (page, utf8) = (Page::process(), !T::WIDE && crate::ansi::utf8());
+    move |a, b| {
+        a == b
+            || match (case, a < 0x80 && b < 0x80) {
+                (Case::Kept, _) => false,
+                (Case::Ignored, true) => shell::text::upper(a) == shell::text::upper(b),
+                (Case::Ignored, false) => {
+                    let (mut a, mut b) = (T::of(a), T::of(b));
+                    let (a, b) = (GuestPtr::of(&mut a), GuestPtr::of(&mut b));
+                    !utf8 && nls::compare(NORM_IGNORECASE, page, (a, 1), (b, 1)).is_ok_and(Ordering::is_eq)
+                }
+            }
+    }
 }
 
 /// What a `Str*Chr` function takes for `c`: the A forms take a `WORD`,
@@ -84,27 +99,31 @@ fn counted<T: Unit>(text: GuestPtr<T>, set: GuestPtr<T>, count: impl FnOnce(&InP
     if text.is_null() || set.is_null() { 0 } else { count(&InPlace(text), &InPlace(set)) as i32 }
 }
 
-/// The order of NULL and a text, if one of the two is NULL.
-fn without_text<T>(a: GuestPtr<T>, b: GuestPtr<T>) -> Option<i32> {
-    (a.is_null() || b.is_null()).then(|| i32::from(!a.is_null()) - i32::from(!b.is_null()))
+/// `CompareString` of the first `n` units of each string, or of all of them for a negative
+/// count: less than, equal to or greater than 0. Without one of the strings it is
+/// `CompareString`'s failure, 0, less 2 as its other answers are, and the last error is
+/// `ERROR_INVALID_PARAMETER` (run B39).
+fn compare<T: Unit>(a: GuestPtr<T>, b: GuestPtr<T>, n: i32, flags: u32) -> i32 {
+    let len = |text: GuestPtr<T>| match usize::try_from(n) {
+        Ok(n) if !text.is_null() => strs::bounded(&InPlace(text), n) as i32,
+        _ => -1,
+    };
+    compare_counted((a, len(a)), (b, len(b)), flags)
 }
 
-/// `CompareString` of the first `n` units of each string, or of all of them: less
-/// than, equal to or greater than 0. A negative count is no units (inferred).
-fn compare<T: Unit>(a: GuestPtr<T>, b: GuestPtr<T>, n: Option<i32>, flags: u32) -> i32 {
-    /// Without memory there is no answer, and it counts as different.
-    const DIFFERENT: i32 = -2;
-    without_text(a, b).unwrap_or_else(|| {
-        let len = |text| n.map_or(-1, |n| strs::bounded(&InPlace(text), n.max(0) as usize) as i32);
-        nls::compare(flags, Page::process(), (a, len(a)), (b, len(b))).map_or(DIFFERENT, |order| order as i32)
-    })
+/// [`compare`] of two texts with their lengths.
+pub(crate) fn compare_counted<T: Unit>(a: (GuestPtr<T>, i32), b: (GuestPtr<T>, i32), flags: u32) -> i32 {
+    const NO_ANSWER: i32 = -2;
+    or(nls::compare(flags, Page::process(), a, b).map(|order| order as i32), NO_ANSWER)
 }
 
-/// The body of the `StrCmp*C*` functions, which compare the units.
-fn compare_c<T: Unit>(a: GuestPtr<T>, b: GuestPtr<T>, n: Option<i32>, case: Case) -> i32 {
-    without_text(a, b).unwrap_or_else(|| {
-        let n = n.map(|n| n.max(0) as usize);
-        strs::compare_c(&InPlace(a), &InPlace(b), n, case == Case::Ignored)
+/// The body of the `StrCmp*C*` functions, which compare the units; of all of them for a
+/// negative count. NULL faults, and with `case` ignored a byte has a sign (run B39).
+fn compare_c<T: Unit>(a: GuestPtr<T>, b: GuestPtr<T>, n: i32, case: Case) -> i32 {
+    strs::compare_c(&InPlace(a), &InPlace(b), usize::try_from(n).ok(), |c| match case {
+        Case::Kept => c.into(),
+        Case::Ignored if T::WIDE => strs::lower(c).into(),
+        Case::Ignored => (strs::lower(c) as i8).into(),
     })
 }
 
@@ -198,51 +217,44 @@ widths! {
     /// `BOOL StrToIntEx(PCTSTR pszString, STIF_FLAGS dwFlags, int *piRet)`: without a
     /// number the result is 0 (run 51923981536).
     fn StrToIntExA/StrToIntExW(text: GuestPtr<T>, flags: u32, to: GuestPtr<i32>) -> u32 {
-        if to.is_null() {
-            return FALSE;
-        }
         let number = number(text, flags);
         to.write(number.unwrap_or(0) as i32);
         number.is_some().into()
     }
     /// `BOOL StrToInt64Ex(PCTSTR pszString, STIF_FLAGS dwFlags, LONGLONG
-    /// *pllRet)`
+    /// *pllRet)`: without a text, or a place for it, no result is written (run B39).
     fn StrToInt64ExA/StrToInt64ExW(text: GuestPtr<T>, flags: u32, to: GuestPtr<i64>) -> u32 {
-        if to.is_null() {
-            return FALSE;
-        }
         let number = number(text, flags);
-        to.write(number.unwrap_or(0));
+        if !text.is_null() && !to.is_null() {
+            to.write(number.unwrap_or(0));
+        }
         number.is_some().into()
-    }
-    /// `int StrCmpN(PCTSTR psz1, PCTSTR psz2, int nChar)`
-    fn StrCmpNA/StrCmpNW(a: GuestPtr<T>, b: GuestPtr<T>, n: i32) -> i32 {
-        compare(a, b, Some(n), 0)
     }
     /// `int StrCmpNI(PCTSTR psz1, PCTSTR psz2, int nChar)`
     fn StrCmpNIA/StrCmpNIW(a: GuestPtr<T>, b: GuestPtr<T>, n: i32) -> i32 {
-        compare(a, b, Some(n), NORM_IGNORECASE)
+        // A negative count is all in the W form and nothing in the A form (run B39).
+        compare(a, b, if T::WIDE { n } else { n.max(0) }, NORM_IGNORECASE)
     }
     /// `BOOL StrIsIntlEqual(BOOL fCaseSens, PCTSTR pszString1, PCTSTR
     /// pszString2, int nChar)`
     fn StrIsIntlEqualA/StrIsIntlEqualW(case: u32, a: GuestPtr<T>, b: GuestPtr<T>, n: i32) -> u32 {
-        (compare(a, b, Some(n), if case != 0 { 0 } else { NORM_IGNORECASE }) == 0).into()
+        (compare(a, b, n, if case != 0 { 0 } else { NORM_IGNORECASE }) == 0).into()
     }
     /// `int StrCmpC(PCTSTR pszStr1, PCTSTR pszStr2)`
     fn StrCmpCA/StrCmpCW(a: GuestPtr<T>, b: GuestPtr<T>) -> i32 {
-        compare_c(a, b, None, Case::Kept)
+        compare_c(a, b, -1, Case::Kept)
     }
     /// `int StrCmpIC(PCTSTR pszStr1, PCTSTR pszStr2)`
     fn StrCmpICA/StrCmpICW(a: GuestPtr<T>, b: GuestPtr<T>) -> i32 {
-        compare_c(a, b, None, Case::Ignored)
+        compare_c(a, b, -1, Case::Ignored)
     }
     /// `int StrCmpNC(PCTSTR pszStr1, PCTSTR pszStr2, int nChar)`
     fn StrCmpNCA/StrCmpNCW(a: GuestPtr<T>, b: GuestPtr<T>, n: i32) -> i32 {
-        compare_c(a, b, Some(n), Case::Kept)
+        compare_c(a, b, n, Case::Kept)
     }
     /// `int StrCmpNIC(PCTSTR pszStr1, PCTSTR pszStr2, int nChar)`
     fn StrCmpNICA/StrCmpNICW(a: GuestPtr<T>, b: GuestPtr<T>, n: i32) -> i32 {
-        compare_c(a, b, Some(n), Case::Ignored)
+        compare_c(a, b, n, Case::Ignored)
     }
 }
 
@@ -270,16 +282,47 @@ pub extern "system" fn StrStrNIW(text: GuestPtr<u16>, what: GuestPtr<u16>, most:
     find(text, what, Some(most), Case::Ignored)
 }
 
+/// `int StrCmpNW(PCWSTR psz1, PCWSTR psz2, int nChar)`
+#[unsafe(no_mangle)]
+pub extern "system" fn StrCmpNW(a: GuestPtr<u16>, b: GuestPtr<u16>, n: i32) -> i32 {
+    compare(a, b, n, 0)
+}
+
+/// `int StrCmpNA(PCSTR psz1, PCSTR psz2, int nChar)`: not the W form's order, but that of the
+/// first characters that differ. A negative count is none, and NULL is equal to
+/// everything (run B39).
+#[unsafe(no_mangle)]
+pub extern "system" fn StrCmpNA(a: GuestPtr<u8>, b: GuestPtr<u8>, n: i32) -> i32 {
+    if a.is_null() || b.is_null() {
+        return 0;
+    }
+    let page = Page::process();
+    for i in 0..usize::try_from(n).unwrap_or(0) {
+        let (mut x, mut y) = (a.add(i).read(), b.add(i).read());
+        if x != y {
+            let (n, m) = (i32::from(x != 0), i32::from(y != 0));
+            let order = nls::compare(0, page, (GuestPtr::of(&mut x), n), (GuestPtr::of(&mut y), m));
+            if let Ok(order @ (Ordering::Less | Ordering::Greater)) = order {
+                return order as i32;
+            }
+        }
+        if x == 0 || y == 0 {
+            break;
+        }
+    }
+    0
+}
+
 /// `int StrCmpW(PCWSTR psz1, PCWSTR psz2)`
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCmpW(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
-    compare(a, b, None, 0)
+    compare(a, b, -1, 0)
 }
 
 /// `int StrCmpIW(PCWSTR psz1, PCWSTR psz2)`
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCmpIW(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
-    compare(a, b, None, NORM_IGNORECASE)
+    compare(a, b, -1, NORM_IGNORECASE)
 }
 
 /// `int StrCmpLogicalW(PCWSTR psz1, PCWSTR psz2)`: digits by their value,
@@ -287,14 +330,14 @@ pub extern "system" fn StrCmpIW(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
 /// Explorer's order is described with (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCmpLogicalW(a: GuestPtr<u16>, b: GuestPtr<u16>) -> i32 {
-    compare(a, b, None, NORM_IGNORECASE | SORT_DIGITSASNUMBERS)
+    compare(a, b, -1, NORM_IGNORECASE | SORT_DIGITSASNUMBERS)
 }
 
 /// `PWSTR StrCpyNW(PWSTR pszDst, PCWSTR pszSrc, int cchMax)`: a NULL source
-/// is an empty string (inferred).
+/// is an empty string (run B39).
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCpyNW(to: GuestPtr<u16>, text: GuestPtr<u16>, size: i32) -> GuestPtr<u16> {
-    if !to.is_null() && size > 0 {
+    if size > 0 {
         if text.is_null() {
             to.write(0);
         } else {
@@ -305,21 +348,19 @@ pub extern "system" fn StrCpyNW(to: GuestPtr<u16>, text: GuestPtr<u16>, size: i3
 }
 
 /// `DWORD StrCatChainW(PWSTR pszDst, DWORD cchDst, DWORD ichAt, PCWSTR
-/// pszSrc)`: `ichAt` -1 is the end of the text (Learn).
+/// pszSrc)`: `ichAt` -1 is the end of the text (Learn). NULL faults where it is looked at
+/// (run B39).
 #[unsafe(no_mangle)]
 pub extern "system" fn StrCatChainW(to: GuestPtr<u16>, size: u32, at: u32, text: GuestPtr<u16>) -> u32 {
-    if to.is_null() || text.is_null() {
-        return at;
-    }
     let at = (at != u32::MAX).then_some(at as usize);
     strs::cat_chain(&mut InPlace(to), size as usize, at, &InPlace(text)) as u32
 }
 
-/// Whether `c` is white space: `GetStringType`'s `C1_SPACE` (Learn names no
-/// table: inferred).
+/// Whether `c` is white space, which is not `GetStringType`'s `C1_SPACE`: U+0085, U+1680
+/// and U+2028 are none, U+200B and U+FEFF are (run B38, of every unit).
 #[unsafe(no_mangle)]
 pub extern "system" fn IsCharSpaceW(c: u16) -> u32 {
-    nls::is_space(c).into()
+    matches!(c, 0x09..=0x0D | 0x20 | 0xA0 | 0x2000..=0x200B | 0x3000 | 0xFEFF).into()
 }
 
 /// `BOOL IsCharSpaceA(CHAR wch)`: the byte in the ANSI code page. A byte

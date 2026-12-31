@@ -86,7 +86,6 @@ is-directory: ok
 is-opaque: ok
 is-opaque-http: ok
 compare: ok
-observe compare case: -1
 observe compare slash: 1
 location: ok
 hash: ok

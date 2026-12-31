@@ -12,7 +12,7 @@ use crate::ptr::{GuestPtr, keeping, start_of_mut};
 use crate::shl_text::{InPlace, copies_of, copy_of, place};
 use crate::text::zeroed;
 
-/// What `rule` answers of the path, which is not NULL.
+/// What `rule` answers of the path, and `E_INVALIDARG` for NULL.
 fn of_path(path: GuestPtr<u16>, rule: impl FnOnce(&mut InPlace<u16>) -> u32) -> HResult {
     if path.is_null() { HResult::INVALID_ARG } else { HResult(rule(&mut InPlace(path))) }
 }
@@ -37,28 +37,25 @@ pub extern "system" fn PathCchIsRoot(path: GuestPtr<u16>) -> u32 {
 /// `HRESULT PathCchAddBackslash(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
 pub extern "system" fn PathCchAddBackslash(path: GuestPtr<u16>, size: usize) -> HResult {
-    of_path(path, |path| cch::add_backslash(path, size))
+    HResult(cch::add_backslash(&mut InPlace(path), size))
 }
 
-/// The `Ex` form's two answers more: where the path now ends, and the room behind that.
+/// The `Ex` form's two answers more: where the path now ends, and the room behind that; NULL
+/// and 0 when it fails. These functions and their plain forms fault on a NULL path (run B39).
 fn with_end(
     path: GuestPtr<u16>,
     end: GuestPtr<GuestPtr<u16>>,
     left: GuestPtr<usize>,
     rule: impl FnOnce(&mut InPlace<u16>) -> (u32, Option<usize>, usize),
 ) -> HResult {
-    of_path(path, |text| {
-        let (answer, at, room) = rule(text);
-        if at.is_some() {
-            if !end.is_null() {
-                end.write(place(path, at));
-            }
-            if !left.is_null() {
-                left.write(room);
-            }
-        }
-        answer
-    })
+    let (answer, at, room) = rule(&mut InPlace(path));
+    if !end.is_null() {
+        end.write(place(path, at));
+    }
+    if !left.is_null() {
+        left.write(if at.is_some() { room } else { 0 });
+    }
+    HResult(answer)
 }
 
 /// `HRESULT PathCchAddBackslashEx(PWSTR pszPath, size_t cchPath, PWSTR *ppszEnd,
@@ -76,7 +73,7 @@ pub extern "system" fn PathCchAddBackslashEx(
 /// `HRESULT PathCchRemoveBackslash(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
 pub extern "system" fn PathCchRemoveBackslash(path: GuestPtr<u16>, size: usize) -> HResult {
-    of_path(path, |path| cch::remove_backslash(path, size))
+    HResult(cch::remove_backslash(&mut InPlace(path), size))
 }
 
 /// `HRESULT PathCchRemoveBackslashEx(PWSTR pszPath, size_t cchPath, PWSTR *ppszEnd,
@@ -98,9 +95,6 @@ pub extern "system" fn PathCchFindExtension(
     size: usize,
     extension: GuestPtr<GuestPtr<u16>>,
 ) -> HResult {
-    if extension.is_null() {
-        return HResult::INVALID_ARG;
-    }
     if path.is_null() {
         extension.write(path);
         return HResult::INVALID_ARG;
@@ -152,19 +146,9 @@ pub extern "system" fn PathCchStripToRoot(path: GuestPtr<u16>, size: usize) -> H
     of_path(path, |path| cch::strip_to_root(path, size))
 }
 
-/// `rule` writes to `to` what it makes of a copy of `path`, for the two may be one.
-fn canonical(
-    to: GuestPtr<u16>,
-    size: usize,
-    path: GuestPtr<u16>,
-    rule: impl FnOnce(&mut InPlace<u16>, &[u16]) -> u32,
-) -> HResult {
-    if to.is_null() || path.is_null() {
-        if !to.is_null() && (1..=MAX_CCH).contains(&size) {
-            to.write(0);
-        }
-        return HResult::INVALID_ARG;
-    }
+/// `rule` writes to `to` what it makes of a copy of `path`, for the two may be one. NULL
+/// faults for either (run B39).
+fn canonical(to: GuestPtr<u16>, path: GuestPtr<u16>, rule: impl FnOnce(&mut InPlace<u16>, &[u16]) -> u32) -> HResult {
     match copy_of(path) {
         Ok(path) => HResult(keeping(path, |path| rule(&mut InPlace(to), path)).1),
         Err(e) => HResult::no_memory(e),
@@ -174,7 +158,7 @@ fn canonical(
 /// `HRESULT PathCchCanonicalize(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn)`
 #[unsafe(no_mangle)]
 pub extern "system" fn PathCchCanonicalize(to: GuestPtr<u16>, size: usize, path: GuestPtr<u16>) -> HResult {
-    canonical(to, size, path, |to, path| cch::canonicalize_cch(to, size, path))
+    canonical(to, path, |to, path| cch::canonicalize_cch(to, size, path))
 }
 
 /// `HRESULT PathCchCanonicalizeEx(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn,
@@ -186,7 +170,7 @@ pub extern "system" fn PathCchCanonicalizeEx(
     path: GuestPtr<u16>,
     flags: u32,
 ) -> HResult {
-    canonical(to, size, path, |to, path| cch::canonicalize_ex(to, size, path, flags))
+    canonical(to, path, |to, path| cch::canonicalize_ex(to, size, path, flags))
 }
 
 /// A path of two to `to`, the room of `size` units: `rule` has the parts, of which `to` may

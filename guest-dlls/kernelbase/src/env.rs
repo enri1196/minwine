@@ -46,12 +46,16 @@ fn value(name: GuestSlice<u16>) -> N<Units> {
     }
 }
 
-/// The value of the variable `name`, one of our constants; `None` if it is not set,
-/// or to nothing.
-pub(crate) fn variable(name: &str) -> Option<Units> {
+/// The value of the variable `name`, one of our constants; `None` if it is not set.
+pub(crate) fn setting(name: &str) -> Option<Units> {
     let mut units: Units = with_room(name.len()).ok()?;
     units.extend(name.encode_utf16());
-    value(GuestSlice::new(ptr::start_of(&units), units.len())).ok().filter(|v| !v.is_empty())
+    value(GuestSlice::new(ptr::start_of(&units), units.len())).ok()
+}
+
+/// [`setting`], `None` as well if it is set to nothing.
+pub(crate) fn variable(name: &str) -> Option<Units> {
+    setting(name).filter(|v| !v.is_empty())
 }
 
 /// The value of `name` to `room`: its length, or the size it needs.

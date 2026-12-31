@@ -16,10 +16,10 @@
 //! - `URL_ESCAPE_AS_UTF8`: every non-ASCII character as its UTF-8 bytes (an
 //!   unpaired surrogate as U+FFFD's).
 //! - `URL_ESCAPE_ASCII_URI_COMPONENT`: every ASCII character outside RFC
-//!   3986's unreserved set (`A-Z a-z 0-9 - . _ ~`), the whole string read
-//!   as one component.
+//!   3986's unreserved set (`A-Z a-z 0-9 - . _ ~`) but `/`, `?` and `#`, which stay what they
+//!   are without the flag (run B39).
 
-use crate::text::{BACKSLASH, NUL, QUESTION, SLASH, SPACE, Text, starts_with_ci};
+use crate::text::{BACKSLASH, DOT, NUL, QUESTION, SLASH, SPACE, Text, starts_with_ci};
 
 pub const URL_ESCAPE_SPACES_ONLY: u32 = 0x0400_0000;
 pub const URL_DONT_ESCAPE_EXTRA_INFO: u32 = 0x0200_0000;
@@ -43,7 +43,8 @@ pub enum Scheme {
     /// `http:` and `https:`: `\` reads as `/`; `/` is escaped when the text
     /// after the colon starts with neither.
     Http,
-    /// `mailto:`: `/`, `?` and `#` are all escaped; nothing stops.
+    /// `mailto:`, and `about:`, `javascript:` and `vbscript:` as well (run B39 for `about`):
+    /// `/`, `?` and `#` are all escaped; nothing stops.
     Mailto,
     /// Any other scheme: `/` is escaped when the text after the colon does
     /// not start with one.
@@ -71,7 +72,7 @@ pub fn scheme(t: &(impl Text + ?Sized)) -> (Scheme, usize) {
         Scheme::File
     } else if is("http") || is("https") {
         Scheme::Http
-    } else if is("mailto") {
+    } else if is("mailto") || is("about") || is("javascript") || is("vbscript") {
         Scheme::Mailto
     } else {
         Scheme::Other
@@ -101,7 +102,7 @@ fn rules(t: &(impl Text + ?Sized), flags: u32) -> (Rules, Scheme, usize) {
         stop_hash: false,
         backslash_is_slash: false,
     };
-    if flags & (URL_ESCAPE_SEGMENT_ONLY | URL_ESCAPE_ASCII_URI_COMPONENT) != 0 {
+    if flags & URL_ESCAPE_SEGMENT_ONLY != 0 {
         r.slash = true;
         r.question = true;
         r.hash = true;
@@ -145,7 +146,12 @@ fn needs_escape(c: u16, r: &Rules) -> bool {
     }
     let b = c as u8;
     if r.flags & URL_ESCAPE_ASCII_URI_COMPONENT != 0 {
-        return !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'));
+        return match b {
+            b'/' => r.slash,
+            b'?' => r.question,
+            b'#' => r.hash,
+            _ => !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')),
+        };
     }
     if b <= 0x1F || b == 0x7F {
         return true;
@@ -200,8 +206,21 @@ fn file_slashes(t: &(impl Text + ?Sized), at: usize) -> (usize, usize) {
     }
 }
 
+/// Where the server's name after the two slashes at `at` ends.
+fn host_end(t: &(impl Text + ?Sized), at: usize, r: &Rules) -> usize {
+    let ends = |c| match c {
+        NUL | SLASH => true,
+        BACKSLASH => r.backslash_is_slash,
+        QUESTION => r.stop_question,
+        HASH => r.stop_hash,
+        _ => false,
+    };
+    (at..).find(|&i| ends(t.at(i))).unwrap_or(at)
+}
+
 /// `UrlEscapeW`'s output for the NUL-terminated `t` under `flags`, unit by
-/// unit to `out`; the number of units, without a NUL.
+/// unit to `out`; the number of units, without a NUL. The scheme and a server's name are copied as they are, a name
+/// alone gets a slash behind it, and so does a last segment of dots (run B39).
 pub fn escape(t: &(impl Text + ?Sized), flags: u32, mut out: impl FnMut(u16)) -> usize {
     let mut n = 0;
     let mut emit = |c: u16, n: &mut usize| {
@@ -224,7 +243,39 @@ pub fn escape(t: &(impl Text + ?Sized), flags: u32, mut out: impl FnMut(u16)) ->
     let (r, s, after) = rules(t, flags);
     let mut i = 0;
     let mut stopped = false;
-    while t.at(i) != NUL {
+    let sep = |i: usize| t.at(i) == SLASH || (r.backslash_is_slash && t.at(i) == BACKSLASH);
+    // Where a slash is missing.
+    let mut missing = None;
+    // The server's name.
+    let mut host = 0..0;
+    if s != Scheme::Mailto && !r.slash && sep(after) && sep(after + 1) && !(s == Scheme::File && sep(after + 2)) {
+        host = after + 2..host_end(t, after + 2, &r);
+        missing = Some(host.end).filter(|&end| !sep(end));
+    }
+    if !r.slash && missing.is_none() {
+        let end = (after..)
+            .find(|&i| {
+                t.at(i) == NUL
+                    || matches!((t.at(i), r.stop_question, r.stop_hash), (QUESTION, true, _) | (HASH, _, true))
+            })
+            .unwrap_or(0);
+        let from = (after..end).rev().find(|&i| sep(i)).map_or(after, |i| i + 1);
+        let dots = (1..=2).contains(&(end - from)) && (from..end).all(|i| t.at(i) == DOT);
+        missing = dots.then_some(end);
+    }
+    loop {
+        if missing == Some(i) {
+            missing = None;
+            emit(SLASH, &mut n);
+        }
+        if t.at(i) == NUL {
+            break;
+        }
+        if i < after || host.contains(&i) {
+            emit(t.at(i), &mut n);
+            i += 1;
+            continue;
+        }
         if s == Scheme::File && i == after && !stopped {
             let (used, slashes) = file_slashes(t, i);
             if used > 0 {
@@ -244,7 +295,9 @@ pub fn escape(t: &(impl Text + ?Sized), flags: u32, mut out: impl FnMut(u16)) ->
             i += 1;
             continue;
         }
-        if c == BACKSLASH && r.backslash_is_slash {
+        // So is the one that a text without a scheme begins with.
+        let first = i == 0 && s == Scheme::None && flags & URL_ESCAPE_SEGMENT_ONLY == 0;
+        if c == BACKSLASH && (first || r.backslash_is_slash) {
             c = SLASH;
         }
         if !needs_escape(c, &r) {
