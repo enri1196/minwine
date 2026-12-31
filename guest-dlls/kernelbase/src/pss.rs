@@ -155,7 +155,7 @@ impl Making {
             return Ok((0, 0));
         }
         let at = self.room(name.byte_len() + 2)?;
-        ptr::copy(self.at::<u8>(at).addr(), name.ptr().addr(), name.byte_len() as u64);
+        ptr::copy_places(self.at::<u16>(at), name.ptr(), name.len());
         Ok((name.byte_len() as u16, at as Ptr))
     }
 
@@ -707,8 +707,8 @@ pub extern "system" fn PssDuplicateSnapshot(
         if ends.1 < size {
             new.commit(ends.1, size)?;
         }
-        ptr::copy(new.head().addr(), from.addr(), s.low);
-        ptr::copy(new.at::<u8>(high).addr(), from.addr() + s.high, s.size - s.high);
+        ptr::copy_places(new.at::<u8>(0), from.cast(), low);
+        ptr::copy_places(new.at::<u8>(high), from.cast::<u8>().add(high), size - high);
         (new.low, new.high) = (low, high);
         out.write(new.done());
         if flags & CLOSE_SOURCE != 0 {
@@ -783,7 +783,7 @@ type FreeRoutine = extern "system" fn(Param, GuestPtr<u8>);
 /// Memory of the program's allocator, or of the process heap.
 fn new_block(w: &PssWalkMarker, size: usize) -> R<GuestPtr<u8>> {
     let block = match FnPtr::<AllocRoutine>::new(w.alloc_routine).get() {
-        None => HeapBlock::new(size as u64).map_or(GuestPtr::null(), |block| GuestPtr::new(block.into_raw())),
+        None => HeapBlock::new(size as u64).map_or(GuestPtr::null(), |block| block.into_ptr()),
         Some(allocate) => allocate.call((Param::new(narrow(w.context)), size as u32)),
     };
     if block.is_null() { Err(Win32::NOT_ENOUGH_MEMORY) } else { Ok(block) }
@@ -791,7 +791,7 @@ fn new_block(w: &PssWalkMarker, size: usize) -> R<GuestPtr<u8>> {
 
 fn free_block(w: &PssWalkMarker, at: GuestPtr<u8>) {
     match FnPtr::<FreeRoutine>::new(w.free_routine).get() {
-        None => drop(HeapBlock::from_raw(at.addr())),
+        None => drop(HeapBlock::from_ptr(at)),
         Some(free) => free.call((Param::new(narrow(w.context)), at)),
     }
 }

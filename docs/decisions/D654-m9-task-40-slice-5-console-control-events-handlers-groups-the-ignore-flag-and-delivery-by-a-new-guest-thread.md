@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** D662
+- **Amended by:** D662, D1451
 - **Superseded by:** —
 
 **Decision.** Slice 5 delivers console control events. It applies r1's

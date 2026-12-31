@@ -134,9 +134,9 @@ fn startup_text(kept: &AtomicUsize, text: GuestPtr<u16>) -> R<GuestPtr<u8>> {
     }
     let bytes = narrowed(Text::optional(text)?.as_ref().map_or(&[], Text::units))?;
     let copy = HeapBlock::new_zeroed(bytes.len() as u64 + 1).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    put(GuestPtr::new(copy.addr()), &bytes);
+    put(copy.ptr(), &bytes);
     match kept.compare_exchange(0, copy.addr() as usize, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => Ok(GuestPtr::new(copy.into_raw())),
+        Ok(_) => Ok(copy.into_ptr()),
         Err(at) => Ok(there(at)),
     }
 }

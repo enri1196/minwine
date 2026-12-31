@@ -327,7 +327,7 @@ pub extern "system" fn K32GetProcessMemoryInfo(
             return Err(Win32::INSUFFICIENT_BUFFER);
         }
         info.cb = filled as u32;
-        ptr::copy(counters.addr(), GuestPtr::of(&mut info).addr(), filled as u64);
+        ptr::copy_places(counters.cast::<u8>(), GuestPtr::of(&mut info).cast(), filled as usize);
         Ok(())
     }))
 }

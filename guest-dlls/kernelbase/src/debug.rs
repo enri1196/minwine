@@ -45,7 +45,7 @@ fn keep(handle: Handle, process_id: u32, thread_id: u32) {
     // Without memory the handle stays open.
     let Some(block) = HeapBlock::new(size_of::<Kept>() as u64) else { return };
     let next = list().read().addr();
-    let at = GuestPtr::new(block.into_raw());
+    let at = block.into_ptr();
     at.write(Kept { next, handle: handle.wide(), process_id, thread_id, ended: 0, _pad: 0 });
     list().write(at);
 }
@@ -75,7 +75,7 @@ fn close(gone: impl Fn(&Kept) -> bool) {
                 field!(before, Kept.next).write(k.next);
             }
             ntdll::NtClose(Handle::from_wide(k.handle));
-            drop(HeapBlock::from_raw(at.addr()));
+            drop(HeapBlock::from_ptr(at));
         } else {
             before = at;
         }

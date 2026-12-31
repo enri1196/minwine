@@ -114,7 +114,7 @@ pub(crate) fn block(_: &PebLock) -> GuestSlice<u16> {
 /// A copy of `text` that the program frees.
 fn given_away<T: crate::ptr::Pod>(text: &[T]) -> R<GuestPtr<T>> {
     let block = HeapBlock::new(size_of_val(text) as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    let at = GuestPtr::new(block.into_raw());
+    let at = block.into_ptr();
     put(at, text);
     Ok(at)
 }
@@ -268,10 +268,10 @@ pub extern "system" fn GetCommandLineA() -> GuestPtr<u8> {
         let mut line: Vec<u8, ProcessHeap> = narrowed(line.as_ref().map_or(&[], Text::units))?;
         line.push(0);
         let block = HeapBlock::new(line.len() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-        put(GuestPtr::new(block.addr()), &line);
+        put(block.ptr(), &line);
         Ok(match COMMAND_LINE_A.compare_exchange(0, block.addr(), Ordering::AcqRel, Ordering::Acquire) {
             // Kept for the rest of the process.
-            Ok(_) => GuestPtr::new(block.into_raw()),
+            Ok(_) => block.into_ptr(),
             // Another thread's was first.
             Err(first) => GuestPtr::new(first),
         })

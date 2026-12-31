@@ -1,6 +1,5 @@
 //! ntdll's functions with the types of their arguments (D1444), and the NT paths
-//! and files that kernelbase's functions open. [`imports`] has the functions; what
-//! is not converted yet uses the untyped ones of `crate::imports`.
+//! and files that kernelbase's functions open. [`imports`] has the functions.
 
 pub mod imports;
 
@@ -14,8 +13,9 @@ use nt_types::{NtStatus, Ptr, narrow, wide};
 use self::imports as ntdll;
 use crate::answer::*;
 use crate::handle::{FileHandle, Handle};
+use crate::memory::IsBadWritePtr;
 use crate::owned::{File, Owned, set};
-use crate::ptr::{FnPtr, GuestPtr, GuestSlice, Pod, start_of, start_of_mut};
+use crate::ptr::{FnPtr, GuestPtr, GuestSlice, Pod, copy_places, or_fault, start_of, start_of_mut};
 use crate::text::zeroed;
 
 pub const OBJ_INHERIT: u32 = 2;
@@ -429,10 +429,23 @@ pub fn peek<T: Pod + Default>(at: GuestPtr<T>) -> Option<T> {
     (status == NtStatus::SUCCESS).then_some(value)
 }
 
+/// [`or_fault`] catches here, which takes no call of the kernel's.
+const CATCHES: bool = cfg!(not(target_arch = "x86"));
+
+/// `ERROR_NOACCESS` where no `T` can be written.
+pub fn writable<T: Pod>(at: GuestPtr<T>) -> R<()> {
+    let well =
+        if CATCHES { or_fault(|| at.probe_write()).is_some() } else { IsBadWritePtr(at.cast(), size_of::<T>()) == 0 };
+    if well { Ok(()) } else { Err(NOACCESS) }
+}
+
 /// The program's `from`, copied to `to`; `ERROR_NOACCESS` where nothing can be read.
 pub fn take<T: Pod>(from: GuestSlice<T>, to: GuestPtr<T>) -> R<()> {
     if from.is_empty() {
         return Ok(());
+    }
+    if CATCHES {
+        return or_fault(|| copy_places(to, from.ptr(), from.len())).ok_or(NOACCESS);
     }
     let (at, bytes) = (from.ptr().cast(), from.byte_len());
     let status = ntdll::NtReadVirtualMemory(CURRENT_PROCESS, at, to.cast(), bytes, GuestPtr::null());
@@ -443,6 +456,9 @@ pub fn take<T: Pod>(from: GuestSlice<T>, to: GuestPtr<T>) -> R<()> {
 pub fn give<T: Pod>(to: GuestPtr<T>, from: &[T]) -> R<()> {
     if from.is_empty() {
         return Ok(());
+    }
+    if CATCHES {
+        return or_fault(|| copy_places(to, start_of(from), from.len())).ok_or(NOACCESS);
     }
     let (at, bytes) = (start_of(from).cast(), size_of_val(from));
     let status = ntdll::NtWriteVirtualMemory(CURRENT_PROCESS, to.cast(), at, bytes, GuestPtr::null());

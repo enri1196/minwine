@@ -5,12 +5,14 @@
 // M11, D1451: what was left of kernelbase: FormatMessage and the console. Both widths (the
 // 32-bit program, m11_wow64_kernelbase_rest.c, includes this file).
 //
-// Asked of Windows too (run B43):
+// Asked of Windows too (runs B43 and B44):
 //   F-answers   FormatMessage: what the DLL before gave other answers for
 //   C-answers   the console's functions: bad pointers, a record that nobody got, a title
 //               that just fits, many handlers
 //   R-answers   a user-specific value deleted or as a Boolean, and the end of a key
 // Ours, each a defect of the DLL before:
+//   R-short     a binary value of less than four bytes as a Boolean (Windows looks at bytes
+//               that are not its own, run B44)
 //   T-title     a console's title that changes while it is asked for or set
 //   T-utf8      FormatMessageA of a process whose code page is UTF-8
 //   L-format    what FormatMessage with a bad pointer leaves behind
@@ -260,15 +262,21 @@ static void r_answers(void) {
         const int n = wsprintfW(w, L"%hs", texts[i].text);
         clear(), put(HKEY_CURRENT_USER, L"v", REG_SZ, w, 2 * n + 2), truth(texts[i].text, texts[i].is);
     }
-    static const struct { DWORD kind, size; ULONGLONG value; int is; } raw[] = {{REG_DWORD, 4, 0, 0}, {REG_DWORD, 4, 0x100, 1}, {REG_DWORD, 2, 1, 1}, {REG_DWORD, 8, 1, 1}, {REG_BINARY, 1, 0, 0}, {REG_BINARY, 2, 0x100, 1}, {REG_BINARY, 0, 0, 0},
+    static const struct { DWORD kind, size; ULONGLONG value; int is; } raw[] = {{REG_DWORD, 4, 0, 0}, {REG_DWORD, 4, 0x100, 1}, {REG_DWORD, 2, 1, 1}, {REG_DWORD, 8, 1, 1}, {REG_BINARY, 4, 0, 0}, {REG_BINARY, 2, 0x100, 1},
         {REG_BINARY, 8, 1, 1}, {REG_BINARY, 8, 0x100000000, 0}, {REG_QWORD, 8, 1, -1}, {REG_NONE, 4, 1, -1}, {REG_MULTI_SZ, 6, 0x31, -1}, {77, 4, 1, -1}};
-    for (int i = 0; i < 13; i++) {
+    for (int i = 0; i < 12; i++) {
         char what[40];
         wsprintfA(what, "type %lu, %lu bytes", raw[i].kind, raw[i].size);
         clear(), put(HKEY_CURRENT_USER, L"v", raw[i].kind, &raw[i].value, raw[i].size), truth(what, raw[i].is);
     }
     clear(), put(HKEY_CURRENT_USER, L"v", REG_SZ, L"perhaps", 16), put(HKEY_LOCAL_MACHINE, L"v", REG_SZ, L"yes", 8);
     check(SHRegGetBoolUSValueW(KEY, L"v", FALSE, 5) == 5 && SHRegGetBoolUSValueW(KEY, L"v", TRUE, 5) == 1, "R-answers: the user's value that is none hides the machine's");
+    // The caller's answer comes back as it is only when there is a value.
+    clear();
+    for (int i = 0; i < 2; i++) {
+        check(SHRegGetBoolUSValueW(KEY, L"v", FALSE, 5) == 1 && SHRegGetBoolUSValueA("Software\\m11 rest own", "v", TRUE, 0x100) == 1 && SHRegGetBoolUSValueW(KEY, L"v", FALSE, 0) == 0, "R-answers: a Boolean that is not there");
+        put(HKEY_CURRENT_USER, L"other", REG_SZ, L"", 2), put(HKEY_LOCAL_MACHINE, L"other", REG_SZ, L"", 2);
+    }
     // For each kind of flags the answers and what is left with no value, the user's, the machine's and both.
     static const struct { DWORD flags; const char *is; } deletes[] = {{0, "2 0 0 0m"}, {1, "2 0 0 0m"}, {3, "2 0 0 0m"}, {0x21, "2 0 0 0m"}, {0x10, "2 2u 0 0u"}, {0x12, "2 2u 0 0u"}, {0x11, "2 2 0 0"}, {2, "87 87u 87m 87um"}, {0x20, "87 87u 87m 87um"}};
     for (int f = 0; f < 9; f++) {
@@ -299,7 +307,16 @@ static void r_answers(void) {
     kind = 77, size = 10;
     check(RegEnumValueA(key, 1, bytes, &n, NULL, &kind, (BYTE *)data, &size) == ERROR_NO_MORE_ITEMS && n == 10 && kind == 77 && size == 10, "R-answers: RegEnumValueA past the end");
     check(RegEnumKeyExW(key, 0, name, &n, NULL, data, &classes, &time) == ERROR_NO_MORE_ITEMS && n == 10 && classes == 0 && time.dwLowDateTime == 7, "R-answers: RegEnumKeyExW past the end");
+    classes = 10;
+    check(RegEnumKeyExA(key, 0, bytes, &n, NULL, (char *)data, &classes, &time) == ERROR_NO_MORE_ITEMS && n == 10 && classes == 10 && time.dwLowDateTime == 7, "R-answers: RegEnumKeyExA past the end");
     RegCloseKey(key), clear();
+}
+
+// ---------------------------------------------------------------- R-short
+static void r_short(void) {
+    static const BYTE zeroes[4];
+    clear(), put(HKEY_CURRENT_USER, L"v", REG_BINARY, zeroes, 1), truth("one byte", 0);
+    clear(), put(HKEY_CURRENT_USER, L"v", REG_BINARY, zeroes, 0), truth("no byte", 0), clear();
 }
 
 // ---------------------------------------------------------------- T-title
@@ -432,6 +449,6 @@ static void l_console(void) {
 }
 
 static const struct part parts[] = {
-    {"F-answers", f_answers, ASKED}, {"C-answers", c_answers, ASKED}, {"R-answers", r_answers, ASKED},
+    {"F-answers", f_answers, ASKED}, {"C-answers", c_answers, ASKED}, {"R-answers", r_answers, ASKED}, {"R-short", r_short, OWN},
     {"T-title", t_title, OWN}, {"T-utf8", t_utf8, OWN}, {"utf8-child", utf8_child, INNER}, {"L-format", l_format, OWN}, {"L-console", l_console, OWN}};
 EDGES("m11_kernelbase_rest", parts)

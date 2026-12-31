@@ -1,0 +1,18 @@
+no key, ignore 0: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+no key, ignore 1: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+no value, the user's key, ignore 0: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+no value, the user's key, ignore 1: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+no value, the machine's key, ignore 0: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+no value, the machine's key, ignore 1: W 0 1 1 1 1 1 1, A 0 1 1 1 1 1 1
+the user's is none, ignore 0: W 0 1 2 5 100 80000000 ffffffff, A 0 1 2 5 100 80000000 ffffffff
+the user's is empty, ignore 0: W 0 1 2 5 100 80000000 ffffffff, A 0 1 2 5 100 80000000 ffffffff
+the default value: 1 1
+A, size alone: 259, name 10 size 20
+A, type and size: 259, type 77 size 20
+A, type alone: 259, type 77
+W, type and size: 259, type 0 size 0
+W, type alone: 259, type 0
+key A: 259, name 10 class 10 time 7 "qqq" "qqq"
+key A, the class's size alone: 259, class 10
+key W, the class's size alone: 259, class 0
+m11_kernelbase_rest2_probe asked ok, 2 of 2 parts

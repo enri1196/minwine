@@ -11832,3 +11832,8 @@ kernel32.dll CreateProcessAsUserW                    partial  tests=conformance:
 # rooms, bad pointers and texts that another thread changes: conformance:m11_kernelbase_shell_edges,
 # conformance:m11_kernelbase_shell_own, conformance:m11_wow64_kernelbase_shell_edges,
 # conformance:m11_wow64_kernelbase_shell_own.
+
+# The rest of kernelbase (D1451): kernelbase's lines above stand. New cases over FormatMessage, the console, user-specific
+# values and the ends of a key, with bad pointers, small rooms and a title that another thread changes:
+# conformance:m11_kernelbase_rest_edges, conformance:m11_kernelbase_rest_own,
+# conformance:m11_wow64_kernelbase_rest_edges, conformance:m11_wow64_kernelbase_rest_own.

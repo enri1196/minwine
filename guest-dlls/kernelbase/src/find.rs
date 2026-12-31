@@ -193,7 +193,7 @@ impl Files {
             FnPtr::null(),
             IoContext::NONE,
             GuestPtr::of(&mut iosb),
-            GuestPtr::new(self.entries.addr()),
+            self.entries.ptr(),
             BUFFER,
             self.class,
             0,
@@ -209,7 +209,7 @@ impl Files {
 
     /// The entry at `next`, which there is.
     fn take(&mut self) -> Entry {
-        let at = GuestPtr::<u8>::new(self.entries.addr()).add(self.next);
+        let at = self.entries.ptr::<u8>().add(self.next);
         // Both classes start with these members; the name follows the class's own.
         let e = at.cast::<FileDirectoryInformation>().read();
         let fixed = if self.class == ic::FILE_BOTH_DIRECTORY_INFORMATION {

@@ -161,12 +161,12 @@ impl Counted {
         let block = HeapBlock::new(head as u64 + bytes).ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let list = Counted(block);
         list.at::<u32>().write(items.len() as u32);
-        crate::ptr::copy(list.at::<u8>().add(head).addr(), items.ptr().addr(), bytes);
+        crate::ptr::copy_places(list.at::<u8>().add(head).cast(), items.ptr(), items.len());
         Ok(Some(list))
     }
 
     fn at<T>(&self) -> GuestPtr<T> {
-        GuestPtr::new(self.0.addr()) // raw-address: guest-common's blocks have no type
+        self.0.ptr()
     }
 }
 

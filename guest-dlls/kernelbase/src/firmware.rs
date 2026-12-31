@@ -34,7 +34,7 @@ fn query(provider: u32, action: u32, id: u32, buffer: GuestPtr<u8>, size: u32) -
     let Some(block) = HeapBlock::new(u64::from(size + HEAD)) else {
         return or_zero(Err(Win32::NOT_ENOUGH_MEMORY));
     };
-    let head = GuestPtr::<Head>::new(block.addr());
+    let head = block.ptr::<Head>();
     head.write(Head { provider_signature: provider, action, table_id: id, table_buffer_length: size });
     let class = SYSTEM_FIRMWARE_TABLE_INFORMATION;
     let status = ntdll::NtQuerySystemInformation(class, head.cast(), size + HEAD, GuestPtr::null());
@@ -43,7 +43,7 @@ fn query(provider: u32, action: u32, id: u32, buffer: GuestPtr<u8>, size: u32) -
         NtStatus::SUCCESS => {
             // What the buffer was said to hold, whatever the length says.
             let length = length.min(size);
-            ptr::copy(buffer.addr(), head.add(1).addr(), length.into());
+            ptr::copy_places(buffer, head.add(1).cast(), length as usize);
             set_last(Win32::SUCCESS);
             return length;
         }
