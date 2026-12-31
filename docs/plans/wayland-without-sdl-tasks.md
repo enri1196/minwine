@@ -81,7 +81,7 @@ After T26, OpenTTD and Chocolate Doom run with our backend.
 | | task | done when |
 |---|---|---|
 | **T27** **[DONE]** ca55e42d | **Confine and move the pointer.** `ClipCursor` and `SetCursorPos`, with `pointer-warp` and without it. | the clip and position lines of `m9_mouse_raw` pass on both, and in the script the pointer cannot leave the rectangle |
-| **T28** **[DONE]** 4f662114 | **Relative mouse.** Lock, relative motion, and the pointer back in its place at the end. | all of `m9_mouse_raw` passes on both, the script's relative motion matches SDL's, and God of War (2018) can be played |
+| **T28** **[DONE]** 4f662114 | **Relative mouse.** Lock, relative motion, and the pointer back in its place at the end. | all of `m9_mouse_raw` passes on both, the script's relative motion matches SDL's, and Chocolate Doom looks around with the mouse (D1653). **You:** God of War (2018) once |
 
 ## Step 7: the rest, and sleeping
 

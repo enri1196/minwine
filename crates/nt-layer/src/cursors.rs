@@ -90,6 +90,11 @@ impl Image {
         out
     }
 
+    /// Nothing of it can be seen.
+    fn blank(&self) -> bool {
+        self.argb().as_chunks::<4>().0.iter().all(|p| p[3] == 0)
+    }
+
     /// The image at another size (nearest pixels, the hot spot scaled):
     /// CopyImage and LoadImage at a size (run r3 icon-info-copy16).
     pub fn scaled(&self, w: i32, h: i32) -> Image {
@@ -146,6 +151,8 @@ pub struct Origin {
 #[derive(Debug)]
 struct Object {
     image: Image,
+    /// [`Image::blank`], which is asked for at every look at the message queue.
+    blank: bool,
     origin: Option<Origin>,
     /// Shared (LR_SHARED, the system's): destroying it leaves it alive.
     shared: bool,
@@ -200,7 +207,8 @@ impl Cursors {
             self.slots.push(Slot { generation: 1, value: None });
         }
         let s = &mut self.slots[i];
-        s.value = Some(Object { image, origin: None, shared, doomed: false });
+        let blank = image.blank();
+        s.value = Some(Object { image, blank, origin: None, shared, doomed: false });
         Ok(MARK.handle(self.wow64, i, s.generation))
     }
 
@@ -246,6 +254,7 @@ impl Cursors {
         }
         let i = self.index(to).ok_or(INVALID_CURSOR)?;
         if let Some(o) = self.slots[i].value.as_mut() {
+            o.blank = image.blank();
             o.image = Image { icon: false, ..image };
         }
         if !self.replaced.contains(&to) {
@@ -312,10 +321,11 @@ impl Cursors {
     }
 
     /// The cursor is hidden over the process's surfaces: ShowCursor's count
-    /// below 0, or SetCursor(NULL) (D369); relative mode's second case
-    /// (D432).
+    /// below 0, SetCursor(NULL) (D369), or a cursor of which nothing can be
+    /// seen (D1653); relative mode's second case (D432).
     pub fn hidden(&self) -> bool {
-        self.show_count < 0 || (self.chosen && self.current == 0)
+        let blank = || self.index(self.current).and_then(|i| self.slots[i].value.as_ref()).is_some_and(|o| o.blank);
+        self.show_count < 0 || (self.chosen && (self.current == 0 || blank()))
     }
 
     /// The system cursor id of a shared system cursor object that still has
@@ -949,6 +959,24 @@ mod tests {
         assert!(!d.chosen && !d.hidden());
         c.set(arrow).unwrap();
         assert!(!c.hidden(), "shown again");
+    }
+
+    /// D1653: SDL3 hides the cursor with an image of nothing.
+    #[test]
+    fn a_cursor_of_nothing_hides_it() {
+        let mut c = Cursors::default();
+        let nothing = from_planes(false, (0, 0), 32, 32, &[0xFF; 128], &[0; 128]);
+        let dot = from_planes(false, (0, 0), 32, 32, &[0xFF; 128], &[1; 128]);
+        let (nothing, dot) = (c.create(nothing, false).unwrap(), c.create(dot, false).unwrap());
+        c.set(nothing).unwrap();
+        assert!(c.hidden());
+        c.set(dot).unwrap();
+        assert!(!c.hidden(), "inverting pixels are to be seen");
+        let arrow = c.system(false, 32512).unwrap();
+        c.set(arrow).unwrap();
+        assert!(!c.hidden());
+        c.replace_system(32512, nothing).unwrap();
+        assert!(c.hidden());
     }
 
     #[test]

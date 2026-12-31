@@ -273,7 +273,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - GetCursorPos, SetCursorPos inside the pointer's surface, ClipCursor
     as confinement, and SDL relative mode with a virtual cursor for a raw
     mouse without legacy messages or a hidden cursor clipped to the
-    client (D432);
+    client (D432); a cursor of which nothing can be seen is a hidden one,
+    as SDL3 programs have it (D1653);
   - the controls and DoDragDrop by mouse as native run r5 shows (D449,
     D451);
   - `restriction` lines for a stale cursor position, a warp outside the

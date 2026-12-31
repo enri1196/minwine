@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1423 entries: 1410 active, 13 superseded.
+1424 entries: 1411 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -445,7 +445,7 @@ is in `claude.md`, section "Decisions".
 | D429 | M9 Task 28: the pointer path from SDL to the queues, coordinates, the wheel and double clicks (amends D342, D399, D406) | active | M9 | D442 | — | [D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md](D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md) |
 | D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | D442, D443, D446, D447, D449 | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
 | D431 | M9 Task 28: raw input: devices, registration, records and their lifetimes | active | M9 | D1208 | — | [D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md](D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md) |
-| D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | D995, D1647 | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
+| D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | D995, D1647, D1653 | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
 | D433 | Font enumeration over the installed families (amends D385) | active | M9 | D439 | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
 | D434 | comctl32: the ordinal exports, subclassing, LoadIconWithScaleDown and the task dialog (amends D372, D398) | active | M9 | D440, D441 | — | [D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md](D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md) |
 | D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | D890, D1487, D1463, D1448 | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
@@ -1448,5 +1448,6 @@ is in `claude.md`, section "Decisions".
 | D1650 | M11: minwine's windows read keys, repeat, layouts and text through libxkbcommon | active | M11 | — | — | [D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md](D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md) |
 | D1651 | M11: a menu over a smaller mode's picture is scaled with it, in minwine's own windows (amends D1228) | active | M11 | — | — | [D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md](D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md) |
 | D1652 | M11: minwine draws a small title bar where the compositor draws none (amends D341, D1228) | active | M11 | — | — | [D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md](D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md) |
+| D1653 | M11: a cursor of which nothing can be seen counts as hidden (amends D432) | active | M11 | — | — | [D1653-m11-a-cursor-of-which-nothing-can-be-seen-counts-as-hidden.md](D1653-m11-a-cursor-of-which-nothing-can-be-seen-counts-as-hidden.md) |
 
 <!-- index:end -->
