@@ -3000,6 +3000,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   are as native runs C41 to C49 show; the decision lists what stays different. Cases `m11_shlwapi_races`,
   `m11_shlwapi_strict`, `m11_shlwapi_closed_key`, `m11_shlwapi_new_key`, `m11_shlwapi_utf8`, the `m11_b_p17_*_learn` cases
   and their 32-bit twins.
+- gdi32 (D1468), in both widths: a picture's header, polygons, gradients and metafiles hold when another thread changes them
+  during the call; a bad pointer leaves nothing behind and does not stop a metafile that is being made; a metafile that is
+  deleted while it is played is played to its end; a palette stays while a DC has it; a metafile without a frame ends at
+  its last pixel, as native runs C50 and C51 show. Cases `m11_gdi32_races`, `m11_gdi32_strict` and their 32-bit twins.
 - kernelbase's texts, locales and code pages (D1448), in both widths: `CompareString`, `lstrcmp` and `lstrcmpi` order texts
   as Windows does, under each flag too but `SORT_DIGITSASNUMBERS`; case mapping agrees with Windows for every character of
   the basic plane; a picture, a time or a text that another thread changes during a call writes nothing past the program's

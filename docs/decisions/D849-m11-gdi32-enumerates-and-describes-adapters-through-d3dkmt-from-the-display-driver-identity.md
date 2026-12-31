@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** D857, D1269
+- **Amended by:** D857, D1269, D1468
 - **Superseded by:** —
 
 gdi32 exports `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and

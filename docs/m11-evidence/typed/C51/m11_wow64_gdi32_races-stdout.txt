@@ -1,0 +1,14 @@
+a metafile without a frame: ok
+a palette that a dc has: ok
+the dc of an open metafile deleted: ok
+bitmaps of two threads in a mapping: ok
+a section whose header changes: ok
+polygons whose counts change: FAIL (283)
+a gradient whose mesh changes: FAIL (1999)
+an enhanced metafile that changes: FAIL (30204)
+a Windows metafile that changes: FAIL (29920)
+closing no adapter: ok
+a device of nothing: ok
+destroying no device: ok
+an escape of nothing: ok
+failed
