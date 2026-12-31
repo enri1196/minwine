@@ -3009,6 +3009,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   when another thread changes a text during the call, and a bad pointer leaves nothing behind; what they answer to odd
   paths, addresses, NULL and small rooms is what native runs B38 and B39 show, but for the values of the hashes and some
   broken addresses. Cases `m11_kernelbase_shell_edges`, `m11_kernelbase_shell_own` and their 32-bit twins.
+- kernelbase's `FormatMessage`, console calls and last registry answers (D1451), in both widths: `FormatMessageA` works in
+  a UTF-8 process; a bad pointer faults or fails with error 998 as native run B43 shows, leaves nothing behind and loses
+  no input record; a console title may change during a call; there is no limit of 64 control handlers;
+  `SHRegDeleteUSValue`, `SHRegGetBoolUSValue` and the end of `RegEnumValue` and `RegEnumKeyEx` answer as Windows. The
+  decision lists what stays different. Cases `m11_kernelbase_rest_edges`, `m11_kernelbase_rest_own` and their 32-bit twins.
 - user32's windows, messages, texts, hooks, WinEvents, properties, styles and painting (D1499), in both widths: a window
   procedure, a hook, a callback or another thread may destroy or change the window while a call runs; a window can be
   destroyed again in its own WM_DESTROY; the style of another thread's window can be changed; a low-level hook that is late

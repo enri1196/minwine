@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1418, D1447, D1449, D1450, D1466, D1467, D1613
+- **Amended by:** D1418, D1447, D1449, D1450, D1451, D1466, D1467, D1613
 - **Superseded by:** —
 
 Package P17 of the broad API work (D1270) adds shlwapi's functions that

@@ -1,0 +1,9 @@
+# M11, D1451, self-checking, in a 32-bit process: a console title that changes during a call, FormatMessageA in a UTF-8 process, a short binary value as a Boolean, and what a bad pointer leaves behind
+# (tests/guest-progs/m11_kernelbase_rest.c).
+exe = m11_wow64_kernelbase_rest.exe
+args = own
+since = M11
+oracle = no
+timeout-seconds = 200
+profiles = no-display
+release-profiles = no-display
