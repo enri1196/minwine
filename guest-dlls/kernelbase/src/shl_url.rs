@@ -174,16 +174,6 @@ struct ParsedUrl<T: Unit> {
     scheme: u32,
 }
 
-/// The hash of `data` to `to`.
-fn hash(data: impl Iterator<Item = u8>, to: GuestSlice<u8>) {
-    // Windows fills it from its end: one that is too small faults before anything is written
-    // (run B39).
-    if let Some(last) = to.len().checked_sub(1) {
-        to.set(last, 0);
-    }
-    urls::hash(data, to.len(), |i, byte| to.set(i, byte));
-}
-
 /// The DOS path of a file URL.
 fn path_of<T: Unit>(url: GuestPtr<T>) -> Url {
     let text = read(measured(url), false)?;
@@ -360,15 +350,15 @@ widths! {
         });
         order.unwrap_or(NO_ANSWER)
     }
-    /// `HRESULT UrlHash(PCTSTR pszUrl, BYTE *pbHash, DWORD cbHash)`: of the
-    /// URL as ANSI text, so that both forms agree (inferred).
+    /// `HRESULT UrlHash(PCTSTR pszUrl, BYTE *pbHash, DWORD cbHash)`: [`HashData`]'s of the URL
+    /// as ANSI text, in both forms (run B45).
     fn UrlHashA/UrlHashW(url: GuestPtr<T>, to: GuestPtr<u8>, count: u32) -> HResult {
         if url.is_null() || to.is_null() {
             return INVALID_ARG;
         }
         hresult(read(measured(url), false).and_then(|url| {
             let bytes = if T::WIDE { u8::encoded(url).map_err(HResult::no_memory)? } else { url };
-            keeping(bytes, |bytes| hash(bytes.iter().map(|&b| b as u8), GuestSlice::new(to, count as usize)));
+            keeping(bytes, |bytes| urls::hash(&bytes[..], bytes.len(), &mut InPlace(to), count as usize));
             Ok(HResult::OK)
         }))
     }
@@ -467,12 +457,13 @@ pub extern "system" fn UrlFixupW(url: GuestPtr<u16>, to: GuestPtr<u16>, size: u3
 }
 
 /// `HRESULT HashData(BYTE *pbData, DWORD cbData, BYTE *pbHash, DWORD
-/// cbHash)`: of any number of bytes (run B38).
+/// cbHash)`: of any number of bytes, in the program's memory all the time ([`urls::hash`]).
+/// A place that is too small faults at its end, before anything is written (run B39).
 #[unsafe(no_mangle)]
 pub extern "system" fn HashData(data: GuestPtr<u8>, size: u32, to: GuestPtr<u8>, count: u32) -> HResult {
     if data.is_null() || to.is_null() {
         return INVALID_ARG;
     }
-    hash(GuestSlice::new(data, size as usize).iter(), GuestSlice::new(to, count as usize));
+    urls::hash(&InPlace(data), size as usize, &mut InPlace(to), count as usize);
     HResult::OK
 }

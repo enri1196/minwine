@@ -9,9 +9,29 @@ use core::cmp::Ordering;
 #[path = "windows_collation_data.rs"]
 mod data;
 
+/// The run in `data::RUNS` of every sixteenth unit: most runs are one unit, and a search through all
+/// of them takes longer than what is done with the weights.
+static STARTS: [u16; 0x1000] = {
+    let mut starts = [0; 0x1000];
+    let (mut run, mut i) = (0, 0);
+    while i < starts.len() {
+        while (data::RUNS[run].1 as usize) < i * 16 {
+            run += 1;
+        }
+        starts[i] = run as u16;
+        i += 1;
+    }
+    starts
+};
+
 fn unit_key(u: u16) -> &'static [u16] {
-    let i = data::RUNS.partition_point(|&(_, last, _, _)| last < u);
-    let (_, _, start, len) = data::RUNS[i];
+    let runs = &data::RUNS[usize::from(STARTS[usize::from(u >> 4)])..];
+    // Where each of the 16 units is a run of its own, that is the place.
+    let place = usize::from(u & 0xF);
+    let (_, _, start, len) = match runs.get(place) {
+        Some(&run) if run.0 <= u && u <= run.1 => run,
+        _ => runs[runs[..runs.len().min(16)].partition_point(|&(_, last, _, _)| last < u)],
+    };
     &data::KEYS[start as usize..start as usize + usize::from(len)]
 }
 
@@ -393,11 +413,10 @@ pub fn compare_with(
     Key::behind(a, la, rules, (start, special)).cmp(Key::behind(b, lb, rules, (start, special)))
 }
 
-/// Whether two units are equal under `NORM_IGNORECASE`, for the letters and ideographs that most
-/// texts are of: a search asks this of every unit, and the weights take ten times as long. `None`
-/// when one of them is another unit.
-pub fn same_letter(a: u16, b: u16) -> Option<bool> {
-    let small = |unit| match unit {
+/// A letter or an ideograph of those that most texts are of, in its small form: two of these are
+/// equal under `NORM_IGNORECASE` when their small forms are one.
+fn common(unit: u16) -> Option<u16> {
+    match unit {
         0x41..=0x5A | 0xC0..=0xD6 | 0xD8..=0xDE | 0x410..=0x42F => Some(unit + 0x20),
         0x400..=0x40F => Some(unit + 0x50),
         0x20
@@ -409,8 +428,54 @@ pub fn same_letter(a: u16, b: u16) -> Option<bool> {
         | 0x4E00..=0x9FA5
         | 0xAC00..=0xD7A3 => Some(unit),
         _ => None,
-    };
-    Some(small(a)? == small(b)?)
+    }
+}
+
+/// The weights that a unit begins with, of its letter and its accent, which `NORM_IGNORECASE` leaves
+/// as they are.
+fn letter_and_accent(unit: u16) -> &'static [u16] {
+    let key = unit_key(unit);
+    let mut levels = 0;
+    let end = key.iter().position(|&weight| {
+        levels += usize::from(weight == 1);
+        levels == 2
+    });
+    &key[..end.unwrap_or(key.len())]
+}
+
+/// A unit that is looked for without regard to case.
+#[derive(Clone, Copy, Debug)]
+pub struct Letter {
+    unit: u16,
+    common: Option<u16>,
+    weights: &'static [u16],
+}
+
+impl Letter {
+    pub fn new(unit: u16) -> Letter {
+        Letter { unit, common: common(unit), weights: letter_and_accent(unit) }
+    }
+
+    /// Whether `other` is equal to it under `NORM_IGNORECASE`, each of them alone. A search asks
+    /// this of every unit, so the whole comparison is made only when letter and accent are the same.
+    pub fn is(&self, other: u16) -> bool {
+        if other == self.unit {
+            return true;
+        }
+        if let (Some(a), Some(b)) = (self.common, common(other)) {
+            return a == b;
+        }
+        self.weights == letter_and_accent(other)
+            && compare_with(&|_| self.unit, 1, &|_| other, 1, Rules(Rules::IGNORECASE)).is_eq()
+    }
+}
+
+/// [`Letter::is`] of two units, neither of which is asked for again.
+pub fn same_letter(a: u16, b: u16) -> bool {
+    match (common(a), common(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => Letter::new(a).is(b),
+    }
 }
 
 /// D212 sizing default: return required units, copy at most count, and
@@ -539,26 +604,60 @@ mod tests {
             }
         }
     }
-    /// Every two units that `same_letter` knows have one key when it says so, and two otherwise.
+    /// Two units are the same letter when they have one key, and only then: every unit against every
+    /// other that `same_letter` does not refuse by letter and accent or by the small form.
     #[test]
     fn letters_are_the_same_as_their_keys_are() {
+        use std::collections::{BTreeMap, BTreeSet};
         let rules = Rules::new(Rules::IGNORECASE).unwrap();
-        let known: Vec<_> = (0..=u16::MAX).filter(|&unit| same_letter(unit, unit).is_some()).collect();
-        assert!(known.len() > 32_000 && same_letter(b'a'.into(), b'-'.into()).is_none());
-        let mut keys: Vec<_> = known.iter().map(|&unit| (bytes(&[unit], rules), unit)).collect();
-        keys.sort();
-        // Units with one key are neighbours now; a group is all one letter, and the next another.
-        for pair in keys.windows(2) {
-            let [(a, x), (b, y)] = pair else { unreachable!() };
-            assert_eq!(same_letter(*x, *y), Some(a == b), "{x:04X} {y:04X}");
-        }
-        // No letter has two keys either.
-        for (a, x) in &keys {
-            let other =
-                [x ^ 0x20, x.wrapping_add(0x50), x.wrapping_sub(0x50), x.wrapping_add(0x20), x.wrapping_sub(0x20)];
-            for y in other.into_iter().filter(|&y| same_letter(*x, y) == Some(true)) {
-                assert_eq!(*a, bytes(&[y], rules), "{x:04X} {y:04X}");
+        // The first unit that has the same key.
+        let mut first = BTreeMap::new();
+        let first: Vec<_> = (0..=u16::MAX).map(|unit| *first.entry(bytes(&[unit], rules)).or_insert(unit)).collect();
+        let one_key = |a: u16, b: u16| first[usize::from(a)] == first[usize::from(b)];
+        let (mut starts, mut small) = (BTreeMap::<_, Vec<u16>>::new(), BTreeMap::<_, Vec<u16>>::new());
+        // Units with the same weights, of which there are thousands without any, are one here.
+        let mut seen = BTreeSet::new();
+        for unit in 0..=u16::MAX {
+            if seen.insert((unit_key(unit), common(unit).is_some())) {
+                starts.entry(letter_and_accent(unit)).or_default().push(unit);
             }
+            if let Some(letter) = common(unit) {
+                small.entry(letter).or_default().push(unit);
+            }
+        }
+        // What is refused has two keys: units with one key have one letter and accent, and two
+        // common ones the same small form.
+        for unit in 0..=u16::MAX {
+            let other = first[usize::from(unit)];
+            assert_eq!(letter_and_accent(unit), letter_and_accent(other), "{unit:04X} {other:04X}");
+        }
+        let mut forms = BTreeMap::new();
+        for (letter, units) in &small {
+            for &unit in units {
+                assert_eq!(forms.entry(first[usize::from(unit)]).or_insert(letter), &letter, "{unit:04X}");
+            }
+        }
+        assert!(forms.len() == small.len() && forms.len() > 32_000);
+        // The rest, pair by pair.
+        let mut equal = 0;
+        for units in starts.values().chain(small.values()) {
+            for &a in units {
+                for &b in units {
+                    assert_eq!([same_letter(a, b), Letter::new(a).is(b)], [one_key(a, b); 2], "{a:04X} {b:04X}");
+                    equal += usize::from(a < b && one_key(a, b));
+                }
+            }
+        }
+        assert!(equal > 2_000, "{equal}");
+        // Some letters against all units.
+        for a in [0, 1, 0x20, 0x2D, 0x41, 0x61, 0xE9, 0xFF, 0x130, 0x301, 0x3C2, 0x436, 0x46F, 0x4E2D, 0xAD, 0xFF21] {
+            for b in 0..=u16::MAX {
+                assert_eq!([same_letter(a, b), Letter::new(a).is(b)], [one_key(a, b); 2], "{a:04X} {b:04X}");
+            }
+        }
+        // Of ASCII it is the letters alone, which a search may compare without this.
+        for (a, b) in (0..0x80u8).flat_map(|a| (0..0x80u8).map(move |b| (a, b))) {
+            assert_eq!(same_letter(a.into(), b.into()), a.eq_ignore_ascii_case(&b), "{a:02X} {b:02X}");
         }
     }
     /// Keys and order of the 130 words of `T-words`, run B37. What differs is known: the keys of

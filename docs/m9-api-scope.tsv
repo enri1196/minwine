@@ -2440,7 +2440,7 @@ api-ms-win-core-toolhelp-l1-1-1.dll	Heap32ListNext	core	M11	partial	POST	post-M9
 api-ms-win-core-toolhelp-l1-1-1.dll	Heap32Next	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	GetAcceptLanguagesA	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-url-l1-1-0.dll	GetAcceptLanguagesW	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
-api-ms-win-core-url-l1-1-0.dll	HashData	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+api-ms-win-core-url-l1-1-0.dll	HashData	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	IsInternetESCEnabled	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	ParseURLA	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	ParseURLW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
@@ -2466,8 +2466,8 @@ api-ms-win-core-url-l1-1-0.dll	UrlGetLocationA	core	later	tested	POST	post-M9	br
 api-ms-win-core-url-l1-1-0.dll	UrlGetLocationW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	UrlGetPartA	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	UrlGetPartW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-api-ms-win-core-url-l1-1-0.dll	UrlHashA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-api-ms-win-core-url-l1-1-0.dll	UrlHashW	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+api-ms-win-core-url-l1-1-0.dll	UrlHashA	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+api-ms-win-core-url-l1-1-0.dll	UrlHashW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	UrlIsA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	UrlIsNoHistoryA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-core-url-l1-1-0.dll	UrlIsNoHistoryW	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
@@ -5406,7 +5406,7 @@ api-ms-win-downlevel-shell32-l1-1-0.dll	CommandLineToArgvW	later	M9	tested	T46	M
 api-ms-win-downlevel-shell32-l1-1-0.dll	GetCurrentProcessExplicitAppUserModelID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shell32-l1-1-0.dll	SetCurrentProcessExplicitAppUserModelID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	GetAcceptLanguagesW	later	M9	partial	T41	M9	ui-language-mui-resources	ui-language
-api-ms-win-downlevel-shlwapi-l1-1-0.dll	HashData	later	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+api-ms-win-downlevel-shlwapi-l1-1-0.dll	HashData	later	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	IsCharSpaceA	later	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	IsCharSpaceW	later	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	IsInternetESCEnabled	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12052,7 +12052,7 @@ kernelbase.dll	GlobalUnWire	core	M4	implemented	POST	post-M9	tier-default-post-m
 kernelbase.dll	GlobalUnfix	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GlobalUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GlobalWire	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	HashData	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+kernelbase.dll	HashData	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	HeapCompact	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	HeapCreate	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	HeapDestroy	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12691,8 +12691,8 @@ kernelbase.dll	UrlGetLocationA	core	later	tested	POST	post-M9	broad-api-p17-m11-
 kernelbase.dll	UrlGetLocationW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	UrlGetPartA	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	UrlGetPartW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-kernelbase.dll	UrlHashA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-kernelbase.dll	UrlHashW	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+kernelbase.dll	UrlHashA	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+kernelbase.dll	UrlHashW	core	later	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	UrlIsA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	UrlIsNoHistoryA	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 kernelbase.dll	UrlIsNoHistoryW	core	later	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
@@ -21483,7 +21483,7 @@ shlwapi.dll	GUIDFromStringW	later	M11	tested	POST	post-M9	broad-api-p17-m11-post
 shlwapi.dll	GetAcceptLanguagesA	later	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 shlwapi.dll	GetAcceptLanguagesW	later	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 shlwapi.dll	GetMenuPosFromID	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-shlwapi.dll	HashData	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+shlwapi.dll	HashData	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	IShellFolder_GetDisplayNameOf	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	IShellFolder_ParseDisplayName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	IStream_Copy	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
@@ -21892,8 +21892,8 @@ shlwapi.dll	UrlGetLocationA	later	M11	tested	POST	post-M9	broad-api-p17-m11-post
 shlwapi.dll	UrlGetLocationW	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	UrlGetPartA	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	UrlGetPartW	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-shlwapi.dll	UrlHashA	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
-shlwapi.dll	UrlHashW	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+shlwapi.dll	UrlHashA	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
+shlwapi.dll	UrlHashW	later	M11	tested	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	UrlIsA	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	UrlIsNoHistoryA	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi
 shlwapi.dll	UrlIsNoHistoryW	later	M11	partial	POST	post-M9	broad-api-p17-m11-post-m9	m11-breadth-p17-shlwapi

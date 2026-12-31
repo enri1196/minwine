@@ -6,7 +6,9 @@
 //! room for any result, and what a function returns is the units it wrote.
 //! Rules Learn does not state are marked "inferred".
 
-use crate::text::{BACKSLASH, COLON, DOT, NUL, QUESTION, SLASH, SPACE, Text, is_letter, starts_with_ci, upper};
+use crate::text::{
+    BACKSLASH, COLON, DOT, NUL, QUESTION, SLASH, SPACE, Text, TextMut, is_letter, starts_with_ci, upper,
+};
 use crate::url::{
     self, HASH, PERCENT, Scheme, URL_DONT_ESCAPE_EXTRA_INFO, URL_ESCAPE_AS_UTF8, URL_ESCAPE_PERCENT,
     URL_ESCAPE_SPACES_ONLY,
@@ -893,25 +895,39 @@ pub fn fixup(t: &[u16], out: &mut [u16]) -> Option<usize> {
     Some(out.n)
 }
 
-/// `HashData` and `UrlHash`: `out` filled from the bytes. Learn does not name
-/// the function Windows uses, so the values are minwine's own: FNV-1a in 64
-/// bits, and SplitMix64's steps for the bytes after it. No bytes at all leave the
-/// places' own numbers, as on Windows (run B38).
-pub fn hash(data: impl Iterator<Item = u8>, count: usize, mut put: impl FnMut(usize, u8)) {
-    let mut data = data.peekable();
-    if data.peek().is_none() {
-        return (0..count).for_each(|i| put(i, i as u8));
-    }
-    let mut h = data.fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3));
-    let mut word = 0u64;
-    for i in 0..count {
-        if i % 8 == 0 {
-            h = h.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            word = (h ^ h >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            word = (word ^ word >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
-            word ^= word >> 31;
+/// What a byte becomes in [`hash`]: every byte once. Observed, not taken from any source: these are
+/// the first 256 places of the hash of a single byte 0 in run B45 (D1452).
+#[rustfmt::skip]
+static SCRAMBLED: [u8; 256] = [
+    0x01, 0x0E, 0x6E, 0x19, 0x61, 0xAE, 0x84, 0x77, 0x8A, 0xAA, 0x7D, 0x76, 0x1B, 0xE9, 0x8C, 0x33,
+    0x57, 0xC5, 0xB1, 0x6B, 0xEA, 0xA9, 0x38, 0x44, 0x1E, 0x07, 0xAD, 0x49, 0xBC, 0x28, 0x24, 0x41,
+    0x31, 0xD5, 0x68, 0xBE, 0x39, 0xD3, 0x94, 0xDF, 0x30, 0x73, 0x0F, 0x02, 0x43, 0xBA, 0xD2, 0x1C,
+    0x0C, 0xB5, 0x67, 0x46, 0x16, 0x3A, 0x4B, 0x4E, 0xB7, 0xA7, 0xEE, 0x9D, 0x7C, 0x93, 0xAC, 0x90,
+    0xB0, 0xA1, 0x8D, 0x56, 0x3C, 0x42, 0x80, 0x53, 0x9C, 0xF1, 0x4F, 0x2E, 0xA8, 0xC6, 0x29, 0xFE,
+    0xB2, 0x55, 0xFD, 0xED, 0xFA, 0x9A, 0x85, 0x58, 0x23, 0xCE, 0x5F, 0x74, 0xFC, 0xC0, 0x36, 0xDD,
+    0x66, 0xDA, 0xFF, 0xF0, 0x52, 0x6A, 0x9E, 0xC9, 0x3D, 0x03, 0x59, 0x09, 0x2A, 0x9B, 0x9F, 0x5D,
+    0xA6, 0x50, 0x32, 0x22, 0xAF, 0xC3, 0x64, 0x63, 0x1A, 0x96, 0x10, 0x91, 0x04, 0x21, 0x08, 0xBD,
+    0x79, 0x40, 0x4D, 0x48, 0xD0, 0xF5, 0x82, 0x7A, 0x8F, 0x37, 0x69, 0x86, 0x1D, 0xA4, 0xB9, 0xC2,
+    0xC1, 0xEF, 0x65, 0xF2, 0x05, 0xAB, 0x7E, 0x0B, 0x4A, 0x3B, 0x89, 0xE4, 0x6C, 0xBF, 0xE8, 0x8B,
+    0x06, 0x18, 0x51, 0x14, 0x7F, 0x11, 0x5B, 0x5C, 0xFB, 0x97, 0xE1, 0xCF, 0x15, 0x62, 0x71, 0x70,
+    0x54, 0xE2, 0x12, 0xD6, 0xC7, 0xBB, 0x0D, 0x20, 0x5E, 0xDC, 0xE0, 0xD4, 0xF7, 0xCC, 0xC4, 0x2B,
+    0xF9, 0xEC, 0x2D, 0xF4, 0x6F, 0xB6, 0x99, 0x88, 0x81, 0x5A, 0xD9, 0xCA, 0x13, 0xA5, 0xE7, 0x47,
+    0xE6, 0x8E, 0x60, 0xE3, 0x3E, 0xB3, 0xF6, 0x72, 0xA2, 0x35, 0xA0, 0xD7, 0xCD, 0xB4, 0x2F, 0x6D,
+    0x2C, 0x26, 0x1F, 0x95, 0x87, 0x00, 0xD8, 0x34, 0x3F, 0x17, 0x25, 0x45, 0x27, 0x75, 0x92, 0xB8,
+    0xA3, 0xC8, 0xDE, 0xEB, 0xF8, 0xF3, 0xDB, 0x0A, 0x98, 0x83, 0x7B, 0xE5, 0xCB, 0x4C, 0x78, 0xD1,
+];
+
+/// `HashData` and `UrlHash`: the `size` bytes of `data` to the `count` bytes at `to`. Place `i`
+/// begins as the byte `i`, and each byte of the data, the last one first, scrambles all places.
+/// Those are done from the last to the first and the byte is read for each of them, which shows
+/// when both are in the same memory (all read from run B45; D1452).
+pub fn hash(data: &(impl Text + ?Sized), size: usize, to: &mut (impl TextMut + ?Sized), count: usize) {
+    (0..count).rev().for_each(|i| to.put(i, i as u16 & 0xFF));
+    for k in (0..size).rev() {
+        for i in (0..count).rev() {
+            let place = usize::from((to.at(i) ^ data.at(k)) & 0xFF);
+            to.put(i, SCRAMBLED[place].into());
         }
-        put(i, (word >> (i % 8 * 8)) as u8);
     }
 }
 
@@ -919,6 +935,7 @@ pub fn hash(data: impl Iterator<Item = u8>, count: usize, mut put: impl FnMut(us
 mod tests {
     extern crate std;
     use super::*;
+    use core::cell::RefCell;
     use std::string::String;
     use std::vec;
     use std::vec::Vec;
@@ -1283,15 +1300,151 @@ mod tests {
         }
     }
 
+    /// The bytes of the program's memory.
+    struct Bytes<'a>(&'a RefCell<Vec<u8>>, usize);
+    impl Text for Bytes<'_> {
+        fn at(&self, i: usize) -> u16 {
+            self.0.borrow()[self.1 + i].into()
+        }
+    }
+    impl TextMut for Bytes<'_> {
+        fn put(&mut self, i: usize, c: u16) {
+            self.0.borrow_mut()[self.1 + i] = u8::try_from(c).unwrap();
+        }
+    }
+    fn hashed(data: &[u8], n: usize) -> Vec<u8> {
+        let (from, to) = (RefCell::new(data.to_vec()), RefCell::new(vec![7; n]));
+        hash(&Bytes(&from, 0), data.len(), &mut Bytes(&to, 0), n);
+        to.into_inner()
+    }
+    fn digits(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| std::format!("{b:02x}")).collect()
+    }
+
+    /// Every line of run B45, in both widths.
     #[test]
-    fn hashes() {
-        let h = |s: &str, n: usize| {
-            let mut v = vec![0u8; n];
-            hash(s.bytes(), n, |i, b| v[i] = b);
-            v
+    fn hashes_as_windows() {
+        macro_rules! run {
+            ($name:literal) => {
+                include_str!(concat!(
+                    "../../../docs/m11-evidence/typed/B45/",
+                    $name,
+                    "_kernelbase_hash_probe-stdout.txt"
+                ))
+            };
+        }
+        let text = |k: u32, n: usize| -> Vec<u8> {
+            let byte = |i: u32| match k {
+                0 => 0,
+                1 => i,
+                _ => i * i * 5 + i / 7 + 3,
+            };
+            (0..n as u32).map(|i| byte(i) as u8).collect()
         };
-        assert_eq!(h("abc", 256)[..16], h("abc", 16)[..]);
-        assert_ne!(h("abc", 4), h("abd", 4));
-        assert_ne!(h("", 8), h("a", 8));
+        for run in [run!("m11"), run!("m11_wow64")] {
+            let (mut texts, mut shared) = (0, 0);
+            for line in run.lines() {
+                if let Some((what, want)) =
+                    line.strip_prefix("result at ").and_then(|l| l.split_once(" of the data: 0 "))
+                {
+                    let at = 8 + what.parse::<isize>().unwrap();
+                    let memory = RefCell::new((0..32).map(|k| (k * 11 + 1) as u8).collect::<Vec<_>>());
+                    hash(&Bytes(&memory, 8), 8, &mut Bytes(&memory, at as usize), 8);
+                    assert_eq!(digits(&memory.into_inner()), want, "{line}");
+                    shared += 1;
+                    continue;
+                }
+                let Some((what, want)) = line.split_once(": ") else { continue };
+                let (what, count) = what.split_once(" to ").unwrap_or((what, "16"));
+                let (data, want) = if let Some(rest) = what.strip_prefix("text ") {
+                    let (k, n) = rest.split_once(", ").unwrap();
+                    (text(k.parse().unwrap(), n.parse().unwrap()), want.replace(' ', ""))
+                } else if what.starts_with("address ") {
+                    // Both forms and the bytes have one hash; the bytes are known for the first ones.
+                    let mut hashes = want.split(", ").map(|part| part.rsplit(' ').next().unwrap());
+                    let first = hashes.next().unwrap();
+                    assert!(hashes.all(|hash| hash == first), "{line}");
+                    let urls = ["", "a", "A", "http://a/b", "HTTP://A/b", "http://a/%20b", "http://a/ b"];
+                    let Some(url) = what.split(&[' ', ',']).nth(1).and_then(|n| urls.get(n.parse::<usize>().unwrap()))
+                    else {
+                        continue;
+                    };
+                    (url.as_bytes().to_vec(), first.into())
+                } else {
+                    let bytes = (0..what.len()).step_by(2).map(|i| u8::from_str_radix(&what[i..i + 2], 16).unwrap());
+                    (bytes.collect(), want.replace(' ', ""))
+                };
+                assert_eq!(digits(&hashed(&data, count.parse().unwrap())), want, "{line}");
+                texts += 1;
+            }
+            assert_eq!((texts, shared), (256 + 4 + 39 + 128 + 7, 5));
+        }
+    }
+
+    /// The hashes of runs B38 and B39: `HashData`'s, and `UrlHash`'s of random addresses.
+    #[test]
+    fn address_hashes_as_windows() {
+        macro_rules! run {
+            ($name:literal) => {
+                String::from_utf8_lossy(include_bytes!(concat!(
+                    "../../../docs/m11-evidence/typed/",
+                    $name,
+                    "-stdout.txt"
+                )))
+            };
+        }
+        // As the programs print it: signs as they are, `{e9}` for others.
+        let shown = |units: &[u8]| -> String {
+            let one = |&c: &u8| if (32..127).contains(&c) { char::from(c).into() } else { std::format!("{{{c:x}}}") };
+            units.iter().map(one).collect()
+        };
+        let read = |mut s: &str| {
+            let mut units = Vec::new();
+            while let Some(c) = s.chars().next() {
+                let other = s.strip_prefix('{').and_then(|s| s.split_once('}'));
+                let (unit, rest) =
+                    other.map_or((c as u8, &s[1..]), |(hex, rest)| (u8::from_str_radix(hex, 16).unwrap(), rest));
+                units.push(unit);
+                s = rest;
+            }
+            units
+        };
+        let mut lines = 0;
+        for run in [
+            run!("B38/m11_kernelbase_shell_random"),
+            run!("B38/m11_wow64_kernelbase_shell_random"),
+            run!("B39/m11_kernelbase_shell_more"),
+        ] {
+            for line in run.lines() {
+                // 48600 UrlHashW("file:",out,9): 0 e777 [...]
+                let Some((_, call)) = line.split_once(" UrlHash") else { continue };
+                let Some((url, rest)) = call.get(3..).and_then(|c| c.split_once("\",out,")) else { continue };
+                let Some((count, got)) = rest.split_once("): 0 e777 ") else { continue };
+                let mut hash = hashed(&read(url), count.parse().unwrap());
+                // The room had sevens in it, and those at its end are not printed.
+                while hash.last() == Some(&7) {
+                    hash.pop();
+                }
+                assert_eq!(std::format!("[{}]", shown(&hash)), got, "{line}");
+                lines += 1;
+            }
+        }
+        assert_eq!(lines, 753);
+        let mut lines = 0;
+        let data: Vec<_> = (0..300u32).map(|i| (i * 7) as u8).collect();
+        for run in [run!("B38/m11_kernelbase_shell"), run!("B38/m11_wow64_kernelbase_shell")] {
+            for line in run.lines() {
+                // HashData 100 to 16: 0 40f2...07 7
+                let Some((what, got)) = line.strip_prefix("HashData ").and_then(|l| l.split_once(": 0 ")) else {
+                    continue;
+                };
+                let (size, count) = what.split_once(" to ").unwrap();
+                let mut room = hashed(&data[..size.parse().unwrap()], count.parse().unwrap());
+                room.resize(room.len().max(1001), 7);
+                assert_eq!(std::format!("{} {}", digits(&room[..18]), room[1000]), got, "{line}");
+                lines += 1;
+            }
+        }
+        assert_eq!(lines, 48);
     }
 }

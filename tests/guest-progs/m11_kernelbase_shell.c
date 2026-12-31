@@ -14,7 +14,7 @@
 //   S-query     QISearch, with what is not there
 //   S-parse     ParseURL, HashData, PathCreateFromUrlAlloc, and the size of a copy
 //   S-edge      texts that end where the memory does
-//   T-answers   answers of runs B38 and B39, most of which the DLL before did not give
+//   T-answers   answers of runs B38, B39 and B45, most of which the DLL before did not give
 // Ours, each a defect of the DLL before:
 //   T-dup       StrDup's copy of a text that changes has an end
 //   T-copy      what is made of a text that changes was in it
@@ -373,7 +373,7 @@ static void s_edge(void) {
 }
 // ---------------------------------------------------------------- what Windows answers
 //
-// Each line is one of the calls of run B38 or B39 (docs/m11-evidence/typed), or two of them.
+// Each line is one of the calls of run B38, B39 or B45 (docs/m11-evidence/typed), or two of them.
 static WCHAR out_w[300];
 static char out_a[300];
 static DWORD room;
@@ -400,6 +400,14 @@ enum { FAULTS = 0x7FFFFFFE };
         IS(want, call);                                                                   \
         if (strcmp(out_a, text)) printf("  %s: \"%s\"\n", #call, out_a);                  \
         check(!strcmp(out_a, text), "T-answers, the text");                               \
+    } while (0)
+// The same, and the bytes at the start of `out_a`.
+#define HASHES(want, call)                                                                \
+    do {                                                                                  \
+        IS(S_OK, call);                                                                   \
+        const int same_ = !memcmp(out_a, want, sizeof want - 1);                          \
+        if (!same_) printf("  %s: another hash\n", #call);                                \
+        check(same_, "T-answers, the hash");                                              \
     } while (0)
 #define AT(text, call) ((int)((call) - (text)))
 #define HOLD(text) lstrcpyW(out_w, text)
@@ -469,6 +477,15 @@ static void t_answers(void) {
     IS(FALSE, UrlIsA("www.", URLIS_APPLIABLE));
     IS(TRUE, UrlIsW(L"abc:", URLIS_DIRECTORY));
     IS(FALSE, UrlIsW(L"/", URLIS_DIRECTORY));
+    // Hashes, of run B45 (D1452).
+    HASHES("\0\1\2\3\0", HashData((BYTE *)"", 0, (BYTE *)out_a, 4));
+    HASHES("\xDA\x66\xF0\xFF\x6A\x52\xC9\x9E\0", HashData((BYTE *)"a", 1, (BYTE *)out_a, 8));
+    HASHES("\x0A\x33\x9F\x76\x41\xCC\x73\x24\0", UrlHashA("http://a/b", (BYTE *)out_a, 8));
+    HASHES("\x0A\x33\x9F\x76\x41\xCC\x73\x24\0", UrlHashW(L"http://a/b", (BYTE *)out_a, 8));
+    HASHES("\x79\x40\x4D\x48\0", UrlHashW(L"\x20AC", (BYTE *)out_a, 4));
+    // Place 256 is place 0 again, and data in the place of its hash is read as it is written.
+    HASHES("\xDA", (HashData((BYTE *)"a", 1, (BYTE *)out_a, 257), out_a[0] = out_a[256], S_OK));
+    HASHES("\x01\x7C\x7C\xB7\x69\x46\x6C\x00", (memcpy(out_a, "\x59\x64\x6F\x7A\x85\x90\x9B\xA6", 8), HashData((BYTE *)out_a, 8, (BYTE *)out_a, 8)));
     HRESULT(WINAPI * fix)(PCWSTR, PWSTR, DWORD) = (void *)GetProcAddress(GetModuleHandleW(L"shlwapi.dll"), "UrlFixupW");
     IS(S_FALSE, fix(L"&", NULL, 3));
     MAKES(S_OK, L"https", fix(L"https://", out_w, 8));
