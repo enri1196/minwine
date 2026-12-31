@@ -54,6 +54,7 @@ mod vkd3d;
 mod vkgen;
 mod wayland;
 mod widereturn;
+mod windowcases;
 mod xfrm;
 
 use std::path::PathBuf;
@@ -131,6 +132,9 @@ Builds
                                               sway (200 events of each kind)
   scripted-desktop [--repeat N]               type, click, open menus and copy in a guest window on a headless sway,
                                               and check what the program got
+  window-cases [--windows own|sdl] [case...]  the conformance cases that need a window, with minwine's windows and
+                                              with SDL's, on a headless sway; tests/conformance/window-cases.txt
+                                              names those left out, and why
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
@@ -472,6 +476,10 @@ fn main() -> ExitCode {
                 None => Ok(1),
             };
             no_more(&args).and(repeat).and_then(|repeat| desktop::run(&root, repeat))
+        }
+        "window-cases" => {
+            let windows = take_value(&mut args, "--windows");
+            windowcases::run(&root, windows.as_deref(), &args)
         }
         "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
         "bench-publish" => match args.as_slice() {

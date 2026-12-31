@@ -1,0 +1,1 @@
+# Window cases that `cargo xtask window-cases` leaves out: case | own, sdl or both | reason
