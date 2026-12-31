@@ -4303,11 +4303,15 @@ No NT call is added.
   `msg::DONTWAIT` (`0x8000_0000`, D914): that attempt answers
   `WSAEWOULDBLOCK` instead of waiting, whatever the socket's mode; it is
   never passed to the host. ws2_32's overlapped `WSARecv`/`WSASend` use it.
+  SHUTDOWN's input is a direction, or `SHUT_ABORT` (3, D1454): the connection
+  is reset, and SEND and RECV fail with `WSAECONNABORTED` from then on.
 - **The cancel hook.** `void minwine_cancel_on_socket(NTSTATUS (*cancel)(SOCKET,
   OVERLAPPED *, DWORD thread))`, a kernelbase export of minwine's own
   (D1453): ws2_32 gives the function that `CancelIo` and `CancelIoEx` ask
   about a socket's overlapped calls. `thread` 0 is any thread; the answer is
-  `STATUS_NOT_FOUND` when there is no such call.
+  `STATUS_NOT_FOUND` when there is no such call. `NtCancelIoFileEx` itself,
+  without a request to cancel, ends the `accept`s and receives blocked on a
+  socket with `WSAEINTR` (D1454).
 - **Statuses.** A Winsock error `e` is the status `0xE057_0000 | e`. A
   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
   output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to

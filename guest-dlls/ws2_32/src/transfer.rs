@@ -285,6 +285,11 @@ impl Transfer {
         self.call.datagram && self.lane != Lane::Send
     }
 
+    /// Whether it is a send on a stream.
+    pub fn is_of_a_stream_out(&self) -> bool {
+        self.lane == Lane::Send && !self.call.datagram
+    }
+
     /// Whether some of a send is on its way: the stream needs the rest.
     pub fn is_partly_sent(&self) -> bool {
         self.lane == Lane::Send && self.done != 0

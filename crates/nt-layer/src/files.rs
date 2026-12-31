@@ -2184,12 +2184,15 @@ pub(crate) fn cancel_io(
             }
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
-        Object::StdStream(_)
-        | Object::NullDevice(_)
-        | Object::NamedPipeRoot(_)
-        | Object::CngDevice(_)
-        | Object::Socket(_) => {
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
             return Err(NtStatus::NOT_FOUND);
+        }
+        // A blocked call has no block. The overlapped ones are ws2_32's (D1453).
+        Object::Socket(s) => {
+            if request != 0 || !crate::sockets::cancel(s) {
+                return Err(NtStatus::NOT_FOUND);
+            }
+            return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::Process
         | Object::Thread(_)

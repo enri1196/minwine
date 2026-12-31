@@ -475,8 +475,8 @@ pub extern "system" fn minwine_cancel_on_socket(cancel: FnPtr<CancelOnSocket>) {
     CANCEL_ON_SOCKET.store(cancel);
 }
 
-/// Cancel what ws2_32 knows and the NT layer, for which a socket never has a
-/// request, does not.
+/// Cancel what ws2_32 knows and the NT layer, which has no overlapped call of a
+/// socket, does not.
 fn cancel_on_socket(file: FileHandle, ov: GuestPtr<Overlapped>, thread: u32) -> NtStatus {
     let cancel = CANCEL_ON_SOCKET.load().get();
     cancel.map_or(NtStatus::NOT_FOUND, |cancel| cancel.call((Socket::of(file.into()), ov, thread)))
@@ -486,12 +486,18 @@ fn cancel_on_socket(file: FileHandle, ov: GuestPtr<Overlapped>, thread: u32) -> 
 /// `NtCancelIoFileEx` (D258): the requests on the file from any thread of
 /// the process, or the one whose `OVERLAPPED` is given; FALSE with
 /// `ERROR_NOT_FOUND` when none was reached. A successful cancel is only a
-/// request: the operation completes later. A socket's calls are ws2_32's (D1453).
+/// request: the operation completes later. A socket's overlapped calls are ws2_32's
+/// (D1453); its blocked ones the NT layer ends (D1454).
 #[unsafe(no_mangle)]
 pub extern "system" fn CancelIoEx(file: FileHandle, ov: GuestPtr<Overlapped>) -> u32 {
     let mut iosb = IoStatusBlock::default();
     boolean(check(match ntdll::NtCancelIoFileEx(file, ov, GuestPtr::of(&mut iosb)) {
         NtStatus::NOT_FOUND => cancel_on_socket(file, ov, ANY_THREAD),
+        // Some were reached. The others may be ws2_32's.
+        NtStatus::SUCCESS if ov.is_null() => match cancel_on_socket(file, ov, ANY_THREAD) {
+            NtStatus::NOT_FOUND => NtStatus::SUCCESS,
+            status => status,
+        },
         status => status,
     }))
 }

@@ -426,6 +426,17 @@ pub fn shut_now(s: Socket, how: u32) -> R<()> {
     }
 }
 
+/// Reset the connection of the stream `s`: its calls end with `WSAECONNABORTED`.
+pub fn abort(s: Socket) {
+    // Without a connection there is nothing to reset.
+    let _ = tell_private(s, op::SHUTDOWN, &ns::SHUT_ABORT.to_le_bytes());
+}
+
+/// Whether `s` and `other` are handles of one socket.
+pub fn is_same(s: Socket, other: Socket) -> bool {
+    s == other || im::NtCompareObjects(s.object(), other.object()).is_success()
+}
+
 pub extern "system" fn shutdown(s: Socket, how: i32) -> i32 {
     done(started().and_then(|()| {
         let how = proto::shutdown_how(how).map_err(|e| state::shutting(s, e.into()))?;

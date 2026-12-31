@@ -1,0 +1,95 @@
+seen ws2_32 after FreeLibrary: gone
+C-pipe holds
+C-one holds
+C-all holds
+C-thread holds
+seen the routine: error 995, bytes 0, flags 0; its event is not set
+C-routine holds
+C-none holds
+C-wrong holds
+C-datagram holds
+seen the receive behind a cancelled one: has ended, status c0000120, 0 bytes
+FAIL C-behind: the second waits on (error 995)
+FAIL C-behind: the second gets the data (error 0)
+seen the receive before a cancelled one: has ended, status c0000120, 0 bytes
+FAIL C-behind: the first gets the data (error 0)
+seen this thread's receive before it: has ended, status c0000120, 0 bytes
+seen this thread's receive behind it: has ended, status c0000120, 0 bytes
+FAIL C-behind: it leaves this thread's two (error 995)
+C-behind differs
+m11_cancel_sockets failed, 34 checks, 4 failures
+FAIL C-send: the big send waits on (error 995)
+FAIL C-send: the cancel of the big send (error 1168)
+FAIL C-send: the big send ends (error 1168)
+seen the big send: failed, error 10053, status c0000241, moved a part
+seen a send after it: -1, error 10053
+seen the peer: gets none, then error 10054
+FAIL C-send: the big send waits on (error 995)
+FAIL C-send: the big send ends (error 0)
+seen the big send: failed, error 10053, status c0000241, moved a part
+seen a send after it: -1, error 10053
+seen the peer: gets none, then error 10054
+C-send differs
+m11_cancel_sockets failed, 19 checks, 5 failures
+seen shutdown behind the send: 0, error 0
+seen CancelIoEx then: 0
+seen the peer: gets none, then error 10054
+C-shutdown holds
+m11_cancel_sockets ok, 6 checks, 0 failures
+C-closed holds
+m11_cancel_sockets ok, 8 checks, 0 failures
+seen some of the numbers again
+C-number holds
+m11_cancel_sockets ok, 3007 checks, 0 failures
+seen 4671 receives that got their byte and 195 that were cancelled
+seen cancels that said not found and a call that was cancelled: no
+seen cancels that said yes and a call that got its byte: yes
+C-race holds
+m11_cancel_sockets ok, 7 checks, 0 failures
+seen the receive of a thread that has ended: has ended, status c0000120, 0 bytes
+seen the receive before it: has ended, status c0000120, 0 bytes
+seen the big send before one of a thread that has ended: has ended, status c0000241, 458467 bytes
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+FAIL C-ends: the send waits (error 0)
+seen the big send: has ended, status 0, moved all; the peer gets all
+seen threads that ended meanwhile: none
+C-ends differs
+m11_cancel_sockets failed, 53 checks, 10 failures
+seen a port for a socket: yes, error 0
+seen a cancel with a port: 0; the packet: failed, error 995, bytes 0, key 7, this call's
+seen a port for a socket: yes, error 0
+seen a cancel with a port: 0; the packet: failed, error 995, bytes 0, key 7, this call's
+seen a port for a socket: yes, error 0
+seen a cancel with a port: 0; the packet: failed, error 995, bytes 0, key 7, this call's
+A-port holds
+m11_cancel_sockets ok, 7 checks, 0 failures
+seen CancelIoEx through another handle of the socket: 0; the receive ends
+A-duplicate holds
+m11_cancel_sockets ok, 4 checks, 0 failures
+seen CancelIoEx of all, a thread in recv: 0; it ends, error 10004
+seen CancelIo of another thread, a thread in recv: 0; it waits on
+seen CancelSynchronousIo, a thread in recv: 1168; it waits on
+seen CancelIoEx of all, a thread in accept: 0; it ends, error 10004
+seen CancelIo of another thread, a thread in accept: 0; it waits on
+seen CancelSynchronousIo, a thread in accept: 1168; it waits on
+A-blocking holds
+m11_cancel_sockets ok, 20 checks, 0 failures
+told only: 19
+m11_cancel_sockets ok, 115 checks, 0 failures

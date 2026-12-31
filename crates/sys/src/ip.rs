@@ -160,6 +160,17 @@ pub fn shutdown(fd: BorrowedFd<'_>, how: u32) -> Res<()> {
     rustix::net::shutdown(fd, h).map_err(e)
 }
 
+/// Reset a stream's connection: the peer gets a reset, and what was still to be
+/// sent is lost. The descriptor stays, without a connection.
+pub fn abort(fd: BorrowedFd<'_>) -> Res<()> {
+    let nowhere = libc::sockaddr { sa_family: libc::AF_UNSPEC as libc::sa_family_t, sa_data: [0; 14] };
+    let len = size_of::<libc::sockaddr>() as libc::socklen_t;
+    // SAFETY: `nowhere` is a live local of `len` bytes that the host only
+    // reads; `fd` is an open descriptor for the call.
+    let r = unsafe { libc::connect(fd.as_raw_fd(), &nowhere, len) };
+    if r == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
 pub fn local_name(fd: BorrowedFd<'_>) -> Res<Addr> {
     rustix::net::getsockname(fd).map(|a| neutral_addr(&a)).map_err(e)
 }
@@ -385,6 +396,15 @@ mod tests {
         drop(c);
         assert_ne!(poll_wait(s.as_fd(), ready::READ, 5000).unwrap() & ready::READ, 0);
         assert_eq!(peek(s.as_fd()), Ok(0));
+        // An aborted connection: the peer sees a reset, and no end.
+        let c = open(family::V4, kind::STREAM, proto::TCP).unwrap();
+        let _ = connect(c.as_fd(), &at);
+        assert_ne!(poll_wait(l.as_fd(), ready::READ, 5000).unwrap() & ready::READ, 0);
+        let (peer, _) = accept(l.as_fd()).unwrap();
+        assert_eq!(abort(c.as_fd()), Ok(()));
+        assert_ne!(poll_wait(peer.as_fd(), ready::READ, 5000).unwrap() & ready::ERR, 0);
+        assert_eq!(recv(peer.as_fd(), &mut b, 0, false, false).err(), Some(libc::ECONNRESET));
+        assert_eq!(peer_name(c.as_fd()).err(), Some(libc::ENOTCONN));
         set_option_int(s.as_fd(), opt::RCVBUF, 65536).unwrap();
         assert_eq!(get_option_int(s.as_fd(), opt::RCVBUF), Ok(65536));
         assert_eq!(get_option_int(s.as_fd(), opt::TYPE), Ok(kind::STREAM as i32));

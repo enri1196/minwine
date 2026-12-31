@@ -288,6 +288,64 @@ fn event_select_forces_nonblocking_and_enum_clears() {
     assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 0).0, NtStatus::SUCCESS);
 }
 
+/// D1454: `NtCancelIoFileEx` for all calls ends a blocked `accept` and a blocked
+/// receive with `WSAEINTR`, and finds nothing else.
+#[test]
+fn a_cancel_of_all_ends_blocked_accepts_and_receives() {
+    let mut t = T::new("sock-cancel");
+    let (l, port) = listener(&mut t);
+    let cancel =
+        |t: &mut T, h: Handle, request: u64| t.call(RawCall::new(Sysno::NtCancelIoFileEx, &[h.0, request, OUTB]));
+    assert_eq!(cancel(&mut t, l, 0), NtStatus::NOT_FOUND);
+    let ends = |t: &mut T, h: Handle, call: Blocking| {
+        let waiter = std::thread::spawn(move || call.run());
+        std::thread::sleep(Duration::from_millis(50));
+        // A blocked call has no OVERLAPPED.
+        assert_eq!(cancel(t, h, BUF), NtStatus::NOT_FOUND);
+        let start = Instant::now();
+        while cancel(t, h, 0) == NtStatus::NOT_FOUND {
+            assert!(start.elapsed() < Duration::from_secs(5), "the call never waits");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        match waiter.join().unwrap() {
+            Unblocked::Reply(NtReply::Status(s)) => assert_eq!(s, wsa(10004)),
+            other => panic!("{other:?}"),
+        }
+    };
+    let blocked = dispatched(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    ends(&mut t, l, blocked);
+    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    let header = ns::RecvHeader { flags: 0, len: 4, addr_out: 0 }.encode();
+    let blocked = dispatched(&mut t, a, op::RECV, &header, 4);
+    ends(&mut t, a, blocked);
+    // The socket goes on.
+    peer.write_all(b"ping").unwrap();
+    assert_eq!(recv(&mut t, a, 4), (NtStatus::SUCCESS, b"ping".to_vec()));
+}
+
+/// D1454: an aborted connection is reset for the peer, and every data call here is
+/// `WSAECONNABORTED`.
+#[test]
+fn an_aborted_connection_is_a_reset_for_the_peer() {
+    let mut t = T::new("sock-abort");
+    let (l, port) = listener(&mut t);
+    let abort = ns::SHUT_ABORT.to_le_bytes();
+    assert_eq!(call(&mut t, l, op::SHUTDOWN, &abort, 0).0, wsa(10057));
+    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    assert_eq!(call(&mut t, a, op::SHUTDOWN, &abort, 0).0, NtStatus::SUCCESS);
+    for _ in 0..2 {
+        assert_eq!(send(&mut t, a, b"x").0, wsa(10053));
+        assert_eq!(recv(&mut t, a, 4).0, wsa(10053));
+    }
+    assert_eq!(peer.read(&mut [0; 4]).unwrap_err().kind(), std::io::ErrorKind::ConnectionReset);
+}
+
 #[test]
 fn closesocket_wakes_a_blocked_recv_with_wsaeintr() {
     let mut t = T::new("sock-close-wakes");

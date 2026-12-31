@@ -172,6 +172,12 @@ impl Socket {
     pub const fn is_invalid(self) -> bool {
         self.wide() == Socket::INVALID.wide()
     }
+
+    /// The kernel object that a socket is, for a function that takes any kind of
+    /// handle.
+    pub const fn object(self) -> Handle {
+        Handle(self.0)
+    }
 }
 
 #[cfg(target_arch = "x86")]

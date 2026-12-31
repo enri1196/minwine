@@ -1,5 +1,5 @@
-# M11, D1453, self-checking, in a 64-bit process: which overlapped socket calls CancelIo and CancelIoEx end, and how each ends: one, all, the calling thread's, one with a completion routine, a datagram, none and a wrong OVERLAPPED
-# (tests/guest-progs/m11_cancel_sockets.c, docs/m11-evidence/typed/B46).
+# M11, D1453, D1454, self-checking, in a 64-bit process: which overlapped socket calls CancelIo and CancelIoEx end and how, that a cancelled send resets its connection, a closed socket and its number used again, a cancel at the moment the data comes, another handle of the socket, and blocked calls
+# (tests/guest-progs/m11_cancel_sockets.c, docs/m11-evidence/typed/B46 and B47).
 exe = m11_cancel_sockets.exe
 args = asked
 since = M11
