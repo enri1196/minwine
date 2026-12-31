@@ -213,6 +213,9 @@ impl Link {
         state.started = true;
         // An output's or a seat's facts are sent when it is bound.
         queue.roundtrip(&mut state).map_err(failed)?;
+        // A keyboard's keymap, which is the program's layout from its start,
+        // when the seat has said that there is one.
+        queue.roundtrip(&mut state).map_err(failed)?;
         state.outputs.sort();
         state.outputs.take_changed();
         Ok(Link { conn, queue, state })

@@ -6841,14 +6841,14 @@ Two diagnostics, off unless minwine's host environment sets them.
   host's monitors: their EDID, device ids and refresh rates. It changes
   what the guest sees, as the host's own layout would.
 
-## Who makes the windows (D1647, D1648)
+## Who makes the windows (D1647, D1648, D1650)
 
 `MINWINE_WINDOWS=own` in minwine's host environment asks for minwine's own
 Wayland windows instead of SDL's (`sdl`, the default). They are being built:
 minwine connects, logs what the compositor offers and lacks, and shows windows
 that GDI, Vulkan and OpenGL draw and that hear the keyboard, whose keymap
-libxkbcommon reads. What is not built yet, such as the mouse and the text of
-other layouts than the US one, is missing or refused by name. Gamepads and sound work as always. There is
+libxkbcommon reads (D1650). What is not built yet, such as the mouse, is
+missing or refused by name. Gamepads and sound work as always. There is
 no fallback, and any other value is an error at the start.
 
 ## M11 reopened files and symbolic links (D833)

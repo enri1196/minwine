@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1650
 - **Superseded by:** —
 
 **Decision.** Two gaps left by D406, D407 and D414 are closed:

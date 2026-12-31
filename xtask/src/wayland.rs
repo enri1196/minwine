@@ -620,11 +620,34 @@ pub fn keymap() -> String {
 }
 
 /// One event the virtual keyboard sends: a key (evdev code, pressed) or
-/// the depressed modifiers' mask.
+/// the depressed modifiers' mask, or the locked ones' or the layout, which
+/// stay for the events after them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyEvent {
     Key(u16, bool),
     Mods(u32),
+    Locks(u32),
+    Group(u32),
+}
+
+/// A keymap with the layouts of xkb's `symbols` (`pc+de+inet(evdev)`), whose
+/// files the compositor reads.
+pub fn layouts_keymap(symbols: &str) -> String {
+    format!(
+        "xkb_keymap {{\n\
+         xkb_keycodes {{ include \"evdev\" }};\n\
+         xkb_types {{ include \"complete\" }};\n\
+         xkb_compat {{ include \"complete\" }};\n\
+         xkb_symbols {{ include \"{symbols}\" }};\n\
+         }};\n"
+    )
+}
+
+/// The events of key `code` with the keys `mods` held, by evdev codes: Shift
+/// and AltGr have the masks of [`layouts_keymap`].
+pub fn chord_events(mods: &[u16], code: u16) -> Vec<KeyEvent> {
+    let mods: Vec<(u16, u32)> = mods.iter().map(|&m| (m, if m == 100 { 1 << 7 } else { 1 })).collect();
+    with_modifiers(&mods, &[KeyEvent::Key(code, true), KeyEvent::Key(code, false)])
 }
 
 /// Press and release around `inner`: each modifier key goes down and the
@@ -690,6 +713,8 @@ pub fn describe(events: &[KeyEvent]) -> String {
             KeyEvent::Key(c, true) => format!("+{c}"),
             KeyEvent::Key(c, false) => format!("-{c}"),
             KeyEvent::Mods(m) => format!("m{m}"),
+            KeyEvent::Locks(m) => format!("l{m}"),
+            KeyEvent::Group(g) => format!("g{g}"),
         })
         .collect();
     words.join(" ")
@@ -829,6 +854,9 @@ pub struct Keyboard {
     conn: Conn,
     next_id: u32,
     start: Instant,
+    /// The locked modifiers and the layout.
+    locked: u32,
+    group: u32,
 }
 
 /// The keyboard's object id; new ids follow the registry's (1 to 3).
@@ -839,6 +867,11 @@ impl Keyboard {
     /// `socket`, upload [`keymap`] and wait until the compositor has
     /// processed both.
     pub fn hold(socket: &Path, limit: Duration) -> Result<Keyboard> {
+        Keyboard::with_keymap(socket, keymap(), limit)
+    }
+
+    /// The same with keymap `text`.
+    pub fn with_keymap(socket: &Path, text: String, limit: Duration) -> Result<Keyboard> {
         const SEAT_ID: u32 = 4;
         const MANAGER: u32 = 5;
         let start = Instant::now();
@@ -866,7 +899,7 @@ impl Keyboard {
         c.send(&message(MANAGER, 0, &args))?;
         // keymap(format 1 = xkb_v1, fd, size): the text and its NUL, in a
         // sealed memfd.
-        let mut text = keymap().into_bytes();
+        let mut text = text.into_bytes();
         text.push(0);
         let file = keymap_file(&text)?;
         let mut args = Vec::new();
@@ -874,7 +907,7 @@ impl Keyboard {
         put_u32(&mut args, text.len() as u32);
         c.send_fd(&message(KEYBOARD, 0, &args), std::os::fd::AsFd::as_fd(&file))?;
         drop(file);
-        let mut kb = Keyboard { conn: c, next_id: 7, start };
+        let mut kb = Keyboard { conn: c, next_id: 7, start, locked: 0, group: 0 };
         kb.roundtrip(limit.saturating_sub(start.elapsed()))?;
         Ok(kb)
     }
@@ -891,9 +924,16 @@ impl Keyboard {
                     put_u32(&mut args, u32::from(down));
                     message(KEYBOARD, 1, &args)
                 }
-                KeyEvent::Mods(depressed) => {
+                KeyEvent::Mods(_) | KeyEvent::Locks(_) | KeyEvent::Group(_) => {
+                    let mut depressed = 0;
+                    match *e {
+                        KeyEvent::Locks(m) => self.locked = m,
+                        KeyEvent::Group(g) => self.group = g,
+                        KeyEvent::Mods(m) => depressed = m,
+                        KeyEvent::Key(..) => {}
+                    }
                     // depressed, latched, locked, group.
-                    for v in [depressed, 0, 0, 0] {
+                    for v in [depressed, 0, self.locked, self.group] {
                         put_u32(&mut args, v);
                     }
                     message(KEYBOARD, 2, &args)

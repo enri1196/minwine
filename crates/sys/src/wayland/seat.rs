@@ -6,8 +6,8 @@ use std::time::Instant;
 use wayland_client::protocol::{wl_keyboard, wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
-use super::keyboard::{Keyboard, Kind};
-use super::xkb::Keymap;
+use super::keyboard::Keyboard;
+use super::xkb::{Characters, Keymap};
 use super::{Global, State};
 use crate::window::WindowEvent;
 
@@ -22,10 +22,6 @@ struct Seat {
 }
 
 impl Seat {
-    fn kind(keymap: &Option<Keymap>) -> impl Fn(u16) -> Kind {
-        |raw| keymap.as_ref().map(|m| m.kind(raw)).unwrap_or_default()
-    }
-
     /// The keyboard goes, with the focus it has.
     fn drop_keyboard(&mut self, out: &mut Vec<WindowEvent>) -> bool {
         let Some(k) = self.keyboard.take() else { return false };
@@ -41,20 +37,35 @@ impl Seat {
 
 /// Every seat of the compositor.
 #[derive(Debug, Default)]
-pub(super) struct Seats(Vec<Seat>);
+pub(super) struct Seats {
+    list: Vec<Seat>,
+    /// The layout the program was told last.
+    told: Option<Characters>,
+}
+
+/// Tell the program `keymap`'s layout, when it is another one than `told`.
+fn tell_layout(told: &mut Option<Characters>, keymap: &Option<Keymap>, out: &mut Vec<WindowEvent>) {
+    if let Some(m) = keymap {
+        let now = Some(m.characters());
+        if *told != now {
+            out.extend(now.clone().map(WindowEvent::Keymap));
+            *told = now;
+        }
+    }
+}
 
 impl Seats {
     /// Bind seat `g`; its events follow. Version 10 lets the compositor
     /// repeat the keys, which is ours to do up to 9.
     pub(super) fn add(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<State>) {
         let seat = registry.bind(g.name, g.version.min(9), qh, g.name);
-        self.0.push(Seat { global: g.name, seat, keyboard: None, keymap: None, keys: Keyboard::default() });
+        self.list.push(Seat { global: g.name, seat, keyboard: None, keymap: None, keys: Keyboard::default() });
     }
 
     /// Global `name` went: a seat, perhaps.
     pub(super) fn remove(&mut self, name: u32, out: &mut Vec<WindowEvent>) {
-        let Some(at) = self.0.iter().position(|s| s.global == name) else { return };
-        let mut seat = self.0.remove(at);
+        let Some(at) = self.list.iter().position(|s| s.global == name) else { return };
+        let mut seat = self.list.remove(at);
         let had = seat.drop_keyboard(out);
         if seat.seat.version() >= wl_seat::REQ_RELEASE_SINCE {
             seat.seat.release();
@@ -66,23 +77,23 @@ impl Seats {
 
     /// The program hears when the last keyboard went.
     fn keyboard_gone(&self, out: &mut Vec<WindowEvent>) {
-        if self.0.iter().all(|s| s.keyboard.is_none()) {
+        if self.list.iter().all(|s| s.keyboard.is_none()) {
             out.push(WindowEvent::Keyboard(false));
         }
     }
 
     fn get(&mut self, global: u32) -> Option<&mut Seat> {
-        self.0.iter_mut().find(|s| s.global == global)
+        self.list.iter_mut().find(|s| s.global == global)
     }
 
     /// Window `id` is destroyed.
     pub(super) fn forget(&mut self, id: u64) {
-        self.0.iter_mut().for_each(|s| s.keys.forget(id));
+        self.list.iter_mut().for_each(|s| s.keys.forget(id));
     }
 
     /// The key repeats that are due `now`.
     pub(super) fn tick(&mut self, now: Instant, out: &mut Vec<WindowEvent>) {
-        self.0.iter_mut().for_each(|s| s.keys.tick(now, out));
+        self.list.iter_mut().for_each(|s| s.keys.tick(now, &s.keymap, out));
     }
 }
 
@@ -126,8 +137,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let State { seats, windows, .. } = s;
-        let Some(Seat { keymap, keys, .. }) = seats.get(global) else { return };
+        let State { seats: Seats { list, told }, windows, .. } = s;
+        let Some(Seat { keymap, keys, .. }) = list.iter_mut().find(|s| s.global == global) else { return };
         // A surface of a window that is destroyed is no window any more.
         let window = |surface: &wayland_client::protocol::wl_surface::WlSurface| {
             surface.data::<u64>().copied().filter(|id| windows.surface(*id).is_ok_and(|own| own == surface))
@@ -139,12 +150,20 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                         Keymap::read(fd, size).map_err(|e| windows.events.push(WindowEvent::Report(e))).ok()
                     }
                     _ => None,
+                };
+                // The first one is the program's layout before any window has
+                // the focus.
+                if told.is_none() || keys.focus().is_some() {
+                    tell_layout(told, keymap, &mut windows.events);
                 }
             }
             wl_keyboard::Event::Enter { serial: _, surface, keys: held } => {
                 if let Some(id) = window(&surface) {
                     let held = held.as_chunks::<4>().0.iter().filter_map(|k| u32::from_ne_bytes(*k).try_into().ok());
                     keys.enter(id, held.collect(), &mut windows.events);
+                    if let Some(m) = keymap {
+                        m.reset();
+                    }
                 }
             }
             wl_keyboard::Event::Leave { serial: _, surface } => {
@@ -157,7 +176,12 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                     m.update(mods_depressed, mods_latched, mods_locked, group);
                 }
                 let mods = keymap.as_ref().map(Keymap::mods).unwrap_or_default();
-                keys.modifiers(mods, Seat::kind(keymap), &mut windows.events);
+                // They come after an enter too, when another seat's layout may
+                // have been told.
+                if keys.focus().is_some() {
+                    tell_layout(told, keymap, &mut windows.events);
+                }
+                keys.modifiers(mods, keymap, &mut windows.events);
             }
             wl_keyboard::Event::Key { serial: _, time, key, state } => {
                 let down = match state {
@@ -166,7 +190,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                     _ => return,
                 };
                 if let Ok(raw) = u16::try_from(key) {
-                    keys.key(raw, down, time, Instant::now(), Seat::kind(keymap), &mut windows.events);
+                    keys.key(raw, down, time, Instant::now(), keymap, &mut windows.events);
+                    let error = keymap.as_mut().and_then(Keymap::compose_error);
+                    windows.events.extend(error.map(WindowEvent::Report));
                 }
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => keys.set_rate(rate, delay),

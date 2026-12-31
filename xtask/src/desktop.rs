@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::probe::Probe;
 use crate::util::Result;
-use crate::wayland::{self, Keyboard, PointerHold};
+use crate::wayland::{self, KeyEvent, PointerHold};
 
 const READY: Duration = Duration::from_secs(30);
 const SETTLE: Duration = Duration::from_secs(2);
@@ -32,6 +32,10 @@ const APART: Duration = Duration::from_millis(700);
 const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
 
+const SHIFT: u16 = 42;
+const CAPS: u16 = 58;
+const ALTGR: u16 = 100;
+
 /// What a person does. Places are the window's, whose menu bar is 20 high;
 /// sway puts the window at the output's corner.
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +46,14 @@ enum Act {
     /// A key that goes down, or up.
     Down(&'static str),
     Up(&'static str),
+    /// Another keyboard, with these xkb symbols.
+    Keyboard(&'static str),
+    /// Its key with this evdev code, while these are held.
+    Code(&'static [u16], u16),
+    /// Its locked modifiers.
+    Locks(u32),
+    /// Which of its layouts is on, from 0.
+    Layout(u32),
     /// Wait this long, in milliseconds.
     Wait(u64),
     /// A command to sway.
@@ -98,6 +110,99 @@ const STEPS: &[Step] = &[
         name: "the focus comes while Shift is held",
         acts: &[Sway("workspace 2"), Down("Shift_L"), Sway("workspace 1"), Key("a"), Up("Shift_L")],
         lines: &["inactive", "active", "key down 65", "character 65", "key up 65", "key up 16"],
+    },
+    Step {
+        name: "Caps Lock",
+        acts: &[
+            Keyboard("pc+us+de:2+fr:3+inet(evdev)"),
+            Code(&[], CAPS),
+            Locks(2),
+            Code(&[], 30),
+            Code(&[], CAPS),
+            Locks(0),
+            Code(&[], 30),
+        ],
+        lines: &[
+            "key down 20",
+            "key up 20",
+            "key down 65",
+            "character 65",
+            "key up 65",
+            "key down 20",
+            "key up 20",
+            "key down 65",
+            "character 97",
+            "key up 65",
+        ],
+    },
+    Step {
+        name: "German: z, ü, Ü, ß, @, €, and an accent for e",
+        acts: &[
+            Layout(1),
+            Code(&[], 21),
+            Code(&[], 26),
+            Code(&[SHIFT], 26),
+            Code(&[], 12),
+            Code(&[ALTGR], 16),
+            Code(&[ALTGR], 18),
+            Code(&[], 13),
+            Code(&[], 18),
+        ],
+        lines: &[
+            "key down 90",
+            "character 122",
+            "key up 90",
+            "key down 219",
+            "character 252",
+            "key up 219",
+            "key down 16",
+            "key down 219",
+            "character 220",
+            "key up 219",
+            "key up 16",
+            "key down 189",
+            "character 223",
+            "key up 189",
+            "key down 17",
+            "key down 18",
+            "key down 81",
+            "character 64",
+            "key up 81",
+            "key up 18",
+            "key down 17",
+            "key down 18",
+            "key down 69",
+            "character 8364",
+            "key up 69",
+            "key up 18",
+            "key down 187",
+            "key up 187",
+            "key down 69",
+            "character 233",
+            "key up 69",
+        ],
+    },
+    Step {
+        name: "French: a, é, 2, and a circumflex for e",
+        acts: &[Layout(2), Code(&[], 16), Code(&[], 3), Code(&[SHIFT], 3), Code(&[], 26), Code(&[], 18), Layout(0)],
+        lines: &[
+            "key down 65",
+            "character 97",
+            "key up 65",
+            "key down 50",
+            "character 233",
+            "key up 50",
+            "key down 16",
+            "key down 50",
+            "character 50",
+            "key up 50",
+            "key up 16",
+            "key down 219",
+            "key up 219",
+            "key down 69",
+            "character 234",
+            "key up 69",
+        ],
     },
     Step {
         name: "a click",
@@ -159,7 +264,7 @@ const STEPS: &[Step] = &[
 
 struct Person<'a> {
     probe: &'a Probe,
-    keyboard: Keyboard,
+    keyboard: wayland::Keyboard,
     pointer: PointerHold,
 }
 
@@ -170,6 +275,16 @@ impl Person<'_> {
             Type(t) => self.keyboard.send(&wayland::text_events(t)?, Duration::from_millis(10), LIMIT)?,
             Down(k) => self.keyboard.send(&wayland::half_events(k, true)?, Duration::ZERO, LIMIT)?,
             Up(k) => self.keyboard.send(&wayland::half_events(k, false)?, Duration::ZERO, LIMIT)?,
+            Keyboard(symbols) => {
+                let text = wayland::layouts_keymap(symbols);
+                // The one before goes when this one is there.
+                self.keyboard = wayland::Keyboard::with_keymap(&self.probe.sway().socket(), text, LIMIT)?;
+            }
+            Code(mods, code) => {
+                self.keyboard.send(&wayland::chord_events(mods, code), Duration::from_millis(10), LIMIT)?
+            }
+            Locks(m) => self.keyboard.send(&[KeyEvent::Locks(m)], Duration::ZERO, LIMIT)?,
+            Layout(n) => self.keyboard.send(&[KeyEvent::Group(n)], Duration::ZERO, LIMIT)?,
             Wait(ms) => std::thread::sleep(Duration::from_millis(ms)),
             Sway(command) => drop(self.probe.swaymsg(&[command])?),
             Move(x, y) => {
@@ -218,7 +333,7 @@ pub fn run(root: &Path, repeat: u32) -> Result<()> {
     let socket = probe.sway().socket();
     let mut person = Person {
         probe: &probe,
-        keyboard: Keyboard::hold(&socket, LIMIT)?,
+        keyboard: wayland::Keyboard::hold(&socket, LIMIT)?,
         pointer: wayland::hold_pointer(&socket, LIMIT)?,
     };
     let mut text = String::new();
