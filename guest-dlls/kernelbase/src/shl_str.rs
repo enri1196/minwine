@@ -8,6 +8,7 @@
 
 use core::cmp::Ordering;
 
+use crt::windows_collation::same_letter;
 use shell::strs;
 
 use crate::ansi::Page;
@@ -50,10 +51,14 @@ pub(crate) fn matcher<T: Unit>(case: Case) -> impl Fn(u16, u16) -> bool + Copy {
             || match (case, a < 0x80 && b < 0x80) {
                 (Case::Kept, _) => false,
                 (Case::Ignored, true) => shell::text::upper(a) == shell::text::upper(b),
+                (Case::Ignored, false) if utf8 => false,
                 (Case::Ignored, false) => {
-                    let (mut a, mut b) = (T::of(a), T::of(b));
-                    let (a, b) = (GuestPtr::of(&mut a), GuestPtr::of(&mut b));
-                    !utf8 && nls::compare(NORM_IGNORECASE, page, (a, 1), (b, 1)).is_ok_and(Ordering::is_eq)
+                    let character = |c| if T::WIDE { c } else { rtl::cp1252::to_unicode(c as u8) };
+                    same_letter(character(a), character(b)).unwrap_or_else(|| {
+                        let (mut a, mut b) = (T::of(a), T::of(b));
+                        let (a, b) = (GuestPtr::of(&mut a), GuestPtr::of(&mut b));
+                        nls::compare(NORM_IGNORECASE, page, (a, 1), (b, 1)).is_ok_and(Ordering::is_eq)
+                    })
                 }
             }
     }
