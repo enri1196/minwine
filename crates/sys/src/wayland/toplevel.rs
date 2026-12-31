@@ -33,12 +33,6 @@ pub(super) type Size = (i32, i32);
 /// goes on: D1034's limit.
 const FRAME_LIMIT: Duration = Duration::from_millis(50);
 
-/// How long the program's size stands against the compositor's own once a
-/// window has left a maximized or fullscreen state. COSMIC answers first with
-/// the size the window had there, and then with a smaller one it thinks of,
-/// but it shows the window at the size it has.
-const SETTLES: Duration = Duration::from_millis(250);
-
 /// The states of a toplevel's configure that minwine looks at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct States {
@@ -119,6 +113,9 @@ pub(super) enum Step {
     TellState(u32),
     /// The window's picture is needed again.
     Expose,
+    /// Ask the compositor to say when it has read all of this, and call
+    /// [`Toplevel::settled`] with the show `.0` and the serial `.1` then.
+    Settle(u32, u32),
 }
 
 /// A configure whose `xdg_surface.configure` came.
@@ -160,10 +157,13 @@ pub(super) struct Toplevel {
     /// fullscreen.
     pictures: Vec<Size>,
     /// The size the program set after it asked for the window's own size back,
-    /// until the compositor's answer, and when that came: then it stands for
-    /// [`SETTLES`] more.
+    /// and the serial of the compositor's answer. COSMIC answers twice: with the
+    /// size the window had while it was bound, and at once with a smaller one
+    /// it thinks of, though it shows the window at the size it has. So the
+    /// program's size stands until the compositor has read what the first
+    /// answer got ([`Step::Settle`]); what comes after that is news.
     after: Option<Size>,
-    answered: Option<Instant>,
+    answered: Option<u32>,
     minimized: bool,
     /// The compositor can minimize windows.
     minimizes: bool,
@@ -449,14 +449,25 @@ impl Toplevel {
         if states.resizing && self.phase == Phase::Shown && undrawn {
             self.held = Some(c);
         } else {
-            let settled = self.answered.is_some_and(|at| now.saturating_duration_since(at) >= SETTLES);
-            if settled || states.resizing || self.answered.is_some() && states.bound() {
+            let answer = self.after.is_some() && !states.bound() && self.answered.is_none();
+            if states.resizing || self.answered.is_some() && states.bound() {
                 (self.after, self.answered) = (None, None);
-            } else if self.after.is_some() && !states.bound() && self.answered.is_none() {
+            } else if answer {
                 // A tile is the compositor's.
-                if states.tiled { self.after = None } else { self.answered = Some(now) }
+                if states.tiled { self.after = None } else { self.answered = Some(serial) }
             }
             self.apply(c, out);
+            if answer && self.answered.is_some() {
+                out.push(Step::Settle(show, serial));
+            }
+        }
+    }
+
+    /// The compositor has read what the configure `serial` of show `show` got:
+    /// its sizes count again.
+    pub(super) fn settled(&mut self, show: u32, serial: u32) {
+        if self.current(show) && self.answered == Some(serial) {
+            (self.after, self.answered) = (None, None);
         }
     }
 

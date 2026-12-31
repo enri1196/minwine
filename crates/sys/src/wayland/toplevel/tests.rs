@@ -26,6 +26,8 @@ struct World {
     serial: u32,
     /// What the program was told.
     told: Vec<Step>,
+    /// The show and the serial it asked to be told of.
+    settles: Option<(u32, u32)>,
 }
 
 impl World {
@@ -40,6 +42,7 @@ impl World {
             size: (0, 0),
             serial: 0,
             told: Vec::new(),
+            settles: None,
         }
     }
 
@@ -82,6 +85,7 @@ impl World {
                     self.told.push(*s);
                 }
                 Step::TellState(_) | Step::Expose => self.told.push(*s),
+                Step::Settle(show, serial) => self.settles = Some((show, serial)),
             }
         }
         assert_eq!(self.w.drawable(), self.show.is_some() && self.acked, "a buffer goes when it may");
@@ -115,6 +119,12 @@ impl World {
             w.configure(show, size, states);
             w.configured(show, serial, now, out);
         })
+    }
+
+    /// The compositor has read what it was sent.
+    fn settle(&mut self) {
+        let (show, serial) = self.settles.take().expect("it was asked");
+        self.w.settled(show, serial);
     }
 
     fn show(&mut self) {
@@ -422,7 +432,7 @@ fn the_programs_size_stands_while_the_compositor_settles() {
     w.send((1280, 684), TILE);
     assert_eq!(w.told(), [Step::TellSize((1920, 1061)), Step::Expose]);
     // The focus alone brings no size back.
-    w.now += SETTLES;
+    w.settle();
     w.send((1280, 684), States { activated: false, ..TILE });
     assert_eq!(w.w.size(), (1920, 1061));
     w.send((900, 684), TILE);

@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::Instant;
 
-use wayland_client::protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_surface};
+use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_seat, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
@@ -590,6 +590,11 @@ impl Windows {
                 Step::TellSize(_) => self.events.push(w.size_event(id)),
                 Step::TellState(state) => self.events.push(WindowEvent::State(id, state)),
                 Step::Expose => self.events.push(WindowEvent::Exposed(id)),
+                Step::Settle(show, serial) => {
+                    if let Some(backend) = w.surface.backend().upgrade() {
+                        Connection::from_backend(backend).display().sync(qh, (Of { id, show }, serial));
+                    }
+                }
             }
         }
         if w.top.drawable() {
@@ -1013,6 +1018,21 @@ impl Dispatch<xdg_surface::XdgSurface, Of> for State {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             let _ = s.windows.run(of.id, qh, |top, out| top.configured(of.show, serial, Instant::now(), out));
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, (Of, u32)> for State {
+    fn event(
+        s: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        &(of, serial): &(Of, u32),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some(w) = s.windows.list.get_mut(&of.id) {
+            w.top.settled(of.show, serial);
         }
     }
 }
