@@ -8,12 +8,15 @@ use std::time::Instant;
 
 use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
+use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
+use super::scale::{Scale, Source};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
 use crate::sdl::present_gate;
-use crate::window::WindowEvent;
+use crate::window::{DisplayInfo, WindowEvent};
 
 /// Whose event it is: a window, and which of its shows.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +29,10 @@ struct Of {
 struct Window {
     surface: wl_surface::WlSurface,
     role: Option<(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel)>,
+    /// Fits a buffer of any size to the window's logical size.
+    viewport: Option<wp_viewport::WpViewport>,
+    fractional: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
+    scale: Scale,
     top: Toplevel,
     title: String,
     /// Its buffers have an alpha channel (D443).
@@ -36,11 +43,31 @@ struct Window {
     frame: bool,
 }
 
+impl Window {
+    /// The surface has the logical `size` from its next commit on, whatever its
+    /// buffer has.
+    fn fit(&self, size: Size) {
+        if let Some(v) = &self.viewport {
+            v.set_destination(size.0, size.1);
+        } else if self.surface.version() >= wl_surface::REQ_SET_BUFFER_SCALE_SINCE {
+            self.surface.set_buffer_scale(self.scale.whole());
+        }
+    }
+
+    /// The event that tells the program its size.
+    fn size_event(&self, id: u64) -> WindowEvent {
+        let ((w, h), (pw, ph)) = (self.top.size(), self.scale.pixels(self.top.size()));
+        WindowEvent::Size(id, w, h, pw, ph)
+    }
+}
+
 /// Every window of the process.
 #[derive(Debug, Default)]
 pub(super) struct Windows {
     compositor: Option<wl_compositor::WlCompositor>,
     base: Option<xdg_wm_base::XdgWmBase>,
+    viewporter: Option<wp_viewporter::WpViewporter>,
+    fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     list: BTreeMap<u64, Window>,
     pub app_id: String,
     pub events: Vec<WindowEvent>,
@@ -50,6 +77,7 @@ pub(super) struct Windows {
 #[derive(Debug)]
 pub(super) struct Target {
     pub surface: wl_surface::WlSurface,
+    /// The buffer's size, in pixels.
     pub size: Size,
     pub transparent: bool,
 }
@@ -61,25 +89,47 @@ impl Windows {
                 self.compositor = Some(registry.bind(g.name, g.version.min(6), qh, ()));
             } else if g.interface == xdg_wm_base::XdgWmBase::interface().name {
                 self.base = Some(registry.bind(g.name, g.version.min(6), qh, ()));
+            } else if g.interface == wp_viewporter::WpViewporter::interface().name {
+                self.viewporter = Some(registry.bind(g.name, 1, qh, ()));
+            } else if g.interface == wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1::interface().name {
+                self.fractional = Some(registry.bind(g.name, 1, qh, ()));
             }
         }
     }
 
-    /// A hidden window.
+    /// A hidden window; with `dense` its buffer is in output pixels, else in
+    /// logical units (D340).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn create(
         &mut self,
         id: u64,
         title: &str,
         size: Size,
+        dense: bool,
         transparent: bool,
+        outputs: &[DisplayInfo],
         qh: &QueueHandle<State>,
     ) -> Result<(), String> {
         if self.list.contains_key(&id) || size.0 <= 0 || size.1 <= 0 {
             return Err("invalid window request".into());
         }
         let surface = self.compositor.as_ref().ok_or("own windows: no wl_compositor")?.create_surface(qh, id);
-        let (top, title) = (Toplevel::new(size), title.into());
-        self.list.insert(id, Window { surface, role: None, top, title, transparent, output: None, frame: false });
+        let viewport = self.viewporter.as_ref().map(|v| v.get_viewport(&surface, qh, ()));
+        let fractional = self.fractional.as_ref().map(|f| f.get_fractional_scale(&surface, qh, id));
+        let scale = Scale::new(dense, viewport.is_some(), outputs);
+        let w = Window {
+            surface,
+            role: None,
+            viewport,
+            fractional,
+            scale,
+            top: Toplevel::new(size),
+            title: title.into(),
+            transparent,
+            output: None,
+            frame: false,
+        };
+        self.list.insert(id, w);
         Ok(())
     }
 
@@ -126,6 +176,7 @@ impl Windows {
                 }
                 Step::Hold => held = held.or_else(|| Some(present_gate::changing(id))),
                 Step::Resize((width, height)) => {
+                    w.fit((width, height));
                     if let Some((xdg, _)) = &w.role {
                         xdg.set_window_geometry(0, 0, width, height);
                     }
@@ -135,9 +186,7 @@ impl Windows {
                         xdg.ack_configure(serial);
                     }
                 }
-                Step::TellSize((width, height)) => {
-                    self.events.push(WindowEvent::Size(id, width, height, width, height));
-                }
+                Step::TellSize(_) => self.events.push(w.size_event(id)),
                 Step::TellState(state) => self.events.push(WindowEvent::State(id, state)),
                 Step::Expose => self.events.push(WindowEvent::Exposed(id)),
             }
@@ -153,7 +202,8 @@ impl Windows {
     /// Where a frame of window `id` goes; `None` while it may have none.
     pub(super) fn target(&self, id: u64) -> Result<Option<Target>, String> {
         let w = self.get(id)?;
-        let target = || Target { surface: w.surface.clone(), size: w.top.size(), transparent: w.transparent };
+        let target =
+            || Target { surface: w.surface.clone(), size: w.scale.pixels(w.top.size()), transparent: w.transparent };
         Ok(w.top.drawable().then(target))
     }
 
@@ -188,18 +238,26 @@ impl Windows {
         Ok(())
     }
 
-    /// Window `id`'s output, size and state (2 maximized, 4 fullscreen).
-    pub(super) fn place(&self, id: u64) -> Result<(Option<u32>, Size, u32), String> {
+    /// Window `id`'s output, its scale in thousandths, its size in logical
+    /// units and in pixels, and its state (2 maximized, 4 fullscreen).
+    pub(super) fn place(&self, id: u64) -> Result<(Option<u32>, u32, Size, Size, u32), String> {
         let w = self.get(id)?;
         let s = w.top.states();
         let state = if s.fullscreen { 4 } else { u32::from(s.maximized) << 1 };
-        Ok((w.top.output().or(w.output), w.top.size(), state))
+        Ok((w.top.output().or(w.output), w.scale.milli(), w.top.size(), w.scale.pixels(w.top.size()), state))
     }
 
     /// Window `id` goes, with all it has.
     pub(super) fn destroy(&mut self, id: u64, qh: &QueueHandle<State>) {
         let _ = self.run(id, qh, Toplevel::hide);
         if let Some(w) = self.list.remove(&id) {
+            // Both before their surface, as their protocols ask.
+            if let Some(f) = &w.fractional {
+                f.destroy();
+            }
+            if let Some(v) = &w.viewport {
+                v.destroy();
+            }
             w.surface.destroy();
         }
     }
@@ -226,7 +284,32 @@ impl Windows {
             && now != w.output
         {
             w.output = now;
-            self.events.push(WindowEvent::Display(id, output, 1000));
+            self.events.push(WindowEvent::Display(id, output, w.scale.milli()));
+        }
+    }
+
+    /// Change window `id`'s scale with `change`, which says whether it is
+    /// another one; then its picture is needed in the new size.
+    fn rescale(&mut self, id: u64, change: impl FnOnce(&mut Scale, &Toplevel) -> bool) {
+        let Some(w) = self.list.get_mut(&id) else { return };
+        if !change(&mut w.scale, &w.top) {
+            return;
+        }
+        // A hidden window takes it at its next show.
+        if w.top.drawable() {
+            w.fit(w.top.size());
+            self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
+        }
+        if let Some(output) = w.top.output() {
+            self.events.push(WindowEvent::Display(id, output, w.scale.milli()));
+        }
+    }
+
+    /// The outputs are `outputs` now: the scale of the windows for which the
+    /// compositor names none.
+    pub(super) fn outputs_changed(&mut self, outputs: &[DisplayInfo]) {
+        for id in self.ids() {
+            self.rescale(id, |scale, top| scale.set_outputs(top.outputs(), outputs));
         }
     }
 }
@@ -250,7 +333,28 @@ impl Dispatch<wl_surface::WlSurface, u64> for State {
                 let output = known(&output);
                 s.windows.outputs_of(id, |top| top.left(output));
             }
-            _ => {}
+            wl_surface::Event::PreferredBufferScale { factor } => {
+                let scale = u32::try_from(factor).unwrap_or(0).saturating_mul(120);
+                return s.windows.rescale(id, |w, _| w.set(Source::Surface, scale));
+            }
+            _ => return,
+        }
+        let outputs = s.displays();
+        s.windows.rescale(id, |scale, top| scale.set_outputs(top.outputs(), &outputs));
+    }
+}
+
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, u64> for State {
+    fn event(
+        s: &mut Self,
+        _: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        &id: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            s.windows.rescale(id, |w, _| w.set(Source::Fractional, scale));
         }
     }
 }
@@ -307,3 +411,6 @@ impl Dispatch<xdg_toplevel::XdgToplevel, Of> for State {
 }
 
 wayland_client::delegate_noop!(State: wl_compositor::WlCompositor);
+wayland_client::delegate_noop!(State: wp_viewporter::WpViewporter);
+wayland_client::delegate_noop!(State: wp_viewport::WpViewport);
+wayland_client::delegate_noop!(State: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);

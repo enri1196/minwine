@@ -248,8 +248,8 @@ impl Command {
                 let (w, h, hz) = own.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
             }
-            Self::Create { id, title, width, height, high_density: _, transparent } => {
-                own.create_window(id, &title, width, height, transparent)?;
+            Self::Create { id, title, width, height, high_density, transparent } => {
+                own.create_window(id, &title, width, height, high_density, transparent)?;
                 return Ok(own.initialize_video()?.into_bytes());
             }
             Self::Show { id, visible, activate: _ } => return own.show_window(id, visible).map(|()| Vec::new()),

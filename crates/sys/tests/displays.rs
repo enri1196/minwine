@@ -127,7 +127,7 @@ fn compare(steps: &[(&str, usize)]) {
     assert_eq!(plain(&first), plain(&sdl.displays().unwrap()), "at the start");
     println!("at the start: {first:?}");
     const WINDOW: u64 = 7;
-    own.create_window(WINDOW, "monitors", 640, 480, false).unwrap();
+    own.create_window(WINDOW, "monitors", 640, 480, true, false).unwrap();
     assert_eq!(draw(&mut own, WINDOW), Presented::Skipped, "a hidden window has no picture");
     own.show_window(WINDOW, true).unwrap();
     assert_eq!(draw(&mut own, WINDOW), Presented::Shown);
@@ -158,15 +158,24 @@ fn compare(steps: &[(&str, usize)]) {
         }
         assert_eq!(told.as_ref(), Some(&last[0]), "{command}: what was told is what is");
         println!("{command}: {:?}", last[0]);
-        // The window has a size and a monitor, and is drawn again.
-        while draw(&mut own, WINDOW) != Presented::Shown {
-            assert!(start.elapsed() < LIMIT, "{command}: the window is not drawn");
+        // The window has a size, a monitor and that monitor's scale, and is
+        // drawn again.
+        loop {
+            let [on, scale, width, height, pixels, ..] = own.window_place(WINDOW).unwrap();
+            let on = own.displays().unwrap().into_iter().find(|d| d.id as i32 == on);
+            if on.is_some_and(|d| d.scale_milli == scale as u32) && draw(&mut own, WINDOW) == Presented::Shown {
+                assert!(width > 640 && height > 480, "{command}: a tile of {width}x{height}");
+                assert_eq!(
+                    pixels,
+                    (f64::from(width * scale) / 1000.0).round() as i32,
+                    "{command}: a pixel for a pixel"
+                );
+                break;
+            }
+            assert!(start.elapsed() < LIMIT, "{command}: the window is not drawn at its monitor's scale, but {scale}");
             std::thread::sleep(Duration::from_millis(10));
             own.pump();
         }
-        let [on, _, width, height, ..] = own.window_place(WINDOW).unwrap();
-        assert!(width > 640 && height > 480, "{command}: a tile of {width}x{height}");
-        assert!(last[0].iter().any(|d| d.id as i32 == on), "{command}: on monitor {on}");
         // A monitor that stays keeps its number.
         assert_eq!(last[0][0].id, before[0].id, "{command}");
     }

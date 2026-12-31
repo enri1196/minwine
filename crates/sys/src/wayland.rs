@@ -6,6 +6,7 @@
 //! name.
 
 mod outputs;
+mod scale;
 mod toplevel;
 mod windows;
 
@@ -127,6 +128,11 @@ impl State {
         self.globals.iter().any(|g| g.interface == interface)
     }
 
+    /// The monitors, but for the primary that KDE names.
+    fn displays(&self) -> Vec<DisplayInfo> {
+        self.outputs.displays(!self.has(wp_viewporter::WpViewporter::interface().name))
+    }
+
     /// Bind output `g`; its events follow.
     fn add_output(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<Self>) {
         let output: wl_output::WlOutput = registry.bind(g.name, g.version.min(4), qh, g.name);
@@ -205,7 +211,7 @@ impl Link {
 
     /// The monitors as the compositor last described them.
     fn displays(&self) -> Vec<DisplayInfo> {
-        let mut v = self.state.outputs.displays(!self.state.has(wp_viewporter::WpViewporter::interface().name));
+        let mut v = self.state.displays();
         crate::sdl::output_order::mark_primary(self.conn.backend().display_ptr().cast(), &mut v);
         v
     }
@@ -329,18 +335,22 @@ impl Owner {
         Ok(())
     }
 
-    /// A hidden window of `width` by `height` logical units, with an alpha
-    /// channel when it is `transparent` (D443).
+    /// A hidden window of `width` by `height` logical units. Its buffer is in
+    /// the output's pixels with `high_density`, else in logical units, which
+    /// the compositor scales (D340). It has an alpha channel when it is
+    /// `transparent` (D443).
     pub fn create_window(
         &mut self,
         id: u64,
         title: &str,
         width: i32,
         height: i32,
+        high_density: bool,
         transparent: bool,
     ) -> Result<(), String> {
         let link = self.link()?;
-        link.state.windows.create(id, title, (width, height), transparent, &link.queue.handle())
+        let (size, outputs) = ((width, height), link.state.displays());
+        link.state.windows.create(id, title, size, high_density, transparent, &outputs, &link.queue.handle())
     }
 
     /// Show or hide window `id`. A show ends with the compositor's first
@@ -380,9 +390,9 @@ impl Owner {
     /// logical and its pixel size, and its state (2 maximized, 4 fullscreen).
     pub fn window_place(&mut self, id: u64) -> Result<[i32; 7], String> {
         let link = self.link()?;
-        let (output, (w, h), state) = link.state.windows.place(id)?;
+        let (output, scale, (w, h), (pw, ph), state) = link.state.windows.place(id)?;
         let display = output.or_else(|| link.displays().first().map(|d| d.id)).unwrap_or(0);
-        Ok([display as i32, 1000, w, h, w, h, state as i32])
+        Ok([display as i32, scale as i32, w, h, pw, ph, state as i32])
     }
 
     pub fn destroy_window(&mut self, id: u64) {
@@ -446,7 +456,9 @@ impl Owner {
             return;
         }
         if link.state.outputs.take_changed() {
-            self.events.push(WindowEvent::Displays(link.displays()));
+            let displays = link.displays();
+            link.state.windows.outputs_changed(&displays);
+            self.events.push(WindowEvent::Displays(displays));
         }
         // A broken connection is reported by the next present.
         let _ = self.shm.dispatch();

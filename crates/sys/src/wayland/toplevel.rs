@@ -294,6 +294,11 @@ impl Toplevel {
         self.outputs.last().copied()
     }
 
+    /// All it is on.
+    pub(super) fn outputs(&self) -> &[u32] {
+        &self.outputs
+    }
+
     /// Events of show `show` count: the window is not hidden since.
     pub(super) fn current(&self, show: u32) -> bool {
         self.phase != Phase::Hidden && show == self.show
