@@ -341,6 +341,14 @@ impl Hand {
         }
     }
 
+    /// The mouse it is, and the serial of its last enter.
+    pub(super) fn mouse(&self) -> Option<(&wl_pointer::WlPointer, u32)> {
+        match &self.held {
+            Held::Mouse(p) => Some((p, self.serial)),
+            Held::Pen(_) => None,
+        }
+    }
+
     fn set_surface(&self, surface: Option<&wl_surface::WlSurface>, hot: (i32, i32)) {
         match &self.held {
             Held::Mouse(p) => p.set_cursor(self.serial, surface, hot.0, hot.1),

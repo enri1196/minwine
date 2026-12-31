@@ -7,6 +7,7 @@
 
 mod cursor;
 mod extras;
+mod hold;
 mod keyboard;
 mod outputs;
 mod pointer;
@@ -570,6 +571,22 @@ impl Owner {
         link.state.cursors.show(show);
         link.cursor_changed();
         Ok(())
+    }
+
+    /// Move the mouse to (`x`, `y`) of window `id`, its logical units in fixed
+    /// point, when it is in that window (D432).
+    pub fn warp_mouse(&mut self, id: u64, x: i32, y: i32) -> Result<(), String> {
+        let link = self.link()?;
+        let State { seats, windows, .. } = &mut link.state;
+        seats.warp(id, (x, y), windows, &link.queue.handle())
+    }
+
+    /// Hold the mouse in `rect` (x, y, width, height in window `id`'s logical
+    /// units) while the window has the keyboard, or let it go (D432).
+    pub fn mouse_rect(&mut self, id: u64, rect: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+        let link = self.link()?;
+        let State { seats, windows, .. } = &mut link.state;
+        seats.set_rect(id, rect.filter(|r| r.2 > 0 && r.3 > 0), windows, &link.queue.handle())
     }
 
     /// The program destroyed its cursor `key`.

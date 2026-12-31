@@ -11,6 +11,7 @@ use wayland_protocols::wp::tablet::zv2::client::{
 };
 
 use super::cursor::{Cursors, Hand, Held};
+use super::hold::{Hold, Holder, Mouse, Rect};
 use super::keyboard::Keyboard;
 use super::pointer::{LEFT, Pointer, Turn};
 use super::titlebar::{Grip, Surface, frame_of};
@@ -30,6 +31,7 @@ struct Seat {
     keys: Keyboard,
     pointer: Option<Hand>,
     mouse: Pointer,
+    hold: Option<Hold>,
     /// The mouse on a window's own frame.
     grip: Grip,
     screen: Option<wl_touch::WlTouch>,
@@ -56,6 +58,9 @@ impl Seat {
     /// The pointer goes, out of the window it is in.
     fn drop_pointer(&mut self, out: &mut Vec<WindowEvent>) -> bool {
         let Some(hand) = self.pointer.take() else { return false };
+        if let Some(h) = self.hold.take() {
+            h.release();
+        }
         hand.destroy();
         self.mouse.leave(out);
         true
@@ -70,6 +75,13 @@ impl Seat {
         }
     }
 
+    /// The mouse in the window it is in.
+    fn in_window(&self, now: Instant) -> Option<Mouse<'_>> {
+        let (pointer, serial) = self.pointer.as_ref()?.mouse()?;
+        let (id, at, moving) = (self.mouse.focus()?, self.mouse.at(), self.mouse.moving(now));
+        Some(Mouse { pointer, serial, seat: self.global, id, at, moving })
+    }
+
     /// The keyboard, a finger, a pen or the mouse is in window `id`.
     fn uses(&self, id: u64) -> bool {
         let focus = [self.keys.focus(), self.mouse.focus(), self.touch.focus()];
@@ -82,6 +94,7 @@ impl Seat {
 pub(super) struct Seats {
     list: Vec<Seat>,
     tablets: Option<zwp_tablet_manager_v2::ZwpTabletManagerV2>,
+    holder: Holder,
     /// The window a finger or a pen was in last. For the program the mouse
     /// stays there while the window has the keyboard, since a finger that is
     /// up is nowhere.
@@ -108,6 +121,7 @@ impl Seats {
         if let Some(g) = globals.iter().find(|g| g.interface == tablets) {
             self.tablets = Some(registry.bind(g.name, 1, qh, ()));
         }
+        self.holder.bind(registry, globals, qh);
     }
 
     /// Bind seat `g`; its events follow. Version 10 lets the compositor
@@ -123,6 +137,7 @@ impl Seats {
             keys: Keyboard::default(),
             pointer: None,
             mouse: Pointer::default(),
+            hold: None,
             grip: Grip::default(),
             screen: None,
             touch: Touch::default(),
@@ -186,9 +201,71 @@ impl Seats {
         self.list.iter_mut().find(|s| s.global == global)
     }
 
+    /// The mouse of seat `global`, while it is held.
+    pub(super) fn held(&mut self, global: u32) -> Option<&mut Hold> {
+        self.get(global)?.hold.as_mut()
+    }
+
+    /// Every mouse in a window that has the keyboard is held where the program
+    /// wants it, and no other one.
+    fn hold(&mut self, windows: &mut Windows, qh: &QueueHandle<State>) {
+        let now = Instant::now();
+        let keyed: Vec<u64> = self.list.iter().filter_map(|s| s.keys.focus()).collect();
+        for s in &mut self.list {
+            let mut held = s.hold.take();
+            let to = self.holder.settle(s.in_window(now).filter(|m| keyed.contains(&m.id)), &mut held, windows, qh);
+            s.hold = held;
+            if let Some((to, warp)) = to {
+                s.mouse.warped(to, warp, now, &mut windows.events);
+            }
+        }
+    }
+
+    /// Hold the mouse in `rect` of window `id`, or let it go.
+    pub(super) fn set_rect(
+        &mut self,
+        id: u64,
+        rect: Option<Rect>,
+        windows: &mut Windows,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        let r = self.holder.set(id, rect);
+        self.hold(windows, qh);
+        r
+    }
+
+    /// Move every mouse that is in window `id` to `to`, in fixed point.
+    pub(super) fn warp(
+        &mut self,
+        id: u64,
+        to: (i32, i32),
+        windows: &mut Windows,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        let (mut r, now) = (Ok(()), Instant::now());
+        for s in &mut self.list {
+            let mut held = s.hold.take();
+            let done = s.in_window(now).filter(|m| m.id == id).map(|m| self.holder.warp(m, to, &mut held, windows, qh));
+            s.hold = held;
+            match done {
+                Some(Ok(warp)) => s.mouse.warped(to, warp, now, &mut windows.events),
+                Some(Err(e)) => r = Err(e),
+                None => {}
+            }
+        }
+        self.hold(windows, qh);
+        r
+    }
+
     /// Window `id` is destroyed.
     pub(super) fn forget(&mut self, id: u64, out: &mut Vec<WindowEvent>) {
+        self.holder.forget(id);
         for s in &mut self.list {
+            if s.mouse.focus() == Some(id)
+                && let Some(h) = s.hold.take()
+            {
+                h.release();
+            }
             s.keys.forget(id);
             s.mouse.forget(id, out);
             s.touch.forget(id, out);
@@ -211,8 +288,10 @@ impl Seats {
         }
     }
 
-    /// The key repeats and the moving cursors that are due `now`.
+    /// The key repeats and the moving cursors that are due `now`, and what the
+    /// last events change for the mice that are held.
     pub(super) fn tick(&mut self, now: Instant, cursors: &mut Cursors, windows: &mut Windows, qh: &QueueHandle<State>) {
+        self.hold(windows, qh);
         for s in &mut self.list {
             s.keys.tick(now, &s.keymap, &mut windows.events);
             if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {

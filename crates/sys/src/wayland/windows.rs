@@ -18,13 +18,14 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surfa
 
 use super::cursor::Picture as Image;
 use super::extras::{Extras, Managers};
+use super::hold::Rect;
 use super::scale::{Scale, Source};
 use super::titlebar::{self, Act, Button, Look, Part, TitleBar};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
 use crate::sdl::bars::{Bars, Objects, Picture};
 use crate::sdl::{present_gate, same_shape};
-use crate::window::{DisplayInfo, WindowEvent};
+use crate::window::{DisplayInfo, FIXED_ONE, WindowEvent};
 
 /// Whose event it is: a window, and which of its shows.
 #[derive(Clone, Copy, Debug)]
@@ -761,6 +762,52 @@ impl Windows {
                 (scale(at.0, shown.0, own.0), scale(at.1, shown.1, own.1))
             }
             _ => at,
+        }
+    }
+
+    /// How many units of window `id`'s surface one of the window's own is, both
+    /// ways.
+    fn stretch(&self, id: u64) -> Option<(f64, f64)> {
+        let w = self.list.get(&id)?;
+        let (shown, own) = (w.fitted?.size, w.sizes().0);
+        let by = |shown: i32, own: i32| f64::from(shown) / f64::from(own.max(1));
+        Some((by(shown.0, own.0), by(shown.1, own.1)))
+    }
+
+    /// The point `at` in window `id`'s units on its surface, the other way of
+    /// [`Windows::point`]; the nearest one there is.
+    pub(super) fn point_on(&self, id: u64, at: (f64, f64)) -> (f64, f64) {
+        let (Some((x, y)), Some(size)) = (self.stretch(id), self.list.get(&id).and_then(|w| w.fitted)) else {
+            return at;
+        };
+        let inside = |v: f64, size: i32| v.clamp(0.0, f64::from(size.max(1)) - 1.0 / f64::from(FIXED_ONE));
+        (inside(at.0 * x, size.size.0), inside(at.1 * y, size.size.1))
+    }
+
+    /// The whole units of window `id`'s surface that show `rect` of the window.
+    pub(super) fn part_on(&self, id: u64, (x, y, w, h): Rect) -> Option<Rect> {
+        let (sx, sy) = self.stretch(id)?;
+        let span = |at: i32, size: i32, by: f64| {
+            let from = (f64::from(at) * by).ceil() as i32;
+            (from, ((f64::from(at) + f64::from(size)) * by).floor() as i32 - from)
+        };
+        let ((x, w), (y, h)) = (span(x, w, sx), span(y, h, sy));
+        Some((x, y, w.max(1), h.max(1)))
+    }
+
+    /// `rect` for a request; the caller destroys it.
+    pub(super) fn region(&self, (x, y, w, h): Rect, qh: &QueueHandle<State>) -> Option<wl_region::WlRegion> {
+        let r = self.compositor.as_ref()?.create_region(qh, ());
+        r.add(x, y, w, h);
+        Some(r)
+    }
+
+    /// What was asked for window `id`'s surface counts now. The driver commits
+    /// the same surface (D1089).
+    pub(super) fn commit(&self, id: u64) {
+        if let Some(w) = self.list.get(&id) {
+            let _changing = present_gate::changing(id);
+            w.commit();
         }
     }
 

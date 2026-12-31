@@ -2,6 +2,9 @@
 //! buttons and the wheel, a frame of the compositor's at a time (D429).
 //! Nothing here speaks Wayland.
 
+use std::time::{Duration, Instant};
+
+use super::hold::Warp;
 use crate::window::{FIXED_ONE, WindowEvent};
 
 /// The left button's evdev code; the other four follow it.
@@ -34,6 +37,10 @@ impl Turn {
     }
 }
 
+/// How long a compositor may take to tell of a move that it was asked for. It
+/// tells nothing when the mouse was there already.
+const MOVE_LIMIT: Duration = Duration::from_millis(50);
+
 /// By default a mouse.
 #[derive(Debug, Default)]
 pub(super) struct Pointer {
@@ -43,6 +50,8 @@ pub(super) struct Pointer {
     focus: Option<u64>,
     /// Where the program knows it.
     at: Point,
+    /// The compositor was asked to put it there.
+    asked: Option<Instant>,
     /// Where it went in this frame.
     moved: Option<Point>,
     /// The turns of this frame: down, then right.
@@ -63,6 +72,23 @@ impl Pointer {
 
     pub(super) fn focus(&self) -> Option<u64> {
         self.focus
+    }
+
+    /// Where the program knows it, in fixed point.
+    pub(super) fn at(&self) -> Point {
+        self.at
+    }
+
+    /// The compositor was asked `now` to put it at `to`.
+    pub(super) fn warped(&mut self, to: Point, warp: Warp, now: Instant, out: &mut Vec<WindowEvent>) {
+        self.moved = Some(to);
+        self.step(out);
+        self.asked = (warp == Warp::Asked).then_some(now);
+    }
+
+    /// The compositor may still be moving it.
+    pub(super) fn moving(&self, now: Instant) -> bool {
+        self.asked.is_some_and(|at| now.saturating_duration_since(at) < MOVE_LIMIT)
     }
 
     /// It came into window `id`.
@@ -107,6 +133,7 @@ impl Pointer {
 
     pub(super) fn motion(&mut self, to: (f64, f64)) {
         self.moved = Some(fixed(to));
+        self.asked = None;
     }
 
     fn step(&mut self, out: &mut Vec<WindowEvent>) {
@@ -210,6 +237,21 @@ mod tests {
         p.motion((-3.0, 25.0));
         p.frame(&mut out);
         assert_eq!(short(&mut out), "-3,25(-19,0)", "outside while a button is held");
+    }
+
+    #[test]
+    fn a_move_that_was_asked_for_is_told_once() {
+        let (mut p, mut out) = inside();
+        let now = Instant::now();
+        p.warped((30 * 256, 40 * 256), Warp::Asked, now, &mut out);
+        assert_eq!(short(&mut out), "30,40(20,20)");
+        assert!(p.moving(now) && !p.moving(now + MOVE_LIMIT));
+        p.motion((30.0, 40.0));
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "");
+        assert!(!p.moving(now), "the compositor told");
+        p.warped((30 * 256, 40 * 256), Warp::Done, now, &mut out);
+        assert!(!p.moving(now) && out.is_empty());
     }
 
     #[test]
