@@ -1,1 +1,27 @@
 # Window cases that `cargo xtask window-cases` leaves out: case | own, sdl or both | reason
+
+# These need a graphics card with a Vulkan driver: without one minwine draws
+# OpenGL with llvmpipe (D546), and they check that it is Zink.
+m10_gl_swap_interval | both | needs a hardware Vulkan driver
+m10_gl_zink | both | needs a hardware Vulkan driver
+m11_wow64_gl_default | both | needs a hardware Vulkan driver
+m11_wow64_gl_swap_interval | both | needs a hardware Vulkan driver
+
+# The frame counts a page's room in whole dialog units. With a font whose unit is
+# 7 pixels wide that is 439 pixels, and the case asks for 440.
+m11_b_p15_frame | both | a pixel too narrow with the font of a machine without Segoe UI
+m11_b_p15_wow64_frame | both | a pixel too narrow with the font of a machine without Segoe UI
+
+# These compare a probe's traces with native Windows line by line, and differ on
+# a headless sway 1.9 with either backend, not in the same lines each time.
+m9_dinput_nopads | both | families of the probe that wait for the focus or real input do not end
+m9_focus | both | the focus comes later than on a desktop, so lines of the traces differ
+m9_keyboard | both | families of the probe that wait for the focus or real input do not end
+m9_mouse_raw | both | no pointer of a real seat: injected clicks and warps are refused
+
+# With SDL the picture that a software driver draws keeps its old size over a
+# change to fullscreen, to another mode and back. minwine's own windows pass.
+m10_gl_window | sdl | the wrong size after fullscreen and mode changes, with a software driver
+m10_gl_window_lavapipe | sdl | the wrong size after fullscreen and mode changes, with a software driver
+m11_wow64_gl_window | sdl | the wrong size after fullscreen and mode changes, with a software driver
+m11_wow64_gl_window_lavapipe | sdl | the wrong size after fullscreen and mode changes, with a software driver

@@ -148,6 +148,23 @@ jobs:
           if ! [ -S "$XDG_RUNTIME_DIR/wayland-1" ]; then cat "$RUNNER_TEMP/sway.log"; exit 1; fi
           WAYLAND_DISPLAY=wayland-1 timeout 600s \
             cargo xtask conformance m10_gl_zink_lavapipe m10_gl_fallback m10_gl_llvmpipe m10_gl_swap_bracket
+      # Every case that needs a window, with minwine's own windows and with SDL's, each on a headless sway of its
+      # own. tests/conformance/window-cases.txt says which are left out, and why.
+      - name: Window cases with minwine's windows
+        run: timeout 2400s cargo xtask window-cases --windows own
+      - name: Window cases with SDL's windows
+        if: success() || failure()
+        run: timeout 2400s cargo xtask window-cases --windows sdl
+      - name: Keep what the failed window cases wrote
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-cases
+          path: |
+            target/window-cases/*/sway.log
+            target/window-cases/*/cases/*/stdout
+            target/window-cases/*/cases/*/stderr
+          if-no-files-found: ignore
       - name: Coverage of the test programs
         run: cargo xtask api-status --corpus target/guest-progs
 

@@ -370,6 +370,7 @@ cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [--repeat N] [case...]   # default runtime; compare cases with goldens
+cargo xtask window-cases [--windows own|sdl] [case...]   # every case that needs a window, under minwine's own windows and SDL's, on a headless sway of its own
 cargo xtask bench [--engines minwine,wine,proton] [--proton PATH] [--samples N] [workload...]   # sampled comparison and report (D99)
 cargo xtask bench --check              # validate the M8a common-workload manifest
 cargo xtask bench --smoke              # common Windows protocol smoke under minwine, not a comparison
