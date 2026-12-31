@@ -28,3 +28,5 @@ Mean, and in brackets the 99th percentile, in milliseconds:
   `m10_vulkan_window`, `m10_vulkan_fifo_hidden`, `m11_gdi_vulkan_handover` and `m11_vulkan_shared_window` under sway.
 
 Not measured: a real graphics card, and with it direct scan-out.
+
+The user chose the window's own surface (2026-12-31). D754 stays as it is.

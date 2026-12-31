@@ -244,7 +244,9 @@ program. D1089, D1100, D1105 and D1228 all come from this corner. Three things l
 surface. That would remove most of this race. It needs `wl_subcompositor`, which every compositor above has,
 gamescope from 3.17.1. A second surface may cost a direct scan-out. Step 5 tries it, measures frame times,
 and brings the result to the user before D754 is changed. If it wins, minwine either requires that protocol
-or keeps today's way for older gamescopes; that is part of the same choice.
+or keeps today's way for older gamescopes; that is part of the same choice. *Tried on 2026-12-31:* the frame times were the same, but gamescope held a child
+to about 240 frames a second. The user kept the window's own surface
+(`docs/m11-evidence/own-wayland/t26-child-surface/`).
 
 **The main loop (step 7).** `Owner::run` (`service.rs` :626) wakes every 8 ms today, or every 4 ms with a
 pad open. It must wait for three things at once: the connection, a command, and the debugger's bell,
