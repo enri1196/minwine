@@ -444,6 +444,13 @@ impl SdlBackend {
         Ok(b)
     }
 
+    /// What draws the titles where minwine draws the title bars (D1652).
+    pub fn set_titler(&mut self, titler: sys::window::Titler) {
+        if let Some(own) = &mut self.own {
+            own.set_titler(titler);
+        }
+    }
+
     /// Apply the complete lines appended to a followed script since the
     /// last pump (D817); a failed line is logged.
     fn follow_script(&mut self) {

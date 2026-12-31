@@ -162,6 +162,27 @@ pub struct WsiSize {
     pub minimized: bool,
 }
 
+/// A window's title as coverage (0 to 255), row by row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleText {
+    pub width: u32,
+    pub height: u32,
+    pub alpha: Vec<u8>,
+}
+
+/// Draws a title for minwine's own title bar (D1652): the title, the em's
+/// height and the most pixels it may be wide.
+#[derive(Clone)]
+pub struct Titler(pub std::sync::Arc<TitlerFn>);
+
+pub type TitlerFn = dyn Fn(&str, u32, u32) -> Option<TitleText> + Send + Sync;
+
+impl std::fmt::Debug for Titler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Titler")
+    }
+}
+
 /// One unit of the pointer's fixed-point values (D429).
 pub const FIXED_ONE: i32 = 256;
 

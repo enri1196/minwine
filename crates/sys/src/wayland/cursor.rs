@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use wayland_client::protocol::{wl_buffer, wl_pointer, wl_registry, wl_shm, wl_shm_pool, wl_surface};
-use wayland_client::{Proxy, QueueHandle};
+use wayland_client::{Dispatch, Proxy, QueueHandle};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
     wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
@@ -110,6 +110,32 @@ impl Drop for Picture {
     fn drop(&mut self) {
         self.buffer.destroy();
     }
+}
+
+/// A buffer of `size` with `pixels`, Wayland's argb8888, which never change.
+/// `data` is for its release.
+pub(super) fn pixels<U: Send + Sync + 'static>(
+    shm: &wl_shm::WlShm,
+    size: (i32, i32),
+    pixels: &[u8],
+    qh: &QueueHandle<State>,
+    data: U,
+) -> Result<wl_buffer::WlBuffer, String>
+where
+    State: Dispatch<wl_buffer::WlBuffer, U>,
+{
+    let (w, h) = size;
+    let bytes = if w > 0 && h > 0 { i64::from(w) * i64::from(h) * 4 } else { 0 };
+    let len = i32::try_from(bytes).ok().filter(|&n| n > 0 && pixels.len() >= n as usize);
+    let len = len.ok_or("own windows: an image's size")?;
+    let failed = |e: std::io::Error| format!("own windows: an image for the compositor: {e}");
+    let fd = rustix::fs::memfd_create("minwine-image", rustix::fs::MemfdFlags::CLOEXEC);
+    let mut file = std::fs::File::from(fd.map_err(|e| failed(e.into()))?);
+    file.write_all(&pixels[..len as usize]).map_err(failed)?;
+    let pool = shm.create_pool(file.as_fd(), len, qh, ());
+    let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, data);
+    pool.destroy();
+    Ok(buffer)
 }
 
 /// A cursor's images and their scale in thousandths.
@@ -216,18 +242,8 @@ impl Cursors {
         pixels: &[u8],
         qh: &QueueHandle<State>,
     ) -> Result<Picture, String> {
-        let (w, h) = size;
-        let bytes = if w > 0 && h > 0 { i64::from(w) * i64::from(h) * 4 } else { 0 };
-        let len = i32::try_from(bytes).ok().filter(|&n| n > 0 && pixels.len() >= n as usize);
-        let len = len.ok_or("own windows: an image's size")?;
         let shm = self.shm.as_ref().ok_or("own windows: no wl_shm")?;
-        let failed = |e: std::io::Error| format!("own windows: an image for the compositor: {e}");
-        let fd = rustix::fs::memfd_create("minwine-cursor", rustix::fs::MemfdFlags::CLOEXEC);
-        let mut file = std::fs::File::from(fd.map_err(|e| failed(e.into()))?);
-        file.write_all(&pixels[..len as usize]).map_err(failed)?;
-        let pool = shm.create_pool(file.as_fd(), len, qh, ());
-        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
-        pool.destroy();
+        let buffer = self::pixels(shm, size, pixels, qh, ())?;
         Ok(Picture { buffer, size, hot, delay })
     }
 

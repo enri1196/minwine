@@ -19,6 +19,7 @@ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surfa
 use super::cursor::Picture as Image;
 use super::extras::{Extras, Managers};
 use super::scale::{Scale, Source};
+use super::titlebar::{self, Look, TitleBar};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
 use crate::sdl::bars::{Bars, Objects, Picture};
@@ -82,6 +83,12 @@ struct Window {
     popup: Option<Popup>,
     /// The compositor's title bar, for as long as the role.
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
+    /// The compositor leaves the title bar to the window.
+    undecorated: bool,
+    /// minwine's own title bar, for as long as the role.
+    bar: Option<TitleBar>,
+    /// The bar changed and no frame of the program's is to come for it.
+    stale: bool,
     /// The output it is to be fullscreen on; `None` leaves the choice to the
     /// compositor.
     full: Option<wl_output::WlOutput>,
@@ -145,7 +152,8 @@ impl Window {
 
     /// The surface has the window's size from its next commit on, whatever its
     /// buffer has. `display` is the connection's.
-    fn fit(&mut self, id: u64, bars: &mut Bars, display: Option<NonNull<c_void>>) -> Result<(), String> {
+    fn fit(&mut self, id: u64, by: &mut Fitters) -> Result<(), String> {
+        let (bars, display) = (&mut by.bars, by.display);
         let picture = self.picture().map(|p| p.0);
         let mut r = Ok(());
         if let (Some(display), Some(surface)) = (display, NonNull::new(self.surface.id().as_ptr().cast())) {
@@ -158,13 +166,17 @@ impl Window {
         let around = bars.around(id);
         // With the black around it the window covers the output; without, the
         // compositor puts the picture in the middle (D1228).
+        let bar = self.top.bar();
         let fit = Fit {
             size: picture.map_or(own, |p| p.size),
-            at: around.map_or((0, 0), |p| (-p.at.0, -p.at.1)),
-            geometry: around.map(|p| p.output).or(picture.map(|p| p.size)).unwrap_or(own),
+            at: around.map_or((0, -bar), |p| (-p.at.0, -p.at.1)),
+            geometry: around.map(|p| p.output).or(picture.map(|p| p.size)).unwrap_or((own.0, own.1 + bar)),
             whole: self.scale.whole(),
         };
+        let titled = self.title_bar(&by.titles);
+        r = r.and(titled.as_ref().map(|_| ()).map_err(Clone::clone));
         if self.fitted.replace(fit) == Some(fit) {
+            self.stale |= titled == Ok(true);
             return r;
         }
         if let Some(v) = &self.viewport {
@@ -179,8 +191,35 @@ impl Window {
         r
     }
 
+    /// minwine's own title bar as the window is now, from the next commit on.
+    /// Whether it changed.
+    fn title_bar(&mut self, by: &titlebar::Bars) -> Result<bool, String> {
+        let states = self.top.states();
+        let look = (self.top.bar() > 0).then(|| Look {
+            width: self.top.size().0,
+            milli: self.scale.screen_milli(),
+            title: self.title.clone(),
+            active: states.activated,
+            maximized: states.maximized,
+        });
+        if self.bar.is_none() && look.is_some() && self.role.is_some() {
+            self.bar = TitleBar::new(by, &self.surface);
+        }
+        self.bar.as_mut().map_or(Ok(false), |b| b.set(by, look))
+    }
+
+    /// Show what of the title bar changed alone. The driver commits the same
+    /// surface (D1089).
+    fn refresh(&mut self, id: u64) {
+        if std::mem::take(&mut self.stale) {
+            let _changing = present_gate::changing(id);
+            self.commit();
+        }
+    }
+
     /// Ask for the compositor's title bar, or for none.
-    fn decorate(&self) {
+    fn decorate(&mut self) {
+        self.undecorated = false;
         use zxdg_toplevel_decoration_v1::Mode;
         if let Some(d) = &self.decoration {
             d.set_mode(if self.decorated { Mode::ServerSide } else { Mode::ClientSide });
@@ -226,12 +265,19 @@ pub(super) struct Windows {
     /// The program keeps the screen on.
     awake: bool,
     list: BTreeMap<u64, Window>,
-    /// The black around the pictures of smaller modes (D1228).
-    bars: Bars,
-    /// The connection's `wl_display`.
-    pub display: Option<NonNull<c_void>>,
+    pub by: Fitters,
     pub app_id: String,
     pub events: Vec<WindowEvent>,
+}
+
+/// What a window is fitted with.
+#[derive(Debug, Default)]
+pub(super) struct Fitters {
+    /// The black around the pictures of smaller modes (D1228).
+    bars: Bars,
+    pub titles: titlebar::Bars,
+    /// The connection's `wl_display`.
+    pub display: Option<NonNull<c_void>>,
 }
 
 /// What a present needs of a window.
@@ -260,6 +306,7 @@ impl Windows {
                 self.managers.bind(registry, g, qh);
             }
         }
+        self.by.titles.bind(registry, globals, self.compositor.as_ref(), self.viewporter.as_ref(), qh);
     }
 
     /// A hidden window; with `dense` its buffer is in output pixels, else in
@@ -289,6 +336,9 @@ impl Windows {
             role: None,
             popup: None,
             decoration: None,
+            undecorated: false,
+            bar: None,
+            stale: false,
             full: None,
             mode: None,
             wanted: None,
@@ -362,15 +412,16 @@ impl Windows {
         let w = self.list.get(&id)?;
         let popup = w.popup?;
         let parent = self.list.get(&popup.parent)?;
-        let within = parent.fitted?.geometry;
+        let Fit { geometry: within, at: corner, .. } = parent.fitted?;
         let (at, size) = match parent.picture() {
             Some((p, mode)) => {
-                let (at, corner) = (p.place(popup.at, mode), self.bars.corner(popup.parent));
                 let size = p.place(w.sizes().1, mode);
-                ((at.0 + corner.0, at.1 + corner.1), (size.0.max(1), size.1.max(1)))
+                (p.place(popup.at, mode), (size.0.max(1), size.1.max(1)))
             }
             None => (popup.at, w.top.size()),
         };
+        // The black around a picture and minwine's title bar are the parent's too.
+        let at = (at.0 - corner.0, at.1 - corner.1);
         Some(Place { parent: parent.role.as_ref()?.0.clone(), within, at: touching(at, size, within), size })
     }
 
@@ -391,6 +442,13 @@ impl Windows {
         self.list.get(&id).ok_or_else(|| "unknown native window".into())
     }
 
+    /// The height of the title bar minwine draws for `w`.
+    fn bar_of(&self, w: &Window) -> i32 {
+        let left_to_us = self.decorations.is_none() || w.undecorated;
+        let has = w.decorated && w.popup.is_none() && left_to_us && self.by.titles.possible();
+        if has { titlebar::HEIGHT } else { 0 }
+    }
+
     /// Call window `id`'s state machine and carry out its steps.
     pub(super) fn run(
         &mut self,
@@ -398,8 +456,10 @@ impl Windows {
         qh: &QueueHandle<State>,
         call: impl FnOnce(&mut Toplevel, &mut Vec<Step>),
     ) -> Result<(), String> {
+        let bar = self.bar_of(self.get(id)?);
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         let mut steps = Vec::new();
+        w.top.set_bar(bar, &mut steps);
         call(&mut w.top, &mut steps);
         // One that leaves keeps its picture until the compositor's answer.
         if w.top.fullscreen().is_some() && !w.top.moves() {
@@ -446,13 +506,16 @@ impl Windows {
                     if w.top.fullscreen().is_some() {
                         toplevel.set_fullscreen(w.full());
                     }
-                    w.decoration = self.decorations.as_ref().map(|d| d.get_toplevel_decoration(&toplevel, qh, ()));
+                    w.decoration = self.decorations.as_ref().map(|d| d.get_toplevel_decoration(&toplevel, qh, id));
                     w.decorate();
                     w.surface.commit();
                     w.role = Some((xdg, Shell::Top(toplevel)));
                 }
                 Step::Unmap => {
-                    self.bars.hide(id);
+                    self.by.bars.hide(id);
+                    if let Some(b) = w.bar.take() {
+                        b.destroy();
+                    }
                     if let Some(d) = w.decoration.take() {
                         d.destroy();
                     }
@@ -469,7 +532,7 @@ impl Windows {
                 }
                 Step::Hold => held = held.or_else(|| Some(present_gate::changing(id))),
                 Step::Resize(_) => {
-                    failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
+                    failed = failed.or(w.fit(id, &mut self.by).err());
                     if let (Some((_, Shell::Popup(p))), Some(place), Some(base)) = (&w.role, &place, &self.base)
                         && moved
                         && p.version() >= xdg_popup::REQ_REPOSITION_SINCE
@@ -481,7 +544,7 @@ impl Windows {
                 }
                 Step::Ack(serial) => {
                     // Its state alone may change how the picture is shown.
-                    failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
+                    failed = failed.or(w.fit(id, &mut self.by).err());
                     if let Some((xdg, _)) = &w.role {
                         xdg.ack_configure(serial);
                     }
@@ -515,11 +578,12 @@ impl Windows {
             }
         }
         if w.top.drawable() {
-            failed = failed.or(w.fit(id, &mut self.bars, self.display).err());
+            failed = failed.or(w.fit(id, &mut self.by).err());
             if w.told != Some(w.sizes()) {
                 self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
             }
         }
+        w.refresh(id);
         self.events.extend(failed.map(|e| WindowEvent::Error(id, e)));
         Ok(())
     }
@@ -583,14 +647,14 @@ impl Windows {
         }
     }
 
-    pub(super) fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {
+    pub(super) fn set_title(&mut self, id: u64, title: &str, qh: &QueueHandle<State>) -> Result<(), String> {
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         // The protocol's strings end at a NUL.
         w.title = title.split('\0').next().unwrap_or_default().into();
         if let Some(toplevel) = w.toplevel() {
             toplevel.set_title(w.title.clone());
         }
-        Ok(())
+        self.run(id, qh, |_, _| {})
     }
 
     /// The compositor draws all of window `id` with `alpha`.
@@ -644,13 +708,13 @@ impl Windows {
 
     /// Read what the bars were sent; none of it is used.
     pub(super) fn dispatch_bars(&mut self) {
-        self.bars.dispatch();
+        self.by.bars.dispatch();
     }
 
     /// The connection is about to go.
     pub(super) fn teardown(&mut self) {
-        self.bars.teardown();
-        self.display = None;
+        self.by.bars.teardown();
+        self.by.display = None;
     }
 
     /// Window `id` is fullscreen on `output` in the program's `mode`, or no
@@ -670,14 +734,14 @@ impl Windows {
         self.run(id, qh, |top, out| top.ask_fullscreen(on.then_some(number.unwrap_or(0)), out))
     }
 
-    /// The compositor's title bar and border for window `id`, or none.
-    pub(super) fn set_decorated(&mut self, id: u64, on: bool) -> Result<(), String> {
+    /// A title bar and border for window `id`, or none.
+    pub(super) fn set_decorated(&mut self, id: u64, on: bool, qh: &QueueHandle<State>) -> Result<(), String> {
         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
         if w.decorated != on {
             w.decorated = on;
             w.decorate();
         }
-        Ok(())
+        self.run(id, qh, |_, _| {})
     }
 
     /// Window `id`'s output, its scale in thousandths, its size in logical
@@ -699,7 +763,7 @@ impl Windows {
     /// Window `id` goes, with all it has.
     pub(super) fn destroy(&mut self, id: u64, qh: &QueueHandle<State>) {
         let _ = self.run(id, qh, Toplevel::hide);
-        self.bars.forget(id);
+        self.by.bars.forget(id);
         if let Some(w) = self.list.remove(&id) {
             // All before their surface, as their protocols ask.
             w.extras.destroy();
@@ -748,9 +812,10 @@ impl Windows {
         }
         // A hidden window takes it at its next show.
         if w.top.drawable() {
-            let r = w.fit(id, &mut self.bars, self.display);
+            let r = w.fit(id, &mut self.by);
             self.events.extend(r.err().map(|e| WindowEvent::Error(id, e)));
             self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
+            w.refresh(id);
         }
         if let Some(output) = w.top.output() {
             self.events.push(WindowEvent::Display(id, output, w.scale.milli()));
@@ -863,6 +928,25 @@ impl Dispatch<xdg_toplevel::XdgToplevel, Of> for State {
     }
 }
 
+impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, u64> for State {
+    fn event(
+        s: &mut Self,
+        of: &zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+        event: zxdg_toplevel_decoration_v1::Event,
+        &id: &u64,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        use zxdg_toplevel_decoration_v1::{Event, Mode};
+        let (Event::Configure { mode }, Some(w)) = (event, s.windows.list.get_mut(&id)) else { return };
+        // One of an earlier show counts for nothing.
+        if w.decoration.as_ref() == Some(of) {
+            w.undecorated = matches!(mode.into_result(), Ok(Mode::ClientSide));
+            let _ = s.windows.run(id, qh, |_, _| {});
+        }
+    }
+}
+
 impl Dispatch<xdg_popup::XdgPopup, Of> for State {
     fn event(
         s: &mut Self,
@@ -891,8 +975,6 @@ wayland_client::delegate_noop!(State: xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(State: wl_region::WlRegion);
 wayland_client::delegate_noop!(State: wl_compositor::WlCompositor);
 wayland_client::delegate_noop!(State: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
-// The mode it tells matters where the compositor draws no title bar.
-wayland_client::delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
 wayland_client::delegate_noop!(State: wp_viewporter::WpViewporter);
 wayland_client::delegate_noop!(State: wp_viewport::WpViewport);
 wayland_client::delegate_noop!(State: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);

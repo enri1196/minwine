@@ -173,6 +173,9 @@ pub(super) struct Toplevel {
     held: Option<Configure>,
     /// When the frame was committed that the compositor has not drawn yet.
     frame: Option<Instant>,
+    /// The height of minwine's own title bar (D1652), which is a part of the
+    /// window for the compositor and none for the program.
+    bar: i32,
     /// The outputs the window is on, in the order it entered them.
     outputs: Vec<u32>,
 }
@@ -201,8 +204,33 @@ impl Toplevel {
             latched: None,
             held: None,
             frame: None,
+            bar: 0,
             outputs: Vec::new(),
         }
+    }
+
+    /// The height of the title bar it has now: none while it is fullscreen.
+    pub(super) fn bar(&self) -> i32 {
+        if self.states.fullscreen { 0 } else { self.bar }
+    }
+
+    /// Its title bar is `height` high from now on. The program's part keeps its
+    /// size, but for one whose whole size is the compositor's.
+    pub(super) fn set_bar(&mut self, height: i32, out: &mut Vec<Step>) {
+        let less = height - std::mem::replace(&mut self.bar, height);
+        if less == 0 || self.phase != Phase::Shown || self.states.fullscreen || self.states.floating() {
+            return;
+        }
+        let size = at_least_one((self.size.0, self.size.1 - less));
+        self.last = Some(size);
+        self.set_size(size, false, out);
+    }
+
+    /// The program's part of a window of `size` in `states`; a side of 0 stays
+    /// the window's to choose.
+    fn within(&self, size: Size, states: States) -> Size {
+        let bar = if states.fullscreen || size.1 <= 0 { 0 } else { self.bar };
+        (size.0, if bar > 0 { (size.1 - bar).max(1) } else { size.1 })
     }
 
     pub(super) fn size(&self) -> Size {
@@ -272,6 +300,7 @@ impl Toplevel {
             full: self.full,
             minimized: self.minimized,
             told: self.told,
+            bar: self.bar,
             ..Toplevel::new(self.floating)
         };
         out.push(Step::Unmap);
@@ -399,7 +428,8 @@ impl Toplevel {
         }
         // One without a toplevel's configure changes nothing but the serial.
         let before = self.held.map_or((self.last.unwrap_or((0, 0)), self.states), |c| (c.size, c.states));
-        let (size, states) = self.latched.take().unwrap_or(before);
+        let latched = self.latched.take().map(|(size, states)| (self.within(size, states), states));
+        let (size, states) = latched.unwrap_or(before);
         let c = Configure { serial, size, states };
         // While the user drags an edge a size comes with each motion. Only the
         // newest is taken, once per frame drawn, or the window lags behind.
@@ -497,7 +527,10 @@ impl Toplevel {
             if self.last == Some(c.size) && states.same_place(was) && !states.bound() { self.size } else { c.size }
         } else if states.floating() {
             match self.bounds {
-                Some((w, h)) if first => (self.floating.0.min(w), self.floating.1.min(h)),
+                Some(b) if first => {
+                    let (w, h) = self.within(b, states);
+                    (self.floating.0.min(w), self.floating.1.min(h))
+                }
                 _ => self.floating,
             }
         } else {

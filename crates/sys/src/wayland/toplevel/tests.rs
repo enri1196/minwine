@@ -430,6 +430,38 @@ fn a_minimized_window_is_so_until_it_has_the_focus() {
     assert!(!w.w.minimized());
 }
 
+/// minwine's own title bar is a part of the size the compositor gives.
+#[test]
+fn a_title_bar_takes_its_height_from_the_compositors_size() {
+    let (mut w, mut out, mut serial) = (Toplevel::new((800, 600)), Vec::new(), 0);
+    w.set_bar(32, &mut out);
+    w.show(&mut out);
+    let mut send = |w: &mut Toplevel, size, states| {
+        serial += 1;
+        w.configure(1, size, states);
+        w.configured(1, serial, Instant::now(), &mut out);
+        (w.size(), w.bar())
+    };
+    w.bounds(1, (1280, 500));
+    assert_eq!(send(&mut w, (0, 0), FLOATS), ((800, 468), 32));
+    assert_eq!(send(&mut w, (800, 632), FLOATS), ((800, 600), 32));
+    assert_eq!(send(&mut w, (1280, 764), MAX), ((1280, 732), 32));
+    assert_eq!(send(&mut w, (1280, 800), FULL), ((1280, 800), 0));
+    assert_eq!(send(&mut w, (1280, 764), MAX), ((1280, 732), 32));
+    // The compositor draws one after all, or the program wants none.
+    let mut out = Vec::new();
+    w.set_bar(0, &mut out);
+    assert_eq!(out, [Step::Resize((1280, 764)), Step::TellSize((1280, 764)), Step::Expose]);
+    w.set_bar(32, &mut out);
+    assert_eq!(send(&mut w, (800, 632), FLOATS), ((800, 600), 32));
+    out.clear();
+    w.set_bar(0, &mut out);
+    assert_eq!((out.len(), w.size()), (0, (800, 600)), "its own size stays");
+    w.hide(&mut out);
+    w.set_bar(32, &mut out);
+    assert_eq!((w.size(), w.bar()), ((800, 600), 32));
+}
+
 #[test]
 fn the_first_size_keeps_to_the_bounds() {
     let mut w = World::new((3000, 700));

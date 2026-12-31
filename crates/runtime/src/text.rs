@@ -32,6 +32,8 @@ const TA_HORIZONTAL: u32 = 6;
 const TA_VERTICAL: u32 = 24;
 /// The longest string measured or drawn at once.
 const MAX_UNITS: usize = 1 << 16;
+/// The most of a title that is drawn.
+const MAX_TITLE: usize = 512;
 /// The largest font file AddFontResourceExW takes (larger: 0 fonts added).
 pub(crate) const MAX_FONT_FILE: u64 = 256 << 20;
 pub(crate) const FR_NOT_ENUM: u64 = 0x20;
@@ -140,6 +142,38 @@ fn text_moves(g: &mut gdi::objects::Gdi, hdc: u64, advance: i32) -> std::result:
 /// D1404).
 pub(crate) fn no_dc_for_widths(e: u32) -> u32 {
     if e == INVALID_HANDLE { INVALID_PARAMETER } else { e }
+}
+
+/// A title in the caption's font for minwine's own title bar (D1652), whose em
+/// is `em` pixels high. One wider than `room` ends in dots.
+pub(crate) fn title(e: &mut text::Engine, title: &str, em: u32, room: u32) -> Option<sys::window::TitleText> {
+    let caption = display::metrics::Font { height: -i32::try_from(em).ok()? };
+    let f = e.realize(&LogFont::from(&caption.log_font_w()))?;
+    let room = i32::try_from(room).ok()?;
+    let mut units: Vec<u16> = title.encode_utf16().take(MAX_TITLE).collect();
+    let whole = e.layout(&f, &units);
+    if whole.width > room {
+        const DOTS: u16 = 0x2026;
+        let left = room - e.layout(&f, &[DOTS]).width;
+        let mut n = whole.extents.partition_point(|&x| x <= left);
+        if units.get(n).is_some_and(|u| (0xDC00..0xE000).contains(u)) {
+            n = n.saturating_sub(1);
+        }
+        units.truncate(n);
+        units.push(DOTS);
+    }
+    let (layout, mask) = e.render(&f, &units);
+    let (width, height) = (layout.width.min(room).max(0), f.metrics.height.max(0));
+    let mut alpha = vec![0u8; width as usize * height as usize];
+    for y in 0..mask.height {
+        for x in 0..mask.width {
+            let (to_x, to_y) = (mask.left + x, mask.top + y);
+            if (0..width).contains(&to_x) && (0..height).contains(&to_y) {
+                alpha[(to_y * width + to_x) as usize] = mask.alpha[(y * mask.width + x) as usize];
+            }
+        }
+    }
+    Some(sys::window::TitleText { width: width as u32, height: height as u32, alpha })
 }
 
 impl<H: Host> Runtime<H> {

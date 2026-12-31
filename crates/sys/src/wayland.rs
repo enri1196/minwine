@@ -12,6 +12,7 @@ mod outputs;
 mod pointer;
 mod scale;
 mod seat;
+mod titlebar;
 mod toplevel;
 mod touch;
 mod windows;
@@ -43,7 +44,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::sdl::{frame_pace, present_gate, shm_present};
-use crate::window::{CursorShape, DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow};
+use crate::window::{CursorShape, DisplayInfo, Presented, Titler, WindowEvent, WsiSize, WsiWindow};
 
 /// A protocol of the compositor's that minwine uses.
 #[derive(Clone, Copy, Debug)]
@@ -217,7 +218,7 @@ impl Link {
         for g in globals.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
             state.add_output(&registry, g, &qh);
         }
-        state.windows.display = NonNull::new(conn.backend().display_ptr().cast());
+        state.windows.by.display = NonNull::new(conn.backend().display_ptr().cast());
         state.windows.bind(&registry, &globals, &qh);
         state.cursors.bind(&registry, &globals, &qh);
         state.seats.bind(&registry, &globals, &qh);
@@ -305,12 +306,20 @@ pub struct Owner {
     lent: bool,
     /// The program keeps the screen on (D436).
     awake: bool,
+    /// Draws the titles of minwine's own title bars (D1652).
+    titler: Option<Titler>,
 }
 
 impl Owner {
     /// Contacts no compositor yet.
     pub fn new() -> Owner {
         Owner::default()
+    }
+
+    /// What draws the titles where the compositor draws no title bars: to be
+    /// given before the first window.
+    pub fn set_titler(&mut self, titler: Titler) {
+        self.titler = Some(titler);
     }
 
     /// Connect, the first time it is called.
@@ -330,6 +339,7 @@ impl Owner {
                 Ok((lines, link)) => {
                     self.events.extend(lines.into_iter().map(WindowEvent::Report));
                     let link = self.link.insert(link);
+                    link.state.windows.by.titles.titler = self.titler.clone();
                     // Asked for before there was a connection: `offer` has
                     // named a missing protocol.
                     let _ = link.state.windows.set_awake(self.awake, &link.queue.handle());
@@ -466,12 +476,14 @@ impl Owner {
     }
 
     pub fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {
-        self.link()?.state.windows.set_title(id, title)
+        let link = self.link()?;
+        link.state.windows.set_title(id, title, &link.queue.handle())
     }
 
     /// The compositor's title bar and border for window `id`, or none (D824).
     pub fn set_bordered(&mut self, id: u64, on: bool) -> Result<(), String> {
-        self.link()?.state.windows.set_decorated(id, on)
+        let link = self.link()?;
+        link.state.windows.set_decorated(id, on, &link.queue.handle())
     }
 
     /// Draw all of window `id` with `alpha`, 255 being opaque (D443).

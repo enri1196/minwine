@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1421 entries: 1408 active, 13 superseded.
+1422 entries: 1409 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -365,7 +365,7 @@ is in `claude.md`, section "Decisions".
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
 | D339 | M9 Task 25: DPI awareness contexts, manifests and the process setters | active | M9 | — | — | [D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md](D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md) |
 | D340 | M9 Task 25: coordinate views, monitors and the SDL buffer (amends D337) | active | M9 | D824, D994, D1031 | — | [D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md](D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md) |
-| D341 | M9 Task 25: window geometry, frames, SetWindowPos, ShowWindow and the compositor's answers (amends D336) | active | M9 | D366, D379, D994, D1101, D1205, D1206 | — | [D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md](D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md) |
+| D341 | M9 Task 25: window geometry, frames, SetWindowPos, ShowWindow and the compositor's answers (amends D336) | active | M9 | D366, D379, D994, D1101, D1205, D1206, D1652 | — | [D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md](D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md) |
 | D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | D429, D726, D824, D825, D1205 | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
 | D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 | D344 | M9 Task 04 follow-up: window state, window text, parents and class longs | active | M9 | D366, D367, D369, D1103, D1499 | — | [D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md](D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md) |
@@ -1226,7 +1226,7 @@ is in `claude.md`, section "Decisions".
 | D1224 | M11: ComboBoxEx (amends D440) | active | M11 | D1231, D1234 | — | [D1224-m11-comboboxex-amends-d440.md](D1224-m11-comboboxex-amends-d440.md) |
 | D1226 | A process registers up to 4096 window classes | active | M11 | — | — | [D1226-a-process-registers-up-to-4096-window-classes.md](D1226-a-process-registers-up-to-4096-window-classes.md) |
 | D1227 | The report of a fault in 32-bit code has its stack | active | M11 | — | — | [D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md](D1227-the-report-of-a-fault-in-32-bit-code-has-its-stack.md) |
-| D1228 | M11: the picture of a smaller mode is in the middle, on black, also where the compositor leaves it at the corner (amends D1205) | active | M11 | D1651 | — | [D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md](D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md) |
+| D1228 | M11: the picture of a smaller mode is in the middle, on black, also where the compositor leaves it at the corner (amends D1205) | active | M11 | D1651, D1652 | — | [D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md](D1228-m11-the-picture-of-a-smaller-mode-is-in-the-middle-on-black-also-where-the-compositor-leaves-it-at-the-corner-amends-d1205.md) |
 | D1229 | The Entrust root's date is a not-before date, and its usages stay out (amends D1012) | active | M11 | — | — | [D1229-the-entrust-root-s-date-is-a-not-before-date-and-its-usages-stay-out-amends-d1012.md](D1229-the-entrust-root-s-date-is-a-not-before-date-and-its-usages-stay-out-amends-d1012.md) |
 | D1230 | M11: msvcrt's descriptor table and class exception, and small imports of the games (amends D119) | active | M11 | D1256, D1464 | — | [D1230-m11-msvcrt-s-descriptor-table-and-class-exception-and-small-imports-of-the-games-amends-d119.md](D1230-m11-msvcrt-s-descriptor-table-and-class-exception-and-small-imports-of-the-games-amends-d119.md) |
 | D1231 | M11: comctl32 registers its classes as it loads (amends D440, D1223, D1224) | active | M11 | — | — | [D1231-m11-comctl32-registers-its-classes-as-it-loads-amends-d440-d1223-d1224.md](D1231-m11-comctl32-registers-its-classes-as-it-loads-amends-d440-d1223-d1224.md) |
@@ -1446,5 +1446,6 @@ is in `claude.md`, section "Decisions".
 | D1649 | M11: wayland-protocols, xkbcommon-dl and xcursor are dependencies | active | M11 | — | — | [D1649-m11-wayland-protocols-xkbcommon-dl-and-xcursor-are-dependencies.md](D1649-m11-wayland-protocols-xkbcommon-dl-and-xcursor-are-dependencies.md) |
 | D1650 | M11: minwine's windows read keys, repeat, layouts and text through libxkbcommon | active | M11 | — | — | [D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md](D1650-m11-minwines-windows-read-keys-repeat-layouts-and-text-through-libxkbcommon.md) |
 | D1651 | M11: a menu over a smaller mode's picture is scaled with it, in minwine's own windows (amends D1228) | active | M11 | — | — | [D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md](D1651-m11-a-menu-over-a-smaller-modes-picture-is-scaled-with-it.md) |
+| D1652 | M11: minwine draws a small title bar where the compositor draws none (amends D341, D1228) | active | M11 | — | — | [D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md](D1652-m11-minwine-draws-a-small-title-bar-where-the-compositor-draws-none.md) |
 
 <!-- index:end -->
