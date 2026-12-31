@@ -14,6 +14,7 @@ use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
     wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
 };
+use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_tool_v2::ZwpTabletToolV2;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 
 use super::windows::Windows;
@@ -267,10 +268,17 @@ impl Cursors {
 /// The surface that shows a pointer's images, and how they fit it.
 type Shown = (wl_surface::WlSurface, Option<wp_viewport::WpViewport>);
 
-/// A seat's pointer, as the compositor shows it.
+/// What the user moves a cursor with.
+#[derive(Debug)]
+pub(super) enum Held {
+    Mouse(wl_pointer::WlPointer),
+    Pen(ZwpTabletToolV2),
+}
+
+/// A pointer of a seat's, as the compositor shows it.
 #[derive(Debug)]
 pub(super) struct Hand {
-    pub pointer: wl_pointer::WlPointer,
+    held: Held,
     device: Option<WpCursorShapeDeviceV1>,
     surface: Option<Shown>,
     /// Of its last enter, which a new cursor needs.
@@ -282,9 +290,27 @@ pub(super) struct Hand {
 }
 
 impl Hand {
-    pub(super) fn new(pointer: wl_pointer::WlPointer, cursors: &Cursors, qh: &QueueHandle<State>) -> Hand {
-        let device = cursors.names.as_ref().map(|m| m.get_pointer(&pointer, qh, ()));
-        Hand { pointer, device, surface: None, serial: 0, shows: None, milli: 0 }
+    pub(super) fn new(held: Held, cursors: &Cursors, qh: &QueueHandle<State>) -> Hand {
+        let device = cursors.names.as_ref().map(|m| match &held {
+            Held::Mouse(p) => m.get_pointer(p, qh, ()),
+            Held::Pen(t) => m.get_tablet_tool_v2(t, qh, ()),
+        });
+        Hand { held, device, surface: None, serial: 0, shows: None, milli: 0 }
+    }
+
+    /// The pen it is.
+    pub(super) fn pen(&self) -> Option<&ZwpTabletToolV2> {
+        match &self.held {
+            Held::Pen(t) => Some(t),
+            Held::Mouse(_) => None,
+        }
+    }
+
+    fn set_surface(&self, surface: Option<&wl_surface::WlSurface>, hot: (i32, i32)) {
+        match &self.held {
+            Held::Mouse(p) => p.set_cursor(self.serial, surface, hot.0, hot.1),
+            Held::Pen(t) => t.set_cursor(self.serial, surface, hot.0, hot.1),
+        }
     }
 
     /// It came into window `id`, with `serial`. Until its cursor is set the
@@ -311,7 +337,7 @@ impl Hand {
         self.shows = None;
         self.milli = windows.screen_milli(id);
         match cursors.look(self.milli, qh) {
-            Look::Hidden => self.pointer.set_cursor(self.serial, None, 0, 0),
+            Look::Hidden => self.set_surface(None, (0, 0)),
             Look::Named(shape) => {
                 if let Some(d) = &self.device {
                     d.set_shape(self.serial, shape_of(shape));
@@ -334,7 +360,7 @@ impl Hand {
         if let Some(v) = viewport {
             v.set_destination(logical(i.size.0, p.milli).max(1), logical(i.size.1, p.milli).max(1));
         }
-        self.pointer.set_cursor(self.serial, Some(surface), logical(i.hot.0, p.milli), logical(i.hot.1, p.milli));
+        self.set_surface(Some(surface), (logical(i.hot.0, p.milli), logical(i.hot.1, p.milli)));
         surface.damage(0, 0, i32::MAX, i32::MAX);
         surface.commit();
     }
@@ -364,8 +390,10 @@ impl Hand {
         if let Some(d) = &self.device {
             d.destroy();
         }
-        if self.pointer.version() >= wl_pointer::REQ_RELEASE_SINCE {
-            self.pointer.release();
+        match &self.held {
+            Held::Mouse(p) if p.version() >= wl_pointer::REQ_RELEASE_SINCE => p.release(),
+            Held::Mouse(_) => {}
+            Held::Pen(t) => t.destroy(),
         }
         if let Some((surface, viewport)) = &self.surface {
             if let Some(v) = viewport {

@@ -1,15 +1,19 @@
-//! The seats with their keyboards and pointers: what the compositor says of
-//! them goes to [`Keyboard`], with what the seat's keymap says of the keys,
-//! and to [`Pointer`].
+//! The seats with their keyboards, mice, touch screens and pens: what the
+//! compositor says of them goes to [`Keyboard`], with what the seat's keymap
+//! says of the keys, and to [`Pointer`], [`Touch`] and [`Pen`].
 
 use std::time::Instant;
 
-use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_surface};
+use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_surface, wl_touch};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_protocols::wp::tablet::zv2::client::{
+    zwp_tablet_manager_v2, zwp_tablet_pad_v2, zwp_tablet_seat_v2, zwp_tablet_tool_v2, zwp_tablet_v2,
+};
 
-use super::cursor::{Cursors, Hand};
+use super::cursor::{Cursors, Hand, Held};
 use super::keyboard::Keyboard;
 use super::pointer::{Pointer, Turn};
+use super::touch::{Pen, Touch};
 use super::windows::Windows;
 use super::xkb::{Characters, Keymap};
 use super::{Global, State};
@@ -25,6 +29,10 @@ struct Seat {
     keys: Keyboard,
     pointer: Option<Hand>,
     mouse: Pointer,
+    screen: Option<wl_touch::WlTouch>,
+    touch: Touch,
+    tablets: Option<zwp_tablet_seat_v2::ZwpTabletSeatV2>,
+    pens: Vec<(Hand, Pen)>,
 }
 
 impl Seat {
@@ -47,12 +55,32 @@ impl Seat {
         self.mouse.leave(out);
         true
     }
+
+    fn drop_screen(&mut self, out: &mut Vec<WindowEvent>) {
+        if let Some(t) = self.screen.take() {
+            if t.version() >= wl_touch::REQ_RELEASE_SINCE {
+                t.release();
+            }
+            self.touch.up(None, out);
+        }
+    }
+
+    /// The keyboard, a finger, a pen or the mouse is in window `id`.
+    fn uses(&self, id: u64) -> bool {
+        let focus = [self.keys.focus(), self.mouse.focus(), self.touch.focus()];
+        focus.into_iter().chain(self.pens.iter().map(|(_, pen)| pen.focus())).any(|f| f == Some(id))
+    }
 }
 
 /// Every seat of the compositor.
 #[derive(Debug, Default)]
 pub(super) struct Seats {
     list: Vec<Seat>,
+    tablets: Option<zwp_tablet_manager_v2::ZwpTabletManagerV2>,
+    /// The window a finger or a pen was in last. For the program the mouse
+    /// stays there while the window has the keyboard, since a finger that is
+    /// up is nowhere.
+    hover: Option<u64>,
     /// The layout the program was told last.
     told: Option<Characters>,
 }
@@ -69,10 +97,19 @@ fn tell_layout(told: &mut Option<Characters>, keymap: &Option<Keymap>, out: &mut
 }
 
 impl Seats {
+    /// Before the first [`Seats::add`], as a tablet belongs to a seat.
+    pub(super) fn bind(&mut self, registry: &wl_registry::WlRegistry, globals: &[Global], qh: &QueueHandle<State>) {
+        let tablets = zwp_tablet_manager_v2::ZwpTabletManagerV2::interface().name;
+        if let Some(g) = globals.iter().find(|g| g.interface == tablets) {
+            self.tablets = Some(registry.bind(g.name, 1, qh, ()));
+        }
+    }
+
     /// Bind seat `g`; its events follow. Version 10 lets the compositor
     /// repeat the keys, which is ours to do up to 9.
     pub(super) fn add(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<State>) {
-        let seat = registry.bind(g.name, g.version.min(9), qh, g.name);
+        let seat: wl_seat::WlSeat = registry.bind(g.name, g.version.min(9), qh, g.name);
+        let tablets = self.tablets.as_ref().map(|m| m.get_tablet_seat(&seat, qh, g.name));
         self.list.push(Seat {
             global: g.name,
             seat,
@@ -81,6 +118,10 @@ impl Seats {
             keys: Keyboard::default(),
             pointer: None,
             mouse: Pointer::default(),
+            screen: None,
+            touch: Touch::default(),
+            tablets,
+            pens: Vec::new(),
         });
     }
 
@@ -89,6 +130,14 @@ impl Seats {
         let Some(at) = self.list.iter().position(|s| s.global == name) else { return };
         let mut seat = self.list.remove(at);
         let (keyboard, pointer) = (seat.drop_keyboard(out), seat.drop_pointer(out));
+        seat.drop_screen(out);
+        for (hand, mut pen) in seat.pens.drain(..) {
+            pen.gone(out);
+            hand.destroy();
+        }
+        if let Some(t) = &seat.tablets {
+            t.destroy();
+        }
         if seat.seat.version() >= wl_seat::REQ_RELEASE_SINCE {
             seat.seat.release();
         }
@@ -97,6 +146,18 @@ impl Seats {
         }
         if pointer {
             self.pointer_gone(out);
+        }
+        self.settle(out);
+    }
+
+    /// The program's mouse leaves the window that a finger or a pen left it
+    /// in, when nothing else is there.
+    fn settle(&mut self, out: &mut Vec<WindowEvent>) {
+        if let Some(id) = self.hover
+            && !self.list.iter().any(|s| s.uses(id))
+        {
+            self.hover = None;
+            out.push(WindowEvent::PointerFocus { id, inside: false });
         }
     }
 
@@ -123,7 +184,10 @@ impl Seats {
         for s in &mut self.list {
             s.keys.forget(id);
             s.mouse.forget(id, out);
+            s.touch.forget(id, out);
+            s.pens.iter_mut().for_each(|(_, pen)| pen.forget(id, out));
         }
+        self.hover = self.hover.filter(|&h| h != id);
     }
 
     /// The program changed its cursor.
@@ -131,6 +195,11 @@ impl Seats {
         for s in &mut self.list {
             if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
                 hand.update(id, cursors, windows, qh);
+            }
+            for (hand, pen) in &mut s.pens {
+                if let Some(id) = pen.focus() {
+                    hand.update(id, cursors, windows, qh);
+                }
             }
         }
     }
@@ -141,6 +210,11 @@ impl Seats {
             s.keys.tick(now, &s.keymap, &mut windows.events);
             if let (Some(hand), Some(id)) = (&mut s.pointer, s.mouse.focus()) {
                 hand.tick(now, id, cursors, windows, qh);
+            }
+            for (hand, pen) in &mut s.pens {
+                if let Some(id) = pen.focus() {
+                    hand.tick(now, id, cursors, windows, qh);
+                }
             }
         }
     }
@@ -177,12 +251,21 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
         let Some(seat) = s.seats.get(global) else { return };
         match (bits & wl_seat::Capability::Pointer.bits() != 0, seat.pointer.is_some()) {
             (true, false) => {
-                seat.pointer = Some(Hand::new(proxy.get_pointer(qh, global), &s.cursors, qh));
+                seat.pointer = Some(Hand::new(Held::Mouse(proxy.get_pointer(qh, global)), &s.cursors, qh));
                 out.push(WindowEvent::Pointers(true));
             }
             (false, true) => {
                 seat.drop_pointer(out);
                 s.seats.pointer_gone(out);
+            }
+            _ => {}
+        }
+        let Some(seat) = s.seats.get(global) else { return };
+        match (bits & wl_seat::Capability::Touch.bits() != 0, seat.screen.is_some()) {
+            (true, false) => seat.screen = Some(proxy.get_touch(qh, global)),
+            (false, true) => {
+                seat.drop_screen(out);
+                s.seats.settle(out);
             }
             _ => {}
         }
@@ -203,7 +286,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let State { seats: Seats { list, told }, windows, .. } = s;
+        let State { seats: Seats { list, told, .. }, windows, .. } = s;
         let Some(Seat { keymap, keys, .. }) = list.iter_mut().find(|s| s.global == global) else { return };
         match event {
             wl_keyboard::Event::Keymap { format, fd, size } => {
@@ -231,6 +314,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
             wl_keyboard::Event::Leave { serial: _, surface } => {
                 if keys.focus().is_some() && window(windows, &surface) == keys.focus() {
                     keys.leave(&mut windows.events);
+                    s.seats.settle(&mut s.windows.events);
                 }
             }
             wl_keyboard::Event::Modifiers { serial: _, mods_depressed, mods_latched, mods_locked, group } => {
@@ -324,3 +408,133 @@ impl Dispatch<wl_pointer::WlPointer, u32> for State {
         }
     }
 }
+
+impl Dispatch<wl_touch::WlTouch, u32> for State {
+    fn event(
+        s: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        &global: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let State { seats, windows, .. } = s;
+        let Some(Seat { touch, .. }) = seats.get(global) else { return };
+        let out = &mut windows.events;
+        match event {
+            wl_touch::Event::Down { serial: _, time: _, surface, id, x, y } => {
+                if let Some(w) = window(windows, &surface) {
+                    touch.down(id, w, (x, y), &mut windows.events);
+                }
+            }
+            wl_touch::Event::Motion { time: _, id, x, y } => touch.motion(id, (x, y)),
+            wl_touch::Event::Frame => touch.frame(out),
+            wl_touch::Event::Up { serial: _, time: _, id } => touch.up(Some(id), out),
+            wl_touch::Event::Cancel => touch.up(None, out),
+            _ => {}
+        }
+        if let Some(id) = touch.focus() {
+            seats.hover = Some(id);
+        } else {
+            seats.settle(&mut windows.events);
+        }
+    }
+}
+
+impl Dispatch<zwp_tablet_seat_v2::ZwpTabletSeatV2, u32> for State {
+    fn event(
+        s: &mut Self,
+        _: &zwp_tablet_seat_v2::ZwpTabletSeatV2,
+        event: zwp_tablet_seat_v2::Event,
+        &global: &u32,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_tablet_seat_v2::Event::ToolAdded { id } => {
+                let hand = Hand::new(Held::Pen(id), &s.cursors, qh);
+                if let Some(seat) = s.seats.get(global) {
+                    seat.pens.push((hand, Pen::default()));
+                }
+            }
+            // The buttons on the tablet itself are not the program's.
+            zwp_tablet_seat_v2::Event::PadAdded { id } => id.destroy(),
+            _ => {}
+        }
+    }
+
+    wayland_client::event_created_child!(State, zwp_tablet_seat_v2::ZwpTabletSeatV2, [
+        zwp_tablet_seat_v2::EVT_TABLET_ADDED_OPCODE => (zwp_tablet_v2::ZwpTabletV2, ()),
+        zwp_tablet_seat_v2::EVT_TOOL_ADDED_OPCODE => (zwp_tablet_tool_v2::ZwpTabletToolV2, ()),
+        zwp_tablet_seat_v2::EVT_PAD_ADDED_OPCODE => (zwp_tablet_pad_v2::ZwpTabletPadV2, ()),
+    ]);
+}
+
+impl Dispatch<zwp_tablet_tool_v2::ZwpTabletToolV2, ()> for State {
+    fn event(
+        s: &mut Self,
+        tool: &zwp_tablet_tool_v2::ZwpTabletToolV2,
+        event: zwp_tablet_tool_v2::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        use zwp_tablet_tool_v2::Event;
+        let State { seats, windows, cursors, .. } = s;
+        let is = |(hand, _): &(Hand, Pen)| hand.pen() == Some(tool);
+        let Some(pens) = seats.list.iter_mut().map(|s| &mut s.pens).find(|p| p.iter().any(is)) else { return };
+        let Some(at) = pens.iter().position(is) else { return };
+        let (hand, pen) = &mut pens[at];
+        match event {
+            Event::ProximityIn { serial, tablet: _, surface } => {
+                if let Some(id) = window(windows, &surface) {
+                    hand.enter(serial, id, cursors, windows, qh);
+                    pen.near(id);
+                }
+            }
+            Event::ProximityOut => {
+                hand.leave();
+                pen.away();
+            }
+            Event::Down { serial: _ } => pen.tip(true),
+            Event::Up => pen.tip(false),
+            Event::Motion { x, y } => pen.motion((x, y)),
+            Event::Button { serial: _, button, state } => {
+                pen.button(button, state == WEnum::Value(zwp_tablet_tool_v2::ButtonState::Pressed));
+            }
+            Event::Frame { time: _ } => pen.frame(&mut windows.events),
+            Event::Removed => {
+                let (hand, mut pen) = pens.remove(at);
+                pen.gone(&mut windows.events);
+                hand.destroy();
+                return seats.settle(&mut windows.events);
+            }
+            // The pressure, the tilt and the like have no place in a mouse.
+            _ => {}
+        }
+        if let Some(id) = pen.focus() {
+            seats.hover = Some(id);
+        } else {
+            seats.settle(&mut windows.events);
+        }
+    }
+}
+
+impl Dispatch<zwp_tablet_v2::ZwpTabletV2, ()> for State {
+    fn event(
+        _: &mut Self,
+        tablet: &zwp_tablet_v2::ZwpTabletV2,
+        event: zwp_tablet_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_tablet_v2::Event::Removed = event {
+            tablet.destroy();
+        }
+    }
+}
+
+wayland_client::delegate_noop!(State: zwp_tablet_manager_v2::ZwpTabletManagerV2);
+// It is destroyed as soon as it is there.
+wayland_client::delegate_noop!(State: ignore zwp_tablet_pad_v2::ZwpTabletPadV2);

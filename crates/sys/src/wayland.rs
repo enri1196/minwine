@@ -12,6 +12,7 @@ mod pointer;
 mod scale;
 mod seat;
 mod toplevel;
+mod touch;
 mod windows;
 mod xkb;
 
@@ -217,6 +218,7 @@ impl Link {
         }
         state.windows.bind(&registry, &globals, &qh);
         state.cursors.bind(&registry, &globals, &qh);
+        state.seats.bind(&registry, &globals, &qh);
         for g in globals.iter().filter(|g| g.interface == wl_seat::WlSeat::interface().name) {
             state.seats.add(&registry, g, &qh);
         }

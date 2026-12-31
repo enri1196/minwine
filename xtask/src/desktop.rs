@@ -3,7 +3,8 @@
 //!
 //! `scripted_desktop.exe` runs on a headless sway of its own and prints what
 //! reaches it. Here a virtual keyboard and pointer type, hold keys, click, turn
-//! the wheel, open menus and copy text, and the focus goes and comes back. After each step the program must have
+//! the wheel, open menus and copy text, a finger and a pen (`hands.rs`) touch,
+//! and the focus goes and comes back. After each step the program must have
 //! printed exactly the step's lines, so an event that comes twice, or late,
 //! fails too.
 
@@ -13,6 +14,7 @@ use std::process::Stdio;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use crate::hands::{Does, Hands};
 use crate::probe::Probe;
 use crate::util::Result;
 use crate::wayland::{self, KeyEvent, PointerHold};
@@ -63,6 +65,9 @@ enum Act {
     DoubleClick,
     /// Notches; up is positive.
     Wheel(i32),
+    /// What this finger does.
+    Finger(u32, Does),
+    Pen(Does),
 }
 
 use Act::*;
@@ -222,6 +227,22 @@ const STEPS: &[Step] = &[
     Step { name: "the wheel up", acts: &[Wheel(1)], lines: &["wheel 120"] },
     Step { name: "the wheel down", acts: &[Wheel(-1)], lines: &["wheel -120"] },
     Step {
+        name: "a finger, and a second one",
+        acts: &[
+            Finger(0, Does::Down(200.0, 120.0)),
+            Finger(1, Does::Down(300.0, 120.0)),
+            Finger(0, Does::Move(210.0, 125.0)),
+            Finger(0, Does::Up),
+            Finger(1, Does::Up),
+        ],
+        lines: &["left button down 200,100 by touch", "left button up 210,105 by touch"],
+    },
+    Step {
+        name: "a pen",
+        acts: &[Pen(Does::Move(500.0, 120.0)), Pen(Does::Down(510.0, 120.0)), Pen(Does::Up)],
+        lines: &["left button down 510,100 by pen", "left button up 510,100 by pen"],
+    },
+    Step {
         name: "a menu by keys",
         acts: &[Key("alt+f"), Key("n")],
         lines: &["menu opens", "menus closed", "command 101", "key up 78"],
@@ -266,6 +287,7 @@ struct Person<'a> {
     probe: &'a Probe,
     keyboard: wayland::Keyboard,
     pointer: PointerHold,
+    hands: Hands,
 }
 
 impl Person<'_> {
@@ -304,6 +326,8 @@ impl Person<'_> {
                 self.click(LEFT)?;
             }
             Wheel(n) => self.pointer.wheel(n, LIMIT)?,
+            Finger(n, does) => self.hands.finger(n, does)?,
+            Pen(does) => self.hands.pen(does)?,
         }
         std::thread::sleep(PAUSE);
         Ok(())
@@ -335,11 +359,12 @@ pub fn run(root: &Path, repeat: u32) -> Result<()> {
         probe: &probe,
         keyboard: wayland::Keyboard::hold(&socket, LIMIT)?,
         pointer: wayland::hold_pointer(&socket, LIMIT)?,
+        hands: Hands::new(socket.with_file_name("hands"), &socket)?,
     };
     let mut text = String::new();
     let mut failed = 0;
     for round in 1..=repeat {
-        let mut program = probe.launch(&[], &[], Stdio::piped())?;
+        let mut program = probe.launch(&[], &[("WAYLAND_DISPLAY", person.hands.socket())], Stdio::piped())?;
         let stdout = BufReader::new(program.0.stdout.take().expect("piped"));
         let (tx, rx) = channel();
         std::thread::spawn(move || stdout.lines().map_while(|l| l.ok()).try_for_each(|l| tx.send(l)));

@@ -21,6 +21,7 @@ mod faudio;
 mod ffmpeg;
 mod gamepad_db;
 mod guest;
+mod hands;
 mod idle;
 mod keyboard;
 mod loopback;

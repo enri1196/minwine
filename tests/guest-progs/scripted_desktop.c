@@ -3,9 +3,10 @@
 // cflags: -ffreestanding -fno-builtin
 // A window with a menu bar, a context menu and an edit control that prints
 // what a person at the desktop does to it, one line for each: a key, a click
-// and its place, the wheel, a menu and its command, the edit control's text,
-// the clipboard's, and when the program is active. `cargo xtask scripted-desktop` is the person. It ends
-// with File, Quit.
+// with its place and whether a finger or a pen made it, the wheel, a menu and
+// its command, the edit control's text, the clipboard's, and when the program
+// is active. `cargo xtask scripted-desktop` is the person. It ends with File,
+// Quit.
 
 #include "k32.h"
 
@@ -29,6 +30,10 @@ static void at(const char *label, LPARAM l) {
     dec((short)LOWORD(l));
     out(",");
     dec((short)HIWORD(l));
+    // The signature of a pen, and its touch bit.
+    ULONG_PTR extra = GetMessageExtraInfo();
+    if ((extra & 0xFFFFFF00) == 0xFF515700)
+        out(extra & 0x80 ? " by touch" : " by pen");
     out("\n");
 }
 

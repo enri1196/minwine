@@ -41,7 +41,7 @@ pub struct Toplevel {
 }
 
 /// One message: `obj`, `opcode`, then the arguments.
-fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
+pub fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
     let size = 8 + args.len();
     let mut m = Vec::with_capacity(size);
     m.extend_from_slice(&obj.to_ne_bytes());
@@ -50,11 +50,11 @@ fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
     m
 }
 
-fn put_u32(out: &mut Vec<u8>, v: u32) {
+pub fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_ne_bytes());
 }
 
-fn put_str(out: &mut Vec<u8>, s: &str) {
+pub fn put_str(out: &mut Vec<u8>, s: &str) {
     put_u32(out, s.len() as u32 + 1);
     out.extend_from_slice(s.as_bytes());
     out.push(0);
@@ -64,18 +64,18 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
 }
 
 /// Reads arguments of one event.
-struct Args<'a> {
-    b: &'a [u8],
+pub struct Args<'a> {
+    pub b: &'a [u8],
 }
 
 impl Args<'_> {
-    fn u32(&mut self) -> Result<u32> {
+    pub fn u32(&mut self) -> Result<u32> {
         let (h, t) = self.b.split_at_checked(4).ok_or("wayland: short event")?;
         self.b = t;
         Ok(u32::from_ne_bytes(h.try_into().expect("four bytes")))
     }
 
-    fn string(&mut self) -> Result<String> {
+    pub fn string(&mut self) -> Result<String> {
         let len = self.u32()? as usize;
         let padded = len.div_ceil(4) * 4;
         let (h, t) = self.b.split_at_checked(padded).ok_or("wayland: short string")?;

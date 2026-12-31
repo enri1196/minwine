@@ -2,7 +2,10 @@
 //! buttons and the wheel, a frame of the compositor's at a time (D429).
 //! Nothing here speaks Wayland.
 
-use crate::window::{FIXED_ONE, SOURCE_MOUSE, WindowEvent};
+use crate::window::{FIXED_ONE, WindowEvent};
+
+/// The left button's evdev code; the other four follow it.
+pub(super) const LEFT: u32 = 0x110;
 
 /// A point in a window's logical units, fixed point with [`FIXED_ONE`].
 type Point = (i32, i32);
@@ -31,8 +34,11 @@ impl Turn {
     }
 }
 
+/// By default a mouse.
 #[derive(Debug, Default)]
 pub(super) struct Pointer {
+    /// What moves it, for the program: `SOURCE_MOUSE` and its like.
+    source: u8,
     /// The window it is in.
     focus: Option<u64>,
     /// Where the program knows it.
@@ -51,6 +57,10 @@ fn fixed((x, y): (f64, f64)) -> Point {
 }
 
 impl Pointer {
+    pub(super) fn new(source: u8) -> Pointer {
+        Pointer { source, ..Pointer::default() }
+    }
+
     pub(super) fn focus(&self) -> Option<u64> {
         self.focus
     }
@@ -63,29 +73,36 @@ impl Pointer {
         out.push(WindowEvent::PointerFocus { id, inside: true });
         // The program hears where it is, wherever it was before.
         let (x, y) = self.at;
-        out.push(WindowEvent::PointerMotion { id, x, y, dx: 0, dy: 0, relative: false, source: SOURCE_MOUSE });
+        out.push(WindowEvent::PointerMotion { id, x, y, dx: 0, dy: 0, relative: false, source: self.source });
     }
 
     /// It left its window. No button is down any more for the program, which
     /// does not hear of their going up elsewhere.
     pub(super) fn leave(&mut self, out: &mut Vec<WindowEvent>) {
         if let Some(id) = self.focus {
-            self.forget(id, out);
+            self.drop_focus(out);
             out.push(WindowEvent::PointerFocus { id, inside: false });
         }
     }
 
-    /// Window `id` is destroyed; the same for its buttons.
-    pub(super) fn forget(&mut self, id: u64, out: &mut Vec<WindowEvent>) {
-        if self.focus != Some(id) {
-            return;
-        }
+    /// It is in no window now, and lets go of its buttons, but the program is
+    /// not told that it left.
+    pub(super) fn drop_focus(&mut self, out: &mut Vec<WindowEvent>) {
+        let Some(id) = self.focus else { return };
+        self.step(out);
         for button in 0..5 {
             if self.down & 1 << button != 0 {
                 self.press(id, button, false, out);
             }
         }
-        *self = Pointer::default();
+        *self = Pointer::new(self.source);
+    }
+
+    /// Window `id` is destroyed.
+    pub(super) fn forget(&mut self, id: u64, out: &mut Vec<WindowEvent>) {
+        if self.focus == Some(id) {
+            self.drop_focus(out);
+        }
     }
 
     pub(super) fn motion(&mut self, to: (f64, f64)) {
@@ -97,7 +114,7 @@ impl Pointer {
         let (dx, dy) = (x - self.at.0, y - self.at.1);
         if (dx, dy) != (0, 0) {
             self.at = (x, y);
-            out.push(WindowEvent::PointerMotion { id, x, y, dx, dy, relative: false, source: SOURCE_MOUSE });
+            out.push(WindowEvent::PointerMotion { id, x, y, dx, dy, relative: false, source: self.source });
         }
     }
 
@@ -106,7 +123,7 @@ impl Pointer {
         let Some(id) = self.focus else { return };
         // Windows' order: left, right, middle, and the two at the side.
         let button = match code {
-            0x110..=0x114 => (code - 0x110) as u8,
+            LEFT..=0x114 => (code - LEFT) as u8,
             _ => return out.push(WindowEvent::PointerIgnored),
         };
         // It is pressed where the pointer went in the same frame.
@@ -119,7 +136,7 @@ impl Pointer {
     fn press(&mut self, id: u64, button: u8, down: bool, out: &mut Vec<WindowEvent>) {
         self.down ^= 1 << button;
         let (x, y) = self.at;
-        out.push(WindowEvent::PointerButton { id, button, down, x, y, source: SOURCE_MOUSE });
+        out.push(WindowEvent::PointerButton { id, button, down, x, y, source: self.source });
     }
 
     /// The wheel turned by `value`, down or right positive.
@@ -146,25 +163,27 @@ impl Pointer {
     }
 }
 
+/// The events in short, for the tests; points in whole units.
+#[cfg(test)]
+pub(super) fn short(out: &mut Vec<WindowEvent>) -> String {
+    let by = |source| ["", "touch:", "pen:"][usize::from(source)];
+    let one = |e| match e {
+        WindowEvent::PointerFocus { id, inside } => format!("{}{id}", if inside { "in" } else { "out" }),
+        WindowEvent::PointerMotion { x, y, dx, dy, relative: false, source, .. } => {
+            format!("{}{},{}({},{})", by(source), x / 256, y / 256, dx / 256, dy / 256)
+        }
+        WindowEvent::PointerButton { button, down, x, y, source, .. } => {
+            format!("{}{}{button}@{},{}", by(source), if down { '+' } else { '-' }, x / 256, y / 256)
+        }
+        WindowEvent::PointerWheel { wheel_x, wheel_y, .. } => format!("wheel{wheel_x},{wheel_y}"),
+        e => format!("{e:?}"),
+    };
+    std::mem::take(out).into_iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The events in short; points in whole units.
-    fn short(out: &mut Vec<WindowEvent>) -> String {
-        let one = |e| match e {
-            WindowEvent::PointerFocus { id, inside } => format!("{}{id}", if inside { "in" } else { "out" }),
-            WindowEvent::PointerMotion { x, y, dx, dy, relative: false, source: 0, .. } => {
-                format!("{},{}({},{})", x / 256, y / 256, dx / 256, dy / 256)
-            }
-            WindowEvent::PointerButton { button, down, x, y, .. } => {
-                format!("{}{button}@{},{}", if down { '+' } else { '-' }, x / 256, y / 256)
-            }
-            WindowEvent::PointerWheel { wheel_x, wheel_y, .. } => format!("wheel{wheel_x},{wheel_y}"),
-            e => format!("{e:?}"),
-        };
-        std::mem::take(out).into_iter().map(one).collect::<Vec<_>>().join(" ")
-    }
 
     fn inside() -> (Pointer, Vec<WindowEvent>) {
         let (mut p, mut out) = (Pointer::default(), Vec::new());
