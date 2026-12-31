@@ -33,6 +33,12 @@ pub(super) type Size = (i32, i32);
 /// goes on: D1034's limit.
 const FRAME_LIMIT: Duration = Duration::from_millis(50);
 
+/// How long the program's size stands against the compositor's own once a
+/// window has left a maximized or fullscreen state. COSMIC answers first with
+/// the size the window had there, and then with a smaller one it thinks of,
+/// but it shows the window at the size it has.
+const SETTLES: Duration = Duration::from_millis(250);
+
 /// The states of a toplevel's configure that minwine looks at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct States {
@@ -154,8 +160,10 @@ pub(super) struct Toplevel {
     /// fullscreen.
     pictures: Vec<Size>,
     /// The size the program set after it asked for the window's own size back,
-    /// until the compositor's answer.
+    /// until the compositor's answer, and when that came: then it stands for
+    /// [`SETTLES`] more.
     after: Option<Size>,
+    answered: Option<Instant>,
     minimized: bool,
     /// The compositor can minimize windows.
     minimizes: bool,
@@ -196,6 +204,7 @@ impl Toplevel {
             moves: false,
             pictures: Vec::new(),
             after: None,
+            answered: None,
             minimized: false,
             minimizes: true,
             told: 0,
@@ -313,9 +322,12 @@ impl Toplevel {
         if self.states.bound() {
             let asked = if self.states.fullscreen { self.full.is_none() } else { !self.maximize };
             if asked {
-                self.after = Some(size);
+                (self.after, self.answered) = (Some(size), None);
             }
             return;
+        }
+        if self.answered.is_some() {
+            self.after = Some(size);
         }
         if !self.states.tiled {
             self.floating = size;
@@ -346,7 +358,7 @@ impl Toplevel {
                 if !self.maximize && !is {
                     self.normal = Some(self.floating);
                 }
-                (self.maximize, self.after) = (true, None);
+                (self.maximize, self.after, self.answered) = (true, None, None);
                 self.minimized &= shown;
             }
             _ => {
@@ -364,7 +376,7 @@ impl Toplevel {
     pub(super) fn ask_fullscreen(&mut self, on: Option<u32>, out: &mut Vec<Step>) {
         let was = std::mem::replace(&mut self.full, on);
         if on.is_some() {
-            self.after = None;
+            (self.after, self.answered) = (None, None);
         }
         if self.phase != Phase::Shown {
             return;
@@ -437,6 +449,13 @@ impl Toplevel {
         if states.resizing && self.phase == Phase::Shown && undrawn {
             self.held = Some(c);
         } else {
+            let settled = self.answered.is_some_and(|at| now.saturating_duration_since(at) >= SETTLES);
+            if settled || states.resizing || self.answered.is_some() && states.bound() {
+                (self.after, self.answered) = (None, None);
+            } else if self.after.is_some() && !states.bound() && self.answered.is_none() {
+                // A tile is the compositor's.
+                if states.tiled { self.after = None } else { self.answered = Some(now) }
+            }
             self.apply(c, out);
         }
     }
@@ -514,8 +533,7 @@ impl Toplevel {
         if !states.fullscreen {
             self.pictures.clear();
         }
-        let after = if states.bound() { None } else { self.after.take() };
-        let size = if let Some(size) = after.filter(|_| states.floating()) {
+        let size = if let Some(size) = self.after.filter(|_| !states.bound()) {
             size
         } else if self.pictures.contains(&c.size) {
             // sway repeats the size of a smaller mode's picture: the output's

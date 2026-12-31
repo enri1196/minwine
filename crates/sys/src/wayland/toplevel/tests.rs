@@ -407,6 +407,40 @@ fn a_fullscreen_window_changes_its_output_and_comes_back() {
     assert_eq!(w.full(Some(1)), [Step::Fullscreen(Some(1))]);
 }
 
+/// COSMIC, when a game leaves fullscreen for a window as large as the screen:
+/// a size of its own comes after the answer (The Witcher 3 in a window).
+#[test]
+fn the_programs_size_stands_while_the_compositor_settles() {
+    let mut w = World::new((1920, 1080));
+    w.full(Some(1));
+    w.show();
+    w.send((1920, 1080), FULL);
+    w.full(None);
+    w.resize((1920, 1061));
+    w.told();
+    w.send((1920, 1080), FLOATS);
+    w.send((1280, 684), TILE);
+    assert_eq!(w.told(), [Step::TellSize((1920, 1061)), Step::Expose]);
+    // The focus alone brings no size back.
+    w.now += SETTLES;
+    w.send((1280, 684), States { activated: false, ..TILE });
+    assert_eq!(w.w.size(), (1920, 1061));
+    w.send((900, 684), TILE);
+    assert_eq!(w.w.size(), (900, 684), "later the compositor's word counts");
+    // And the user's at any time.
+    w.full(Some(1));
+    w.send((1920, 1080), FULL);
+    w.full(None);
+    w.resize((640, 480));
+    w.send((0, 0), FLOATS);
+    w.resize((650, 480));
+    w.send((700, 500), FLOATS);
+    assert_eq!(w.w.size(), (650, 480), "the program's last");
+    w.send((660, 490), DRAG);
+    w.send((670, 490), FLOATS);
+    assert_eq!(w.w.size(), (670, 490));
+}
+
 /// xdg-shell has no minimized state: it lasts until the window has the focus.
 #[test]
 fn a_minimized_window_is_so_until_it_has_the_focus() {

@@ -499,6 +499,12 @@ impl Geometry {
     /// Note a size asked of the compositor.
     pub fn ask_size(&mut self, size: (i32, i32)) {
         self.asked = size;
+        // The same request twice has one answer (a window that leaves
+        // fullscreen at a new size): the second would wait for ever, and hide
+        // the compositor's next size from the program.
+        if self.requested.last() == Some(&size) {
+            return;
+        }
         if self.requested.len() >= 16 {
             self.requested.remove(0);
         }
@@ -2753,6 +2759,19 @@ mod paint_tests {
         let mut w = s.get(h).unwrap().clone();
         w.phase = Phase::Live;
         w
+    }
+
+    #[test]
+    fn a_size_asked_twice_is_answered_once() {
+        let mut g = Geometry::default();
+        g.ask_size((1920, 1061));
+        g.ask_size((1920, 1061));
+        assert!(g.answered_size((1920, 1061)));
+        assert!(g.requested.is_empty());
+        g.ask_size((1, 1));
+        g.ask_size((2, 2));
+        g.ask_size((1, 1));
+        assert_eq!(g.requested.len(), 3);
     }
 
     #[test]
