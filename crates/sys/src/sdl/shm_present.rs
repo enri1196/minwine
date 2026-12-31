@@ -78,6 +78,11 @@ pub(crate) trait Wire {
     /// done frame callbacks to `done` (their proxies are gone then: `done`
     /// is `wl_callback`'s destructor).
     fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String>;
+    /// The compositor reads a buffer's memory once, however often it is
+    /// committed (gamescope): each frame needs a new one.
+    fn reads_once(&self) -> bool {
+        false
+    }
     /// Release `wl_shm` before the wire is dropped.
     fn close(&mut self);
 }
@@ -316,17 +321,19 @@ impl<W: Wire> Presenter<W> {
         let plans: Vec<plan::Slot> = w.slots.iter().map(|s| s.plan).collect();
         let i = match plan::pick(&plans, dw, dh) {
             Pick::Defer => return Ok(Presented::Deferred),
-            Pick::Reuse(i) => i,
-            Pick::Rebuffer(i) => {
+            Pick::Reuse(i) if !wire.reads_once() => i,
+            pick @ (Pick::Reuse(i) | Pick::Rebuffer(i)) => {
                 let key = self.next_key;
                 self.next_key += 1;
                 let s = &mut w.slots[i];
                 let b = wire.buffer(&s.pool, dw, dh, w.alpha, key);
                 wire.destroy_buffer(std::mem::replace(&mut s.buffer, b));
                 s.key = key;
-                s.plan.width = dw;
-                s.plan.height = dh;
-                s.plan.stale = Rect::full(dw, dh);
+                if pick == Pick::Rebuffer(i) {
+                    s.plan.width = dw;
+                    s.plan.height = dh;
+                    s.plan.stale = Rect::full(dw, dh);
+                }
                 i
             }
             Pick::Make => {

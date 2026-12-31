@@ -47,6 +47,8 @@ pub(crate) struct Events {
     done: Vec<u64>,
     /// The compositor has `wp_fifo_manager_v1`.
     fifo: bool,
+    /// It is gamescope.
+    gamescope: bool,
 }
 
 /// SDL's connection with an event queue of its own: what frame callbacks
@@ -246,6 +248,10 @@ impl Wire for Wayland {
         r
     }
 
+    fn reads_once(&self) -> bool {
+        self.link.events.gamescope
+    }
+
     fn close(&mut self) {
         if self.shm.version() >= 2 {
             self.shm.release();
@@ -267,6 +273,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Events {
         match interface.as_str() {
             "wl_shm" if e.shm.is_none() => e.shm = Some((name, version)),
             "wp_fifo_manager_v1" => e.fifo = true,
+            i if i.starts_with("gamescope_") => e.gamescope = true,
             _ => {}
         }
     }

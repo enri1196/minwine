@@ -402,6 +402,7 @@ mod wire {
         /// Frame callbacks done.
         dones: Vec<u64>,
         fail: Option<String>,
+        reads_once: bool,
     }
 
     impl Fake {
@@ -463,6 +464,10 @@ mod wire {
 
         fn drop_callback(&mut self, _: u64) {
             self.log.push("drop callback".into());
+        }
+
+        fn reads_once(&self) -> bool {
+            self.reads_once
         }
 
         fn commit(&mut self, s: &usize, b: &(u32, u64), damage: Damage) {
@@ -663,6 +668,30 @@ mod wire {
         // SAFETY: the fake wire never reaches the pointer.
         unsafe { p.present(7, || Ok(Fake::new(3)), s, fr, Instant::now()) }.unwrap();
         assert_eq!(log(&mut p).last().unwrap(), "commit surface 4096 buffer 2 damage everything");
+    }
+
+    /// gamescope: each frame has a buffer of its own, on the pool there is.
+    #[test]
+    fn a_compositor_that_reads_a_buffer_once_gets_a_new_one_per_frame() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 3);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        p.wire.as_mut().unwrap().reads_once = true;
+        for old in 2..5 {
+            release(&mut p, old);
+            log(&mut p);
+            present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]);
+            let new = old + 1;
+            let want = [
+                format!("buffer {new} on pool 1 4x2 xrgb"),
+                format!("destroy buffer {old}"),
+                "frame".into(),
+                // What did not change is in the pool still.
+                format!("commit surface 4096 buffer {new} damage_buffer 0,0 1x1"),
+            ];
+            assert_eq!(log(&mut p), want);
+        }
+        assert_eq!(p.windows[&7].slots.len(), 1);
     }
 
     #[test]

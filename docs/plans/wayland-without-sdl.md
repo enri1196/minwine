@@ -131,8 +131,9 @@ If `wl_compositor`, `xdg_wm_base`, `wl_shm` or `wl_seat` is missing, video fails
 fallback to X11 or to SDL (D217).
 
 **gamescope** takes Wayland programs only with `--expose-wayland`. Keys, mouse and menus work there with
-SDL (T03). A GDI window's picture never changes there, because gamescope reads a `wl_buffer`'s memory once
-and minwine reuses its buffers. So our windows make a new `wl_buffer` for each frame on gamescope (T11).
+SDL (T03). A GDI window's picture never changed there, because gamescope reads a `wl_buffer`'s memory once
+and minwine reused its buffers. Since T11 each frame has a new `wl_buffer` on gamescope, in SDL's windows and
+in ours.
 
 ## 5. SDL's gamepads without its video
 
