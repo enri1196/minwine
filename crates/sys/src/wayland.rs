@@ -426,8 +426,22 @@ impl Owner {
         self.link()?.state.windows.set_title(id, title)
     }
 
+    /// The compositor's title bar and border for window `id`, or none (D824).
+    pub fn set_bordered(&mut self, id: u64, on: bool) -> Result<(), String> {
+        self.link()?.state.windows.set_decorated(id, on)
+    }
+
+    /// Ask the compositor to minimize (1), maximize (2) or restore (0) window
+    /// `id`.
+    pub fn set_state(&mut self, id: u64, state: u32) -> Result<(), String> {
+        let link = self.link()?;
+        let qh = link.queue.handle();
+        link.state.windows.run(id, &qh, |top, out| top.ask(state, out))
+    }
+
     /// Where window `id` is: its display, the scale in thousandths, its
-    /// logical and its pixel size, and its state (2 maximized, 4 fullscreen).
+    /// logical and its pixel size, and its state (1 minimized, 2 maximized, 4
+    /// fullscreen).
     pub fn window_place(&mut self, id: u64) -> Result<[i32; 7], String> {
         let link = self.link()?;
         let (output, scale, (w, h), (pw, ph), state) = link.state.windows.place(id)?;
@@ -526,8 +540,8 @@ impl Owner {
 
     /// Window `id`'s size and scale as a Vulkan surface sees them (D754).
     pub fn wsi_size_of(&mut self, id: u64) -> Result<WsiSize, String> {
-        let (_, scale_milli, _, (width, height), _) = self.link()?.state.windows.place(id)?;
-        Ok(WsiSize { width: width as u32, height: height as u32, scale_milli, minimized: false })
+        let (_, scale_milli, _, (width, height), state) = self.link()?.state.windows.place(id)?;
+        Ok(WsiSize { width: width as u32, height: height as u32, scale_milli, minimized: state & 1 != 0 })
     }
 
     /// Give window `id` back to GDI (D754 "Release"); with `destroy`, or when

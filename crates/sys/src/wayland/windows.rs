@@ -10,6 +10,7 @@ use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
+use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use super::scale::{Scale, Source};
@@ -29,6 +30,10 @@ struct Of {
 struct Window {
     surface: wl_surface::WlSurface,
     role: Option<(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel)>,
+    /// The compositor's title bar, for as long as the role.
+    decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
+    /// The window has a caption (D824).
+    decorated: bool,
     /// Fits a buffer of any size to the window's logical size.
     viewport: Option<wp_viewport::WpViewport>,
     fractional: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
@@ -54,6 +59,14 @@ impl Window {
         }
     }
 
+    /// Ask for the compositor's title bar, or for none.
+    fn decorate(&self) {
+        use zxdg_toplevel_decoration_v1::Mode;
+        if let Some(d) = &self.decoration {
+            d.set_mode(if self.decorated { Mode::ServerSide } else { Mode::ClientSide });
+        }
+    }
+
     /// The event that tells the program its size.
     fn size_event(&self, id: u64) -> WindowEvent {
         let ((w, h), (pw, ph)) = (self.top.size(), self.scale.pixels(self.top.size()));
@@ -66,6 +79,7 @@ impl Window {
 pub(super) struct Windows {
     compositor: Option<wl_compositor::WlCompositor>,
     base: Option<xdg_wm_base::XdgWmBase>,
+    decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     viewporter: Option<wp_viewporter::WpViewporter>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     list: BTreeMap<u64, Window>,
@@ -89,6 +103,8 @@ impl Windows {
                 self.compositor = Some(registry.bind(g.name, g.version.min(6), qh, ()));
             } else if g.interface == xdg_wm_base::XdgWmBase::interface().name {
                 self.base = Some(registry.bind(g.name, g.version.min(6), qh, ()));
+            } else if g.interface == zxdg_decoration_manager_v1::ZxdgDecorationManagerV1::interface().name {
+                self.decorations = Some(registry.bind(g.name, 1, qh, ()));
             } else if g.interface == wp_viewporter::WpViewporter::interface().name {
                 self.viewporter = Some(registry.bind(g.name, 1, qh, ()));
             } else if g.interface == wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1::interface().name {
@@ -120,6 +136,8 @@ impl Windows {
         let w = Window {
             surface,
             role: None,
+            decoration: None,
+            decorated: true,
             viewport,
             fractional,
             scale,
@@ -162,10 +180,18 @@ impl Windows {
                         toplevel.set_app_id(self.app_id.clone());
                     }
                     toplevel.set_title(w.title.clone());
+                    if w.top.maximize() {
+                        toplevel.set_maximized();
+                    }
+                    w.decoration = self.decorations.as_ref().map(|d| d.get_toplevel_decoration(&toplevel, qh, ()));
+                    w.decorate();
                     w.surface.commit();
                     w.role = Some((xdg, toplevel));
                 }
                 Step::Unmap => {
+                    if let Some(d) = w.decoration.take() {
+                        d.destroy();
+                    }
                     if let Some((xdg, toplevel)) = w.role.take() {
                         toplevel.destroy();
                         xdg.destroy();
@@ -184,6 +210,20 @@ impl Windows {
                 Step::Ack(serial) => {
                     if let Some((xdg, _)) = &w.role {
                         xdg.ack_configure(serial);
+                    }
+                }
+                Step::Maximize(on) => {
+                    held = held.or_else(|| Some(present_gate::changing(id)));
+                    w.surface.commit();
+                    match &w.role {
+                        Some((_, toplevel)) if on => toplevel.set_maximized(),
+                        Some((_, toplevel)) => toplevel.unset_maximized(),
+                        None => {}
+                    }
+                }
+                Step::Minimize => {
+                    if let Some((_, toplevel)) = &w.role {
+                        toplevel.set_minimized();
                     }
                 }
                 Step::TellSize(_) => self.events.push(w.size_event(id)),
@@ -264,12 +304,28 @@ impl Windows {
         Ok(())
     }
 
+    /// The compositor's title bar and border for window `id`, or none.
+    pub(super) fn set_decorated(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        if w.decorated != on {
+            w.decorated = on;
+            w.decorate();
+        }
+        Ok(())
+    }
+
     /// Window `id`'s output, its scale in thousandths, its size in logical
-    /// units and in pixels, and its state (2 maximized, 4 fullscreen).
+    /// units and in pixels, and its state (1 minimized, 2 maximized, 4
+    /// fullscreen).
     pub(super) fn place(&self, id: u64) -> Result<(Option<u32>, u32, Size, Size, u32), String> {
         let w = self.get(id)?;
         let s = w.top.states();
-        let state = if s.fullscreen { 4 } else { u32::from(s.maximized) << 1 };
+        let minimized = w.top.minimized() && w.top.drawable();
+        let state = match s {
+            States { fullscreen: true, .. } => 4 | u32::from(minimized),
+            _ if minimized => 1,
+            _ => u32::from(s.maximized) << 1,
+        };
         Ok((w.top.output().or(w.output), w.scale.milli(), w.top.size(), w.scale.pixels(w.top.size()), state))
     }
 
@@ -430,6 +486,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, Of> for State {
                 w.top.configure(of.show, (width, height), States::read(&states));
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => w.top.bounds(of.show, (width, height)),
+            xdg_toplevel::Event::WmCapabilities { capabilities } => w.top.capabilities(of.show, &capabilities),
             xdg_toplevel::Event::Close if w.top.current(of.show) => s.windows.events.push(WindowEvent::Close(of.id)),
             _ => {}
         }
@@ -437,6 +494,9 @@ impl Dispatch<xdg_toplevel::XdgToplevel, Of> for State {
 }
 
 wayland_client::delegate_noop!(State: wl_compositor::WlCompositor);
+wayland_client::delegate_noop!(State: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
+// The mode it tells matters where the compositor draws no title bar.
+wayland_client::delegate_noop!(State: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
 wayland_client::delegate_noop!(State: wp_viewporter::WpViewporter);
 wayland_client::delegate_noop!(State: wp_viewport::WpViewport);
 wayland_client::delegate_noop!(State: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);

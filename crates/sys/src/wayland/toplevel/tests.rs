@@ -72,6 +72,11 @@ impl World {
                     self.acked = true;
                     self.commit();
                 }
+                Step::Maximize(_) => {
+                    assert!(self.show.is_some());
+                    self.commit();
+                }
+                Step::Minimize => assert!(self.show.is_some()),
                 Step::TellSize(size) => {
                     assert_eq!(size, self.w.size);
                     self.told.push(*s);
@@ -124,6 +129,10 @@ impl World {
         self.run(|w, _, out| w.resize(size, out));
     }
 
+    fn ask(&mut self, state: u32) -> Vec<Step> {
+        self.run(|w, _, out| w.ask(state, out))
+    }
+
     fn told(&mut self) -> Vec<Step> {
         std::mem::take(&mut self.told)
     }
@@ -145,7 +154,9 @@ fn replay(name: &str, recording: &str) {
             ("program", Some("show")) => w.show(),
             ("program", Some("hide")) => w.hide(),
             ("program", Some("size")) => w.resize(size(2)),
-            ("program", Some("maximize" | "unmaximize")) | ("close", _) => {}
+            ("program", Some("maximize")) => drop(w.ask(2)),
+            ("program", Some("unmaximize")) => drop(w.ask(0)),
+            ("close", _) => {}
             ("bounds", _) => w.w.bounds(w.show.expect("mapped"), size(1)),
             ("configure", _) => {
                 let array: Vec<u8> = words[3..].iter().flat_map(|v| v.parse::<u32>().unwrap().to_ne_bytes()).collect();
@@ -283,6 +294,88 @@ fn a_maximized_window_obeys_and_comes_back() {
     assert_eq!(w.w.size(), (800, 600));
 }
 
+/// The program maximizes, sizes and restores the window and says each time
+/// what size it takes it to have, before the compositor answers.
+#[test]
+fn the_programs_own_size_outlives_a_maximized_state() {
+    let mut w = World::new((800, 600));
+    w.show();
+    w.send((0, 0), FLOATS);
+    w.told();
+    assert_eq!(w.ask(2), [Step::Maximize(true)]);
+    w.resize((1280, 764));
+    w.told();
+    w.send((1280, 764), MAX);
+    assert_eq!(w.told(), [Step::TellState(2)]);
+    assert_eq!(w.ask(2), [], "it is");
+    // Restored by the user.
+    w.send((0, 0), FLOATS);
+    assert_eq!((w.told()[0], w.w.size()), (Step::TellState(0), (800, 600)));
+    assert_eq!(w.ask(0), [], "it is");
+    // Restored by the program, to another size than the compositor has kept.
+    w.ask(2);
+    w.send((1280, 764), MAX);
+    assert_eq!(w.ask(0), [Step::Maximize(false)]);
+    w.resize((640, 480));
+    assert_eq!(w.w.size(), (1280, 764), "the order still stands");
+    w.send((800, 600), FLOATS);
+    assert_eq!(w.w.size(), (640, 480));
+    // A tile is the compositor's.
+    w.ask(2);
+    w.send((1280, 764), MAX);
+    w.ask(0);
+    w.resize((500, 400));
+    w.send((960, 764), TILE);
+    assert_eq!(w.w.size(), (960, 764));
+}
+
+#[test]
+fn a_state_asked_of_a_hidden_window_comes_with_its_show() {
+    let mut w = World::new((800, 600));
+    assert_eq!(w.ask(2), []);
+    assert!(w.w.maximize());
+    w.show();
+    w.send((1280, 764), MAX);
+    assert_eq!(w.told(), [Step::TellState(2), Step::TellSize((1280, 764)), Step::Expose]);
+    w.hide();
+    assert!(w.w.maximize(), "and is kept over a hide");
+    w.show();
+    // A compositor that does not maximize it.
+    w.send((0, 0), FLOATS);
+    assert_eq!(w.told(), [Step::TellState(0), Step::TellSize((800, 600)), Step::Expose]);
+    w.hide();
+    w.ask(2);
+    w.ask(0);
+    assert!(!w.w.maximize());
+    w.ask(1);
+    w.show();
+    let steps = w.send((0, 0), FLOATS);
+    assert_eq!(steps[steps.len() - 2..], [Step::Minimize, Step::TellState(1)], "after the first configure");
+}
+
+/// xdg-shell has no minimized state: it lasts until the window has the focus.
+#[test]
+fn a_minimized_window_is_so_until_it_has_the_focus() {
+    let away = |s: States| States { activated: false, ..s };
+    let mut w = World::new((800, 600));
+    w.show();
+    w.send((1280, 764), MAX);
+    w.told();
+    assert_eq!(w.ask(1), [Step::Minimize, Step::TellState(1)]);
+    w.told();
+    w.send((1280, 764), away(MAX));
+    assert_eq!(w.told(), []);
+    w.ask(0);
+    w.send((800, 600), away(FLOATS));
+    assert!(w.w.minimized() && !w.told().contains(&Step::TellState(0)), "nothing brings it back but the user");
+    w.send((1280, 764), MAX);
+    assert_eq!(w.told()[..2], [Step::TellState(0), Step::TellState(2)]);
+    // One that cannot be minimized stays.
+    w.w.capabilities(1, &3u32.to_ne_bytes());
+    assert_eq!(w.ask(1), []);
+    assert!(!w.w.minimized());
+}
+
 #[test]
 fn the_first_size_keeps_to_the_bounds() {
     let mut w = World::new((3000, 700));
@@ -379,7 +472,9 @@ fn no_order_of_events_breaks_the_protocol() {
         let mut w = World::new((800, 600));
         for _ in 0..40 {
             let size = sizes[below(5) as usize];
-            match below(10) {
+            match below(12) {
+                10 => drop(w.ask(below(3) as u32)),
+                11 => drop(w.ask(0)),
                 0 => w.show(),
                 1 => w.hide(),
                 2 | 3 => w.resize(size),

@@ -17,7 +17,10 @@
 //! - *A show starts afresh.* Hiding ends the window's tile, maximized state and
 //!   the compositor's last size, so the next show takes the size it is given
 //!   (D1105), and what the compositor sent for an earlier show counts for
-//!   nothing.
+//!   nothing. What the program asked for or the user made of it, maximized or
+//!   minimized, is asked for again.
+//! - *Nobody tells of a minimized window* (xdg-shell has no such state): it
+//!   counts as minimized from the request until it has the focus again.
 //! - *Every size of the compositor's is told*, and at a show even one that did
 //!   not change (D1101).
 
@@ -95,9 +98,15 @@ pub(super) enum Step {
     Resize(Size),
     /// Acknowledge the configure of this serial.
     Ack(u32),
+    /// Commit what the surface has, then ask for the window to be maximized or
+    /// to be so no more: the compositor returns it to the size it has now.
+    Maximize(bool),
+    /// Ask for the window to be minimized.
+    Minimize,
     /// Tell the program its size.
     TellSize(Size),
-    /// Tell the program that the window is restored (0) or maximized (2).
+    /// Tell the program that the window is restored (0), minimized (1) or
+    /// maximized (2).
     TellState(u32),
     /// The window's picture is needed again.
     Expose,
@@ -129,6 +138,19 @@ pub(super) struct Toplevel {
     /// The size the window has when the choice is its own.
     floating: Size,
     states: States,
+    /// The window is to be maximized, by the last word of the program's or the
+    /// user's.
+    maximize: bool,
+    /// The size of its own it had when the program asked for that.
+    normal: Option<Size>,
+    /// The size the program set after it asked for the window's own size back,
+    /// until the compositor's answer.
+    after: Option<Size>,
+    minimized: bool,
+    /// The compositor can minimize windows.
+    minimizes: bool,
+    /// The state the program was told last.
+    told: u32,
     /// The size of the last configure that was applied in this show.
     last: Option<Size>,
     /// The largest size the compositor recommends; it comes before the first
@@ -155,6 +177,12 @@ impl Toplevel {
             size,
             floating: size,
             states: States::default(),
+            maximize: false,
+            normal: None,
+            after: None,
+            minimized: false,
+            minimizes: true,
+            told: 0,
             last: None,
             bounds: None,
             latched: None,
@@ -170,6 +198,15 @@ impl Toplevel {
 
     pub(super) fn states(&self) -> States {
         self.states
+    }
+
+    /// To be asked for before the first commit of a show.
+    pub(super) fn maximize(&self) -> bool {
+        self.maximize
+    }
+
+    pub(super) fn minimized(&self) -> bool {
+        self.minimized
     }
 
     /// A buffer may be committed: the first configure is acknowledged.
@@ -197,23 +234,87 @@ impl Toplevel {
         if self.phase == Phase::Hidden {
             return;
         }
-        *self = Toplevel { show: self.show, size: self.size, ..Toplevel::new(self.floating) };
+        *self = Toplevel {
+            show: self.show,
+            size: self.size,
+            maximize: self.maximize,
+            minimized: self.minimized,
+            told: self.told,
+            ..Toplevel::new(self.floating)
+        };
         out.push(Step::Unmap);
     }
 
     /// The program sizes the window. One that is maximized or fullscreen keeps
     /// the size it has.
     pub(super) fn resize(&mut self, size: Size, out: &mut Vec<Step>) {
+        let size = at_least_one(size);
         if self.states.bound() {
+            if self.states.maximized && !self.maximize {
+                self.after = Some(size);
+            }
             return;
         }
-        let size = at_least_one(size);
         if !self.states.tiled {
             self.floating = size;
         }
         // Before the first configure the size waits for the compositor's.
         if self.phase != Phase::Asked {
             self.set_size(size, false, out);
+        }
+    }
+
+    /// The program restores (0), minimizes (1) or maximizes (2) the window. A
+    /// hidden one waits for its show.
+    pub(super) fn ask(&mut self, state: u32, out: &mut Vec<Step>) {
+        let shown = self.phase == Phase::Shown;
+        match state {
+            1 if shown && !self.minimizes => {}
+            1 => {
+                self.minimized = true;
+                if shown {
+                    self.minimize(out);
+                }
+            }
+            2 => {
+                let is = self.states.maximized && !self.states.fullscreen;
+                if shown && !(is && self.maximize) {
+                    out.push(Step::Maximize(true));
+                }
+                if !self.maximize && !is {
+                    self.normal = Some(self.floating);
+                }
+                (self.maximize, self.after) = (true, None);
+                self.minimized &= shown;
+            }
+            _ => {
+                if shown && (self.maximize || self.states.maximized) {
+                    out.push(Step::Maximize(false));
+                }
+                (self.maximize, self.normal) = (false, None);
+                self.minimized &= shown;
+            }
+        }
+    }
+
+    /// Ask for the shown window to be minimized. The program is told now, as
+    /// the compositor does not say.
+    fn minimize(&mut self, out: &mut Vec<Step>) {
+        out.push(Step::Minimize);
+        self.tell_state(1, out);
+    }
+
+    fn tell_state(&mut self, state: u32, out: &mut Vec<Step>) {
+        if std::mem::replace(&mut self.told, state) != state {
+            out.push(Step::TellState(state));
+        }
+    }
+
+    /// `xdg_toplevel.wm_capabilities` for show `show`: an array as that of the
+    /// states.
+    pub(super) fn capabilities(&mut self, show: u32, array: &[u8]) {
+        if self.current(show) {
+            self.minimizes = array.as_chunks().0.iter().any(|v| u32::from_ne_bytes(*v) == 4);
         }
     }
 
@@ -308,11 +409,23 @@ impl Toplevel {
         self.held = None;
         let first = self.phase == Phase::Asked;
         let (states, was) = (c.states, std::mem::replace(&mut self.states, c.states));
-        let state = |s: States| if s.maximized && !s.fullscreen { 2 } else { 0 };
-        if state(states) != state(was) {
-            out.push(Step::TellState(state(states)));
+        if self.minimized && states.activated && !first {
+            self.minimized = false;
+            self.tell_state(0, out);
         }
-        let size = if c.size.0 > 0 && c.size.1 > 0 {
+        if !self.minimized {
+            self.tell_state(if states.maximized && !states.fullscreen { 2 } else { 0 }, out);
+        }
+        if states.maximized != was.maximized && !states.fullscreen {
+            self.maximize = states.maximized;
+            if let Some(size) = self.normal.take() {
+                self.floating = size;
+            }
+        }
+        let after = if states.maximized { None } else { self.after.take() };
+        let size = if let Some(size) = after.filter(|_| states.floating()) {
+            size
+        } else if c.size.0 > 0 && c.size.1 > 0 {
             // A size that is only repeated is older than one the program set
             // since; one that comes with a new place is not repeated.
             if self.last == Some(c.size) && states.same_place(was) && !states.bound() { self.size } else { c.size }
@@ -340,6 +453,12 @@ impl Toplevel {
         }
         if was.suspended && !states.suspended && out.last() != Some(&Step::Expose) {
             out.push(Step::Expose);
+        }
+        if first && self.minimized {
+            self.minimized = self.minimizes;
+            if self.minimized {
+                self.minimize(out);
+            }
         }
     }
 

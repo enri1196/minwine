@@ -254,6 +254,8 @@ impl Command {
             }
             Self::Show { id, visible, activate: _ } => return own.show_window(id, visible).map(|()| Vec::new()),
             Self::Resize { id, width, height } => return own.set_size(id, width, height).map(|()| Vec::new()),
+            Self::Decorated { id, on } => return own.set_bordered(id, on).map(|()| Vec::new()),
+            Self::State { id, state } => return own.set_state(id, state).map(|()| Vec::new()),
             Self::Title { id, title } => return own.set_title(id, &title).map(|()| Vec::new()),
             Self::Identity { app_id, name: _, version: _ } => return own.set_identity(&app_id).map(|()| Vec::new()),
             Self::Place { id } => {
