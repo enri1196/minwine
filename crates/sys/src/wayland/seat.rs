@@ -1,12 +1,15 @@
-//! The seats and their keyboards: what the compositor says of them goes to
-//! [`Keyboard`], with what the seat's keymap says of the keys.
+//! The seats with their keyboards and pointers: what the compositor says of
+//! them goes to [`Keyboard`], with what the seat's keymap says of the keys,
+//! and to [`Pointer`].
 
 use std::time::Instant;
 
-use wayland_client::protocol::{wl_keyboard, wl_registry, wl_seat};
+use wayland_client::protocol::{wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
 use super::keyboard::Keyboard;
+use super::pointer::{Pointer, Turn};
+use super::windows::Windows;
 use super::xkb::{Characters, Keymap};
 use super::{Global, State};
 use crate::window::WindowEvent;
@@ -19,6 +22,8 @@ struct Seat {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     keymap: Option<Keymap>,
     keys: Keyboard,
+    pointer: Option<wl_pointer::WlPointer>,
+    mouse: Pointer,
 }
 
 impl Seat {
@@ -31,6 +36,16 @@ impl Seat {
         self.keys.leave(out);
         self.keys = Keyboard::default();
         self.keymap = None;
+        true
+    }
+
+    /// The pointer goes, out of the window it is in.
+    fn drop_pointer(&mut self, out: &mut Vec<WindowEvent>) -> bool {
+        let Some(p) = self.pointer.take() else { return false };
+        if p.version() >= wl_pointer::REQ_RELEASE_SINCE {
+            p.release();
+        }
+        self.mouse.leave(out);
         true
     }
 }
@@ -59,19 +74,30 @@ impl Seats {
     /// repeat the keys, which is ours to do up to 9.
     pub(super) fn add(&mut self, registry: &wl_registry::WlRegistry, g: &Global, qh: &QueueHandle<State>) {
         let seat = registry.bind(g.name, g.version.min(9), qh, g.name);
-        self.list.push(Seat { global: g.name, seat, keyboard: None, keymap: None, keys: Keyboard::default() });
+        self.list.push(Seat {
+            global: g.name,
+            seat,
+            keyboard: None,
+            keymap: None,
+            keys: Keyboard::default(),
+            pointer: None,
+            mouse: Pointer::default(),
+        });
     }
 
     /// Global `name` went: a seat, perhaps.
     pub(super) fn remove(&mut self, name: u32, out: &mut Vec<WindowEvent>) {
         let Some(at) = self.list.iter().position(|s| s.global == name) else { return };
         let mut seat = self.list.remove(at);
-        let had = seat.drop_keyboard(out);
+        let (keyboard, pointer) = (seat.drop_keyboard(out), seat.drop_pointer(out));
         if seat.seat.version() >= wl_seat::REQ_RELEASE_SINCE {
             seat.seat.release();
         }
-        if had {
+        if keyboard {
             self.keyboard_gone(out);
+        }
+        if pointer {
+            self.pointer_gone(out);
         }
     }
 
@@ -82,13 +108,23 @@ impl Seats {
         }
     }
 
+    /// And when the last mouse went.
+    fn pointer_gone(&self, out: &mut Vec<WindowEvent>) {
+        if self.list.iter().all(|s| s.pointer.is_none()) {
+            out.push(WindowEvent::Pointers(false));
+        }
+    }
+
     fn get(&mut self, global: u32) -> Option<&mut Seat> {
         self.list.iter_mut().find(|s| s.global == global)
     }
 
     /// Window `id` is destroyed.
-    pub(super) fn forget(&mut self, id: u64) {
-        self.list.iter_mut().for_each(|s| s.keys.forget(id));
+    pub(super) fn forget(&mut self, id: u64, out: &mut Vec<WindowEvent>) {
+        for s in &mut self.list {
+            s.keys.forget(id);
+            s.mouse.forget(id, out);
+        }
     }
 
     /// The key repeats that are due `now`.
@@ -107,7 +143,7 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
         qh: &QueueHandle<Self>,
     ) {
         let wl_seat::Event::Capabilities { capabilities } = event else { return };
-        // Bits this version does not know do not hide the keyboard's.
+        // Bits this version does not know do not hide the others.
         let bits = match capabilities {
             WEnum::Value(c) => c.bits(),
             WEnum::Unknown(bits) => bits,
@@ -125,7 +161,24 @@ impl Dispatch<wl_seat::WlSeat, u32> for State {
             }
             _ => {}
         }
+        let Some(seat) = s.seats.get(global) else { return };
+        match (bits & wl_seat::Capability::Pointer.bits() != 0, seat.pointer.is_some()) {
+            (true, false) => {
+                seat.pointer = Some(proxy.get_pointer(qh, global));
+                out.push(WindowEvent::Pointers(true));
+            }
+            (false, true) => {
+                seat.drop_pointer(out);
+                s.seats.pointer_gone(out);
+            }
+            _ => {}
+        }
     }
+}
+
+/// The window of `surface`, unless it is destroyed.
+fn window(windows: &Windows, surface: &wl_surface::WlSurface) -> Option<u64> {
+    surface.data::<u64>().copied().filter(|id| windows.surface(*id).is_ok_and(|own| own == surface))
 }
 
 impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
@@ -139,10 +192,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
     ) {
         let State { seats: Seats { list, told }, windows, .. } = s;
         let Some(Seat { keymap, keys, .. }) = list.iter_mut().find(|s| s.global == global) else { return };
-        // A surface of a window that is destroyed is no window any more.
-        let window = |surface: &wayland_client::protocol::wl_surface::WlSurface| {
-            surface.data::<u64>().copied().filter(|id| windows.surface(*id).is_ok_and(|own| own == surface))
-        };
         match event {
             wl_keyboard::Event::Keymap { format, fd, size } => {
                 *keymap = match format {
@@ -158,7 +207,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                 }
             }
             wl_keyboard::Event::Enter { serial: _, surface, keys: held } => {
-                if let Some(id) = window(&surface) {
+                if let Some(id) = window(windows, &surface) {
                     let held = held.as_chunks::<4>().0.iter().filter_map(|k| u32::from_ne_bytes(*k).try_into().ok());
                     keys.enter(id, held.collect(), &mut windows.events);
                     if let Some(m) = keymap {
@@ -167,7 +216,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
                 }
             }
             wl_keyboard::Event::Leave { serial: _, surface } => {
-                if keys.focus().is_some() && window(&surface) == keys.focus() {
+                if keys.focus().is_some() && window(windows, &surface) == keys.focus() {
                     keys.leave(&mut windows.events);
                 }
             }
@@ -197,6 +246,66 @@ impl Dispatch<wl_keyboard::WlKeyboard, u32> for State {
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => keys.set_rate(rate, delay),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, u32> for State {
+    fn event(
+        s: &mut Self,
+        proxy: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        &global: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let State { seats, windows, .. } = s;
+        let Some(Seat { mouse, .. }) = seats.get(global) else { return };
+        let horizontal = |axis| match axis {
+            WEnum::Value(wl_pointer::Axis::VerticalScroll) => Some(false),
+            WEnum::Value(wl_pointer::Axis::HorizontalScroll) => Some(true),
+            _ => None,
+        };
+        match event {
+            wl_pointer::Event::Enter { serial: _, surface, surface_x, surface_y } => {
+                if let Some(id) = window(windows, &surface) {
+                    mouse.enter(id, (surface_x, surface_y), &mut windows.events);
+                }
+            }
+            wl_pointer::Event::Leave { serial: _, surface } => {
+                if mouse.focus().is_some() && window(windows, &surface) == mouse.focus() {
+                    mouse.leave(&mut windows.events);
+                }
+            }
+            wl_pointer::Event::Motion { time: _, surface_x, surface_y } => mouse.motion((surface_x, surface_y)),
+            wl_pointer::Event::Button { serial: _, time: _, button, state } => match state {
+                WEnum::Value(wl_pointer::ButtonState::Pressed) => mouse.button(button, true, &mut windows.events),
+                WEnum::Value(wl_pointer::ButtonState::Released) => mouse.button(button, false, &mut windows.events),
+                _ => {}
+            },
+            wl_pointer::Event::Axis { time: _, axis, value } => {
+                if let Some(h) = horizontal(axis) {
+                    mouse.turn(Turn::Way, h, value);
+                }
+            }
+            wl_pointer::Event::AxisDiscrete { axis, discrete } => {
+                if let Some(h) = horizontal(axis) {
+                    mouse.turn(Turn::Notches, h, discrete.into());
+                }
+            }
+            wl_pointer::Event::AxisValue120 { axis, value120 } => {
+                if let Some(h) = horizontal(axis) {
+                    mouse.turn(Turn::Fine, h, value120.into());
+                }
+            }
+            wl_pointer::Event::Frame => mouse.frame(&mut windows.events),
+            // Where a turn came from and its natural direction change nothing
+            // (D429).
+            _ => {}
+        }
+        // An old seat has no frames: every event is one.
+        if proxy.version() < wl_pointer::EVT_FRAME_SINCE {
+            mouse.frame(&mut windows.events);
         }
     }
 }

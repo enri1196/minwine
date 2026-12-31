@@ -6846,9 +6846,9 @@ Two diagnostics, off unless minwine's host environment sets them.
 `MINWINE_WINDOWS=own` in minwine's host environment asks for minwine's own
 Wayland windows instead of SDL's (`sdl`, the default). They are being built:
 minwine connects, logs what the compositor offers and lacks, and shows windows
-that GDI, Vulkan and OpenGL draw and that hear the keyboard, whose keymap
-libxkbcommon reads (D1650). What is not built yet, such as the mouse, is
-missing or refused by name. Gamepads and sound work as always. There is
+that GDI, Vulkan and OpenGL draw and that hear the mouse and the keyboard,
+whose keymap libxkbcommon reads (D1650). What is not built yet, such as
+menus, is missing or refused by name. Gamepads and sound work as always. There is
 no fallback, and any other value is an error at the start.
 
 ## M11 reopened files and symbolic links (D833)

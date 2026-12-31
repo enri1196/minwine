@@ -2,11 +2,12 @@
 //! the owner of windows, input and cursors that takes SDL's place.
 //!
 //! It connects, reads what the compositor offers, names what is missing, lists
-//! the monitors, makes the windows and hears the keyboards. What it does not do yet it refuses by
+//! the monitors, makes the windows and hears the keyboards and mice. What it does not do yet it refuses by
 //! name.
 
 mod keyboard;
 mod outputs;
+mod pointer;
 mod scale;
 mod seat;
 mod toplevel;
@@ -431,7 +432,7 @@ impl Owner {
         }
         if let Some(link) = &mut self.link {
             let _changing = present_gate::changing(id);
-            link.state.seats.forget(id);
+            link.state.seats.forget(id, &mut link.state.windows.events);
             link.state.windows.destroy(id, &link.queue.handle());
         }
     }

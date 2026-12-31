@@ -1,0 +1,250 @@
+//! What a seat's pointer does to the program: its window, its point, the
+//! buttons and the wheel, a frame of the compositor's at a time (D429).
+//! Nothing here speaks Wayland.
+
+use crate::window::{FIXED_ONE, SOURCE_MOUSE, WindowEvent};
+
+/// A point in a window's logical units, fixed point with [`FIXED_ONE`].
+type Point = (i32, i32);
+
+/// How the compositor told of a turn of the wheel, the best way last. It may
+/// tell one turn in several ways.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Turn {
+    /// The way a finger went, in logical units.
+    Way,
+    /// Whole notches.
+    Notches,
+    /// 120ths of a notch.
+    Fine,
+}
+
+impl Turn {
+    /// `value` in thousandths of a notch. Compositors move 10 units for one.
+    fn milli(self, value: f64) -> i32 {
+        let one = match self {
+            Turn::Way => 10.0,
+            Turn::Notches => 1.0,
+            Turn::Fine => 120.0,
+        };
+        (value / one * 1000.0).round() as i32
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Pointer {
+    /// The window it is in.
+    focus: Option<u64>,
+    /// Where the program knows it.
+    at: Point,
+    /// Where it went in this frame.
+    moved: Option<Point>,
+    /// The turns of this frame: down, then right.
+    turns: [Option<(Turn, f64)>; 2],
+    /// The program's buttons that are down, a bit each.
+    down: u8,
+}
+
+fn fixed((x, y): (f64, f64)) -> Point {
+    let one = f64::from(FIXED_ONE);
+    ((x * one).round() as i32, (y * one).round() as i32)
+}
+
+impl Pointer {
+    pub(super) fn focus(&self) -> Option<u64> {
+        self.focus
+    }
+
+    /// It came into window `id`.
+    pub(super) fn enter(&mut self, id: u64, to: (f64, f64), out: &mut Vec<WindowEvent>) {
+        self.leave(out);
+        self.focus = Some(id);
+        self.at = fixed(to);
+        out.push(WindowEvent::PointerFocus { id, inside: true });
+        // The program hears where it is, wherever it was before.
+        let (x, y) = self.at;
+        out.push(WindowEvent::PointerMotion { id, x, y, dx: 0, dy: 0, relative: false, source: SOURCE_MOUSE });
+    }
+
+    /// It left its window. No button is down any more for the program, which
+    /// does not hear of their going up elsewhere.
+    pub(super) fn leave(&mut self, out: &mut Vec<WindowEvent>) {
+        if let Some(id) = self.focus {
+            self.forget(id, out);
+            out.push(WindowEvent::PointerFocus { id, inside: false });
+        }
+    }
+
+    /// Window `id` is destroyed; the same for its buttons.
+    pub(super) fn forget(&mut self, id: u64, out: &mut Vec<WindowEvent>) {
+        if self.focus != Some(id) {
+            return;
+        }
+        for button in 0..5 {
+            if self.down & 1 << button != 0 {
+                self.press(id, button, false, out);
+            }
+        }
+        *self = Pointer::default();
+    }
+
+    pub(super) fn motion(&mut self, to: (f64, f64)) {
+        self.moved = Some(fixed(to));
+    }
+
+    fn step(&mut self, out: &mut Vec<WindowEvent>) {
+        let (Some(id), Some((x, y))) = (self.focus, self.moved.take()) else { return };
+        let (dx, dy) = (x - self.at.0, y - self.at.1);
+        if (dx, dy) != (0, 0) {
+            self.at = (x, y);
+            out.push(WindowEvent::PointerMotion { id, x, y, dx, dy, relative: false, source: SOURCE_MOUSE });
+        }
+    }
+
+    /// The button with evdev code `code` went `down` or up.
+    pub(super) fn button(&mut self, code: u32, down: bool, out: &mut Vec<WindowEvent>) {
+        let Some(id) = self.focus else { return };
+        // Windows' order: left, right, middle, and the two at the side.
+        let button = match code {
+            0x110..=0x114 => (code - 0x110) as u8,
+            _ => return out.push(WindowEvent::PointerIgnored),
+        };
+        // It is pressed where the pointer went in the same frame.
+        self.step(out);
+        if (self.down & 1 << button != 0) != down {
+            self.press(id, button, down, out);
+        }
+    }
+
+    fn press(&mut self, id: u64, button: u8, down: bool, out: &mut Vec<WindowEvent>) {
+        self.down ^= 1 << button;
+        let (x, y) = self.at;
+        out.push(WindowEvent::PointerButton { id, button, down, x, y, source: SOURCE_MOUSE });
+    }
+
+    /// The wheel turned by `value`, down or right positive.
+    pub(super) fn turn(&mut self, turn: Turn, horizontal: bool, value: f64) {
+        let t = &mut self.turns[usize::from(horizontal)];
+        *t = match *t {
+            Some((had, _)) if had > turn => return,
+            Some((had, v)) if had == turn => Some((turn, v + value)),
+            _ => Some((turn, value)),
+        };
+    }
+
+    /// The compositor's frame ends: what was told belongs together.
+    pub(super) fn frame(&mut self, out: &mut Vec<WindowEvent>) {
+        self.step(out);
+        let [down, right] = std::mem::take(&mut self.turns).map(|t| t.map_or(0, |(turn, v)| turn.milli(v)));
+        if let Some(id) = self.focus
+            && (down, right) != (0, 0)
+        {
+            let (x, y) = self.at;
+            // Away from the user is positive.
+            out.push(WindowEvent::PointerWheel { id, x, y, wheel_x: right, wheel_y: -down });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The events in short; points in whole units.
+    fn short(out: &mut Vec<WindowEvent>) -> String {
+        let one = |e| match e {
+            WindowEvent::PointerFocus { id, inside } => format!("{}{id}", if inside { "in" } else { "out" }),
+            WindowEvent::PointerMotion { x, y, dx, dy, relative: false, source: 0, .. } => {
+                format!("{},{}({},{})", x / 256, y / 256, dx / 256, dy / 256)
+            }
+            WindowEvent::PointerButton { button, down, x, y, .. } => {
+                format!("{}{button}@{},{}", if down { '+' } else { '-' }, x / 256, y / 256)
+            }
+            WindowEvent::PointerWheel { wheel_x, wheel_y, .. } => format!("wheel{wheel_x},{wheel_y}"),
+            e => format!("{e:?}"),
+        };
+        std::mem::take(out).into_iter().map(one).collect::<Vec<_>>().join(" ")
+    }
+
+    fn inside() -> (Pointer, Vec<WindowEvent>) {
+        let (mut p, mut out) = (Pointer::default(), Vec::new());
+        p.enter(1, (10.0, 20.0), &mut out);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "in1 10,20(0,0)");
+        (p, out)
+    }
+
+    #[test]
+    fn a_frame_has_one_motion_and_the_click_is_where_it_went() {
+        let (mut p, mut out) = inside();
+        p.motion((11.0, 20.0));
+        p.motion((15.0, 25.0));
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "15,25(5,5)");
+        p.motion((16.0, 25.0));
+        p.button(0x111, true, &mut out);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "16,25(1,0) +1@16,25");
+        p.motion((16.0, 25.0));
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "", "it did not move");
+        p.motion((-3.0, 25.0));
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "-3,25(-19,0)", "outside while a button is held");
+    }
+
+    #[test]
+    fn the_buttons_are_in_windows_order() {
+        let (mut p, mut out) = inside();
+        for code in 0x110..=0x115 {
+            p.button(code, true, &mut out);
+        }
+        assert_eq!(short(&mut out), "+0@10,20 +1@10,20 +2@10,20 +3@10,20 +4@10,20 PointerIgnored");
+        p.button(0x110, true, &mut out);
+        assert_eq!(short(&mut out), "", "it is down already");
+    }
+
+    #[test]
+    fn a_leave_lets_go_of_the_buttons() {
+        let (mut p, mut out) = inside();
+        p.button(0x110, true, &mut out);
+        p.button(0x112, true, &mut out);
+        short(&mut out);
+        p.leave(&mut out);
+        assert_eq!(short(&mut out), "-0@10,20 -2@10,20 out1");
+        p.button(0x110, false, &mut out);
+        p.motion((1.0, 1.0));
+        p.turn(Turn::Fine, false, 120.0);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "", "none of its business");
+        p.enter(2, (1.0, 1.0), &mut out);
+        p.button(0x110, true, &mut out);
+        p.forget(1, &mut out);
+        assert_eq!(p.focus(), Some(2));
+        p.forget(2, &mut out);
+        assert_eq!(short(&mut out), "in2 1,1(0,0) +0@1,1 -0@1,1");
+        assert_eq!(p.focus(), None);
+    }
+
+    #[test]
+    fn the_best_description_of_a_turn_counts() {
+        let (mut p, mut out) = inside();
+        // As sway sends one notch down.
+        p.turn(Turn::Fine, false, 120.0);
+        p.turn(Turn::Way, false, 15.0);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "wheel0,-1000");
+        p.turn(Turn::Way, false, -15.0);
+        p.turn(Turn::Notches, false, -1.0);
+        p.turn(Turn::Way, true, 2.5);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "wheel250,1000");
+        p.turn(Turn::Fine, true, 15.0);
+        p.turn(Turn::Fine, true, 15.0);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "wheel250,0");
+        p.turn(Turn::Way, false, 0.0);
+        p.frame(&mut out);
+        assert_eq!(short(&mut out), "", "no turn");
+    }
+}
