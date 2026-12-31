@@ -150,7 +150,7 @@ fn done(buffer: GuestPtr<Buffer>, event: Handle) -> Option<()> {
 fn play(frequency: u32, duration: u32) -> Option<()> {
     let winmm = Winmm::load()?;
     let block = HeapBlock::new_zeroed((BUFFERS * size_of::<Buffer>()) as u64)?;
-    let buffer = |i: usize| GuestPtr::<Buffer>::new(block.addr()).add(i);
+    let buffer = |i: usize| block.ptr::<Buffer>().add(i);
     let event = nt::event(EventType::Synchronization).ok()?;
     let mut format = WaveFormatEx {
         format_tag: 1,

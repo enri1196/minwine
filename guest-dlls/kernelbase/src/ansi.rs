@@ -4,7 +4,6 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr;
 use rtl::cp1252;
 
 static ACP: AtomicU32 = AtomicU32::new(0);
@@ -93,21 +92,9 @@ impl Page {
     }
 }
 
-/// Decode `n` ANSI bytes at `src`, one UTF-16 unit per call of `f`.
-pub fn decode(src: u64, n: usize, f: impl FnMut(u16)) {
-    widen(ptr::bytes(src, n), f)
-}
-
 /// [`Page::widen`] in the process's page.
 pub fn widen(bytes: &[u8], f: impl FnMut(u16)) {
     Page::process().widen(bytes, f)
-}
-
-/// The UTF-16 units [`decode`] produces.
-pub fn decode_len(src: u64, n: usize) -> usize {
-    let mut k = 0;
-    decode(src, n, |_| k += 1);
-    k
 }
 
 /// [`Page::encode`] in the process's page.

@@ -151,7 +151,7 @@ fn peek(file: FileHandle, room: GuestSlice<u8>) -> R<(u32, u32, u32)> {
     touch_room(room);
     // Not cleared: the program may have much more room than there are bytes.
     let block = HeapBlock::new(total).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    let found = GuestPtr::<FilePipePeekBuffer>::new(block.addr());
+    let found = block.ptr::<FilePipePeekBuffer>();
     let output = GuestSlice::new(found.cast(), length as usize);
     match (Control { output, ..Control::new(file, pipe::FSCTL_PIPE_PEEK) }).wait() {
         // More data than room is a success: the room is filled.
@@ -159,7 +159,7 @@ fn peek(file: FileHandle, room: GuestSlice<u8>) -> R<(u32, u32, u32)> {
             let got = bytes.saturating_sub(header as u32);
             // `Data`, after the fixed part.
             let data = GuestSlice::new(found.add(1).cast::<u8>(), got as usize);
-            ptr::copy(room.ptr().addr(), data.ptr().addr(), data.len() as u64);
+            ptr::copy_places(room.ptr(), data.ptr(), data.len());
             let found = found.read();
             // The message length less what was read: wraps for a byte pipe, as
             // observed (D282).

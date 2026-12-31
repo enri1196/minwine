@@ -485,7 +485,7 @@ pub extern "system" fn GetThreadDescription(thread: Handle, to: GuestPtr<GuestPt
     let name = ptr::start_of(&info).cast::<UnicodeString>().read();
     let name = GuestSlice::new(GuestPtr::<u16>::from(name.buffer), usize::from(name.length) / 2);
     let Some(copy) = LocalBlock::from_units(name.iter()) else { return NtStatus::NO_MEMORY.into() };
-    to.write(GuestPtr::new(copy.into_raw()));
+    to.write(copy.into_ptr());
     NtStatus::SUCCESS.into()
 }
 

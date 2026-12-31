@@ -1,6 +1,5 @@
 //! ntdll's functions with the types of their arguments (D1444), and the NT paths
-//! and files that kernelbase's functions open. [`imports`] has the functions; what
-//! is not converted yet uses the untyped ones of `crate::imports`.
+//! and files that kernelbase's functions open. [`imports`] has the functions.
 
 pub mod imports;
 

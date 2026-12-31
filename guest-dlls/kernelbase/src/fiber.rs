@@ -327,7 +327,7 @@ fn image_stack_sizes() -> (u64, u64) {
 /// `ConvertFiberToThread`.
 fn block_of(fiber: Fiber) -> R<HeapBlock> {
     let block = HeapBlock::new(size_of::<Fiber>() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
-    GuestPtr::new(block.addr()).write(fiber);
+    block.ptr().write(fiber);
     Ok(block)
 }
 
@@ -345,7 +345,7 @@ pub extern "system" fn ConvertThreadToFiberEx(parameter: Param, flags: u32) -> G
         if is_fiber(t) {
             return Err(ALREADY_FIBER);
         }
-        let fiber = GuestPtr::new(block_of(Fiber { parameter, flags, ..of_teb(t) })?.into_raw());
+        let fiber = block_of(Fiber { parameter, flags, ..of_teb(t) })?.into_ptr();
         running(t).write(fiber);
         let teb_flags = field!(t, Teb.same_teb_flags);
         teb_flags.write(teb_flags.read() | Teb::HAS_FIBER_DATA);
@@ -410,7 +410,7 @@ pub extern "system" fn CreateFiberEx(
             _pad: 0,
             context,
         })?;
-        let fiber = GuestPtr::<Fiber>::new(block.into_raw());
+        let fiber = block.into_ptr::<Fiber>();
         field!(fiber, Fiber.deallocation_stack).write(stack.into_base());
         Ok(fiber)
     };
@@ -456,7 +456,7 @@ pub extern "system" fn DeleteFiber(fiber: GuestPtr<Fiber>) {
     if field!(fiber, Fiber.has_stack).read() != 0 {
         drop(Stack::from_base(field!(fiber, Fiber.deallocation_stack).read()));
     }
-    drop(HeapBlock::from_raw(fiber.addr()));
+    drop(HeapBlock::from_ptr(fiber));
 }
 
 /// `BOOL ConvertFiberToThread(void)`: the running fiber's block is freed
@@ -471,7 +471,7 @@ pub extern "system" fn ConvertFiberToThread() -> u32 {
     }
     let fiber = running(t).read();
     leave(t);
-    drop(HeapBlock::from_raw(fiber.addr()));
+    drop(HeapBlock::from_ptr(fiber));
     1
 }
 
@@ -490,7 +490,7 @@ pub(crate) fn free_converted() {
         let fiber = running(t).read();
         if !fiber.is_null() && field!(fiber, Fiber.has_stack).read() == 0 {
             leave(t);
-            drop(HeapBlock::from_raw(fiber.addr()));
+            drop(HeapBlock::from_ptr(fiber));
         }
     }
 }

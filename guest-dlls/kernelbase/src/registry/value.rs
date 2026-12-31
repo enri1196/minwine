@@ -39,6 +39,8 @@ pub trait Form: Char {
     /// Does `RegEnumKeyEx` give the name of a key whose class does not fit? The W form gives
     /// nothing then, and 0 as the class's size (run B32).
     const NAME_WITHOUT_CLASS: bool;
+    /// `RegEnumValue` past the last value tells of one of no type (run B43).
+    const NOTHING_PAST_THE_END: bool;
 
     /// The data of a text value in this form.
     fn data(value: &Value) -> R<Data<'_>>;
@@ -65,6 +67,7 @@ pub trait Form: Char {
 impl Form for u16 {
     const TOO_LONG: Win32 = FILENAME_EXCED_RANGE;
     const NAME_WITHOUT_CLASS: bool = false;
+    const NOTHING_PAST_THE_END: bool = true;
 
     fn data(value: &Value) -> R<Data<'_>> {
         Ok(Data::Stored(value.bytes()))
@@ -102,6 +105,7 @@ impl Form for u16 {
 impl Form for u8 {
     const TOO_LONG: Win32 = Win32::NOT_ENOUGH_MEMORY;
     const NAME_WITHOUT_CLASS: bool = true;
+    const NOTHING_PAST_THE_END: bool = false;
 
     fn data(value: &Value) -> R<Data<'_>> {
         if is_text(value.kind) { narrowed(value.units()).map(Data::Converted) } else { Ok(Data::Stored(value.bytes())) }

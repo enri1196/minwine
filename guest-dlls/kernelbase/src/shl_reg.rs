@@ -12,7 +12,7 @@ use guest_common::sync::SpinLock;
 use guest_common::{field, handle_types};
 use nt_types::registry::{access as ka, value_type as ty};
 use nt_types::{SPtr, narrow, wide};
-use shell::uskey::{self, Roots, UsKey};
+use shell::uskey::{self, UsKey};
 
 use crate::answer::*;
 use crate::env;
@@ -209,8 +209,8 @@ impl Pair {
         let handle = HeapBlock::new(size_of::<UsKey>() as u64).ok_or(Win32::NOT_ENOUGH_MEMORY)?;
         let key = HUsKey::from_wide(handle.addr());
         let opened = Node::new(Opened { key, users: 1, open: true })?;
-        put(GuestPtr::new(text.addr()), &path);
-        let block = GuestPtr::<UsKey>::new(handle.addr());
+        put(text.ptr(), &path);
+        let block = handle.ptr::<UsKey>();
         let raw = |key: Option<OpenKey>| narrow(key.map_or(0, |key| key.into_handle().wide()));
         field!(block, UsKey.magic).write(UsKey::MAGIC);
         field!(block, UsKey.user).write(raw(self.user));
@@ -390,24 +390,22 @@ fn delete<T: Form>(key: HUsKey, name: GuestPtr<T>, flags: u32) -> R<()> {
     let used = Used::of(key)?;
     let (keys, name) = (used.keys(), value::name(name)?);
     let delete = |key: HKey| {
-        if key.is_null() { Err(Win32::FILE_NOT_FOUND) } else { Key::of(key)?.delete_value(name.units()) }
+        let gone = if key.is_null() {
+            Err(Win32::FILE_NOT_FOUND)
+        } else {
+            Key::of(key).and_then(|key| key.delete_value(name.units()))
+        };
+        Win32::from(gone).0
     };
-    match uskey::roots(flags).ok_or(Win32::INVALID_PARAMETER)? {
-        Roots::User => delete(keys.user),
-        Roots::Machine => delete(keys.machine),
-        Roots::Either => match delete(keys.user) {
-            Err(Win32::FILE_NOT_FOUND) => delete(keys.machine),
-            deleted => deleted,
-        },
-        Roots::Both => match (delete(keys.user), delete(keys.machine)) {
-            (Err(Win32::FILE_NOT_FOUND), other) | (other, Err(Win32::FILE_NOT_FOUND)) => other,
-            (user, machine) => user.and(machine),
-        },
+    match uskey::delete(flags, || delete(keys.user), || delete(keys.machine)) {
+        Some(0) => Ok(()),
+        Some(error) => Err(Win32(error)),
+        None => Err(Win32::INVALID_PARAMETER),
     }
 }
 
 /// `LONG SHRegDeleteUSValueA(HUSKEY hUSKey, PCSTR pszValue, SHREGDEL_FLAGS delRegFlags)`:
-/// from both, it succeeds when one had it (inferred).
+/// from both, the machine's answers (run B43).
 #[unsafe(no_mangle)]
 pub extern "system" fn SHRegDeleteUSValueA(key: HUsKey, name: GuestPtr<u8>, flags: u32) -> Win32 {
     delete(key, name, flags).into()
@@ -563,25 +561,26 @@ fn truth_of(value: &Value) -> Option<bool> {
     match value.kind {
         ty::SZ => uskey::truth(value.text()),
         ty::EXPAND_SZ => uskey::truth(env::expanded(value.text()).ok()?.units()),
-        ty::BINARY | ty::DWORD if value.bytes().len() <= 4 => Some(value.bytes().iter().any(|&byte| byte != 0)),
+        // Of a longer one the first four bytes count (run B43).
+        ty::BINARY | ty::DWORD => Some(value.bytes().iter().take(4).any(|&byte| byte != 0)),
         _ => None,
     }
 }
 
-/// The truth of the value `name` of the key `path` below the roots, if it has one.
+/// The truth of the value `name` of the key `path` below the roots, if it has one: a value of
+/// the user's that has none hides the machine's (run B43).
 fn truth<T: Form>(path: GuestPtr<T>, name: GuestPtr<T>, ignore_user: bool) -> Option<bool> {
-    if path.is_null() {
-        return None;
-    }
-    touch!(path, name);
+    // NULL faults too.
+    path.read_once();
+    touch!(name);
     let (path, name) = (value::name(path).ok()?, value::name(name).ok()?);
     let pair = Pair::open(path.units(), ka::QUERY_VALUE, Keys::ROOTS, ignore_user).ok()?;
     let value = |key: HKey| Key::of(key).ok()?.value(name.units()).ok();
-    pair.keys().searched(false).filter_map(value).find_map(|value| truth_of(&value))
+    truth_of(&pair.keys().searched(false).find_map(value)?)
 }
 
 /// `BOOL SHRegGetBoolUSValueA(PCSTR pszSubKey, PCSTR pszValue, BOOL fIgnoreHKCU,
-/// BOOL fDefault)`: a value that is no Boolean counts as none (inferred).
+/// BOOL fDefault)`: `default` for a value that is no Boolean.
 #[unsafe(no_mangle)]
 pub extern "system" fn SHRegGetBoolUSValueA(path: GuestPtr<u8>, name: GuestPtr<u8>, ignore: u32, default: u32) -> u32 {
     truth(path, name, ignore != 0).map_or(default, u32::from)

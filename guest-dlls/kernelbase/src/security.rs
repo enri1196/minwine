@@ -467,7 +467,7 @@ pub extern "system" fn AllocateAndInitializeSid(
     out.probe_write();
     let block = HeapBlock::from_bytes(&bytes[..length]).ok_or(Win32::NOT_ENOUGH_MEMORY);
     // The caller owns the SID until `FreeSid`.
-    boolean(block.map(|block| out.write(GuestPtr::new(block.into_raw())))) // raw-address: guest-common's blocks have no type
+    boolean(block.map(|block| out.write(block.into_ptr())))
 }
 
 /// `PVOID FreeSid(PSID pSid)`: frees `AllocateAndInitializeSid`'s block
@@ -475,7 +475,7 @@ pub extern "system" fn AllocateAndInitializeSid(
 /// the heap's error, as for any free (D682); the SID is not handed back.
 #[unsafe(no_mangle)]
 pub extern "system" fn FreeSid(sid: GuestPtr<Sid>) -> GuestPtr<Sid> {
-    drop(HeapBlock::from_raw(sid.addr()));
+    drop(HeapBlock::from_ptr(sid));
     GuestPtr::null()
 }
 

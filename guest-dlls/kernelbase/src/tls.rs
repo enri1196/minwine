@@ -109,7 +109,7 @@ fn expansion_slots() -> GuestPtr<Slot> {
 /// The calling thread ends (kernelbase's detach): its expansion slots go. A
 /// thread that another one ends keeps them, as it runs no detach.
 pub(crate) fn free_expansion_slots() {
-    if let Some(slots) = HeapBlock::from_raw(expansion_slots().read().addr()) {
+    if let Some(slots) = HeapBlock::from_ptr(expansion_slots().read()) {
         // With the lock, so that no `TlsFree` still writes to the block.
         let lock = PebLock::take();
         expansion_slots().write(Slot::null());

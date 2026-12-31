@@ -143,7 +143,12 @@ pub fn enum_key<T: Form>(
     touch_out(to.name_size);
     touch_out(to.class_size);
     let (name, room) = (room_of(to.name, to.name_size), room_of(to.class, to.class_size));
-    let info = Key::of(key)?.entry(What::Keys, index, |key, index| nth_key(key, index, kc::NODE))?;
+    let info = Key::of(key)?.entry(What::Keys, index, |key, index| nth_key(key, index, kc::NODE));
+    if info.as_ref().err() == Some(&NO_MORE_ITEMS) && !to.class_size.is_null() {
+        // Past the last key there is a class of no length (run B43).
+        to.class_size.write(0);
+    }
+    let info = info?;
     // The places are not looked at before there is a key for them (run B32).
     keeping(info, |info| {
         let head: KeyNodeInformation = info.head();
@@ -224,7 +229,16 @@ fn enum_value<T: Form>(key: HKey, index: u32, to: Places<T>, reserved: GuestPtr<
     touch_out(to.kind);
     touch_out(to.size);
     let (name, room) = (room_of(to.name, to.name_size), room_of(to.data, to.size));
-    let value = Key::of(key)?.nth_value(index)?;
+    let value = Key::of(key)?.nth_value(index);
+    if value.as_ref().err() == Some(&NO_MORE_ITEMS) && T::NOTHING_PAST_THE_END {
+        // Past the last value W tells of one without a type, and without data if only its size
+        // is asked for (run B43).
+        tell(to.kind, 0);
+        if to.data.is_null() {
+            tell(to.size, 0);
+        }
+    }
+    let value = value?;
     // The places are not looked at before there is a value for them (run B32).
     keeping(value, |value| {
         keeping(T::data(value)?, |data| {
