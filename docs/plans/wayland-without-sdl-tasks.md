@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T10 are done. Next: **T11**.
+- **Status:** T01 to T12 are done. Next: **T13**.
 
 ## How to use this list
 
@@ -45,8 +45,8 @@ Nothing changes for programs. Each task is checked with the existing cases and o
 | **T08** **[DONE]** 5f7b7f77 | **The second backend, empty.** A setting chooses it. It connects, lists the protocols and names what is missing. Every window command answers "not built yet". `m9-check` can run a case with it. Pads and sound work as before. Records **A, B, C**; adds `wayland-protocols`. | it connects under sway and reports the list; without the setting nothing changes |
 | **T09** **[DONE]** 29faae6e | **Monitors.** Position, size, scale, refresh rate, names, plugging in and out. | `Command::Displays` gives the same list as SDL under sway with one and two outputs, scaled and not |
 | **T10** **[DONE]** a6420935 | **The window's state machine.** Configure, acknowledge, resize, hide and show, as plain Rust without a compositor. | tests replay recorded sequences, among them those behind D1089, D1100, D1101 and D1105 |
-| **T11** | **The first window.** Create, show, hide, resize, close, title, app id and destroy, with GDI frames through today's `wl_shm` presenter. On gamescope each frame gets a new `wl_buffer` (T03). | `m9_gdi` and the window parts of `m9_window` pass on both |
-| **T12** | **Scale.** Fractional scale with `viewporter`, else the whole-number scale. | `m9_dpi` passes on both at scale 1, 1.25 and 2 |
+| **T11** **[DONE]** 09c9f393 | **The first window.** Create, show, hide, resize, close, title, app id and destroy, with GDI frames through today's `wl_shm` presenter. On gamescope each frame gets a new `wl_buffer` (T03). | `m9_gdi` and the window parts of `m9_window` pass on both |
+| **T12** **[DONE]** 7cdbdec2 | **Scale.** Fractional scale with `viewporter`, else the whole-number scale. | `m9_dpi` passes on both at scale 1, 1.25 and 2 (2 on a 3840x2160 output: a 1920x1080 one is too small for the case, on SDL's windows too) |
 | **T13** | **Vulkan and OpenGL.** The window's surface goes to the driver as today, with today's frame pacing. | `m10_vulkan_window`, `m10_vulkan_fifo_hidden`, `m10_gl_window`, `m11_gdi_vulkan_handover` and `m11_vulkan_shared_window` pass on both |
 
 ## Step 4: keyboard, mouse, cursors
