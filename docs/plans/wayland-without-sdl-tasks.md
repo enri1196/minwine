@@ -3,7 +3,7 @@
 - **Written:** 2026-12-30, from `docs/plans/wayland-without-sdl.md` (the plan), on top of `eec17b5a`.
 - **Asked by the user (2026-12-30):** a series of small tasks, done one after the other, until the plan's
   goal is reached.
-- **Status:** T01 to T18 are done. Next: **T19**.
+- **Status:** T01 to T19 are done. Next: **T20**.
 
 ## How to use this list
 
@@ -65,7 +65,7 @@ After T18, Notepad++ can be used with our backend.
 
 | | task | done when |
 |---|---|---|
-| **T19** | **Minimize, maximize, restore,** and the compositor's title bar on or off. | the state lines of `m9_dpi` and `m9_focus` pass on both |
+| **T19** **[DONE]** 9aec3b82 | **Minimize, maximize, restore,** and the compositor's title bar on or off. | the state lines of `m9_dpi` and `m9_focus` pass on both |
 | **T20** | **Fullscreen** on the right monitor, and back. | a borderless and a topmost window (D824, D1019) go fullscreen and return on both, 100 times in a row with Vulkan drawing |
 | **T21** | **Smaller modes.** The picture scaled to the output, with the black bars of D1228. | `m11_d3d9_fullscreen` passes on both, under sway and COSMIC |
 | **T22** | **Menus and tooltips** as popups, also over a fullscreen game. | the script opens nested menus and picks an entry on both, and SumatraPDF's menus open at the right place |
