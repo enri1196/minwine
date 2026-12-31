@@ -2777,7 +2777,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - shlwapi's URL functions (P17, D1324), in both widths: canonical form, combining
   (RFC 3986), escape sequences, file URLs and paths, parts, comparison, tests of
   a URL's kind, guessing and repairing its scheme. `UrlHash` and `HashData` give
-  minwine's own values.
+  Windows' values (D1452).
 - shlwapi's registry functions (P17, D1324), in both widths: values, paths and
   Booleans by key and name, copying and deleting trees, and the user-specific keys
   (`SHRegOpenUSKey` and the rest) that read the user's value before the machine's.
@@ -3007,8 +3007,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_kernelbase_text_edges`, `m11_kernelbase_text_own`, their 32-bit twins and `k32_collation_windows`.
 - kernelbase's shell functions (D1450), in both widths: `StrXxx`, `PathXxx`, `PathCchXxx`, `UrlXxx` and `QISearch` hold
   when another thread changes a text during the call, and a bad pointer leaves nothing behind; what they answer to odd
-  paths, addresses, NULL and small rooms is what native runs B38 and B39 show, but for the values of the hashes and some
-  broken addresses. Cases `m11_kernelbase_shell_edges`, `m11_kernelbase_shell_own` and their 32-bit twins.
+  paths, addresses, NULL and small rooms is what native runs B38 and B39 show, but for some broken
+  addresses. Cases `m11_kernelbase_shell_edges`, `m11_kernelbase_shell_own` and their 32-bit twins.
 - kernelbase's `FormatMessage`, console calls and last registry answers (D1451), in both widths: `FormatMessageA` works in
   a UTF-8 process; a bad pointer faults or fails with error 998 as native run B43 shows, leaves nothing behind and loses
   no input record; a console title may change during a call; there is no limit of 64 control handlers;
