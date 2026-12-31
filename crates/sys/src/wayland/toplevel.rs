@@ -1,0 +1,360 @@
+//! A top-level window as xdg-shell sees it: what to ask of the compositor when
+//! the program shows, hides or sizes the window, and what to make of the
+//! compositor's answers. It holds no Wayland object. It answers with
+//! [`Step`]s, which the owner carries out in their order, so the tests replay
+//! what compositors sent.
+//!
+//! The rules it keeps:
+//!
+//! - *No picture before the first configure.* From [`Toplevel::show`] until the
+//!   compositor's first configure is acknowledged nobody may commit a buffer,
+//!   the graphics driver neither (D1089). [`Toplevel::drawable`] says when.
+//! - *Apply, then acknowledge.* The size goes to the surface before the
+//!   acknowledgement, so a commit another thread makes in between shows the
+//!   new size too early and never acknowledges a size it does not have. Into
+//!   and out of a maximized or fullscreen state no commit may come in between
+//!   at all: either size would be wrong ([`Step::Hold`]).
+//! - *A show starts afresh.* Hiding ends the window's tile, maximized state and
+//!   the compositor's last size, so the next show takes the size it is given
+//!   (D1105), and what the compositor sent for an earlier show counts for
+//!   nothing.
+//! - *Every size of the compositor's is told*, and at a show even one that did
+//!   not change (D1101).
+
+use std::time::{Duration, Instant};
+
+/// Logical width and height.
+pub(super) type Size = (i32, i32);
+
+/// How long a resize by hand waits for the last frame to be drawn before it
+/// goes on: D1034's limit.
+const FRAME_LIMIT: Duration = Duration::from_millis(50);
+
+/// The states of a toplevel's configure that minwine looks at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct States {
+    pub maximized: bool,
+    pub fullscreen: bool,
+    /// The user drags an edge.
+    pub resizing: bool,
+    pub activated: bool,
+    /// Tiled at any edge.
+    pub tiled: bool,
+    /// The compositor does not draw the window for now.
+    pub suspended: bool,
+}
+
+impl States {
+    /// From the protocol's array of 32-bit values; unknown ones are left out.
+    pub(super) fn read(array: &[u8]) -> States {
+        let mut s = States::default();
+        for v in array.as_chunks().0 {
+            // xdg_toplevel's `state`.
+            match u32::from_ne_bytes(*v) {
+                1 => s.maximized = true,
+                2 => s.fullscreen = true,
+                3 => s.resizing = true,
+                4 => s.activated = true,
+                5..=8 => s.tiled = true,
+                9 => s.suspended = true,
+                _ => {}
+            }
+        }
+        s
+    }
+
+    /// The size is the window's own to choose.
+    fn floating(self) -> bool {
+        !(self.maximized || self.fullscreen || self.tiled)
+    }
+
+    /// The compositor's size is an order, not a suggestion (xdg-shell).
+    fn bound(self) -> bool {
+        self.maximized || self.fullscreen
+    }
+
+    /// The same arrangement: neither the focus nor the resizing counts.
+    fn same_place(self, o: States) -> bool {
+        (self.maximized, self.fullscreen, self.tiled) == (o.maximized, o.fullscreen, o.tiled)
+    }
+}
+
+/// What the owner does next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Detach the buffer and commit; make the `xdg_surface` and the
+    /// `xdg_toplevel` of show `.0` with all that is set on it; commit without
+    /// a buffer.
+    Map(u32),
+    /// Destroy both, detach the buffer and commit.
+    Unmap,
+    /// The driver commits nothing from here to the end of these steps, as it
+    /// commits nothing while the window is mapped and unmapped (D1089).
+    Hold,
+    /// The surface has this size from its next commit on.
+    Resize(Size),
+    /// Acknowledge the configure of this serial.
+    Ack(u32),
+    /// Tell the program its size.
+    TellSize(Size),
+    /// Tell the program that the window is restored (0) or maximized (2).
+    TellState(u32),
+    /// The window's picture is needed again.
+    Expose,
+}
+
+/// A configure whose `xdg_surface.configure` came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Configure {
+    serial: u32,
+    /// 0 for a side the window chooses.
+    size: Size,
+    states: States,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Hidden,
+    /// Mapped without a picture: the first configure is awaited.
+    Asked,
+    Shown,
+}
+
+#[derive(Debug)]
+pub(super) struct Toplevel {
+    phase: Phase,
+    /// The number of the last show.
+    show: u32,
+    size: Size,
+    /// The size the window has when the choice is its own.
+    floating: Size,
+    states: States,
+    /// The size of the last configure that was applied in this show.
+    last: Option<Size>,
+    /// The largest size the compositor recommends; it comes before the first
+    /// configure.
+    bounds: Option<Size>,
+    /// `xdg_toplevel.configure`, until its `xdg_surface.configure` comes.
+    latched: Option<(Size, States)>,
+    /// The newest configure of a resize by hand, kept until the last frame is
+    /// drawn.
+    held: Option<Configure>,
+    /// When the frame was committed that the compositor has not drawn yet.
+    frame: Option<Instant>,
+    /// The outputs the window is on, in the order it entered them.
+    outputs: Vec<u32>,
+}
+
+impl Toplevel {
+    /// A hidden window of `size`.
+    pub(super) fn new(size: Size) -> Toplevel {
+        let size = at_least_one(size);
+        Toplevel {
+            phase: Phase::Hidden,
+            show: 0,
+            size,
+            floating: size,
+            states: States::default(),
+            last: None,
+            bounds: None,
+            latched: None,
+            held: None,
+            frame: None,
+            outputs: Vec::new(),
+        }
+    }
+
+    pub(super) fn size(&self) -> Size {
+        self.size
+    }
+
+    /// A buffer may be committed: the first configure is acknowledged.
+    pub(super) fn drawable(&self) -> bool {
+        self.phase == Phase::Shown
+    }
+
+    /// The first configure is awaited: the owner reads events until it is there.
+    pub(super) fn waiting(&self) -> bool {
+        self.phase == Phase::Asked
+    }
+
+    /// The program shows the window.
+    pub(super) fn show(&mut self, out: &mut Vec<Step>) {
+        if self.phase != Phase::Hidden {
+            return;
+        }
+        self.phase = Phase::Asked;
+        self.show = self.show.wrapping_add(1);
+        out.push(Step::Map(self.show));
+    }
+
+    /// The program hides the window, or is about to destroy it.
+    pub(super) fn hide(&mut self, out: &mut Vec<Step>) {
+        if self.phase == Phase::Hidden {
+            return;
+        }
+        *self = Toplevel { show: self.show, size: self.size, ..Toplevel::new(self.floating) };
+        out.push(Step::Unmap);
+    }
+
+    /// The program sizes the window. One that is maximized or fullscreen keeps
+    /// the size it has.
+    pub(super) fn resize(&mut self, size: Size, out: &mut Vec<Step>) {
+        if self.states.bound() {
+            return;
+        }
+        let size = at_least_one(size);
+        if !self.states.tiled {
+            self.floating = size;
+        }
+        // Before the first configure the size waits for the compositor's.
+        if self.phase != Phase::Asked {
+            self.set_size(size, false, out);
+        }
+    }
+
+    /// `xdg_toplevel.configure_bounds` for show `show`; 0 is no bound.
+    pub(super) fn bounds(&mut self, show: u32, size: Size) {
+        if self.current(show) {
+            self.bounds = (size.0 > 0 && size.1 > 0).then_some(size);
+        }
+    }
+
+    /// `xdg_toplevel.configure` for show `show`: it counts from the
+    /// `xdg_surface.configure` that follows.
+    pub(super) fn configure(&mut self, show: u32, size: Size, states: States) {
+        if self.current(show) {
+            self.latched = Some((size, states));
+        }
+    }
+
+    /// `xdg_surface.configure` for show `show`.
+    pub(super) fn configured(&mut self, show: u32, serial: u32, now: Instant, out: &mut Vec<Step>) {
+        if !self.current(show) {
+            return;
+        }
+        // One without a toplevel's configure changes nothing but the serial.
+        let before = self.held.map_or((self.last.unwrap_or((0, 0)), self.states), |c| (c.size, c.states));
+        let (size, states) = self.latched.take().unwrap_or(before);
+        let c = Configure { serial, size, states };
+        // While the user drags an edge a size comes with each motion. Only the
+        // newest is taken, once per frame drawn, or the window lags behind.
+        let undrawn = self.frame.is_some_and(|at| now.saturating_duration_since(at) < FRAME_LIMIT);
+        if states.resizing && self.phase == Phase::Shown && undrawn {
+            self.held = Some(c);
+        } else {
+            self.apply(c, out);
+        }
+    }
+
+    /// A frame was committed, and its callback asked for.
+    pub(super) fn committed(&mut self, now: Instant) {
+        if self.phase == Phase::Shown {
+            self.frame = Some(now);
+        }
+    }
+
+    /// The compositor drew the last frame.
+    pub(super) fn drawn(&mut self, out: &mut Vec<Step>) {
+        self.frame = None;
+        if let Some(c) = self.held {
+            self.apply(c, out);
+        }
+    }
+
+    /// Time went by: a resize does not wait for a frame that is not drawn.
+    pub(super) fn tick(&mut self, now: Instant, out: &mut Vec<Step>) {
+        if self.held.is_some() && self.frame.is_none_or(|at| now.saturating_duration_since(at) >= FRAME_LIMIT) {
+            self.drawn(out);
+        }
+    }
+
+    /// `wl_surface.enter`. `None` is an output released before the event was
+    /// read (D1100).
+    pub(super) fn entered(&mut self, output: Option<u32>) {
+        if let Some(o) = output {
+            self.outputs.retain(|&x| x != o);
+            self.outputs.push(o);
+        }
+    }
+
+    /// `wl_surface.leave`, `None` as for [`Toplevel::entered`], or an output
+    /// that was unplugged, which nothing else tells.
+    pub(super) fn left(&mut self, output: Option<u32>) {
+        self.outputs.retain(|&x| Some(x) != output);
+    }
+
+    /// The output the window is on: the one it entered last. `None` before the
+    /// first and while it is on none.
+    pub(super) fn output(&self) -> Option<u32> {
+        self.outputs.last().copied()
+    }
+
+    /// Events of show `show` count: the window is not hidden since.
+    pub(super) fn current(&self, show: u32) -> bool {
+        self.phase != Phase::Hidden && show == self.show
+    }
+
+    fn apply(&mut self, c: Configure, out: &mut Vec<Step>) {
+        self.held = None;
+        let first = self.phase == Phase::Asked;
+        let (states, was) = (c.states, std::mem::replace(&mut self.states, c.states));
+        let state = |s: States| if s.maximized && !s.fullscreen { 2 } else { 0 };
+        if state(states) != state(was) {
+            out.push(Step::TellState(state(states)));
+        }
+        let size = if c.size.0 > 0 && c.size.1 > 0 {
+            // A size that is only repeated is older than one the program set
+            // since; one that comes with a new place is not repeated.
+            if self.last == Some(c.size) && states.same_place(was) && !states.bound() { self.size } else { c.size }
+        } else if states.floating() {
+            match self.bounds {
+                Some((w, h)) if first => (self.floating.0.min(w), self.floating.1.min(h)),
+                _ => self.floating,
+            }
+        } else {
+            self.size
+        };
+        self.last = Some(if c.size.0 > 0 && c.size.1 > 0 { c.size } else { size });
+        if states.floating() {
+            self.floating = size;
+        }
+        self.phase = Phase::Shown;
+        let at = out.len();
+        self.set_size(size, first, out);
+        // The size is the surface's before it is acknowledged, and the program
+        // hears of it after.
+        let resized = out.get(at) == Some(&Step::Resize(size));
+        out.insert(at + usize::from(resized), Step::Ack(c.serial));
+        if resized && (was.bound() || states.bound()) {
+            out.insert(at, Step::Hold);
+        }
+        if was.suspended && !states.suspended && out.last() != Some(&Step::Expose) {
+            out.push(Step::Expose);
+        }
+    }
+
+    /// The window has `size` now; with `always` the program is told even when
+    /// it had it.
+    fn set_size(&mut self, size: Size, always: bool, out: &mut Vec<Step>) {
+        if self.size == size && !always {
+            return;
+        }
+        self.size = size;
+        if self.phase == Phase::Shown {
+            out.push(Step::Resize(size));
+        }
+        out.push(Step::TellSize(size));
+        if self.phase == Phase::Shown {
+            out.push(Step::Expose);
+        }
+    }
+}
+
+/// A side of 0 closes the window on some compositors.
+fn at_least_one(size: Size) -> Size {
+    (size.0.max(1), size.1.max(1))
+}
+
+#[cfg(test)]
+mod tests;

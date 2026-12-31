@@ -233,6 +233,9 @@ surface from another thread. A mistake there is a frozen game or a lost connecti
 program. D1089, D1100, D1105 and D1228 all come from this corner. Three things lower the risk:
 
 - the state machine is plain Rust without a compositor, so tests can replay configure sequences;
+- a driver's commit is held back while a maximized or fullscreen size changes hands, as it is while a window is
+  hidden or shown (D1089). SDL does not do that: between its two requests a frame of the driver's breaks a rule of
+  xdg-shell. No compositor we tried minds; the tests of T10 do;
 - each SDL workaround we know of becomes a case before step 5 ends;
 - the setting goes back to SDL in one move until step 9.
 

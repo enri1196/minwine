@@ -1,0 +1,61 @@
+# What a compositor sent, and what SDL 3.4.20 made of it, while a program showed, hid and sized a window.
+# sway 1.9, tiling, 1280x800, for a moment 1600x900.
+program size 960 600
+program show
+configure 0 0
+serial 2
+sdl ack 2 at 960 600
+configure 1280 800 4 5 6 7 8
+serial 4
+sdl ack 4 at 1280 800
+enter 44
+configure 1600 900 4 5 6 7 8
+serial 8
+sdl ack 8 at 1600 900
+enter released
+configure 1280 800 4 5 6 7 8
+serial 12
+sdl ack 12 at 1280 800
+enter released
+program hide
+program size 624 441
+program show
+configure 0 0
+serial 18
+sdl ack 18 at 624 441
+configure 1280 800 4 5 6 7 8
+serial 20
+sdl ack 20 at 1280 800
+program size 700 500
+program maximize
+configure 1280 800 4 5 6 7 8
+serial 25
+sdl ack 25 at 700 500
+program size 1280 777
+program size 700 500
+program hide
+program show
+configure 0 0
+serial 28
+sdl ack 28 at 624 441
+program size 700 500
+configure 1280 800 4 5 6 7 8
+serial 30
+sdl ack 30 at 1280 800
+program hide
+program show
+configure 0 0
+serial 37
+sdl ack 37 at 700 500
+configure 1280 800 4 5 6 7 8
+serial 39
+sdl ack 39 at 1280 800
+program hide
+program show
+configure 0 0
+serial 46
+sdl ack 46 at 700 500
+configure 1280 800 4 5 6 7 8
+serial 48
+sdl ack 48 at 1280 800
+program hide

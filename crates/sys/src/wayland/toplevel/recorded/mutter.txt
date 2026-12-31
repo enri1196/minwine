@@ -1,0 +1,62 @@
+# What a compositor sent, and what SDL 3.4.20 made of it, while a program showed, hid and sized a window.
+# Mutter 51.2, 1280x800.
+program size 960 600
+program show
+bounds 1280 800
+configure 0 0
+serial 1
+sdl ack 1 at 960 600
+bounds 1280 800
+configure 960 600 4
+serial 2
+enter 3
+sdl ack 2 at 960 600
+program hide
+leave 3
+program size 624 441
+program show
+bounds 1280 800
+configure 0 0
+serial 3
+sdl ack 3 at 624 441
+bounds 1280 800
+configure 624 441 4
+serial 4
+enter 3
+sdl ack 4 at 624 441
+program size 700 500
+program maximize
+bounds 1280 800
+configure 1280 800 1 4 7 6 8 5
+serial 5
+sdl ack 5 at 1280 800
+program unmaximize
+bounds 1280 800
+configure 700 500 4
+serial 6
+sdl ack 6 at 700 500
+program hide
+program show
+bounds 1280 800
+configure 0 0
+serial 7
+sdl ack 7 at 700 500
+program hide
+program show
+bounds 1280 800
+configure 0 0
+serial 8
+sdl ack 8 at 700 500
+program hide
+program show
+bounds 1280 800
+configure 0 0
+serial 9
+sdl ack 9 at 700 500
+leave 3
+bounds 1280 800
+configure 700 500 4
+serial 10
+enter 3
+sdl ack 10 at 700 500
+program hide

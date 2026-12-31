@@ -6,6 +6,8 @@
 //! refused.
 
 mod outputs;
+#[cfg_attr(not(test), expect(dead_code, reason = "the first window uses it (T11)"))]
+mod toplevel;
 
 use wayland_client::protocol::{
     wl_compositor, wl_data_device_manager, wl_output, wl_registry, wl_seat, wl_shm, wl_subcompositor,
