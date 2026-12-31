@@ -596,6 +596,42 @@ static int deleted_wrong(void) {
     return wrong;
 }
 
+/// `call` answers `value` and has the last error `e`, where 0 is that it is left alone.
+#define SAYS(call, value, e) \
+    (SetLastError(77), (LONG_PTR)(call) != (LONG_PTR)(value) || GetLastError() != ((e) ? (e) : 77))
+
+/// A metafile of nothing, one with bytes behind it that are not there, and texts and calls
+/// for what a memory DC has not (run C51).
+static int answers_wrong(void) {
+    SIZE s;
+    RECT to = {10, 10, 50, 50};
+    int wrong = 0;
+    HENHMETAFILE h = CloseEnhMetaFile(CreateEnhMetaFileW(NULL, NULL, NULL, NULL));
+    ENHMETAHEADER head;
+    GetEnhMetaFileHeader(h, sizeof head, &head);
+    wrong += head.rclFrame.right >= 0 || head.rclFrame.bottom >= 0;
+    wrong += SAYS(PlayEnhMetaFile(memory, h, &to), 0, ERROR_INVALID_DATA);
+    wrong += SAYS(GetWinMetaFileBits(h, 0, NULL, MM_ANISOTROPIC, memory), 0, 0);
+    char *pages = VirtualAlloc(NULL, 8192, MEM_RESERVE, PAGE_NOACCESS);
+    VirtualAlloc(pages, 4096, MEM_COMMIT, PAGE_READWRITE);
+    UINT n = GetEnhMetaFileBits(h, 0, NULL);
+    BYTE *b = (BYTE *)pages + 4096 - n;
+    GetEnhMetaFileBits(h, n, b);
+    HENHMETAFILE other = SetEnhMetaFileBits(n + 4, b);
+    wrong += GetEnhMetaFileBits(other, 0, NULL) != n;
+    DeleteEnhMetaFile(other), DeleteEnhMetaFile(h), VirtualFree(pages, 0, MEM_RELEASE);
+    wrong += SAYS(GetTextExtentPoint32A(memory, "hello", -1, &s), 0, ERROR_INVALID_PARAMETER);
+    wrong += SAYS(TextOutW(memory, 0, 0, NULL, 5), 0, ERROR_INVALID_PARAMETER);
+    wrong += SAYS(TextOutA(memory, 0, 0, NULL, 5), 0, ERROR_INVALID_PARAMETER);
+    wrong += SAYS((int)GetGlyphIndicesA(memory, "hello", -1, NULL, 0), -1, ERROR_INVALID_PARAMETER);
+    wrong += SAYS((int)GetGlyphIndicesW(memory, L"hello", 5, NULL, 0), -1, 0);
+    wrong += SAYS(TranslateCharsetInfo(NULL, NULL, TCI_SRCCHARSET), 0, 0);
+    wrong += SAYS(ColorMatchToTarget(memory, memory, CS_ENABLE), 0, ERROR_ICM_NOT_ENABLED);
+    wrong += SAYS(StartDocW(memory, NULL), -1, 0);
+    wrong += SAYS(ResetDCW(memory, NULL), 0, 0);
+    return wrong;
+}
+
 static HANDLE mapping;
 static DWORD WINAPI views(void *data) {
     (void)data;
@@ -638,6 +674,7 @@ int main(int argc, char **argv) {
     SHARED("a metafile without a frame", frame_wrong());
     SHARED("a palette that a dc has", palette_wrong());
     SHARED("the dc of an open metafile deleted", deleted_wrong());
+    SHARED("nothing, too little and no printer", answers_wrong());
     SHARED("bitmaps of two threads in a mapping", views_wrong());
     changing();
     sharing();

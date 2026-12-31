@@ -34,13 +34,24 @@ pub trait Metafile: Slot + Answer {
 
     /// The length of the metafile that `b` begins with, if it is one.
     fn check(b: &[u8]) -> Option<usize>;
+
+    /// The length that the start of a header says.
+    fn says(head: &[u8; HEAD]) -> usize;
 }
+
+/// The bytes of a header that have its metafile's length.
+const HEAD: usize = 52;
 
 impl Metafile for HEnhMetafile {
     const ENHANCED: bool = true;
 
     fn check(b: &[u8]) -> Option<usize> {
         emf::check(b).map(|h| h.bytes as usize)
+    }
+
+    fn says(head: &[u8; HEAD]) -> usize {
+        let [.., a, b, c, d] = *head;
+        u32::from_le_bytes([a, b, c, d]) as usize
     }
 }
 
@@ -49,6 +60,12 @@ impl Metafile for HMetafile {
 
     fn check(b: &[u8]) -> Option<usize> {
         wmf::check(b)
+    }
+
+    fn says(head: &[u8; HEAD]) -> usize {
+        // Counted in words, after the header's kind, length and version.
+        let [_, _, _, _, _, _, a, b, c, d, ..] = *head;
+        u32::from_le_bytes([a, b, c, d]) as usize * 2
     }
 }
 
@@ -155,13 +172,16 @@ pub extern "system" fn DeleteMetaFile(h: HMetafile) -> u32 {
     delete(h).or_last()
 }
 
-/// The metafile that the program's `size` bytes at `data` are: copied, and looked
-/// at then.
+/// The metafile that the program's `size` bytes at `data` begin with: copied, and
+/// looked at then. What is behind it is not read (run C51).
 fn from_program<H: Metafile>(size: u32, data: GuestPtr<u8>) -> Result<H, Win32> {
     if data.is_null() {
         return Err(Win32::INVALID_PARAMETER);
     }
-    let from = GuestSlice::new(data, size as usize);
+    let mut head = [0; HEAD];
+    let starts = (size as usize).min(HEAD);
+    ptr::read_bytes_into(data, &mut head[..starts]);
+    let from = GuestSlice::new(data, (size as usize).min(H::says(&head)));
     Bits::new(from.len(), |to| ptr::copy(to.ptr().addr(), from.ptr().addr(), from.byte_len() as u64))?.check()
 }
 
@@ -703,7 +723,7 @@ fn play_emf(hdc: HDc, own: HEnhMetafile, b: &[u8], rect: R) -> Result<bool, Win3
 /// Show the EMF `b`, whose handle is `own`, to a procedure. Without a DC there is no
 /// player: the records are only shown.
 fn show_emf(hdc: HDc, own: HEnhMetafile, b: &[u8], rect: Option<R>, proc: (RecordProc, SPtr)) -> Result<bool, Win32> {
-    let h = Header::read(b).ok_or(Win32::INVALID_DATA)?;
+    let h = Header::read(b).filter(|h| rect.is_none() || !blank(h)).ok_or(Win32::INVALID_DATA)?;
     let mut shown = Shown {
         _player: None,
         table: Table::enhanced(h.handles, own).ok_or(Win32::NOT_ENOUGH_MEMORY)?,
@@ -766,8 +786,11 @@ fn blank(h: &Header) -> bool {
 pub extern "system" fn PlayEnhMetaFile(hdc: HDc, h: HEnhMetafile, rect: GuestPtr<Rect>) -> u32 {
     let played = || {
         let b = Bits::of(h)?;
-        if rect.is_null() || hdc.is_null() || Header::read(b.bytes()).is_some_and(|h| blank(&h)) {
+        if rect.is_null() || hdc.is_null() {
             return Err(Win32::INVALID_PARAMETER);
+        }
+        if Header::read(b.bytes()).is_some_and(|h| blank(&h)) {
+            return Err(Win32::INVALID_DATA); // run C51
         }
         let (b, rect) = keeping(b, |_| crate::dc::rect(rect));
         play_emf(hdc, h, b.bytes(), rect)
@@ -894,7 +917,7 @@ fn pixel(hdc: HDc) -> (f64, f64) {
 /// SetWinMetaFileBits to give back (inferred: MS-WMF has the record and says
 /// nothing of who writes it).
 fn to_wmf(b: &[u8], mode: u32, reference: HDc) -> Result<Bytes, Win32> {
-    let h = Header::read(b).filter(|h| !blank(h)).ok_or(Win32::INVALID_DATA)?;
+    let h = Header::read(b).ok_or(Win32::INVALID_DATA)?;
     let size = [0, 1].map(|n| f64::from(h.frame[n + 2]) - f64::from(h.frame[n]));
     if size.iter().any(|&v| v < 0.0) {
         return Err(Win32::INVALID_DATA);
@@ -958,6 +981,9 @@ pub extern "system" fn GetWinMetaFileBits(
         let same = matches!(mapped, Some(Op::State(State::MapMode, m)) if m == mode);
         if same && embed::wmf_in(b.bytes()).is_some() {
             return give_all(b, |b| embed::wmf_in(b.bytes()).unwrap_or(&[]), size, data);
+        }
+        if Header::read(b.bytes()).is_some_and(|h| blank(&h)) {
+            return Ok(0); // and no error (run C51)
         }
         let w = to_wmf(b.bytes(), mode, reference)?;
         drop(b);

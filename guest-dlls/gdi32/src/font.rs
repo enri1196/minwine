@@ -143,7 +143,8 @@ pub extern "system" fn GetGlyphIndicesW(
     out: GuestPtr<u16>,
     fl: u32,
 ) -> u32 {
-    if count < 0 {
+    // Neither has an error (run C51).
+    if count < 0 || out.is_null() && count > 0 {
         return GDI_ERROR;
     }
     text(t::GLYPH_INDICES, (hdc, string, count, out, fl)).told_or(GDI_ERROR)

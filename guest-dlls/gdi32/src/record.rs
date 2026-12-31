@@ -1488,7 +1488,8 @@ pub fn header(r: &Recorder) -> emf::Header {
         let (x, y) = (|v| at(v, millimeters.0, device.0), |v| at(v, millimeters.1, device.1));
         [x(b[0]), y(b[1]), x(b[2]), y(b[3])]
     };
-    let frame = r.frame.unwrap_or_else(|| r.bounds.map_or([0; 4], around));
+    // Without anything drawn it ends before it begins (run C51).
+    let frame = r.frame.unwrap_or_else(|| around(bounds));
     emf::Header {
         bounds,
         frame,

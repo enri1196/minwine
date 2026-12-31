@@ -21,15 +21,21 @@ fn no_job() -> i32 {
     SP_ERROR
 }
 
+/// The answer for a DC that is not a printer's, which has no error; without a DC
+/// the handle is wrong (run C51 asked a memory DC).
+fn no_printer(hdc: HDc) -> i32 {
+    if is_dc(hdc) { SP_ERROR } else { no_job() }
+}
+
 /// `int StartDocW(HDC, const DOCINFOW *)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn StartDocW(_hdc: HDc, _about: GuestPtr<Unread>) -> i32 {
-    no_job()
+pub extern "system" fn StartDocW(hdc: HDc, _about: GuestPtr<Unread>) -> i32 {
+    no_printer(hdc)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn StartDocA(_hdc: HDc, _about: GuestPtr<Unread>) -> i32 {
-    no_job()
+pub extern "system" fn StartDocA(hdc: HDc, _about: GuestPtr<Unread>) -> i32 {
+    no_printer(hdc)
 }
 
 #[unsafe(no_mangle)]
@@ -57,14 +63,15 @@ pub type AbortProc = FnPtr<extern "system" fn(HDc, i32) -> i32>;
 
 /// `int SetAbortProc(HDC, ABORTPROC)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetAbortProc(_hdc: HDc, _proc: AbortProc) -> i32 {
-    no_job()
+pub extern "system" fn SetAbortProc(hdc: HDc, _proc: AbortProc) -> i32 {
+    no_printer(hdc)
 }
 
 /// `HDC ResetDCW(HDC, const DEVMODEW *)`: for the DC of a printer or plotter.
 #[unsafe(no_mangle)]
-pub extern "system" fn ResetDCW(_hdc: HDc, _mode: GuestPtr<Unread>) -> HDc {
-    fail(Win32::INVALID_HANDLE)
+pub extern "system" fn ResetDCW(hdc: HDc, _mode: GuestPtr<Unread>) -> HDc {
+    no_printer(hdc);
+    HDc::NULL
 }
 
 #[unsafe(no_mangle)]
@@ -94,6 +101,9 @@ pub extern "system" fn Escape(hdc: HDc, escape: i32, cin: i32, input: GuestPtr<u
     let recording = |r: &mut record::Recorder| r.wmf && r.converting.is_none();
     if !hdc.is_meta() || escape == QUERYESCSUPPORT || record::with(hdc, recording) != Some(true) {
         return ExtEscape(hdc, escape, cin, input, 0, output);
+    }
+    if cin < 0 {
+        return 0; // and no error (run C51)
     }
     // A record counts its words in 32 bits, the escape's bytes in 16.
     let Some(n) = u16::try_from(cin).ok().filter(|&n| n == 0 || !input.is_null()) else {

@@ -208,11 +208,15 @@ pub extern "system" fn ColorMatchToTarget(hdc: HDc, target: HDc, action: u32) ->
     if mode(hdc).is_none() || action == CS_ENABLE && mode(target).is_none() {
         return 0;
     }
-    if !(CS_ENABLE..=CS_DELETE_TRANSFORM).contains(&action) {
-        return fail(Win32::INVALID_PARAMETER);
+    if (CS_ENABLE + 1..=CS_DELETE_TRANSFORM).contains(&action) {
+        return 1;
     }
-    // Learn: both have it on (the error is inferred).
-    if action == CS_ENABLE && !(managed(hdc) && managed(target)) {
+    // Learn: both have it on, which is looked at first (run C51).
+    if !(managed(hdc) && managed(target)) {
+        const ICM_NOT_ENABLED: Win32 = Win32(2018);
+        return fail(ICM_NOT_ENABLED);
+    }
+    if action != CS_ENABLE {
         return fail(Win32::INVALID_PARAMETER);
     }
     1

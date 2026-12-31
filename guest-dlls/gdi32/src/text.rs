@@ -275,6 +275,9 @@ fn extent(hdc: HDc, string: GuestPtr<u16>, count: i32, out: Extents, kerned: boo
 
 /// [`extent`] of `count` bytes in the ANSI code page.
 fn extent_a(hdc: HDc, string: GuestPtr<u8>, count: i32, out: Extents) -> u32 {
+    if count < 0 {
+        return fail(Win32::INVALID_PARAMETER);
+    }
     match Units::read(string, count) {
         Ok(u) => extent(hdc, u.at(), u.len() as i32, out, false),
         Err(e) => fail(e),
@@ -358,7 +361,7 @@ pub extern "system" fn ExtTextOutA(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn TextOutW(hdc: HDc, x: i32, y: i32, string: GuestPtr<u16>, count: i32) -> u32 {
-    if count < 0 {
+    if count < 0 || string.is_null() && count != 0 {
         return fail(Win32::INVALID_PARAMETER);
     }
     ExtTextOutW(hdc, x, y, 0, GuestPtr::null(), string, count as u32, GuestPtr::null())
@@ -366,7 +369,7 @@ pub extern "system" fn TextOutW(hdc: HDc, x: i32, y: i32, string: GuestPtr<u16>,
 
 #[unsafe(no_mangle)]
 pub extern "system" fn TextOutA(hdc: HDc, x: i32, y: i32, string: GuestPtr<u8>, count: i32) -> u32 {
-    if count < 0 {
+    if count < 0 || string.is_null() && count != 0 {
         return fail(Win32::INVALID_PARAMETER);
     }
     ExtTextOutA(hdc, x, y, 0, GuestPtr::null(), string, count as u32, GuestPtr::null())
@@ -643,15 +646,18 @@ pub extern "system" fn GetOutlineTextMetricsA(hdc: HDc, size: u32, out: GuestPtr
 #[unsafe(no_mangle)]
 pub extern "system" fn TranslateCharsetInfo(src: GuestPtr<u32>, out: GuestPtr<CharsetInfo>, flags: u32) -> u32 {
     use nt_types::charset;
+    if out.is_null() || flags == 3 && src.is_null() {
+        return 0; // and no error (run C51)
+    }
     let value = src.addr() as u32; // raw-address: with these flags `src` is the number itself
     let found = match flags {
         1 => charset::by_charset(value),
         2 => charset::by_code_page(value),
-        3 if !src.is_null() => charset::by_signature(src.read_once()),
+        3 => charset::by_signature(src.read_once()),
         0x1000 => return fail(Win32::NOT_SUPPORTED),
         _ => None,
     };
-    let Some(c) = found.filter(|_| !out.is_null()) else { return fail(Win32::INVALID_PARAMETER) };
+    let Some(c) = found else { return fail(Win32::INVALID_PARAMETER) };
     let fs = FontSignature { usb: [0; 4], csb: [1 << c.bit, 0] };
     out.write(CharsetInfo { charset: c.charset.into(), acp: c.code_page.into(), fs });
     1

@@ -421,6 +421,7 @@ pub extern "system" fn GetGlyphIndicesA(
     flags: u32,
 ) -> u32 {
     if count < 0 {
+        crate::bridge::set_last(Win32::INVALID_PARAMETER);
         return GDI_ERROR;
     }
     match Units::read(string, count) {
