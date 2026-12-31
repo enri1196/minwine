@@ -393,6 +393,26 @@ pub fn compare_with(
     Key::behind(a, la, rules, (start, special)).cmp(Key::behind(b, lb, rules, (start, special)))
 }
 
+/// Whether two units are equal under `NORM_IGNORECASE`, for the letters and ideographs that most
+/// texts are of: a search asks this of every unit, and the weights take ten times as long. `None`
+/// when one of them is another unit.
+pub fn same_letter(a: u16, b: u16) -> Option<bool> {
+    let small = |unit| match unit {
+        0x41..=0x5A | 0xC0..=0xD6 | 0xD8..=0xDE | 0x410..=0x42F => Some(unit + 0x20),
+        0x400..=0x40F => Some(unit + 0x50),
+        0x20
+        | 0x30..=0x39
+        | 0x61..=0x7A
+        | 0xDF..=0xF6
+        | 0xF8..=0xFE
+        | 0x430..=0x45F
+        | 0x4E00..=0x9FA5
+        | 0xAC00..=0xD7A3 => Some(unit),
+        _ => None,
+    };
+    Some(small(a)? == small(b)?)
+}
+
 /// D212 sizing default: return required units, copy at most count, and
 /// terminate only when count > required. Exact/short behavior is unverified
 /// on Windows. C locale retains the existing identity copy behavior.
@@ -516,6 +536,28 @@ mod tests {
                 let filled = keys.iter().any(|key| key.len() > 5);
                 let ours = if filled { std::format!("{:04X}", (sum ^ sum >> 16) & 0xFFFF) } else { "-".into() };
                 assert_eq!(ours, want, "{name} {start:04X}");
+            }
+        }
+    }
+    /// Every two units that `same_letter` knows have one key when it says so, and two otherwise.
+    #[test]
+    fn letters_are_the_same_as_their_keys_are() {
+        let rules = Rules::new(Rules::IGNORECASE).unwrap();
+        let known: Vec<_> = (0..=u16::MAX).filter(|&unit| same_letter(unit, unit).is_some()).collect();
+        assert!(known.len() > 32_000 && same_letter(b'a'.into(), b'-'.into()).is_none());
+        let mut keys: Vec<_> = known.iter().map(|&unit| (bytes(&[unit], rules), unit)).collect();
+        keys.sort();
+        // Units with one key are neighbours now; a group is all one letter, and the next another.
+        for pair in keys.windows(2) {
+            let [(a, x), (b, y)] = pair else { unreachable!() };
+            assert_eq!(same_letter(*x, *y), Some(a == b), "{x:04X} {y:04X}");
+        }
+        // No letter has two keys either.
+        for (a, x) in &keys {
+            let other =
+                [x ^ 0x20, x.wrapping_add(0x50), x.wrapping_sub(0x50), x.wrapping_add(0x20), x.wrapping_sub(0x20)];
+            for y in other.into_iter().filter(|&y| same_letter(*x, y) == Some(true)) {
+                assert_eq!(*a, bytes(&[y], rules), "{x:04X} {y:04X}");
             }
         }
     }
