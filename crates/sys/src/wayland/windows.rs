@@ -16,6 +16,8 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
 
+use super::cursor::Picture as Image;
+use super::extras::{Extras, Managers};
 use super::scale::{Scale, Source};
 use super::toplevel::{Size, States, Step, Toplevel};
 use super::{Global, State};
@@ -107,6 +109,7 @@ struct Window {
     output: Option<u32>,
     /// A frame of it was committed that may not be drawn yet.
     frame: bool,
+    extras: Extras,
 }
 
 /// How a surface shows its buffer, in logical units.
@@ -196,6 +199,14 @@ impl Window {
         self.full.as_ref().filter(|o| o.is_alive())
     }
 
+    /// What was changed counts now, without a frame of the program's. One that
+    /// waits for its first frame has it from that.
+    fn commit(&self) {
+        if self.top.drawable() {
+            self.surface.commit();
+        }
+    }
+
     /// The event that tells the program its size.
     fn size_event(&mut self, id: u64) -> WindowEvent {
         let ((w, h), (pw, ph)) = *self.told.insert(self.sizes());
@@ -211,6 +222,9 @@ pub(super) struct Windows {
     decorations: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     viewporter: Option<wp_viewporter::WpViewporter>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    managers: Managers,
+    /// The program keeps the screen on.
+    awake: bool,
     list: BTreeMap<u64, Window>,
     /// The black around the pictures of smaller modes (D1228).
     bars: Bars,
@@ -242,6 +256,8 @@ impl Windows {
                 self.viewporter = Some(registry.bind(g.name, 1, qh, ()));
             } else if g.interface == wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1::interface().name {
                 self.fractional = Some(registry.bind(g.name, 1, qh, ()));
+            } else {
+                self.managers.bind(registry, g, qh);
             }
         }
     }
@@ -266,6 +282,8 @@ impl Windows {
         let viewport = self.viewporter.as_ref().map(|v| v.get_viewport(&surface, qh, ()));
         let fractional = self.fractional.as_ref().map(|f| f.get_fractional_scale(&surface, qh, id));
         let scale = Scale::new(dense, viewport.is_some(), outputs);
+        let mut extras = Extras::default();
+        extras.set_awake(&self.managers, &surface, self.awake, qh);
         let w = Window {
             surface,
             role: None,
@@ -285,6 +303,7 @@ impl Windows {
             transparent,
             output: None,
             frame: false,
+            extras,
         };
         self.list.insert(id, w);
         Ok(())
@@ -420,6 +439,7 @@ impl Windows {
                         toplevel.set_app_id(self.app_id.clone());
                     }
                     toplevel.set_title(w.title.clone());
+                    w.extras.show_icon(&self.managers, &toplevel);
                     if w.top.maximize() {
                         toplevel.set_maximized();
                     }
@@ -573,6 +593,42 @@ impl Windows {
         Ok(())
     }
 
+    /// The compositor draws all of window `id` with `alpha`.
+    pub(super) fn set_alpha(&mut self, id: u64, alpha: u8, qh: &QueueHandle<State>) -> Result<(), String> {
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        w.extras.set_alpha(&self.managers, &w.surface, alpha, qh)?;
+        w.commit();
+        Ok(())
+    }
+
+    /// Window `id` has the icon that `images` makes, where the compositor
+    /// takes one.
+    pub(super) fn set_icon(
+        &mut self,
+        id: u64,
+        images: impl FnOnce() -> Result<Vec<Image>, String>,
+        qh: &QueueHandle<State>,
+    ) -> Result<(), String> {
+        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+        self.managers.takes_icons()?;
+        w.extras.set_icon(&self.managers, images()?, qh);
+        if let Some(toplevel) = w.toplevel() {
+            w.extras.show_icon(&self.managers, toplevel);
+            w.commit();
+        }
+        Ok(())
+    }
+
+    /// The program keeps the screen on, or no more. The protocol has it by
+    /// window: each does.
+    pub(super) fn set_awake(&mut self, on: bool, qh: &QueueHandle<State>) -> Result<(), String> {
+        self.awake = on;
+        for w in self.list.values_mut() {
+            w.extras.set_awake(&self.managers, &w.surface, on, qh);
+        }
+        if on { self.managers.holds_screen() } else { Ok(()) }
+    }
+
     /// The point `at` of window `id`'s surface in the window's units, which are
     /// others over the picture of a smaller mode.
     pub(super) fn point(&self, id: Option<u64>, at: (f64, f64)) -> (f64, f64) {
@@ -645,7 +701,8 @@ impl Windows {
         let _ = self.run(id, qh, Toplevel::hide);
         self.bars.forget(id);
         if let Some(w) = self.list.remove(&id) {
-            // Both before their surface, as their protocols ask.
+            // All before their surface, as their protocols ask.
+            w.extras.destroy();
             if let Some(f) = &w.fractional {
                 f.destroy();
             }

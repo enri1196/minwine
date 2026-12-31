@@ -6,6 +6,7 @@
 //! cursors. What it does not do yet it refuses by name.
 
 mod cursor;
+mod extras;
 mod keyboard;
 mod outputs;
 mod pointer;
@@ -302,6 +303,8 @@ pub struct Owner {
     wsi_doomed: std::collections::BTreeSet<u64>,
     /// The graphics driver was told the display and may use it at any time.
     lent: bool,
+    /// The program keeps the screen on (D436).
+    awake: bool,
 }
 
 impl Owner {
@@ -326,7 +329,10 @@ impl Owner {
             match opened {
                 Ok((lines, link)) => {
                     self.events.extend(lines.into_iter().map(WindowEvent::Report));
-                    self.link = Some(link);
+                    let link = self.link.insert(link);
+                    // Asked for before there was a connection: `offer` has
+                    // named a missing protocol.
+                    let _ = link.state.windows.set_awake(self.awake, &link.queue.handle());
                 }
                 Err((lines, e)) => {
                     self.events.extend(lines.into_iter().map(WindowEvent::Report));
@@ -466,6 +472,35 @@ impl Owner {
     /// The compositor's title bar and border for window `id`, or none (D824).
     pub fn set_bordered(&mut self, id: u64, on: bool) -> Result<(), String> {
         self.link()?.state.windows.set_decorated(id, on)
+    }
+
+    /// Draw all of window `id` with `alpha`, 255 being opaque (D443).
+    pub fn set_opacity(&mut self, id: u64, alpha: u8) -> Result<(), String> {
+        let link = self.link()?;
+        // The driver commits the same surface (D1089).
+        let _changing = present_gate::changing(id);
+        link.state.windows.set_alpha(id, alpha, &link.queue.handle())
+    }
+
+    /// Window `id`'s icon (D375): `images` of width, height and ARGB pixels
+    /// (top-down, 0xAARRGGBB), of different sizes.
+    pub fn set_window_icon(&mut self, id: u64, images: &[(i32, i32, Vec<u8>)]) -> Result<(), String> {
+        let link = self.link()?;
+        let _changing = present_gate::changing(id);
+        let State { windows, cursors, .. } = &mut link.state;
+        let qh = link.queue.handle();
+        windows.set_icon(id, || cursors.icon(images, &qh), &qh)
+    }
+
+    /// Let the screen saver run, or hold it off while a window of the
+    /// program's can be seen (D436). Before there is a connection the choice is
+    /// kept.
+    pub fn set_screen_saver(&mut self, allow: bool) -> Result<(), String> {
+        self.awake = !allow;
+        match &mut self.link {
+            Some(link) => link.state.windows.set_awake(!allow, &link.queue.handle()),
+            None => Ok(()),
+        }
     }
 
     /// Ask the compositor to minimize (1), maximize (2) or restore (0) window

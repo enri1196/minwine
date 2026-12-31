@@ -17,6 +17,7 @@ use wayland_protocols::wp::cursor_shape::v1::client::{
 use wayland_protocols::wp::tablet::zv2::client::zwp_tablet_tool_v2::ZwpTabletToolV2;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 
+use super::extras::squared;
 use super::windows::Windows;
 use super::{Global, State};
 use crate::window::CursorShape;
@@ -91,12 +92,18 @@ fn theme() -> (String, u32) {
 
 /// One image of a cursor, whose memory never changes.
 #[derive(Debug)]
-struct Picture {
+pub(super) struct Picture {
     buffer: wl_buffer::WlBuffer,
     size: (i32, i32),
     hot: (i32, i32),
     /// How long an animation shows it.
     delay: Duration,
+}
+
+impl Picture {
+    pub(super) fn buffer(&self) -> &wl_buffer::WlBuffer {
+        &self.buffer
+    }
 }
 
 impl Drop for Picture {
@@ -190,6 +197,15 @@ impl Cursors {
         shown
     }
 
+    /// A window's icon of `argb` images, for the compositor.
+    pub(super) fn icon(&self, images: &[(i32, i32, Vec<u8>)], qh: &QueueHandle<State>) -> Result<Vec<Picture>, String> {
+        let one = |(w, h, argb): &(i32, i32, Vec<u8>)| {
+            let (edge, argb) = squared((*w, *h), argb).ok_or("own windows: an icon's image size")?;
+            self.picture((edge, edge), (0, 0), Duration::ZERO, &premultiplied(&argb), qh)
+        };
+        images.iter().map(one).collect()
+    }
+
     /// An image of `size` in the compositor's memory; `pixels` are Wayland's
     /// argb8888.
     fn picture(
@@ -203,9 +219,9 @@ impl Cursors {
         let (w, h) = size;
         let bytes = if w > 0 && h > 0 { i64::from(w) * i64::from(h) * 4 } else { 0 };
         let len = i32::try_from(bytes).ok().filter(|&n| n > 0 && pixels.len() >= n as usize);
-        let len = len.ok_or("cursor image size")?;
+        let len = len.ok_or("own windows: an image's size")?;
         let shm = self.shm.as_ref().ok_or("own windows: no wl_shm")?;
-        let failed = |e: std::io::Error| format!("own windows: a cursor's image: {e}");
+        let failed = |e: std::io::Error| format!("own windows: an image for the compositor: {e}");
         let fd = rustix::fs::memfd_create("minwine-cursor", rustix::fs::MemfdFlags::CLOEXEC);
         let mut file = std::fs::File::from(fd.map_err(|e| failed(e.into()))?);
         file.write_all(&pixels[..len as usize]).map_err(failed)?;

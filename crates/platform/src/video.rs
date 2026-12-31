@@ -286,6 +286,9 @@ impl Command {
                 own.free_cursor(key);
                 return Ok(Vec::new());
             }
+            Self::Opacity { id, alpha } => return own.set_opacity(id, alpha).map(|()| Vec::new()),
+            Self::Icon { id, images } => return own.set_window_icon(id, &images).map(|()| Vec::new()),
+            Self::ScreenSaver { allow } => return own.set_screen_saver(allow).map(|()| Vec::new()),
             Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             _ => {}
         }
