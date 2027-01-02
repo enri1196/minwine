@@ -1904,6 +1904,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                     return Err(NtStatus::INVALID_PARAMETER);
                 }
                 mem.read_vec(output, output_length as usize)?
+            } else if code == nt_types::socket::TRANSFER {
+                // D1657: what a socket's call sends.
+                sent_parts(&input, mem, limits)?
             } else {
                 Vec::new()
             };
@@ -2401,6 +2404,25 @@ fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Resul
 /// here; the NT layer checks the event handle and the runtime the routine.
 fn io_notify(a: &[u64]) -> IoNotify {
     IoNotify { event: Handle(a[1]), apc_routine: a[2], apc_context: a[3] }
+}
+
+/// The bytes that the parts of an overlapped socket call hold, one after another
+/// (D1657); nothing for a call that sends none. A record that is no record is
+/// left to the NT layer to refuse.
+fn sent_parts(input: &[u8], mem: &dyn GuestMemory, limits: &Limits) -> Result<Vec<u8>, NtStatus> {
+    use nt_types::socket::Transfer;
+    let mut bytes = Vec::new();
+    let Some(t) = Transfer::decode(input).filter(Transfer::sends) else { return Ok(bytes) };
+    for p in t.parts(input).into_iter().flatten() {
+        let len = usize::try_from(p.len).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        if len > limits.max_io_len.saturating_sub(bytes.len()) {
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        if len != 0 {
+            bytes.extend_from_slice(&mem.read_vec(p.at, len)?);
+        }
+    }
+    Ok(bytes)
 }
 
 fn decode_read_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {

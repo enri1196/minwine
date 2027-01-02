@@ -49,6 +49,7 @@ use std::time::{Duration, Instant};
 
 use gateway::InProcessGateway;
 use nt_layer::pending::{AsyncJob, CancelTicket, Completion, Executor, Operation, Readable, RequestId};
+use nt_layer::sockets::overlapped::{Next, SocketJob};
 use nt_types::NtStatus;
 use sys::uring::{Cqe, Holder, Op, PushError, Ring, codes};
 
@@ -56,6 +57,10 @@ use crate::dispatch::lock;
 
 /// Submission entries of the process's ring (D257).
 pub(crate) const RING_ENTRIES: u32 = 256;
+/// The operations it may hold at once (D1657): every request the NT layer may
+/// have waiting, the polls, and their cancels. A reactor with another number of
+/// entries (tests) holds no more than those.
+const IN_FLIGHT: u32 = 8192;
 /// Most readiness polls registered at once.
 pub(crate) const MAX_POLLS: usize = 1024;
 /// The command queue's bound: a job and a cancel per request (the
@@ -84,6 +89,8 @@ const KIND_RETRY: u64 = 6;
 const KIND_TIMER: u64 = 7;
 /// The cancel of a [`KIND_TIMER`] timeout, with the same id as its target.
 const KIND_TIMER_CANCEL: u64 = 8;
+/// The operation of a socket's call (D1657).
+const KIND_SOCKET: u64 = 9;
 
 /// The ring slots the timers keep: per clock, the armed timeout, its cancel
 /// and the new timeout (D722).
@@ -193,6 +200,8 @@ pub struct PollKey(u64);
 
 enum Command {
     Submit(AsyncJob),
+    /// A socket's call (D1657).
+    Socket(SocketJob),
     Cancel(CancelTicket),
     Poll {
         key: PollKey,
@@ -549,7 +558,11 @@ fn make(shared: &Arc<Shared>) -> Result<(), String> {
             "io_uring is disabled ({why}): asynchronous file I/O and waitable timers fail with STATUS_NOT_SUPPORTED"
         ));
     }
-    let ring = Ring::new(shared.config.entries).map_err(|e| {
+    let ring = match shared.config.entries {
+        RING_ENTRIES => Ring::with_room(RING_ENTRIES, IN_FLIGHT),
+        n => Ring::new(n),
+    };
+    let ring = ring.map_err(|e| {
         let sysctl = sys::uring::disabled_sysctl().map_or(String::new(), |v| format!(", kernel.io_uring_disabled={v}"));
         format!(
             "io_uring is unavailable ({e}{sysctl}): asynchronous file I/O and waitable timers fail with STATUS_NOT_SUPPORTED"
@@ -583,6 +596,14 @@ impl Executor for Handle {
         match push_unwoken(&self.0, Command::Submit(job)) {
             Ok(()) => Ok(()),
             Err(Command::Submit(job)) => Err((job, NtStatus::INSUFFICIENT_RESOURCES)),
+            Err(_) => unreachable!("the command given back"),
+        }
+    }
+
+    fn submit_socket(&self, job: SocketJob) -> Result<(), SocketJob> {
+        match push_unwoken(&self.0, Command::Socket(job)) {
+            Ok(()) => Ok(()),
+            Err(Command::Socket(job)) => Err(job),
             Err(_) => unreachable!("the command given back"),
         }
     }
@@ -775,6 +796,9 @@ struct Loop {
     shared: Arc<Shared>,
     ring: Ring,
     entries: HashMap<u64, Entry>,
+    /// The sockets' calls (D1657), and whether a cancel was asked. Each has one
+    /// operation in the ring or the backlog.
+    sockets: HashMap<u64, (SocketJob, bool)>,
     /// Operations the ring had no room for, in order.
     backlog: VecDeque<(u64, Op)>,
     /// Outstanding cancel operations, by request.
@@ -809,6 +833,7 @@ impl Loop {
             shared,
             ring,
             entries: HashMap::new(),
+            sockets: HashMap::new(),
             backlog: VecDeque::new(),
             tickets: HashMap::new(),
             polls: HashMap::new(),
@@ -1116,6 +1141,7 @@ impl Loop {
     fn command(&mut self, c: Command) {
         match c {
             Command::Submit(job) => self.start_job(job),
+            Command::Socket(job) => self.step_socket(job, false, None),
             Command::Cancel(ticket) => self.cancel(ticket),
             Command::Poll { key, fd, events, sink } => {
                 self.polls.insert(key.0, sink);
@@ -1180,6 +1206,7 @@ impl Loop {
             Operation::Random { .. } => unreachable!("runs on the blocking executor (D575)"),
             Operation::KeyNotify => unreachable!("completed by the registry (D306)"),
             Operation::Flush => unreachable!("started above"),
+            Operation::Socket(_) => unreachable!("comes as a SocketJob (D1657)"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
         if len == 0 {
@@ -1222,6 +1249,49 @@ impl Loop {
                 self.held.push_back((Instant::now() + hold, raw));
             }
             None => self.issue(raw),
+        }
+    }
+
+    /// A socket's call (D1657) goes on with what came of its operation: another
+    /// one, or its end, which is at hand when it was `cancelled` meanwhile.
+    fn step_socket(&mut self, mut job: SocketJob, cancelled: bool, came: Option<Cqe>) {
+        let c = match job.next(came) {
+            Next::Ring(op) if !cancelled && !self.winding => {
+                let raw = job.id.to_raw();
+                self.sockets.insert(raw, (job, false));
+                return self.push(user_data(KIND_SOCKET, raw), op);
+            }
+            Next::Ring(_) => job.stop(),
+            Next::Done(c) => c,
+        };
+        // Its host socket is free before the program knows of the end.
+        drop(job);
+        self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
+        self.shared.sink.complete(c);
+    }
+
+    /// Cancel socket call `raw`.
+    fn cancel_socket(&mut self, raw: u64, ticket: CancelTicket) {
+        let target = user_data(KIND_SOCKET, raw);
+        if let Some(i) = self.backlog.iter().position(|(ud, _)| *ud == target) {
+            // Never reached the kernel.
+            self.backlog.remove(i);
+            self.shared.sink.cancel_done(ticket, true);
+            return self.stop_socket(raw);
+        }
+        if let Some((_, cancelled)) = self.sockets.get_mut(&raw) {
+            *cancelled = true;
+        }
+        self.tickets.insert(raw, ticket);
+        self.push(user_data(KIND_CANCEL, raw), Op::Cancel { target });
+    }
+
+    /// End socket call `raw`, which has nothing in the ring.
+    fn stop_socket(&mut self, raw: u64) {
+        if let Some((mut job, _)) = self.sockets.remove(&raw) {
+            let c = job.stop();
+            drop(job);
+            self.shared.sink.complete(c);
         }
     }
 
@@ -1606,6 +1676,9 @@ impl Loop {
 
     fn cancel(&mut self, ticket: CancelTicket) {
         let raw = ticket.request().to_raw();
+        if self.sockets.contains_key(&raw) {
+            return self.cancel_socket(raw, ticket);
+        }
         let Some(e) = self.entries.get_mut(&raw) else {
             // Its original completion was already reported.
             return self.shared.sink.cancel_done(ticket, false);
@@ -1703,6 +1776,12 @@ impl Loop {
         let (kind, raw) = split(c.user_data);
         match kind {
             KIND_DATA => self.data(raw, c),
+            KIND_SOCKET => match self.sockets.remove(&raw) {
+                Some((job, cancelled)) => self.step_socket(job, cancelled, Some(c)),
+                None => {
+                    self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
+                }
+            },
             KIND_RETRY => {
                 if !self.entries.contains_key(&raw) {
                     self.shared.stats.stale.fetch_add(1, Ordering::Relaxed);
@@ -1862,11 +1941,13 @@ impl Loop {
                         | Operation::Control { .. }
                         | Operation::Random { .. }
                         | Operation::KeyNotify
-                        | Operation::Flush => Vec::new(),
+                        | Operation::Flush
+                        | Operation::Socket(_) => Vec::new(),
                     };
                     let c = Completion { id: job.job.id, result: Err(NtStatus::IO_DEVICE_ERROR), staging };
                     self.shared.sink.complete(c);
                 }
+                Command::Socket(job) => self.step_socket(job, true, None),
                 Command::Cancel(t) => {
                     // Answered below, as not found, with every other ticket.
                     let raw = t.request().to_raw();
@@ -1900,6 +1981,7 @@ impl Loop {
                 }
                 (KIND_RETRY, _) | (KIND_DATA, Op::Fsync { .. }) => self.finish_cancelled(raw),
                 (KIND_POLL, _) => self.end_poll(raw, -codes::ECANCELED),
+                (KIND_SOCKET, _) => self.stop_socket(raw),
                 _ => {}
             }
         }
@@ -1908,6 +1990,7 @@ impl Loop {
             .entries
             .iter()
             .map(|(raw, e)| user_data(if e.at == At::Retry { KIND_RETRY } else { KIND_DATA }, *raw))
+            .chain(self.sockets.keys().map(|k| user_data(KIND_SOCKET, *k)))
             .chain(self.polls.keys().map(|k| user_data(KIND_POLL, *k)))
             // The armed timeouts too: a far deadline is not waited out (D722).
             .chain(
@@ -1955,6 +2038,10 @@ impl Loop {
         let rest: Vec<u64> = self.entries.keys().copied().collect();
         for raw in rest {
             self.finish(raw, Err(NtStatus::IO_DEVICE_ERROR));
+        }
+        let rest: Vec<u64> = self.sockets.keys().copied().collect();
+        for raw in rest {
+            self.stop_socket(raw);
         }
         for (_, t) in std::mem::take(&mut self.tickets) {
             self.shared.sink.cancel_done(t, false);

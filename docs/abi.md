@@ -4304,19 +4304,30 @@ No NT call is added.
   encoded field by field (`Plain`) in `nt_types::socket`, with
   minwine's own family, type, option and ioctl numbers; ws2_32 translates
   Windows' values with `crates/winsock` and `sys::ip` maps them to the
-  host's. SEND's and RECV's `flags` may carry minwine's own
-  `msg::DONTWAIT` (`0x8000_0000`, D914): that attempt answers
-  `WSAEWOULDBLOCK` instead of waiting, whatever the socket's mode; it is
-  never passed to the host. ws2_32's overlapped `WSARecv`/`WSASend` use it.
+  host's. The options are `nt_types::socket::opt`; `CONNECT_TIME` (30) is the
+  seconds that a connection stands, 0xFFFFFFFF for none, and
+  `UPDATE_ACCEPT_CONTEXT` (31) takes the listening socket's handle (D1657).
   SHUTDOWN's input is a direction, or `SHUT_ABORT` (3, D1454): the connection
   is reset, and SEND and RECV fail with `WSAECONNABORTED` from then on.
-- **The cancel hook.** `void minwine_cancel_on_socket(NTSTATUS (*cancel)(SOCKET,
-  OVERLAPPED *, DWORD thread))`, a kernelbase export of minwine's own
-  (D1453): ws2_32 gives the function that `CancelIo` and `CancelIoEx` ask
-  about a socket's overlapped calls. `thread` 0 is any thread; the answer is
-  `STATUS_NOT_FOUND` when there is no such call. `NtCancelIoFileEx` itself,
-  without a request to cancel, ends the `accept`s and receives blocked on a
-  socket with `WSAEINTR` (D1454).
+- **Overlapped calls** (D1657) are `NtDeviceIoControlFile` on the socket with
+  the code `TRANSFER` (0xE057_2003, minwine's own). The input is a `Transfer`
+  (112 bytes) and its `Part`s (16 each: an address and a length of the
+  program's memory); there is no output buffer. The `IO_STATUS_BLOCK`, event,
+  APC and APC context (the packet's `OVERLAPPED`, 0 for no packet) are as for
+  any request. `Transfer` is `kind` at 0, `flags` 4, `address` (an `Addr`) 8,
+  `parts` (how many) 40, `head` 44, `other` (a handle) 48, `offset` 56, `from`
+  64, `from_length` 72, `received` 80, `length` 88, `own` 92, `from_room` 96,
+  0 at 100, and `moved` 104, where a call that ends in itself writes its byte
+  count. The kinds (`nt_types::socket::transfer`) are 0 NOTHING (it ends at
+  once), 1 RECEIVE, 2 SEND, 3 ACCEPT, 4 CONNECT, 5 DISCONNECT and 6 FILE;
+  the flags of the last two are 1 REUSE and 2 THEN_DISCONNECT. The record is the
+  same in both widths: ws2_32 widens its addresses. Another code on a socket is
+  `STATUS_INVALID_DEVICE_REQUEST`.
+- **Ports and cancels.** `FileCompletionInformation` and
+  `FileIoCompletionNotificationInformation` work on a socket.
+  `NtCancelIoFile` and `NtCancelIoFileEx` find its overlapped calls;
+  `NtCancelIoFileEx` without an `IO_STATUS_BLOCK` also ends the `accept`s
+  and receives blocked on it with `WSAEINTR` (D1454).
 - **Statuses.** A Winsock error `e` is the status `0xE057_0000 | e`. A
   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
   output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to

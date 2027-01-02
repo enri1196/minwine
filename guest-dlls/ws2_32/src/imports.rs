@@ -17,10 +17,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtResetEvent(
         handle: (crate::handle::Handle), previous: (crate::ptr::GuestPtr<i32>),
     ) -> (nt_types::NtStatus);
-    // D1454: whether two handles are of one socket.
-    fn NtCompareObjects(
-        first: (crate::handle::Handle), second: (crate::handle::Handle),
-    ) -> (nt_types::NtStatus);
     fn NtClose(handle: (crate::handle::Handle)) -> (nt_types::NtStatus);
     fn NtWaitForMultipleObjects(
         count: u32, handles: (crate::ptr::GuestPtr<crate::handle::Handle>), wait_type: u32, alertable: u8,
@@ -31,7 +27,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         target_process: (crate::handle::Handle), target: (crate::ptr::GuestPtr<crate::handle::Handle>),
         access: u32, attributes: u32, options: u32,
     ) -> (nt_types::NtStatus);
-    // D1441: a lookup's or an overlapped call's end, written into memory that
+    // D1441: a lookup's end, written into memory that
     // the program may have freed since.
     fn NtWriteVirtualMemory(
         process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
@@ -41,13 +37,13 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
         process: (crate::handle::Handle), base: (crate::ptr::GuestPtr<u8>), buffer: (crate::ptr::GuestPtr<u8>),
         size: Ptr, read: (crate::ptr::GuestPtr<nt_types::Ptr>),
     ) -> (nt_types::NtStatus);
-    // D1441: a completion routine's APC, and the waits for the overlapped calls.
-    fn NtQueueApcThread(
-        thread: (crate::handle::Handle), apc: (crate::ptr::FnPtr<crate::completion::Apc>),
-        a1: (crate::ptr::FnPtr<crate::completion::Routine>), a2: (crate::ptr::GuestPtr<nt_types::abi::Overlapped>), a3: (crate::error::WsaError),
+    // D1657: the overlapped calls.
+    fn NtDeviceIoControlFile(
+        socket: (crate::handle::Handle), event: (crate::handle::Handle),
+        apc: (crate::ptr::FnPtr<crate::overlapped::IoApc>), context: Ptr,
+        io_status: (crate::ptr::GuestPtr<nt_types::abi::IoStatusBlock>), code: u32,
+        input: (crate::ptr::GuestPtr<u8>), input_length: u32, output: (crate::ptr::GuestPtr<u8>), output_length: u32,
     ) -> (nt_types::NtStatus);
-    fn RtlWaitOnAddress(address: Ptr, compare: (crate::ptr::GuestPtr<u32>), size: Ptr, timeout: (crate::ptr::GuestPtr<i64>)) -> u32;
-    fn RtlWakeAddressAll(address: Ptr) -> ();
     fn RtlAcquireSRWLockExclusive(lock: Ptr) -> ();
     fn RtlReleaseSRWLockExclusive(lock: Ptr) -> ();
     fn RtlAcquireSRWLockShared(lock: Ptr) -> ();
@@ -79,8 +75,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetModuleHandleExW(
         flags: u32, name: (crate::ptr::GuestPtr<u16>), module: (crate::ptr::GuestPtr<crate::handle::HModule>),
     ) -> u32;
-    // D1453, private: `CancelIo` and `CancelIoEx` reach the overlapped calls.
-    fn minwine_cancel_on_socket(cancel: (crate::ptr::FnPtr<crate::pending::Cancel>)) -> ();
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above

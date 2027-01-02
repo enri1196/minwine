@@ -633,6 +633,7 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
     }
     let _ = b.engine.set_event(&t.exited);
     b.engine.abandon(t.tid);
+    crate::sockets::overlapped::thread_ends(b, t.tid);
     b.threads.retire(t);
     if b.threads.live.is_empty() {
         // The last thread: the process ends with its code.

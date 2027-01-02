@@ -41,6 +41,10 @@ pub const SO_SNDTIMEO: i32 = 0x1005;
 pub const SO_RCVTIMEO: i32 = 0x1006;
 pub const SO_ERROR: i32 = 0x1007;
 pub const SO_TYPE: i32 = 0x1008;
+/// Of the sockets of the extension functions (`mswsock.h`, D1657).
+pub const SO_UPDATE_ACCEPT_CONTEXT: i32 = 0x700B;
+pub const SO_CONNECT_TIME: i32 = 0x700C;
+pub const SO_UPDATE_CONNECT_CONTEXT: i32 = 0x7010;
 /// `TCP_NODELAY`.
 pub const TCP_NODELAY: i32 = 1;
 /// `IP_*` (`ws2ipdef.h`).
@@ -75,6 +79,7 @@ pub const FIONBIO: u32 = 0x8004_667E;
 pub const FIONREAD: u32 = 0x4004_667F;
 pub const SIOCATMARK: u32 = 0x4004_7307;
 pub const SIO_GET_INTERFACE_LIST: u32 = 0x4004_747F;
+pub const SIO_GET_EXTENSION_FUNCTION_POINTER: u32 = 0xC800_0006;
 
 /// `WSA_FLAG_OVERLAPPED`, `WSA_FLAG_NO_HANDLE_INHERIT`.
 pub const WSA_FLAG_OVERLAPPED: u32 = 1;
@@ -292,6 +297,7 @@ pub fn option(level: i32, name: i32, k: u32) -> Result<Opt, u32> {
         (SOL_SOCKET, SO_RCVTIMEO) => sol(opt::RCVTIMEO, Int, Room::Whole, Any),
         (SOL_SOCKET, SO_ERROR) => sol(opt::ERROR, Int, Room::Whole, Any).read_only(),
         (SOL_SOCKET, SO_TYPE) => sol(opt::TYPE, Int, Room::Whole, Any).read_only(),
+        (SOL_SOCKET, SO_CONNECT_TIME) => sol(opt::CONNECT_TIME, Int, Room::Whole, Stream).read_only(),
         (SOL_SOCKET, SO_ACCEPTCONN) => sol(opt::ACCEPTCONN, Bool, Room::Any, Stream).read_only(),
         (IPPROTO_TCP, TCP_NODELAY) => Opt::new(opt::TCP_NODELAY, IPPROTO_TCP, Bool, Room::Byte, Stream),
         // Set and read back on Windows (native run 48735496584, D806).
@@ -689,6 +695,10 @@ mod tests {
         assert_eq!(option_value_out(&o, kind::STREAM, &[1, 0, 0, 0, 7, 0, 0, 0], 4), Ok(([0, 0, 0, 0], 4)));
         let o = option(SOL_SOCKET, SO_REUSEADDR, kind::STREAM).unwrap();
         assert_eq!(option_value_in(&o, kind::STREAM, &[1]).unwrap().0[..4], [1, 0, 0, 0]);
+        // The time that a stream socket is connected (D1657), to read only.
+        let o = option(SOL_SOCKET, SO_CONNECT_TIME, kind::STREAM).unwrap();
+        assert!(o.get && !o.set && o.id == opt::CONNECT_TIME);
+        assert_eq!(option_value_out(&o, kind::STREAM, &[255; 4], 4), Ok(([255; 4], 4)));
         let ttl = option(IPPROTO_IP, IP_TTL, kind::DGRAM).unwrap();
         assert_eq!(option_value_in(&ttl, kind::DGRAM, &[9]).unwrap().0[..4], [9, 0, 0, 0]);
         assert_eq!(option_value_in(&ttl, kind::DGRAM, &[]), Err(WSAEFAULT));

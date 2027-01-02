@@ -84,8 +84,7 @@ static void closed_while_asked(void) {
     }
 }
 
-/// minwine has no extension functions: a program that asks for one is told so
-/// and takes its other path (D749).
+/// The extension functions are there (D1657; m11_socket_ports.c calls them).
 static void extensions(void) {
     static const struct { const char *name; GUID id; } of[] = {
         {"AcceptEx", WSAID_ACCEPTEX},
@@ -99,9 +98,8 @@ static void extensions(void) {
         GUID id = of[i].id;
         void *f = NULL;
         DWORD got = 0;
-        int r = WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &id, sizeof id, &f, sizeof f, &got, NULL, NULL);
-        int e = WSAGetLastError();
-        check(of[i].name, r ? !f && e == WSAEOPNOTSUPP : f != NULL);
+        WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &id, sizeof id, &f, sizeof f, &got, NULL, NULL);
+        check(of[i].name, f != NULL && got == sizeof f);
     }
     closesocket(s);
 }

@@ -27,7 +27,7 @@ fn is_apart(s: Socket) -> bool {
 
 /// What a receive of the stream `s` would say, which takes nothing.
 fn look(s: Socket) -> R<()> {
-    let look = RecvHeader { flags: msg::PEEK | msg::DONTWAIT, len: 0, addr_out: 0 };
+    let look = RecvHeader { flags: msg::PEEK, len: 0, addr_out: 0 };
     receive(s, &look, GuestSlice::new(GuestPtr::null(), 0)).0
 }
 

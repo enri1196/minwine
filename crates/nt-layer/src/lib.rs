@@ -1167,7 +1167,29 @@ impl NtLayer {
                 port: None,
             });
         }
-        self.pending.complete(self.pipe_completion(c))?;
+        if let Some((s, call, pended)) = sockets::overlapped::of(self, id) {
+            // A socket's call (D1657): its socket first, and the next call of
+            // its direction once the program knows.
+            let mut c = c;
+            sockets::overlapped::ended(&s, &call, pended, &mut c.result);
+            let report = self.publish_request(c, out)?;
+            if pended && let Some(refused) = sockets::overlapped::left(self, id, &s, &call) {
+                let _ = self.complete_request(refused, out);
+            }
+            return Ok(report);
+        }
+        let c = self.pipe_completion(c);
+        self.publish_request(c, out)
+    }
+
+    /// Publish and retire.
+    fn publish_request(
+        &mut self,
+        c: pending::Completion,
+        out: &mut dyn pending::CopyOut,
+    ) -> Result<pending::Report, pending::IoError> {
+        let id = c.id;
+        self.pending.complete(c)?;
         let initiator = self.pending.get(id).map(pending::Request::initiator);
         let suppress = !initiator.is_some_and(|i| self.serves(i.tid));
         let NtLayer { pending, engine, threads, .. } = self;
@@ -1265,6 +1287,10 @@ impl NtLayer {
                         let _ = self.pending.cancel_done(*ticket, true);
                         continue;
                     }
+                    if sockets::overlapped::cancel_waiting(self, *id) {
+                        let _ = self.pending.cancel_done(*ticket, true);
+                        continue;
+                    }
                     let sent = self.executor.as_ref().is_some_and(|e| e.cancel(*ticket));
                     if !sent {
                         let _ = self.pending.cancel_done(*ticket, false);
@@ -1339,7 +1365,10 @@ impl NtLayer {
     ) -> Option<NtStatus> {
         let id = c.id;
         let initiator = self.pending.get(id).map(pending::Request::initiator);
-        let c = self.pipe_completion(c);
+        let mut c = self.pipe_completion(c);
+        if let Some((s, call, pended)) = sockets::overlapped::of(self, id) {
+            sockets::overlapped::ended(&s, &call, pended, &mut c.result);
+        }
         if self.pending.complete(c).is_err() {
             // Not a live submitted request: nothing to publish.
             return self.serves(ctx.tid).then_some(NtStatus::INTERNAL_ERROR);
@@ -1583,6 +1612,23 @@ impl NtLayer {
             }
             // `NtDeviceIoControlFile` (D575): `\Device\CNG`'s random bytes
             // run without this lock; every other answer is a refusal.
+            // An overlapped call of a socket (D1657).
+            NtRequest::DeviceIoControlFile {
+                file,
+                notify,
+                io_status,
+                code: nt_types::socket::TRANSFER,
+                input,
+                output_data,
+                ..
+            } => {
+                let p = sockets::overlapped::prepare(self, ctx, file, notify, io_status.addr(), &input, output_data);
+                return match p {
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
             req @ NtRequest::DeviceIoControlFile { .. } => {
                 // A HID collection's codes (D942).
                 // The host TPM's codes (D955).
@@ -2096,6 +2142,7 @@ impl NtLayer {
             && !self.handles.contains_socket(s)
         {
             sockets::closing(s);
+            sockets::overlapped::end_calls(self, s);
         }
         // The last handle of a completion port closes it (D267 item 8).
         if let Object::IoCompletion(p) = &e.object

@@ -285,6 +285,19 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 0x10, plain)]
+    /// `TRANSMIT_FILE_BUFFERS` (`mswsock.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TransmitFileBuffers {
+        pub head: crate::Ptr = 0 | 0x0,
+        pub head_length: u32 = 8 | 0x4,
+        pub tail: crate::Ptr = 16 | 0x8,
+        pub tail_length: u32 = 24 | 0xC,
+    }
+}
+
 // P17 (D1325).
 
 crate::abi_struct! {

@@ -1,7 +1,10 @@
 //! `WSARecv` and `WSASend` (D914): their `WSABUF` arrays and the values an
 //! overlapped call leaves in its `WSAOVERLAPPED`.
 
-use crate::error::{WSAECONNABORTED, WSAECONNRESET, WSAEMSGSIZE, WSAEOPNOTSUPP};
+use crate::error::{
+    WSAECONNABORTED, WSAECONNREFUSED, WSAECONNRESET, WSAEHOSTUNREACH, WSAEMSGSIZE, WSAENETUNREACH, WSAEOPNOTSUPP,
+    WSAETIMEDOUT,
+};
 use crate::proto::{MSG_OOB, send_flags};
 
 /// `WSA_OPERATION_ABORTED`, `WSA_IO_INCOMPLETE`, `WSA_IO_PENDING`
@@ -13,6 +16,8 @@ pub const WSA_IO_PENDING: u32 = 997;
 
 /// `STATUS_PENDING`: an overlapped operation's `Internal` while it runs.
 pub const STATUS_PENDING: u32 = 0x103;
+/// `WSAMSG.dwFlags` of a datagram that did not fit.
+pub const MSG_TRUNC: u32 = 0x100;
 
 /// `WSASendMsg`'s `dwFlags`: `MSG_DONTROUTE` alone (Learn).
 pub fn message_flags<E: From<u32>>(f: i32, is_sent_to: impl FnOnce() -> Result<bool, E>) -> Result<u32, E> {
@@ -65,12 +70,18 @@ impl Ended {
     pub const PORT_UNREACHABLE: Ended = Ended(0xC000_023F);
     /// `STATUS_BUFFER_OVERFLOW`: a datagram was cut short.
     pub const CUT_SHORT: Ended = Ended(0x8000_0005);
+    /// How a connect fails, which kernel32's functions see (inferred: the
+    /// statuses whose `RtlNtStatusToDosError` Learn has for them).
+    pub const REFUSED: Ended = Ended(0xC000_0236);
+    pub const TIMED_OUT: Ended = Ended(0xC000_00B5);
+    pub const NETWORK_UNREACHABLE: Ended = Ended(0xC000_023C);
+    pub const HOST_UNREACHABLE: Ended = Ended(0xC000_023D);
 
     /// The statuses that Windows was seen to leave (native runs B4 to B6), with
     /// their Winsock errors; the first with an error is the one that
     /// [`Ended::of`] takes. Any other error is in `Internal` as a
     /// `MinwineSocket` status (D749 item 2).
-    const SEEN: [(Ended, u32); 8] = [
+    const SEEN: [(Ended, u32); 12] = [
         (Ended::WELL, 0),
         (Ended::CANCELLED, WSA_OPERATION_ABORTED),
         (Ended::ABORTED, WSAECONNABORTED),
@@ -79,6 +90,10 @@ impl Ended {
         (Ended::REMOTE_DISCONNECT, WSAECONNRESET),
         (Ended::PORT_UNREACHABLE, WSAECONNRESET),
         (Ended::CUT_SHORT, WSAEMSGSIZE),
+        (Ended::REFUSED, WSAECONNREFUSED),
+        (Ended::TIMED_OUT, WSAETIMEDOUT),
+        (Ended::NETWORK_UNREACHABLE, WSAENETUNREACH),
+        (Ended::HOST_UNREACHABLE, WSAEHOSTUNREACH),
     ];
 
     /// The end with Winsock's result `r`.
@@ -93,7 +108,7 @@ impl Ended {
         (status != STATUS_PENDING).then_some(Ended(status))
     }
 
-    pub fn status(self) -> u32 {
+    pub const fn status(self) -> u32 {
         self.0
     }
 
@@ -159,7 +174,7 @@ mod tests {
     fn completion_values_round_trip() {
         assert_eq!(Ended::of(Ok(())), Ended::WELL);
         assert_eq!(Ended::WELL.error(), 0);
-        for e in [WSA_OPERATION_ABORTED, WSAECONNABORTED, WSAECONNRESET, WSAEMSGSIZE, WSAEFAULT] {
+        for e in [WSA_OPERATION_ABORTED, WSAECONNABORTED, WSAECONNRESET, WSAEMSGSIZE, WSAEFAULT, WSAECONNREFUSED] {
             assert_eq!(Ended::of(Err(e)).error(), e);
         }
         assert_eq!(Ended::of(Err(WSAECONNRESET)).status(), 0xC000_020D);

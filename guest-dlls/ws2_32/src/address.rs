@@ -5,7 +5,7 @@ use nt_types::socket::{Addr, family};
 use winsock::proto::{self, SOCKADDR_IN_SIZE, SOCKADDR_IN6_SIZE};
 
 use crate::error::{R, WSAEFAULT};
-use crate::ptr::{self, CopyOut, GuestPtr};
+use crate::ptr::{self, GuestPtr};
 
 /// A `struct sockaddr`, whose size its family says.
 pub struct SockAddr;
@@ -30,8 +30,13 @@ pub fn family_at(at: GuestPtr<SockAddr>) -> i32 {
 }
 
 /// The bytes of a `sockaddr` of the family `fam`.
-fn size(fam: u32) -> usize {
+pub fn size(fam: u32) -> usize {
     if fam == family::V6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE }
+}
+
+/// The size of the `sockaddr` at `at`, by its family.
+pub fn length_at(at: GuestPtr<SockAddr>) -> usize {
+    size(proto::family_from(family_at(at)).unwrap_or(family::UNSPEC))
 }
 
 /// A buffer for an address, and where its size is and goes.
@@ -74,12 +79,15 @@ impl Room {
     /// `a` and its size; nothing for an address of no family, which a peer
     /// without a name has.
     pub fn write(self, a: &Addr) {
-        self.write_by(a, ptr::copy_out);
+        let (bytes, n) = proto::sockaddr_to(a);
+        if n != 0 {
+            ptr::write_bytes(self.0.at.cast(), &bytes[..n]);
+            self.0.len.write(n as i32);
+        }
     }
 
-    /// The same with `copy`: whether the program's buffer was still there.
-    pub fn write_by(self, a: &Addr, copy: CopyOut) -> bool {
-        let (bytes, n) = proto::sockaddr_to(a);
-        n == 0 || copy(self.0.at.cast(), &bytes[..n]) && copy(self.0.len.cast(), &(n as i32).to_ne_bytes())
+    /// Where the address and its size go, for an overlapped call to write.
+    pub fn place(self) -> (u64, u64) {
+        (self.0.at.addr(), self.0.len.addr()) // raw-address: the request has it as a number
     }
 }

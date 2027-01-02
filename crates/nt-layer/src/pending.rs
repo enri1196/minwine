@@ -35,6 +35,7 @@
 
 use nt_types::NtStatus;
 
+use crate::sockets::overlapped::{Call, SocketJob};
 use crate::sync::SyncObject;
 use crate::threads::UserApc;
 use crate::{Access, CallCtx, Object};
@@ -119,6 +120,9 @@ pub enum Operation {
     /// (at most `cng::MAX_OUTPUT`), published as a read's data; the staging
     /// is zeroed when the request retires.
     Random { length: usize, entropy: crate::cng::Entropy },
+    /// An overlapped call of a socket (D1657), whose job the executor gets by
+    /// itself ([`Executor::submit_socket`]).
+    Socket(std::sync::Arc<Call>),
 }
 
 /// The source file of a range copy (D302), compared by identity.
@@ -150,6 +154,7 @@ impl Operation {
             }
             Operation::Write { data, .. } => data.len(),
             Operation::Listen | Operation::KeyNotify | Operation::Flush => 0,
+            Operation::Socket(c) => c.room,
         }
     }
 }
@@ -292,6 +297,16 @@ pub(crate) fn submit_job(executor: &std::sync::Arc<dyn Executor>, job: AsyncJob)
     Ok(())
 }
 
+/// Wake `executor` for a job it took by [`Executor::submit_socket`], as
+/// [`submit_job`] does.
+pub(crate) fn wake(executor: &std::sync::Arc<dyn Executor>) {
+    if DEFER_WAKE.get() {
+        OWED_WAKE.set(Some(executor.clone()));
+    } else {
+        executor.wake();
+    }
+}
+
 /// An executor that runs requests after their call has returned
 /// `STATUS_PENDING` (Task 10's io_uring reactor, D257). Its methods are
 /// called under the NT-layer lock: none may wait. It reports each job's one
@@ -310,8 +325,14 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
     fn submit_unwoken(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
         self.submit(job)
     }
+    /// Take the job of a socket's call (D1657), which [`SocketJob::next`] leads
+    /// to its completion, without waking the executor's thread. `Err` hands it
+    /// back. An executor that cannot (the default) refuses.
+    fn submit_socket(&self, job: SocketJob) -> Result<(), SocketJob> {
+        Err(job)
+    }
     /// Wake the executor's thread for jobs taken by
-    /// [`Executor::submit_unwoken`]. Called without the NT-layer lock.
+    /// [`Executor::submit_unwoken`] or [`Executor::submit_socket`].
     fn wake(&self) {}
     /// Ask it to cancel a job of its. `false` if it cannot take the ticket
     /// (stopped): the caller then completes the ticket as not found.
@@ -588,6 +609,8 @@ pub struct Request {
     /// Its `IO_STATUS_BLOCK` or buffer went with a thread's stack
     /// ([`Requests::memory_gone`]): nothing is written.
     gone: bool,
+    /// A socket's call (D1657).
+    call: Option<std::sync::Arc<Call>>,
 }
 
 impl Request {
@@ -614,6 +637,14 @@ impl Request {
 
     pub fn is_read(&self) -> bool {
         self.is_read
+    }
+    /// The socket's call it is (D1657).
+    pub(crate) fn call(&self) -> Option<&std::sync::Arc<Call>> {
+        self.call.as_ref()
+    }
+    /// Did its call return `STATUS_PENDING`?
+    pub(crate) fn pended(&self) -> bool {
+        self.pended
     }
     pub fn report(&self) -> Option<Report> {
         self.report
@@ -773,6 +804,7 @@ impl Requests {
         let listen = matches!(p.operation, Operation::Listen);
         let wipe = matches!(p.operation, Operation::Random { .. });
         let tail = matches!(p.operation, Operation::Read { length, .. } if length > self.limits.round);
+        let call = if let Operation::Socket(c) = &p.operation { Some(c.clone()) } else { None };
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
             state: State::Prepared,
@@ -801,6 +833,7 @@ impl Requests {
             report: None,
             wipe,
             gone: false,
+            call,
         });
         self.live += 1;
         self.staged += need;
@@ -971,7 +1004,8 @@ impl Requests {
                     | Operation::Control { .. }
                     | Operation::Random { .. }
                     | Operation::KeyNotify
-                    | Operation::Flush => Vec::new(),
+                    | Operation::Flush
+                    | Operation::Socket(_) => Vec::new(),
                 });
                 CancelOutcome::Cancelled
             }
@@ -1073,12 +1107,23 @@ impl Requests {
         })
     }
 
+    /// Request cancellation of the sockets' calls (D1657) that `pick` takes, by
+    /// object, call and initiator.
+    pub(crate) fn cancel_sockets(
+        &mut self,
+        pick: impl Fn(&Object, &Call, u32) -> bool,
+    ) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| r.call.as_ref().is_some_and(|c| pick(&r.file, c, r.initiator.tid)))
+    }
+
     /// The guest memory of `range`, a thread's stack, is about to go (D1415):
     /// the requests that would write there write nothing any more, and are
     /// asked to cancel.
     pub fn memory_gone(&mut self, range: std::ops::Range<u64>) -> Vec<(RequestId, CancelOutcome)> {
         for r in self.slots.iter_mut().filter_map(|s| s.request.as_mut()) {
-            r.gone |= range.contains(&nt_abi::iosb_layout(r.io_status).0) || range.contains(&r.buffer);
+            r.gone |= range.contains(&nt_abi::iosb_layout(r.io_status).0)
+                || range.contains(&r.buffer)
+                || r.call.as_ref().is_some_and(|c| c.writes_to(&range));
         }
         self.cancel_where(|r| r.gone)
     }
@@ -1159,7 +1204,15 @@ impl Requests {
             // A read longer than one round hands back its last round, which
             // ends the transfer (D985).
             let at = if r.tail { r.buffer + (information - n_data as u64) } else { r.buffer };
-            if r.is_read && n_data > 0 && out.write(at, &data[..n_data]).is_err() {
+            let fault = match &r.call {
+                // A socket's data goes to its parts, with what else it tells.
+                Some(c) => {
+                    let writes = c.writes(&result, data, r.pended);
+                    writes.iter().find(|(at, bytes)| out.write(*at, bytes).is_err()).map(|w| w.0)
+                }
+                None => (r.is_read && n_data > 0 && out.write(at, &data[..n_data]).is_err()).then_some(at),
+            };
+            if let Some(at) = fault {
                 report.copy = CopyOutcome::Faulted { addr: at };
                 report.status = NtStatus::ACCESS_VIOLATION;
                 if r.pended {

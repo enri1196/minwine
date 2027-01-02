@@ -329,7 +329,8 @@ fn staging_of(op: pending::Operation) -> Vec<u8> {
         | pending::Operation::Control { .. }
         | pending::Operation::Random { .. }
         | pending::Operation::KeyNotify
-        | pending::Operation::Flush => Vec::new(),
+        | pending::Operation::Flush
+        | pending::Operation::Socket(_) => Vec::new(),
     }
 }
 
@@ -524,6 +525,18 @@ pub(crate) fn mode_of(object: &Object) -> pending::Mode {
     }
 }
 
+/// Where an object that can have a completion port keeps it, and its
+/// notification modes: a file object (D267) or a socket (D1657).
+type CompletionCell<'a> = (&'a Mutex<Option<crate::ports::Association>>, &'a std::sync::atomic::AtomicU32);
+
+fn completion_cell(object: &Object) -> Option<CompletionCell<'_>> {
+    match object {
+        Object::File(f) => Some((&f.completion, &f.completion_modes)),
+        Object::Socket(s) => Some((&s.completion, &s.completion_modes)),
+        _ => None,
+    }
+}
+
 /// The APC routine and the completion port of a request's notification.
 pub(crate) fn apc_and_port(
     object: &Object,
@@ -534,23 +547,22 @@ pub(crate) fn apc_and_port(
         .then_some(pending::ApcDescriptor { routine: notify.apc_routine, context: notify.apc_context });
     // A file object with a completion port refuses an APC routine
     // (ReadFileEx/WriteFileEx), observed natively (D269).
-    if let Object::File(f) = object
-        && apc.is_some()
-        && f.completion.lock().unwrap_or_else(|e| e.into_inner()).is_some()
-    {
+    let cell = completion_cell(object);
+    let ported = |c: &Mutex<Option<crate::ports::Association>>| c.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    if apc.is_some() && cell.is_some_and(|(c, _)| ported(c)) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     // The file object's completion port, for a call with no APC routine and
     // a nonzero ApcContext (D267 item 5; kernelbase passes 0 for an event
     // with its low bit set, D260).
-    let port = match object {
-        Object::File(f) if apc.is_none() && notify.apc_context != 0 => {
-            f.completion.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
+    let port = match cell {
+        Some((c, modes)) if apc.is_none() && notify.apc_context != 0 => {
+            c.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|a| pending::PortAssociation {
                 port: a.port.clone(),
                 key: a.key,
                 context: notify.apc_context,
                 skip_on_success: mode == pending::Mode::Asynchronous
-                    && f.completion_modes.load(Ordering::Relaxed)
+                    && modes.load(Ordering::Relaxed)
                         & nt_types::file::completion_modes::SKIP_COMPLETION_PORT_ON_SUCCESS
                         != 0,
             })
@@ -863,6 +875,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         pending::Operation::Random { .. } => unreachable!("prepared by cng::prepare"),
         pending::Operation::KeyNotify => unreachable!("prepared by the registry"),
         pending::Operation::Flush => unreachable!("prepared by prepare_flush"),
+        pending::Operation::Socket(_) => unreachable!("prepared by sockets::overlapped::prepare"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -1088,7 +1101,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                     | pending::Operation::Control { .. }
                     | pending::Operation::Random { .. }
                     | pending::Operation::KeyNotify
-                    | pending::Operation::Flush => Vec::new(),
+                    | pending::Operation::Flush
+                    | pending::Operation::Socket(_) => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -1481,7 +1495,7 @@ impl Target {
                 Object::CngDevice(_) => crate::cng::execute(length, &entropy),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
-            pending::Operation::KeyNotify | pending::Operation::Flush => {
+            pending::Operation::KeyNotify | pending::Operation::Flush | pending::Operation::Socket(_) => {
                 (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new())
             }
         };
@@ -2187,9 +2201,12 @@ pub(crate) fn cancel_io(
         Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
             return Err(NtStatus::NOT_FOUND);
         }
-        // A blocked call has no block. The overlapped ones are ws2_32's (D1453).
+        // Its overlapped calls (D1657), and the blocked ones, which have no
+        // block.
         Object::Socket(s) => {
-            if request != 0 || !crate::sockets::cancel(s) {
+            let s = s.clone();
+            let calls = crate::sockets::overlapped::cancel_calls(b, &s, None, (request != 0).then_some(request));
+            if !(request == 0 && crate::sockets::cancel(&s)) && !calls {
                 return Err(NtStatus::NOT_FOUND);
             }
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
@@ -2261,11 +2278,12 @@ pub(crate) fn cancel_io_thread(
             b.send_cancels(&outcomes);
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
-        Object::StdStream(_)
-        | Object::NullDevice(_)
-        | Object::NamedPipeRoot(_)
-        | Object::CngDevice(_)
-        | Object::Socket(_) => {
+        Object::Socket(s) => {
+            let s = s.clone();
+            crate::sockets::overlapped::cancel_calls(b, &s, Some(ctx.tid), None);
+            return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
+        }
+        Object::StdStream(_) | Object::NullDevice(_) | Object::NamedPipeRoot(_) | Object::CngDevice(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::Process
@@ -2439,8 +2457,31 @@ pub(crate) fn set_information(
     let u32_value = || u32::read_from(data).expect("at least `min` bytes");
     let e = entry(b, h)?;
     let granted = e.access.0;
-    let f = match &e.object {
-        Object::File(f) => f.clone(),
+    // The port and the notification modes, of a file object or a socket.
+    let object = e.object.clone();
+    if let Some((cell, kept)) = completion_cell(&object) {
+        match class {
+            // D267 item 3: the port and the full-width key, once per file
+            // object; no access right on the file is needed.
+            ic::FILE_COMPLETION_INFORMATION => {
+                let info = FileCompletionInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+                let mode = if let Object::File(f) = &object { f.mode } else { 0 };
+                return crate::ports::associate(b, cell, mode, Handle(info.port), info.key);
+            }
+            // D267 item 4: or-ed in, never cleared.
+            ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
+                let modes = u32_value();
+                if modes & !nt_types::file::completion_modes::VALID != 0 {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                kept.fetch_or(modes, Ordering::Relaxed);
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let f = match object {
+        Object::File(f) => f,
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -2462,32 +2503,14 @@ pub(crate) fn set_information(
         _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
     };
     let need = |right: u32| if granted & right != 0 { Ok(()) } else { Err(NtStatus::ACCESS_DENIED) };
-    // A pipe end takes its completion settings; times, names and
+    // A pipe end takes its completion settings (above); times, names and
     // dispositions are not implemented for it (D282), nor for a mailslot's.
-    if (f.pipe.is_some() || f.mailslot.is_some())
-        && !matches!(class, ic::FILE_COMPLETION_INFORMATION | ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION)
-    {
+    if f.pipe.is_some() || f.mailslot.is_some() {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
     match class {
         ic::FILE_POSITION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION | ic::FILE_ALLOCATION_INFORMATION => {
             unreachable!("deferred to IoOp outside the NT-layer mutex")
-        }
-        // D267 item 3: the port and the full-width key, once per file
-        // object; no access right on the file is needed.
-        ic::FILE_COMPLETION_INFORMATION => {
-            let info = FileCompletionInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
-            crate::ports::associate(b, &f, Handle(info.port), info.key)
-        }
-        // D267 item 4: or-ed in, never cleared.
-        ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
-            use nt_types::file::completion_modes::VALID;
-            let modes = u32_value();
-            if modes & !VALID != 0 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            f.completion_modes.fetch_or(modes, Ordering::Relaxed);
-            Ok(())
         }
         // SetFileValidData (D302): Windows checks SeManageVolumePrivilege
         // when the handle is opened; no minwine handle can hold it.

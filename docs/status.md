@@ -2934,6 +2934,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   also through another handle of it; a cancelled send resets the connection; `CancelIoEx` for all calls also ends a
   blocked `recv` or `accept` (D1453, D1454; native runs B46 and B47). Cases `m11_socket_edges`, `m11_socket_unload`,
   `m11_cancel_sockets`, `m11_cancel_sockets_own` and their 32-bit twins.
+- Sockets on completion ports (D1657), in both widths: every overlapped call of a socket posts its packet, and so
+  does its cancel or its close; the skip on success, the low bit of `hEvent` and a thread pool's I/O work on a socket.
+  `WSAIoctl` gives `AcceptEx`, `GetAcceptExSockaddrs`, `ConnectEx`, `DisconnectEx`, `TransmitFile`, `WSARecvMsg` and
+  `WSASendMsg`. The calls run in the process's io_uring reactor, as those of files and pipes, and no thread of
+  ws2_32 waits for them. There is no `mswsock.dll`. Crimson Desert, which exits without these functions, comes past
+  its network start. Cases `m11_socket_ports` and `m11_wow64_socket_ports`.
 - kernel32's own functions (D1443), in both widths, hold with several threads: two programs can write one INI
   file at the same time and no key is lost; resource updates, LZ files, backups and searches of mounted folders
   have handles that name nothing once they are closed; a list of heaps is whole; a bad pointer leaves nothing open. A

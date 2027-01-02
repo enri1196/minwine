@@ -20,10 +20,13 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+
+use nt_types::socket::{Addr, family, msg};
+use rustix::event::{PollFd, PollFlags};
 
 use io_uring::types::{self, Fd, SubmitArgs, TimeoutFlags, Timespec};
 use io_uring::{IoUring, Probe, opcode, squeue};
@@ -127,8 +130,13 @@ pub mod codes {
     pub const EIO: i32 = libc::EIO;
     pub const EBUSY: i32 = libc::EBUSY;
     pub const ETIME: i32 = libc::ETIME;
+    pub const EINPROGRESS: i32 = libc::EINPROGRESS;
     pub const POLLIN: u32 = libc::POLLIN as u32;
     pub const POLLOUT: u32 = libc::POLLOUT as u32;
+    pub const POLLPRI: u32 = libc::POLLPRI as u32;
+    pub const POLLERR: u32 = libc::POLLERR as u32;
+    pub const POLLHUP: u32 = libc::POLLHUP as u32;
+    pub const POLLRDHUP: u32 = libc::POLLRDHUP as u32;
 }
 
 /// A descriptor kept open while an operation uses it.
@@ -155,6 +163,58 @@ pub enum Op {
     /// where a clock step moves it), or `-ECANCELED` when cancelled. A time
     /// at or before now expires at once.
     Timeout { at: u64, realtime: bool },
+    /// Take a connection of listening socket `fd` (D1657): completes with
+    /// [`Cqe::fd`], non-blocking and close-on-exec.
+    Accept { fd: Holder },
+    /// Connect socket `fd`: completes 0 or `-errno`.
+    Connect { fd: Holder, to: Addr },
+    /// Receive into `buf[start..]` from socket `fd`, with [`msg`]'s `OOB` and
+    /// `PEEK`. `datagram`: the result is the datagram's whole length, which may
+    /// be more than the room. The sender is [`Cqe::from`].
+    Receive { fd: Holder, buf: Vec<u8>, start: usize, flags: u32, datagram: bool },
+    /// Send `buf[start..]` on socket `fd`, with [`msg`]'s `OOB` and `DONTROUTE`.
+    /// Never raises `SIGPIPE`.
+    Send { fd: Holder, buf: Vec<u8>, start: usize, flags: u32, to: Option<Addr> },
+    /// Shut socket `fd` down, `how` as [`crate::ip::shutdown`] takes it.
+    Shutdown { fd: Holder, how: u32 },
+}
+
+impl Op {
+    /// Do a receive, a send or a poll here and now, without waiting: what the ring
+    /// would say, or `-EAGAIN`. Any other operation comes back.
+    pub fn now(self) -> Result<Cqe, Op> {
+        let (r, buf, from) = match self {
+            Op::Receive { fd, mut buf, start, flags, datagram } => {
+                let start = start.min(buf.len());
+                let r = crate::ip::recv(fd.as_fd(), &mut buf[start..], flags, datagram, datagram);
+                let (r, from) = match r {
+                    Ok((n, full, from)) => (Ok(if datagram { full } else { n }), Some(from)),
+                    Err(e) => (Err(e), None),
+                };
+                (r, buf, from)
+            }
+            Op::Send { fd, buf, start, flags, to } => {
+                let r = crate::ip::send(fd.as_fd(), &buf[start.min(buf.len())..], flags, to.as_ref());
+                (r, buf, None)
+            }
+            Op::Poll { fd, events } => {
+                let fds = &mut [PollFd::from_borrowed_fd(fd.as_fd(), PollFlags::from_bits_retain(events as u16))];
+                let zero = rustix::time::Timespec { tv_sec: 0, tv_nsec: 0 };
+                let r = match rustix::event::poll(fds, Some(&zero)) {
+                    Ok(0) => Err(libc::EAGAIN),
+                    Ok(_) => Ok(usize::from(fds[0].revents().bits())),
+                    Err(e) => Err(e.raw_os_error()),
+                };
+                (r, Vec::new(), None)
+            }
+            other => return Err(other),
+        };
+        let result = match r {
+            Ok(n) => i32::try_from(n).unwrap_or(i32::MAX),
+            Err(e) => -e,
+        };
+        Ok(Cqe { user_data: 0, result, buf: Some(buf), from, fd: None })
+    }
 }
 
 impl std::fmt::Debug for Op {
@@ -171,6 +231,15 @@ impl std::fmt::Debug for Op {
             Op::Fsync { .. } => f.write_str("Fsync"),
             Op::FutexWait { offset, val, .. } => write!(f, "FutexWait {{ offset: {offset:#x}, val: {val} }}"),
             Op::Timeout { at, realtime } => write!(f, "Timeout {{ at: {at}, realtime: {realtime} }}"),
+            Op::Accept { .. } => f.write_str("Accept"),
+            Op::Connect { to, .. } => write!(f, "Connect {{ to: {to:?} }}"),
+            Op::Receive { buf, start, flags, .. } => {
+                write!(f, "Receive {{ len: {}, start: {start}, flags: {flags:#x} }}", buf.len())
+            }
+            Op::Shutdown { how, .. } => write!(f, "Shutdown {{ how: {how} }}"),
+            Op::Send { buf, start, flags, .. } => {
+                write!(f, "Send {{ len: {}, start: {start}, flags: {flags:#x} }}", buf.len())
+            }
         }
     }
 }
@@ -191,6 +260,10 @@ pub struct Cqe {
     pub result: i32,
     /// A read's or write's buffer, back.
     pub buf: Option<Vec<u8>>,
+    /// The sender of what a [`Op::Receive`] took.
+    pub from: Option<Addr>,
+    /// The connection an [`Op::Accept`] took.
+    pub fd: Option<OwnedFd>,
 }
 
 impl std::fmt::Debug for Cqe {
@@ -203,13 +276,67 @@ impl std::fmt::Debug for Cqe {
     }
 }
 
+/// What a socket operation points the kernel at. It stays where it is until the
+/// operation completes: boxed in [`Held`].
+struct Net {
+    /// A `sockaddr_in6`, or a `sockaddr_in` in its first 16 bytes ([`raw_addr`]).
+    name: libc::sockaddr_in6,
+    part: libc::iovec,
+    message: libc::msghdr,
+}
+
+// SAFETY: the pointers in it name its own fields and the buffer held beside it,
+// which move between threads with it; only the kernel follows them.
+unsafe impl Send for Net {}
+
+/// `a` as a host address and its length. A `sockaddr_in` has its port where a
+/// `sockaddr_in6` has it, and its address where that has the flow label.
+fn raw_addr(a: &Addr) -> (libc::sockaddr_in6, libc::socklen_t) {
+    let mut r = no_addr();
+    r.sin6_port = a.port.to_be();
+    if a.family == family::V6 {
+        r.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+        r.sin6_flowinfo = a.flowinfo;
+        r.sin6_addr.s6_addr = a.ip;
+        r.sin6_scope_id = a.scope_id;
+        return (r, size_of::<libc::sockaddr_in6>() as libc::socklen_t);
+    }
+    r.sin6_family = libc::AF_INET as libc::sa_family_t;
+    r.sin6_flowinfo = u32::from_ne_bytes(a.v4_ip());
+    (r, size_of::<libc::sockaddr_in>() as libc::socklen_t)
+}
+
+fn no_addr() -> libc::sockaddr_in6 {
+    libc::sockaddr_in6 {
+        sin6_family: 0,
+        sin6_port: 0,
+        sin6_flowinfo: 0,
+        sin6_addr: libc::in6_addr { s6_addr: [0; 16] },
+        sin6_scope_id: 0,
+    }
+}
+
+/// The inverse of [`raw_addr`]; no address for another family.
+fn from_raw(r: &libc::sockaddr_in6) -> Addr {
+    let port = u16::from_be(r.sin6_port);
+    match i32::from(r.sin6_family) {
+        libc::AF_INET => Addr::v4(r.sin6_flowinfo.to_ne_bytes(), port),
+        libc::AF_INET6 => Addr::v6(r.sin6_addr.s6_addr, port, r.sin6_flowinfo, r.sin6_scope_id),
+        _ => Addr::default(),
+    }
+}
+
 /// What the ring holds for an operation in flight.
+#[derive(Default)]
 struct Held {
     buf: Option<Vec<u8>>,
     _fd: Option<Holder>,
     _map: Option<Arc<crate::shm::SharedMap>>,
     /// A timeout's `timespec`, which the kernel reads at submission.
     _ts: Option<Box<Timespec>>,
+    net: Option<Box<Net>>,
+    /// Its result is a new descriptor.
+    accepts: bool,
 }
 
 /// Buffers leaked by rings dropped with operations in flight.
@@ -243,7 +370,19 @@ impl Ring {
     /// A ring with `entries` submission slots; fails if the kernel lacks a
     /// [`REQUIRED`] opcode (`ENOSYS`, naming none: the caller reports it).
     pub fn new(entries: u32) -> io::Result<Ring> {
-        let ring = setup(entries)?;
+        Ring::of(setup(entries)?)
+    }
+
+    /// As [`Ring::new`], with up to `in_flight` operations at once, for those
+    /// that wait long (D1657): the submission queue only holds what the kernel
+    /// has not been given.
+    pub fn with_room(entries: u32, in_flight: u32) -> io::Result<Ring> {
+        let mut r = Ring::of(IoUring::builder().setup_cqsize(in_flight * 2).build(entries)?)?;
+        r.limit = r.ring.params().cq_entries() as usize / 2;
+        Ok(r)
+    }
+
+    fn of(ring: IoUring) -> io::Result<Ring> {
         let ops = opcodes(&ring)?;
         if let Some(op) = REQUIRED.iter().find(|&&op| !ops.supported(op)) {
             return Err(io::Error::new(io::ErrorKind::Unsupported, format!("io_uring opcode {op} is not supported")));
@@ -276,28 +415,33 @@ impl Ring {
         if self.held.len() >= self.limit {
             return Err(PushError::Full(op));
         }
+        // Room in the queue: what is in it goes to the kernel first.
+        if self.ring.submission().is_full() {
+            let _ = self.ring.submit();
+            if self.ring.submission().is_full() {
+                return Err(PushError::Full(op));
+            }
+        }
         let (entry, held) = match op {
             Op::Read { fd, offset, mut buf, start } => {
                 let start = start.min(buf.len());
                 let rest = &mut buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Read::new(Fd(fd.as_fd().as_raw_fd()), rest.as_mut_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None, _ts: None })
+                (e, Held { buf: Some(buf), _fd: Some(fd), ..Held::default() })
             }
             Op::Write { fd, offset, buf, start } => {
                 let start = start.min(buf.len());
                 let rest = &buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Write::new(Fd(fd.as_fd().as_raw_fd()), rest.as_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None, _ts: None })
+                (e, Held { buf: Some(buf), _fd: Some(fd), ..Held::default() })
             }
             Op::Poll { fd, events } => {
                 let e = opcode::PollAdd::new(Fd(fd.as_fd().as_raw_fd()), events).build();
-                (e, Held { buf: None, _fd: Some(fd), _map: None, _ts: None })
+                (e, Held { _fd: Some(fd), ..Held::default() })
             }
-            Op::Cancel { target } => {
-                (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None, _map: None, _ts: None })
-            }
+            Op::Cancel { target } => (opcode::AsyncCancel::new(target).build(), Held::default()),
             Op::Timeout { at, realtime } => {
                 // An absolute zero is still the past; 1 ns keeps it nonzero.
                 let at = at.max(1);
@@ -305,26 +449,84 @@ impl Ring {
                 let flags = if realtime { TimeoutFlags::ABS | TimeoutFlags::REALTIME } else { TimeoutFlags::ABS };
                 // Completion count 0: a pure timer, never ended by other completions.
                 let e = opcode::Timeout::new(&*ts as *const Timespec).count(0).flags(flags).build();
-                (e, Held { buf: None, _fd: None, _map: None, _ts: Some(ts) })
+                (e, Held { _ts: Some(ts), ..Held::default() })
             }
             Op::Fsync { fd } => {
                 let e = opcode::Fsync::new(Fd(fd.as_fd().as_raw_fd())).flags(types::FsyncFlags::DATASYNC).build();
-                (e, Held { buf: None, _fd: Some(fd), _map: None, _ts: None })
+                (e, Held { _fd: Some(fd), ..Held::default() })
             }
             Op::FutexWait { map, offset, val } => {
                 // Checked in range and aligned; the mapping is held below.
                 let word = map.u32_at(offset) as *const std::sync::atomic::AtomicU32 as *const u32;
                 let e = opcode::FutexWait::new(word, val as u64, FUTEX_MATCH_ANY, FUTEX2_SIZE_U32).build();
-                (e, Held { buf: None, _fd: None, _map: Some(map), _ts: None })
+                (e, Held { _map: Some(map), ..Held::default() })
+            }
+            Op::Accept { fd } => {
+                let e = opcode::Accept::new(Fd(fd.as_fd().as_raw_fd()), std::ptr::null_mut(), std::ptr::null_mut())
+                    .flags(libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC)
+                    .build();
+                (e, Held { _fd: Some(fd), accepts: true, ..Held::default() })
+            }
+            Op::Connect { fd, to } => {
+                let (name, len) = raw_addr(&to);
+                let net = net(name, std::ptr::null_mut(), 0);
+                let e = opcode::Connect::new(Fd(fd.as_fd().as_raw_fd()), (&raw const net.name).cast(), len).build();
+                (e, Held { _fd: Some(fd), net: Some(net), ..Held::default() })
+            }
+            Op::Receive { fd, mut buf, start, flags, datagram } => {
+                let start = start.min(buf.len());
+                let rest = &mut buf[start..];
+                let net = net(no_addr(), rest.as_mut_ptr(), rest.len());
+                let mut f = 0;
+                for (ours, host) in [(msg::OOB, libc::MSG_OOB), (msg::PEEK, libc::MSG_PEEK)] {
+                    if flags & ours != 0 {
+                        f |= host;
+                    }
+                }
+                if datagram {
+                    f |= libc::MSG_TRUNC;
+                }
+                let e = opcode::RecvMsg::new(Fd(fd.as_fd().as_raw_fd()), (&raw const net.message).cast_mut())
+                    .flags(f as u32)
+                    .build();
+                (e, Held { buf: Some(buf), _fd: Some(fd), net: Some(net), ..Held::default() })
+            }
+            Op::Shutdown { fd, how } => {
+                let how = match how {
+                    nt_types::socket::SHUT_RECV => libc::SHUT_RD,
+                    nt_types::socket::SHUT_SEND => libc::SHUT_WR,
+                    _ => libc::SHUT_RDWR,
+                };
+                let e = opcode::Shutdown::new(Fd(fd.as_fd().as_raw_fd()), how).build();
+                (e, Held { _fd: Some(fd), ..Held::default() })
+            }
+            Op::Send { fd, buf, start, flags, to } => {
+                let start = start.min(buf.len());
+                let rest = &buf[start..];
+                let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
+                let mut f = libc::MSG_NOSIGNAL;
+                for (ours, host) in [(msg::OOB, libc::MSG_OOB), (msg::DONTROUTE, libc::MSG_DONTROUTE)] {
+                    if flags & ours != 0 {
+                        f |= host;
+                    }
+                }
+                let mut e = opcode::Send::new(Fd(fd.as_fd().as_raw_fd()), rest.as_ptr(), len).flags(f);
+                let mut held = Held::default();
+                if let Some(to) = to {
+                    let (name, len) = raw_addr(&to);
+                    let net = net(name, std::ptr::null_mut(), 0);
+                    e = e.dest_addr((&raw const net.name).cast()).dest_addr_len(len);
+                    held.net = Some(net);
+                }
+                (e.build(), Held { buf: Some(buf), _fd: Some(fd), ..held })
             }
         };
         let entry: squeue::Entry = entry.user_data(user_data);
         let mut sq = self.ring.submission();
-        // Every entry still in the queue is held, and fewer than `limit` (at
-        // most the queue's size) are held, so the queue has room.
-        // SAFETY: the buffer, the descriptor, the shared mapping and the
-        // timespec the entry names are moved into `self.held` below and stay there, unmoved on
-        // the heap, until `reap` sees this entry's completion; a ring dropped
+        // Made room for above.
+        // SAFETY: the buffer, the descriptor, the shared mapping, the
+        // timespec and the socket address and message (`Net`) the entry names
+        // are moved into `self.held` below and stay there, unmoved on the heap, until `reap` sees this entry's completion; a ring dropped
         // before then leaks them (`Drop`), so the kernel never uses freed
         // memory, an unmapped word or a reused descriptor number.
         let pushed = unsafe { sq.push(&entry) };
@@ -370,8 +572,14 @@ impl Ring {
         let mut cq = self.ring.completion();
         cq.sync();
         for c in &mut cq {
-            let held = self.held.remove(&c.user_data());
-            out.push(Cqe { user_data: c.user_data(), result: c.result(), buf: held.and_then(|h| h.buf) });
+            let held = self.held.remove(&c.user_data()).unwrap_or_default();
+            let from = held.net.as_ref().map(|n| from_raw(&n.name));
+            let fd = (held.accepts && c.result() >= 0).then(|| {
+                // SAFETY: an accept's result is a descriptor the kernel made
+                // for it, which nothing else has.
+                unsafe { OwnedFd::from_raw_fd(c.result()) }
+            });
+            out.push(Cqe { user_data: c.user_data(), result: c.result(), buf: held.buf, from, fd });
         }
     }
 
@@ -380,6 +588,25 @@ impl Ring {
     pub fn overflowed(&mut self) -> bool {
         self.ring.submission().cq_overflow()
     }
+}
+
+/// A [`Net`] with the address `name`, and a message of `len` bytes at `data`
+/// that has it as its name.
+fn net(name: libc::sockaddr_in6, data: *mut u8, len: usize) -> Box<Net> {
+    let part = libc::iovec { iov_base: data.cast(), iov_len: len };
+    let message = libc::msghdr {
+        msg_name: std::ptr::null_mut(),
+        msg_namelen: size_of::<libc::sockaddr_in6>() as libc::socklen_t,
+        msg_iov: std::ptr::null_mut(),
+        msg_iovlen: 1,
+        msg_control: std::ptr::null_mut(),
+        msg_controllen: 0,
+        msg_flags: 0,
+    };
+    let mut n = Box::new(Net { name, part, message });
+    n.message.msg_name = (&raw mut n.name).cast();
+    n.message.msg_iov = &raw mut n.part;
+    n
 }
 
 impl Drop for Ring {
@@ -542,6 +769,20 @@ mod tests {
         }
 
         #[test]
+        fn more_operations_wait_than_the_queue_holds() {
+            let Ok(mut r) = Ring::with_room(8, 64) else { return };
+            let (rd, mut wr) = pipe();
+            for i in 0..r.capacity() as u64 {
+                r.push(i, Op::Poll { fd: rd.clone(), events: libc::POLLIN as u32 }).unwrap();
+            }
+            assert!(r.in_flight() >= 64);
+            assert!(matches!(r.push(1000, Op::Cancel { target: 0 }), Err(PushError::Full(_))));
+            wr.write_all(b"x").unwrap();
+            let n = r.in_flight();
+            assert_eq!(all(&mut r, n).len(), n);
+        }
+
+        #[test]
         fn a_ring_dropped_with_a_read_in_flight_leaks_its_buffer_instead_of_freeing_it() {
             let Some(mut r) = ring() else { return };
             let (rd, mut wr) = pipe();
@@ -627,6 +868,74 @@ mod tests {
                 return;
             }
             timeout_probe().expect("an absolute timeout on each clock completes with -ETIME");
+        }
+
+        #[test]
+        fn a_connection_is_made_and_carries_data_in_the_ring() {
+            use crate::ip;
+            use nt_types::socket::{kind, proto};
+            let Some(mut r) = ring() else { return };
+            let open = || Arc::new(ip::open(family::V4, kind::STREAM, proto::TCP).unwrap());
+            let l = open();
+            ip::bind(l.as_fd(), &Addr::v4([127, 0, 0, 1], 0)).unwrap();
+            ip::listen(l.as_fd(), 4).unwrap();
+            let at = ip::local_name(l.as_fd()).unwrap();
+            // An accept and a receive wait in the ring, on descriptors that do
+            // not block.
+            r.push(1, Op::Accept { fd: l.clone() }).unwrap();
+            r.submit().unwrap();
+            let c = open();
+            r.push(2, Op::Connect { fd: c.clone(), to: at }).unwrap();
+            let mut got = all(&mut r, 2);
+            got.sort_by_key(|c| c.user_data);
+            assert_eq!(got[1].result, 0, "connected");
+            assert!(got[0].result >= 0, "{got:?}");
+            let s = Arc::new(got[0].fd.take().unwrap());
+            assert_eq!(ip::peer_name(s.as_fd()), ip::local_name(c.as_fd()));
+            r.push(3, Op::Receive { fd: s.clone(), buf: vec![0; 8], start: 2, flags: 0, datagram: false }).unwrap();
+            r.submit().unwrap();
+            r.push(4, Op::Send { fd: c.clone(), buf: b"xhello".to_vec(), start: 1, flags: 0, to: None }).unwrap();
+            let mut got = all(&mut r, 2);
+            got.sort_by_key(|c| c.user_data);
+            assert_eq!((got[0].result, got[1].result), (5, 5));
+            assert_eq!(&got[0].buf.as_deref().unwrap()[2..7], b"hello");
+            r.push(8, Op::Shutdown { fd: s.clone(), how: nt_types::socket::SHUT_SEND }).unwrap();
+            r.push(9, Op::Receive { fd: c.clone(), buf: vec![0; 8], start: 0, flags: 0, datagram: false }).unwrap();
+            assert!(all(&mut r, 2).iter().all(|c| c.result == 0), "the end of the stream");
+            // Cancelled while it waits; and a refused connect.
+            r.push(5, Op::Receive { fd: s, buf: vec![0; 8], start: 0, flags: 0, datagram: false }).unwrap();
+            r.submit().unwrap();
+            r.push(6, Op::Cancel { target: 5 }).unwrap();
+            let mut got = all(&mut r, 2);
+            got.sort_by_key(|c| c.user_data);
+            assert_eq!(got[0].result, -libc::ECANCELED);
+            drop(l);
+            r.push(7, Op::Connect { fd: open(), to: at }).unwrap();
+            assert_eq!(all(&mut r, 1)[0].result, -libc::ECONNREFUSED);
+        }
+
+        #[test]
+        fn a_datagram_says_its_length_and_its_sender() {
+            use crate::ip;
+            use nt_types::socket::{kind, proto};
+            let Some(mut r) = ring() else { return };
+            let open = || {
+                let s = Arc::new(ip::open(family::V4, kind::DGRAM, proto::UDP).unwrap());
+                ip::bind(s.as_fd(), &Addr::v4([127, 0, 0, 1], 0)).unwrap();
+                let at = ip::local_name(s.as_fd()).unwrap();
+                (s, at)
+            };
+            let ((a, a_at), (b, b_at)) = (open(), open());
+            r.push(1, Op::Receive { fd: a, buf: vec![0; 4], start: 0, flags: 0, datagram: true }).unwrap();
+            r.submit().unwrap();
+            let data = b"0123456789".to_vec();
+            r.push(2, Op::Send { fd: b, buf: data, start: 0, flags: 0, to: Some(a_at) }).unwrap();
+            let mut got = all(&mut r, 2);
+            got.sort_by_key(|c| c.user_data);
+            assert_eq!((got[0].result, got[1].result), (10, 10), "the whole length, with room for 4");
+            assert_eq!((got[0].buf.as_deref().unwrap(), got[0].from), (&b"0123"[..], Some(b_at)));
+            let v6 = Addr::v6([1; 16], 99, 3, 4);
+            assert_eq!((from_raw(&raw_addr(&v6).0), from_raw(&raw_addr(&a_at).0)), (v6, a_at));
         }
 
         fn tempfile() -> std::fs::File {
