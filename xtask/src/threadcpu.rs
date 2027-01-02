@@ -26,6 +26,8 @@ pub struct Sample {
     /// `stat`'s utime and stime, in clock ticks.
     pub user_ticks: u64,
     pub sys_ticks: u64,
+    /// Voluntary context switches: how often it slept, and so was woken.
+    pub wakeups: u64,
 }
 
 /// Every thread of `pids` now, and when.
@@ -54,6 +56,7 @@ pub fn snapshot(pids: &[u32]) -> (Instant, Vec<Sample>) {
                 cpu_ns,
                 user_ticks,
                 sys_ticks,
+                wakeups: std::fs::read_to_string(format!("{base}/status")).ok().and_then(|s| wakeups(&s)).unwrap_or(0),
             });
         }
     }
@@ -73,6 +76,11 @@ fn ticks(stat: &str) -> Option<(u64, u64)> {
     Some((f.get(11)?.parse().ok()?, f.get(12)?.parse().ok()?))
 }
 
+/// `status`'s count of voluntary context switches.
+fn wakeups(status: &str) -> Option<u64> {
+    status.lines().find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))?.trim().parse().ok()
+}
+
 /// One thread's share of the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Delta {
@@ -84,6 +92,7 @@ pub struct Delta {
     pub cpu_ns: u64,
     pub user_ticks: u64,
     pub sys_ticks: u64,
+    pub wakeups: u64,
     /// The thread started within the window.
     pub new: bool,
 }
@@ -96,7 +105,7 @@ pub fn window(start: &[Sample], end: &[Sample]) -> (Vec<Delta>, usize) {
     let mut out = Vec::new();
     for e in end {
         let b = before.get(&(e.pid, e.tid));
-        let (c0, u0, s0) = b.map_or((0, 0, 0), |b| (b.cpu_ns, b.user_ticks, b.sys_ticks));
+        let (c0, u0, s0, w0) = b.map_or((0, 0, 0, 0), |b| (b.cpu_ns, b.user_ticks, b.sys_ticks, b.wakeups));
         out.push(Delta {
             pid: e.pid,
             tid: e.tid,
@@ -105,6 +114,7 @@ pub fn window(start: &[Sample], end: &[Sample]) -> (Vec<Delta>, usize) {
             cpu_ns: e.cpu_ns.saturating_sub(c0),
             user_ticks: e.user_ticks.saturating_sub(u0),
             sys_ticks: e.sys_ticks.saturating_sub(s0),
+            wakeups: e.wakeups.saturating_sub(w0),
             new: b.is_none(),
         });
     }
@@ -211,6 +221,7 @@ mod tests {
             cpu_ns,
             user_ticks: cpu_ns / 10_000_000,
             sys_ticks: 0,
+            wakeups: cpu_ns / 10,
         }
     }
 
@@ -221,6 +232,13 @@ mod tests {
     }
 
     #[test]
+    fn wakeups_are_the_voluntary_switches_alone() {
+        let status = "Name:\tx\nvoluntary_ctxt_switches:\t150\nnonvoluntary_ctxt_switches:\t545\n";
+        assert_eq!(wakeups(status), Some(150));
+        assert_eq!(wakeups("nonvoluntary_ctxt_switches:\t545\n"), None);
+    }
+
+    #[test]
     fn the_window_counts_new_threads_from_zero_and_reports_lost_ones() {
         let a = [s(1, 1, "main", 100), s(1, 2, "cs", 50), s(1, 3, "gone", 7)];
         let b = [s(1, 1, "main", 400), s(1, 2, "cs", 250), s(1, 4, "late", 30)];
@@ -228,6 +246,7 @@ mod tests {
         assert_eq!(lost, 1);
         let got: Vec<(u32, u64, bool)> = d.iter().map(|d| (d.tid, d.cpu_ns, d.new)).collect();
         assert_eq!(got, [(1, 300, false), (2, 200, false), (4, 30, true)], "busiest first");
+        assert_eq!(d.iter().map(|d| d.wakeups).collect::<Vec<_>>(), [30, 20, 3]);
         let t = totals(&d, 10, 1.0);
         assert!((t.ms_per_frame - 530e-6 / 10.0).abs() < 1e-12);
         assert!((t.top_ms_per_frame - 300e-6 / 10.0).abs() < 1e-12);

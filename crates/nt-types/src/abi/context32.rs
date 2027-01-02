@@ -452,11 +452,12 @@ mod tests {
 
     #[test]
     fn debug_registers_are_looked_at_under_the_x86_flag_too() {
-        let c = Context { dr7: 1, ..Context::default() };
         let flags = Context::X86 | Context32::ALL;
-        assert!(c.sets_debug_registers(flags));
-        assert!(!c.sets_debug_registers(Context::without_debug_registers(flags)));
-        assert!(!c.sets_debug_registers(Context32::ALL), "not marked: nothing is selected");
+        assert!(Context::selects_debug_registers(flags));
+        assert!(!Context::selects_debug_registers(Context::without_debug_registers(flags)));
+        assert!(!Context::selects_debug_registers(Context32::ALL), "not marked: nothing is selected");
+        assert!(Context::selects_others(flags));
+        assert!(!Context::selects_others(Context::X86 | Context32::DEBUG_REGISTERS));
         assert_eq!(Context::without_debug_registers(flags) & !0x10, flags & !0x10);
     }
 

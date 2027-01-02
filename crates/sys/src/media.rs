@@ -192,6 +192,15 @@ fn to_hns(ts: i64, tb: ff::Rational) -> i64 {
     (i128::from(ts) * i128::from(tb.numerator()) * 10_000_000 / i128::from(tb.denominator())) as i64
 }
 
+/// An error that names the codec `id`, when the FFmpeg that minwine builds has
+/// no decoder for it (D945, D1660).
+fn has_decoder(id: ff::codec::Id) -> Result<(), String> {
+    if ff::codec::decoder::find(id).is_some() {
+        return Ok(());
+    }
+    Err(format!("minwine's FFmpeg has no decoder for {id:?} (D945)"))
+}
+
 /// An open container.
 pub struct Demuxer {
     input: ff::format::context::Input,
@@ -278,7 +287,17 @@ impl Demuxer {
     /// A decoder for video stream `index`.
     pub fn video_decoder(&self, index: usize) -> Result<VideoDecoder, String> {
         let s = self.input.stream(index).ok_or("no such stream")?;
-        let ctx = ff::codec::Context::from_parameters(s.parameters()).map_err(err)?;
+        has_decoder(s.parameters().id())?;
+        let mut ctx = ff::codec::Context::from_parameters(s.parameters()).map_err(err)?;
+        // One thread decodes no heavy 4K picture in its time (D1660). Each
+        // thread more keeps a picture back, so a small one has none.
+        if self.streams.get(index).is_some_and(|s| u64::from(s.width) * u64::from(s.height) > SMALL_PICTURE) {
+            let count = std::thread::available_parallelism().map_or(1, |n| n.get().min(DECODER_THREADS));
+            ctx.set_threading(ff::threading::Config {
+                count,
+                ..ff::threading::Config::kind(ff::threading::Type::Frame)
+            });
+        }
         let dec = ctx.decoder().video().map_err(err)?;
         Ok(VideoDecoder { dec, tb: s.time_base(), scaler: None, rate: s.avg_frame_rate() })
     }
@@ -286,10 +305,39 @@ impl Demuxer {
     /// A decoder for audio stream `index`.
     pub fn audio_decoder(&self, index: usize) -> Result<AudioDecoder, String> {
         let s = self.input.stream(index).ok_or("no such stream")?;
+        has_decoder(s.parameters().id())?;
         let ctx = ff::codec::Context::from_parameters(s.parameters()).map_err(err)?;
         let dec = ctx.decoder().audio().map_err(err)?;
         Ok(AudioDecoder { dec, tb: s.time_base(), resampler: None, skip: 0 })
     }
+}
+
+/// The pixels of a picture that one thread decodes alone.
+const SMALL_PICTURE: u64 = 1280 * 720;
+const DECODER_THREADS: usize = 6;
+
+/// Have `ctx` turn YUV into RGB by the matrix and the range that `f` says it
+/// has. One that says nothing is BT.709 when it is higher than 576 lines, else
+/// BT.601, as Media Foundation takes it. swscale alone takes BT.601 for all.
+fn set_matrix(ctx: &mut scaling::Context, f: &ff::frame::Video) {
+    use ff::color::{Range, Space};
+    let matrix = match f.color_space() {
+        Space::BT709 => ff::ffi::SWS_CS_ITU709,
+        Space::BT2020NCL | Space::BT2020CL => ff::ffi::SWS_CS_BT2020,
+        Space::SMPTE240M => ff::ffi::SWS_CS_SMPTE240M,
+        Space::FCC => ff::ffi::SWS_CS_FCC,
+        Space::BT470BG | Space::SMPTE170M => ff::ffi::SWS_CS_ITU601,
+        _ if f.height() > 576 => ff::ffi::SWS_CS_ITU709,
+        _ => ff::ffi::SWS_CS_ITU601,
+    };
+    let full = i32::from(f.color_range() == Range::JPEG);
+    const ONE: i32 = 1 << 16;
+    // SAFETY: the pointer is only used below, while `ctx` lives.
+    let raw = unsafe { ctx.as_mut_ptr() };
+    // SAFETY: it takes any number, and gives a table of swscale's own that stays.
+    let table = unsafe { ff::ffi::sws_getCoefficients(matrix) };
+    // SAFETY: both are valid, and it copies what it needs of the table.
+    unsafe { ff::ffi::sws_setColorspaceDetails(raw, table, full, table, 1, 0, ONE, ONE) };
 }
 
 /// A video stream's decoder and its conversion to the output format.
@@ -330,7 +378,10 @@ impl VideoDecoder {
         let fresh =
             !matches!(&self.scaler, Some((s, sw, sh, o, _)) if *s == f.format() && *sw == w && *sh == h && *o == want);
         if fresh {
-            let ctx = scaling::Context::get(f.format(), w, h, want, w, h, scaling::Flags::BILINEAR).ok()?;
+            let mut ctx = scaling::Context::get(f.format(), w, h, want, w, h, scaling::Flags::BILINEAR).ok()?;
+            if matches!(format, PixelFormat::Rgb32 | PixelFormat::Argb32) {
+                set_matrix(&mut ctx, &f);
+            }
             self.scaler = Some((f.format(), w, h, want, ctx));
         }
         let (.., ctx) = self.scaler.as_mut()?;

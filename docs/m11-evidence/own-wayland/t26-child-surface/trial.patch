@@ -1,0 +1,303 @@
+diff --git a/crates/sys/src/wayland.rs b/crates/sys/src/wayland.rs
+index 00d0bcea..c3a49b81 100644
+--- a/crates/sys/src/wayland.rs
++++ b/crates/sys/src/wayland.rs
+@@ -5,6 +5,7 @@
+ //! the monitors, makes the windows, hears the keyboards and mice and shows the
+ //! cursors. What it does not do yet it refuses by name.
+ 
++mod child;
+ mod cursor;
+ mod extras;
+ mod keyboard;
+@@ -617,7 +618,7 @@ impl Owner {
+     pub fn wsi_acquire(&mut self, id: u64) -> Result<WsiWindow, String> {
+         let link = self.link()?;
+         let display = link.conn.backend().display_ptr() as u64;
+-        let surface = link.state.windows.surface(id)?.id().as_ptr() as u64;
++        let surface = link.state.windows.lend(id, &link.queue.handle())?.id().as_ptr() as u64;
+         let hidden = !link.state.windows.shown(id)?;
+         if self.wsi_doomed.contains(&id) {
+             return Err("the window is being destroyed".into());
+@@ -650,6 +651,9 @@ impl Owner {
+         if self.wsi_doomed.remove(&id) || destroy {
+             self.destroy_window(id);
+         } else {
++            if let Some(link) = &mut self.link {
++                link.state.windows.take_back(id);
++            }
+             self.shm.resume(id);
+         }
+     }
+diff --git a/crates/sys/src/wayland/child.rs b/crates/sys/src/wayland/child.rs
+new file mode 100644
+index 00000000..319c0f11
+--- /dev/null
++++ b/crates/sys/src/wayland/child.rs
+@@ -0,0 +1,107 @@
++//! The trial of T26: a Vulkan surface gets a child surface of the window's,
++//! as Wine gives it, instead of the window's own (D754). The driver then
++//! commits its surface and minwine the window's, and neither waits for the
++//! other.
++
++use wayland_client::protocol::{
++    wl_buffer, wl_compositor, wl_registry, wl_shm, wl_subcompositor, wl_subsurface, wl_surface,
++};
++use wayland_client::{Proxy, QueueHandle};
++use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
++
++use super::{Global, State};
++
++/// The variable of minwine's host environment that turns the trial on.
++const VAR: &str = "MINWINE_VULKAN_CHILD";
++
++/// What the children are made with; nothing while the trial is off.
++#[derive(Debug, Default)]
++pub(super) struct Children(Option<Wire>);
++
++#[derive(Debug)]
++struct Wire {
++    compositor: wl_compositor::WlCompositor,
++    subcompositor: wl_subcompositor::WlSubcompositor,
++    viewporter: Option<wp_viewporter::WpViewporter>,
++    shm: wl_shm::WlShm,
++}
++
++impl Children {
++    pub(super) fn bind(
++        &mut self,
++        registry: &wl_registry::WlRegistry,
++        globals: &[Global],
++        compositor: Option<&wl_compositor::WlCompositor>,
++        viewporter: Option<&wp_viewporter::WpViewporter>,
++        qh: &QueueHandle<State>,
++    ) {
++        if std::env::var_os(VAR).is_none_or(|v| v != "1") {
++            return;
++        }
++        self.0 = Children::wire(registry, globals, compositor, viewporter, qh);
++    }
++
++    fn wire(
++        registry: &wl_registry::WlRegistry,
++        globals: &[Global],
++        compositor: Option<&wl_compositor::WlCompositor>,
++        viewporter: Option<&wp_viewporter::WpViewporter>,
++        qh: &QueueHandle<State>,
++    ) -> Option<Wire> {
++        let global = |interface: &str| globals.iter().find(|g| g.interface == interface).map(|g| g.name);
++        let subcompositor = global(wl_subcompositor::WlSubcompositor::interface().name)?;
++        let shm: wl_shm::WlShm = registry.bind(global(wl_shm::WlShm::interface().name)?, 1, qh, ());
++        Some(Wire {
++            compositor: compositor?.clone(),
++            subcompositor: registry.bind(subcompositor, 1, qh, ()),
++            viewporter: viewporter.cloned(),
++            shm,
++        })
++    }
++
++    /// Black for a window of `size` that shows only its child: one pixel where
++    /// a viewport scales it.
++    pub(super) fn black(&self, size: (i32, i32), qh: &QueueHandle<State>) -> Option<wl_buffer::WlBuffer> {
++        let w = self.0.as_ref()?;
++        let size = if w.viewporter.is_some() { (1, 1) } else { size };
++        let argb = 0xFF00_0000u32.to_le_bytes().repeat(size.0 as usize * size.1 as usize);
++        super::cursor::pixels(&w.shm, size, &argb, qh, ()).ok()
++    }
++}
++
++/// A window's child surface, for as long as a Vulkan surface has it.
++#[derive(Debug)]
++pub(super) struct Child {
++    pub surface: wl_surface::WlSurface,
++    role: wl_subsurface::WlSubsurface,
++    viewport: Option<wp_viewport::WpViewport>,
++}
++
++impl Child {
++    pub(super) fn new(by: &Children, parent: &wl_surface::WlSurface, qh: &QueueHandle<State>) -> Option<Child> {
++        let w = by.0.as_ref()?;
++        let surface = w.compositor.create_surface(qh, ());
++        let role = w.subcompositor.get_subsurface(&surface, parent, qh, ());
++        role.set_desync();
++        let nothing = w.compositor.create_region(qh, ());
++        surface.set_input_region(Some(&nothing));
++        nothing.destroy();
++        let viewport = w.viewporter.as_ref().map(|v| v.get_viewport(&surface, qh, ()));
++        Some(Child { surface, role, viewport })
++    }
++
++    /// Its size from the driver's next commit on.
++    pub(super) fn fit(&self, size: (i32, i32)) {
++        if let Some(v) = &self.viewport {
++            v.set_destination(size.0, size.1);
++        }
++    }
++
++    pub(super) fn destroy(self) {
++        if let Some(v) = &self.viewport {
++            v.destroy();
++        }
++        self.role.destroy();
++        self.surface.destroy();
++    }
++}
+diff --git a/crates/sys/src/wayland/windows.rs b/crates/sys/src/wayland/windows.rs
+index 74d02e91..42ca90ef 100644
+--- a/crates/sys/src/wayland/windows.rs
++++ b/crates/sys/src/wayland/windows.rs
+@@ -16,6 +16,7 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
+ use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
+ use wayland_protocols::xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base};
+ 
++use super::child::{Child, Children};
+ use super::cursor::Picture as Image;
+ use super::extras::{Extras, Managers};
+ use super::scale::{Scale, Source};
+@@ -119,6 +120,10 @@ struct Window {
+     output: Option<u32>,
+     /// A frame of it was committed that may not be drawn yet.
+     frame: bool,
++    /// Its surface has a picture since it is mapped.
++    pictured: bool,
++    /// What the driver draws on, in the trial of T26.
++    child: Option<Child>,
+     extras: Extras,
+ }
+ 
+@@ -187,6 +192,9 @@ impl Window {
+         } else if self.surface.version() >= wl_surface::REQ_SET_BUFFER_SCALE_SINCE {
+             self.surface.set_buffer_scale(fit.whole);
+         }
++        if let Some(c) = &self.child {
++            c.fit(fit.size);
++        }
+         self.top.shows(fit.geometry);
+         if let Some((xdg, _)) = &self.role {
+             xdg.set_window_geometry(fit.at.0, fit.at.1, fit.geometry.0, fit.geometry.1);
+@@ -259,6 +267,25 @@ impl Window {
+         }
+     }
+ 
++    /// Commit the surface that is behind the driver's: black when it has no
++    /// picture, as only a surface with one shows its children.
++    fn behind(&mut self, by: &Children, qh: &QueueHandle<State>) {
++        if !self.top.drawable() {
++            return;
++        }
++        let first = !std::mem::replace(&mut self.pictured, true);
++        if (first || self.viewport.is_none())
++            && let Some(black) = by.black(self.sizes().1, qh)
++        {
++            // It lives until the compositor lets go of it.
++            self.surface.attach(Some(&black), 0, 0);
++            self.surface.damage(0, 0, i32::MAX, i32::MAX);
++            self.surface.commit();
++            black.destroy();
++        }
++        self.surface.commit();
++    }
++
+     /// The event that tells the program its size.
+     fn size_event(&mut self, id: u64) -> WindowEvent {
+         let ((w, h), (pw, ph)) = *self.told.insert(self.sizes());
+@@ -275,6 +302,7 @@ pub(super) struct Windows {
+     viewporter: Option<wp_viewporter::WpViewporter>,
+     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+     managers: Managers,
++    children: Children,
+     /// The program keeps the screen on.
+     awake: bool,
+     list: BTreeMap<u64, Window>,
+@@ -319,6 +347,7 @@ impl Windows {
+                 self.managers.bind(registry, g, qh);
+             }
+         }
++        self.children.bind(registry, globals, self.compositor.as_ref(), self.viewporter.as_ref(), qh);
+         self.by.titles.bind(registry, globals, self.compositor.as_ref(), self.viewporter.as_ref(), qh);
+     }
+ 
+@@ -367,6 +396,8 @@ impl Windows {
+             transparent,
+             output: None,
+             frame: false,
++            pictured: false,
++            child: None,
+             extras,
+         };
+         self.list.insert(id, w);
+@@ -484,6 +515,7 @@ impl Windows {
+         let place = self.place_of(id);
+         let w = self.list.get_mut(&id).ok_or("unknown native window")?;
+         let mut moved = false;
++        let acted = !steps.is_empty();
+         if let (Some(p), Some(place)) = (&mut w.popup, &place) {
+             p.shown = place.size;
+             moved = std::mem::replace(&mut p.told, (place.at, place.size)) != (place.at, place.size);
+@@ -542,7 +574,7 @@ impl Windows {
+                     }
+                     w.surface.attach(None, 0, 0);
+                     w.surface.commit();
+-                    w.frame = false;
++                    (w.frame, w.pictured) = (false, false);
+                 }
+                 Step::Hold => held = held.or_else(|| Some(present_gate::changing(id))),
+                 Step::Resize(_) => {
+@@ -597,6 +629,11 @@ impl Windows {
+                 self.events.extend([w.size_event(id), WindowEvent::Exposed(id)]);
+             }
+         }
++        if w.child.is_some() && w.top.drawable() && (acted || w.stale) {
++            // The driver does not commit it.
++            w.behind(&self.children, qh);
++            w.stale = false;
++        }
+         w.refresh(id);
+         self.events.extend(failed.map(|e| WindowEvent::Error(id, e)));
+         Ok(())
+@@ -607,6 +644,26 @@ impl Windows {
+         Ok(&self.get(id)?.surface)
+     }
+ 
++    /// The surface of window `id` that a Vulkan surface draws on.
++    pub(super) fn lend(&mut self, id: u64, qh: &QueueHandle<State>) -> Result<&wl_surface::WlSurface, String> {
++        let w = self.list.get_mut(&id).ok_or("unknown native window")?;
++        if w.child.is_none() {
++            w.child = Child::new(&self.children, &w.surface, qh);
++            if let (Some(c), Some(fit)) = (&w.child, w.fitted) {
++                c.fit(fit.size);
++                w.behind(&self.children, qh);
++            }
++        }
++        Ok(w.child.as_ref().map_or(&w.surface, |c| &c.surface))
++    }
++
++    /// The Vulkan surface let go of window `id`.
++    pub(super) fn take_back(&mut self, id: u64) {
++        if let Some(c) = self.list.get_mut(&id).and_then(|w| w.child.take()) {
++            c.destroy();
++        }
++    }
++
+     /// The scale of window `id`'s screen, in thousandths.
+     pub(super) fn screen_milli(&self, id: u64) -> u32 {
+         self.list.get(&id).map_or(1000, |w| w.scale.screen_milli())
+@@ -644,7 +701,7 @@ impl Windows {
+     pub(super) fn committed(&mut self, id: u64, now: Instant) {
+         if let Some(w) = self.list.get_mut(&id) {
+             w.top.committed(now);
+-            w.frame = true;
++            (w.frame, w.pictured) = (true, true);
+         }
+     }
+ 
+@@ -825,6 +882,9 @@ impl Windows {
+         if let Some(w) = self.list.remove(&id) {
+             // All before their surface, as their protocols ask.
+             w.extras.destroy();
++            if let Some(c) = w.child {
++                c.destroy();
++            }
+             if let Some(f) = &w.fractional {
+                 f.destroy();
+             }

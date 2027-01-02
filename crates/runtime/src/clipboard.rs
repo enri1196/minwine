@@ -1,9 +1,10 @@
 //! The clipboard (M9 Task 26, D368, D382) behind the private window
 //! bridge. The state and its rules are nt-layer's (`Desktop::clipboard`);
 //! the guest HGLOBALs stay the program's, user32 frees and converts them.
-//! Other Wayland clients see the clipboard through SDL: a change is offered
-//! with the snapshot user32 made, SDL asks [`provider`] for the bytes on
-//! the main thread, and another client's selection is read on request.
+//! Other Wayland clients see the clipboard through the window backend: a change
+//! is offered with the snapshot user32 made, the backend asks [`provider`] for
+//! the bytes (SDL on the main thread, minwine's own windows on one of its own),
+//! and another client's selection is read on request.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr};
@@ -395,8 +396,9 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Read a format of another client's selection (D368): the platform
-    /// owner asks SDL, which reads the peer's pipe; this thread waits. Text
-    /// arrives as UTF-8 and is kept as UTF-16 with a NUL. The size.
+    /// owner asks the peer, whose pipe is read; this thread waits. Text
+    /// arrives as UTF-8 and is kept as UTF-16 with a NUL. The size: 0, and so
+    /// no data, when the peer does not answer.
     fn fetch(&self, tid: u32, format: u32) -> R {
         let mime = lock(&self.windows).clipboard.mime_of_foreign(format).ok_or(nt_layer::clipboard::NOT_FOUND)?;
         abandon_render_wait(tid);
@@ -404,18 +406,17 @@ impl<H: Host> Runtime<H> {
         let cmd = platform::service::Command::Window(Video::ClipboardGet { mime: mime.clone() });
         let pending = c.submit(c.generation(), cmd).map_err(|_| 8u32)?;
         let bytes = match crate::dispatch::blocked(|| pending.wait(Duration::from_secs(10))) {
-            Ok(done) => done.payload,
+            Ok(done) => Some(done.payload),
             Err(e) => {
                 self.log(&format!("clipboard: reading {mime} from another client: {e:?}"));
-                Vec::new()
+                None
             }
         };
-        let data = if format == nt_layer::clipboard::CF_UNICODETEXT {
-            let mut b: Vec<u8> = String::from_utf8_lossy(&bytes).encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-            b.extend_from_slice(&[0, 0]);
-            b
-        } else {
-            bytes
+        let data = match bytes {
+            Some(b) if format == nt_layer::clipboard::CF_UNICODETEXT => {
+                String::from_utf8_lossy(&b).encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+            }
+            b => b.unwrap_or_default(),
         };
         let n = data.len();
         let mut f = FETCHED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

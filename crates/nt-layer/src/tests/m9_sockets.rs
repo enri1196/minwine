@@ -454,29 +454,187 @@ fn data_calls_make_their_host_calls_off_the_lock() {
     assert_eq!(&got, b"pong");
 }
 
-/// D914: `msg::DONTWAIT` makes a blocking socket's receive and send answer
-/// `WSAEWOULDBLOCK` instead of waiting, and is not taken as a host flag.
-#[test]
-fn dontwait_never_waits_on_a_blocking_socket() {
-    let mut t = T::new("sock-dontwait");
-    let (l, port) = listener(&mut t);
-    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+// ------------------------------------------------- overlapped calls (D1657)
+
+const BLOCK: u64 = BUF + 0x7000;
+const DATA: u64 = BUF + 0xC000;
+const MOVED: u64 = BUF + 0xD000;
+const PORT_INFO: u64 = BUF + 0xD010;
+const CTX_OF_CALL: u64 = 0x1234_5678;
+
+/// The record of `x` with its `parts`.
+fn record(x: ns::Transfer, parts: &[(u64, u64)]) -> Vec<u8> {
+    let mut input = bytes(ns::Transfer { parts: parts.len() as u32, moved: MOVED, ..x });
+    for &(at, len) in parts {
+        input.extend_from_slice(&bytes(ns::Part { at, len }));
+    }
+    input
+}
+
+/// `NtDeviceIoControlFile` with [`ns::TRANSFER`].
+fn start(t: &mut T, h: Handle, event: u64, input: &[u8]) -> NtStatus {
+    t.m.write(IN, input).unwrap();
+    t.m.write(BLOCK, &[0xEE; 16]).unwrap();
+    t.m.write_u32(MOVED, u32::MAX).unwrap();
+    let a = [h.0, event, 0, CTX_OF_CALL, BLOCK, ns::TRANSFER.into(), IN, input.len() as u64, 0, 0];
+    t.call_within(&CTX, RawCall::new(Sysno::NtDeviceIoControlFile, &a), &Limits::default())
+}
+
+/// What the call left: its status, its bytes and those of a call that ended in
+/// itself.
+fn block(t: &T) -> (NtStatus, u32, u32) {
+    let at = |a: u64| t.m.read_u32(a).unwrap();
+    (NtStatus(at(BLOCK)), at(BLOCK + 8), at(MOVED))
+}
+
+const UNTOUCHED: (NtStatus, u32, u32) = (NtStatus(0xEEEE_EEEE), 0xEEEE_EEEE, u32::MAX);
+
+/// A connection to a host peer.
+fn accepted(t: &mut T) -> (Handle, std::net::TcpStream) {
+    let (l, port) = listener(t);
+    let peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
     assert_eq!(s, NtStatus::SUCCESS);
-    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
-    let header = ns::RecvHeader { flags: ns::msg::DONTWAIT, len: 4, addr_out: 0 }.encode();
-    let start = Instant::now();
-    assert_eq!(call(&mut t, a, op::RECV, &header, 4).0, wsa(10035));
-    assert!(start.elapsed() < Duration::from_secs(1));
-    peer.write_all(b"ping").unwrap();
-    assert_eq!(poll(&mut t, &[(a, ready::READ)], 5_000_000), (NtStatus::SUCCESS, vec![ready::READ]));
-    let (s, data) = call(&mut t, a, op::RECV, &header, 4);
-    assert_eq!((s, data.as_slice()), (NtStatus::SUCCESS, b"ping".as_slice()));
-    let mut input = ns::SendHeader { flags: ns::msg::DONTWAIT, to: None }.encode().to_vec();
-    input.extend_from_slice(b"pong");
-    assert_eq!(call(&mut t, a, op::SEND, &input, 0).0, NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(RET).unwrap(), 4);
+    (Handle(u64::from_le_bytes(out[..8].try_into().unwrap())), peer)
+}
+
+fn of_kind(kind: u32) -> ns::Transfer {
+    ns::Transfer { kind, ..ns::Transfer::default() }
+}
+
+/// A new port with `h` on it, and its packets' contexts and statuses.
+fn port_of(t: &mut T, h: Handle) -> Handle {
+    let all = nt_types::sync::io_completion::ALL_ACCESS;
+    assert_eq!(t.call(RawCall::new(Sysno::NtCreateIoCompletion, &[OUT, all.into(), 0, 0])), NtStatus::SUCCESS);
+    let port = Handle(t.m.read_u64(OUT).unwrap());
+    assert_eq!(associate(t, h, port), NtStatus::SUCCESS);
+    port
+}
+
+fn associate(t: &mut T, h: Handle, port: Handle) -> NtStatus {
+    use nt_types::abi::FileCompletionInformation;
+    use nt_types::file::info_class::FILE_COMPLETION_INFORMATION;
+    t.m.write_pod(GuestPtr::new(PORT_INFO), &FileCompletionInformation { port: port.0, key: 77 }).unwrap();
+    let a = [h.0, IOSB, PORT_INFO, 16, FILE_COMPLETION_INFORMATION.into()];
+    t.call(RawCall::new(Sysno::NtSetInformationFile, &a))
+}
+
+/// The next packet: its key, context and status.
+fn packet(t: &mut T, port: Handle) -> Option<(u64, u64, NtStatus)> {
+    let (key, ctx, iosb, time) = (PORT_INFO, PORT_INFO + 8, PORT_INFO + 16, PORT_INFO + 32);
+    t.m.write_u64(time, 0).unwrap();
+    let s = t.call(RawCall::new(Sysno::NtRemoveIoCompletion, &[port.0, key, ctx, iosb, time]));
+    (s == NtStatus::SUCCESS).then(|| {
+        let at = |a: u64| t.m.read_u64(a).unwrap();
+        (at(key), at(ctx), NtStatus(t.m.read_u32(iosb).unwrap()))
+    })
+}
+
+#[test]
+fn an_overlapped_call_that_need_not_wait_ends_as_any_request() {
+    let mut t = T::new("sock-overlapped");
+    let (a, mut peer) = accepted(&mut t);
+    let port = port_of(&mut t, a);
+    assert_eq!(associate(&mut t, a, port), NtStatus::INVALID_PARAMETER, "once");
+    t.m.write(DATA, b"pong").unwrap();
+    let send = record(of_kind(ns::transfer::SEND), &[(DATA, 2), (DATA + 2, 2)]);
+    assert_eq!(start(&mut t, a, 0, &send), NtStatus::SUCCESS);
+    assert_eq!(block(&t), (NtStatus::SUCCESS, 4, 4));
+    assert_eq!(packet(&mut t, port), Some((77, CTX_OF_CALL, NtStatus::SUCCESS)));
     let mut got = [0u8; 4];
     peer.read_exact(&mut got).unwrap();
     assert_eq!(&got, b"pong");
+
+    peer.write_all(b"ping").unwrap();
+    assert_eq!(poll(&mut t, &[(a, ready::READ)], 5_000_000), (NtStatus::SUCCESS, vec![ready::READ]));
+    let receive = record(of_kind(ns::transfer::RECEIVE), &[(DATA, 1), (DATA + 8, 16)]);
+    assert_eq!(start(&mut t, a, 0, &receive), NtStatus::SUCCESS);
+    assert_eq!(block(&t), (NtStatus::SUCCESS, 4, 4));
+    assert_eq!((t.m.read_vec(DATA, 1).unwrap(), t.m.read_vec(DATA + 8, 3).unwrap()), (b"p".to_vec(), b"ing".to_vec()));
+    assert_eq!(packet(&mut t, port), Some((77, CTX_OF_CALL, NtStatus::SUCCESS)));
+
+    // Skip on success.
+    use nt_types::file::{completion_modes as modes, info_class as ic};
+    t.m.write_u32(PORT_INFO, modes::SKIP_COMPLETION_PORT_ON_SUCCESS).unwrap();
+    let class = ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION;
+    let set = [a.0, IOSB, PORT_INFO, 4, class.into()];
+    assert_eq!(t.call(RawCall::new(Sysno::NtSetInformationFile, &set)), NtStatus::SUCCESS);
+    assert_eq!(start(&mut t, a, 0, &send), NtStatus::SUCCESS);
+    assert_eq!(packet(&mut t, port), None);
+    assert_eq!(start(&mut t, a, 0, &record(of_kind(ns::transfer::NOTHING), &[])), NtStatus::SUCCESS);
+    assert_eq!(block(&t), (NtStatus::SUCCESS, 0, 0));
+}
+
+#[test]
+fn an_overlapped_call_without_an_executor_fails_rather_than_waits() {
+    let mut t = T::new("sock-no-ring");
+    let (a, _peer) = accepted(&mut t);
+    let receive = record(of_kind(ns::transfer::RECEIVE), &[(DATA, 4)]);
+    assert_eq!(start(&mut t, a, 0, &receive), wsa(10045));
+    assert_eq!(block(&t), UNTOUCHED);
+    assert!(t.b.requests().is_empty());
+}
+
+#[test]
+fn malformed_overlapped_calls_are_refused_and_end_nothing() {
+    use ns::transfer as kinds;
+    let mut t = T::new("sock-overlapped-bad");
+    let (a, _peer) = accepted(&mut t);
+    let part = [(DATA, 4)];
+    let good = record(of_kind(kinds::SEND), &part);
+    for cut in [0, 4, ns::Transfer::SIZE - 1, ns::Transfer::SIZE, good.len() - 1] {
+        assert_eq!(start(&mut t, a, 0, &good[..cut]), NtStatus::INVALID_PARAMETER, "{cut}");
+    }
+    let refused = |t: &mut T, h: Handle, event: u64, x: ns::Transfer, parts: &[(u64, u64)], want: NtStatus| {
+        assert_eq!(start(t, h, event, &record(x, parts)), want, "{x:?}");
+        assert_eq!(block(t), UNTOUCHED, "{x:?}");
+        assert!(t.b.requests().is_empty(), "{x:?}");
+    };
+    refused(&mut t, a, 0, of_kind(99), &part, NtStatus::INVALID_PARAMETER);
+    let odd = Addr { family: 9, ..Addr::default() };
+    refused(&mut t, a, 0, ns::Transfer { address: odd, ..of_kind(kinds::SEND) }, &part, NtStatus::INVALID_PARAMETER);
+    let v6 = Addr { family: family::V6, ..Addr::default() };
+    refused(&mut t, a, 0, ns::Transfer { address: v6, ..of_kind(kinds::SEND) }, &part, wsa(10047));
+    refused(&mut t, a, 0, of_kind(kinds::SEND), &[(0xDEAD_0000, 4)], NtStatus::ACCESS_VIOLATION);
+    refused(&mut t, a, 0, of_kind(kinds::SEND), &[(u64::MAX - 1, 4)], NtStatus::ACCESS_VIOLATION);
+    // The event and the socket.
+    refused(&mut t, a, 0x7FF0, of_kind(kinds::SEND), &part, NtStatus::INVALID_HANDLE);
+    refused(&mut t, a, a.0, of_kind(kinds::SEND), &part, NtStatus::OBJECT_TYPE_MISMATCH);
+    refused(&mut t, Handle(0x7FF0), 0, of_kind(kinds::SEND), &part, NtStatus::INVALID_HANDLE);
+
+    // A connected socket, an unbound one, a datagram one.
+    let (c, u) =
+        (create(&mut t, family::V4, kind::STREAM, proto::TCP), create(&mut t, family::V4, kind::DGRAM, proto::UDP));
+    let to = Addr::v4([127, 0, 0, 1], 9);
+    let connect = ns::Transfer { address: to, ..of_kind(kinds::CONNECT) };
+    refused(&mut t, c, 0, connect, &[], wsa(10022));
+    refused(&mut t, u, 0, connect, &[], wsa(10022));
+    refused(&mut t, c, 0, of_kind(kinds::SEND), &part, wsa(10057));
+    refused(&mut t, c, 0, of_kind(kinds::RECEIVE), &part, wsa(10057));
+    refused(&mut t, u, 0, of_kind(kinds::RECEIVE), &part, wsa(10022));
+    refused(&mut t, c, 0, of_kind(kinds::DISCONNECT), &[], wsa(10057));
+    refused(&mut t, u, 0, of_kind(kinds::DISCONNECT), &[], wsa(10022));
+    refused(&mut t, c, 0, of_kind(kinds::ACCEPT), &part, wsa(10022));
+    refused(&mut t, a, 0, ns::Transfer { other: a.0, ..of_kind(kinds::FILE) }, &[], NtStatus::OBJECT_TYPE_MISMATCH);
+    // A file open for writing only.
+    let (access, sync) =
+        (acc::FILE_WRITE_DATA | acc::SYNCHRONIZE, nt_types::file::options::FILE_SYNCHRONOUS_IO_NONALERT);
+    let (s, w) = t.create(0, r"\??\C:\sent.txt", access, disp::FILE_CREATE, sync);
+    assert_eq!(s, NtStatus::SUCCESS);
+    refused(&mut t, a, 0, ns::Transfer { other: w.0, ..of_kind(kinds::FILE) }, &[], NtStatus::ACCESS_DENIED);
+    let (l, _) = listener(&mut t);
+    let accept = |other: u64, length: u32| ns::Transfer { other, length, own: 32, ..of_kind(kinds::ACCEPT) };
+    refused(&mut t, l, 0, accept(0x7FF0, 0), &[(DATA, 64)], wsa(10038));
+    refused(&mut t, l, 0, accept(a.0, 0), &[(DATA, 64)], wsa(10022));
+    refused(&mut t, l, 0, accept(u.0, 0), &[(DATA, 64)], wsa(10022));
+    refused(&mut t, l, 0, accept(c.0, 64), &[(DATA, 64)], wsa(10014));
+    refused(&mut t, l, 0, connect, &[], wsa(10022));
+    // A bound one.
+    assert_eq!(call(&mut t, c, op::BIND, &Addr::v4([127, 0, 0, 1], 0).encode(), 0).0, NtStatus::SUCCESS);
+    for none in [Addr::v4([0; 4], 9), Addr::v4([127, 0, 0, 1], 0)] {
+        refused(&mut t, c, 0, ns::Transfer { address: none, ..connect }, &[], wsa(10049));
+    }
+    // The options of D1657.
+    assert_eq!(get_int(&mut t, c, opt::CONNECT_TIME), (NtStatus::SUCCESS, u32::MAX));
+    assert!(get_int(&mut t, a, opt::CONNECT_TIME).1 < 60);
 }

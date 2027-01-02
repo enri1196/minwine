@@ -155,6 +155,17 @@ pub trait Host {
         let _ = (name, class);
         None
     }
+    /// The KMT handle of `shared`, the same each time (D1661): it names the
+    /// object while the object lives.
+    fn global_of(&self, shared: &Shared) -> Result<u64, i32> {
+        let _ = shared;
+        Err(result::ERROR_OUT_OF_HOST_MEMORY)
+    }
+    /// The shared GPU object of `class` whose KMT handle is `handle`.
+    fn shared_of_global(&self, handle: u64, class: Class) -> Option<Shared> {
+        let _ = (handle, class);
+        None
+    }
     /// A new descriptor for `shared`'s payload, for a driver's import.
     fn dup_shared(&self, shared: &Shared) -> Option<i32> {
         let _ = shared;
@@ -618,12 +629,9 @@ struct State<F> {
     paced: HashSet<u64>,
     /// Each device's physical device (D938).
     physical_of: HashMap<u64, u64>,
-    /// The memory, semaphores and fences created exportable (D938).
+    /// The memory, semaphores and fences created exportable (D938) or
+    /// imported from a Win32 handle (D1661).
     exports: HashMap<(Class, u64), win32_handles::Export>,
-    /// The KMT handles given out: value -> class and object (D938).
-    kmt: HashMap<u64, (Class, Shared)>,
-    /// The last KMT handle's number.
-    last_kmt: u64,
     /// The last [`Fifo::number`].
     last_fifo: u64,
     /// The tokens of windows whose Win32 surface was destroyed while a
@@ -726,14 +734,10 @@ impl<F: Copy> State<F> {
     }
 
     /// `vkFreeMemory`, `vkDestroySemaphore`, `vkDestroyFence`: the export
-    /// record and its KMT handle (D938). The shared object goes when its
-    /// last handle is closed.
+    /// record (D938). The shared object, and with it its KMT handle, goes when
+    /// its last handle is closed (D1661).
     fn forget_export(&mut self, class: Class, object: u64) {
-        if let Some(e) = self.exports.remove(&(class, object))
-            && let Some(k) = e.kmt
-        {
-            self.kmt.remove(&k);
-        }
+        self.exports.remove(&(class, object));
     }
 
     /// A swapchain of the window behind `token` exists (retired ones too) or
@@ -831,8 +835,6 @@ impl<F: Copy> Default for Engine<F> {
                 paced: HashSet::new(),
                 physical_of: HashMap::new(),
                 exports: HashMap::new(),
-                kmt: HashMap::new(),
-                last_kmt: 0,
                 last_fifo: 0,
                 held: Vec::new(),
             }),

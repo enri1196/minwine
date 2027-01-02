@@ -33,6 +33,7 @@ imm32 1 27
 iphlpapi 1 5
 kernel32 12 65
 kernelbase 54 266
+mfmediaengine 2 12
 mfplat 14 86
 mfreadwrite 2 32
 mmdevapi 31 83
@@ -73,7 +74,7 @@ winmm 45 166
 winspool 0 0
 wintrust 6 27
 wmadmod 0 8
-ws2_32 18 114
+ws2_32 18 110
 wsock32 0 0
 wtsapi32 0 0
 xinput-legacy 0 0

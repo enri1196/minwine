@@ -38,7 +38,7 @@ fn fitted(w: &nt_layer::windows::Window, (nw, nh): (i64, i64), (lw, lh): (i64, i
 /// D342), then the native rectangle's place in the window's view.
 pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i32)> {
     let w = ui.windows.get(id).ok()?;
-    let one = i64::from(sys::sdl::FIXED_ONE);
+    let one = i64::from(platform::video::FIXED_ONE);
     let n = w.geo.native_rect();
     let (nw, nh) = w.geo.native_size();
     let (lw, lh) = match w.geo.asked {
@@ -64,7 +64,7 @@ pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i
 /// window's surface (D432).
 pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32, i32)> {
     let w = ui.windows.get(id).ok()?;
-    let one = i64::from(sys::sdl::FIXED_ONE);
+    let one = i64::from(platform::video::FIXED_ONE);
     let view = crate::geometry::window_view(&ui.display, w);
     let (vx, vy) = ui.display.topology.point(View::Physical, view, px, py);
     let n = w.geo.native_rect();
@@ -125,7 +125,7 @@ fn physical_delta(ui: &Desktop, id: u64, dx: i32, dy: i32) -> Option<(i64, i64)>
 /// Where SDL's relative motion takes the virtual cursor (D432), without
 /// moving it: for a low-level hook that sees the event first (D442).
 pub(crate) fn virtual_point(ui: &Desktop, id: u64, dx: i32, dy: i32) -> (i32, i32) {
-    let one = i64::from(sys::sdl::FIXED_ONE);
+    let one = i64::from(platform::video::FIXED_ONE);
     match physical_delta(ui, id, dx, dy) {
         Some((x, y)) => ui.mouse.virtual_step(x, y, one, screen(ui)).0,
         None => (ui.mouse.x, ui.mouse.y),
@@ -226,7 +226,7 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
             let br = logical_of(ui, root, i.right - 1, i.bottom - 1);
             match (tl, br, i.is_empty()) {
                 (Some((x0, y0)), Some((x1, y1)), false) => {
-                    let one = sys::sdl::FIXED_ONE;
+                    let one = platform::video::FIXED_ONE;
                     let (x0, y0, x1, y1) = (x0 / one, y0 / one, x1 / one, y1 / one);
                     Some((root, (x0, y0, (x1 - x0 + 1).max(1), (y1 - y0 + 1).max(1))))
                 }
@@ -415,8 +415,8 @@ pub(crate) fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
 /// GetMessageExtraInfo's value for SDL's source (D429).
 pub(crate) fn extra_of(source: u8) -> u64 {
     match source {
-        sys::sdl::SOURCE_PEN => nt_layer::mouse::EXTRA_PEN,
-        sys::sdl::SOURCE_TOUCH => nt_layer::mouse::EXTRA_TOUCH,
+        platform::video::SOURCE_PEN => nt_layer::mouse::EXTRA_PEN,
+        platform::video::SOURCE_TOUCH => nt_layer::mouse::EXTRA_TOUCH,
         _ => 0,
     }
 }
@@ -539,7 +539,7 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
                 // cursor; SDL's own position means nothing under the lock.
                 if let Some((px, py)) = physical_delta(ui, id, dx, dy) {
                     let v = screen(ui);
-                    ui.mouse.virtual_move(px, py, i64::from(sys::sdl::FIXED_ONE), v);
+                    ui.mouse.virtual_move(px, py, i64::from(platform::video::FIXED_ONE), v);
                 }
             } else {
                 at(ui, id, x, y);
@@ -549,7 +549,7 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             // Raw input first (D431): SDL relative mode's unaccelerated
             // deltas, else the absolute place.
             ui.raw.relative = relative;
-            let rel = relative.then(|| ui.raw.relative_motion(dx, dy, sys::sdl::FIXED_ONE));
+            let rel = relative.then(|| ui.raw.relative_motion(dx, dy, platform::video::FIXED_ONE));
             let data = crate::rawinput::mouse_data(ui, rel, 0, 0);
             if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
                 record(ui, id, Kind::Move, extra_of(source), now, errors);
@@ -1048,7 +1048,7 @@ mod tests {
     }
 
     fn fixed(v: f64) -> i32 {
-        (v * f64::from(sys::sdl::FIXED_ONE)).round() as i32
+        (v * f64::from(platform::video::FIXED_ONE)).round() as i32
     }
 
     #[test]

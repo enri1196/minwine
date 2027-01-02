@@ -115,7 +115,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `steamuser`, and its profile is Proton's `pfx/drive_c/users/steamuser`,
   linked rather than copied and backed up once first. So saves are
   shared with Proton and Steam Cloud, and a target program's main menu offers
-  the Proton save. Nothing else of `pfx/` is used (D816). a target program
+  the Proton save. Nothing else of `pfx/` is used (D816). A game that never
+  ran under Proton finds its Steam Cloud saves too, and its new ones reach
+  the cloud (D1658). a target program
   plays its sound through minwine's WASAPI. `cargo xtask private-sink`
   records a test run's sound in D470's owned PipeWire instance, where
   nobody hears it (D815). With a gamepad, a target program reads XInput
@@ -244,7 +246,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     D415);
   - accelerator tables and TranslateAccelerator (D409, D416);
   - a new `imm32.dll` with input contexts; composition from the input
-    method through SDL's text input, with the candidate area at the caret
+    method through text-input-v3 (D1654), with the candidate area at the caret
     (D410, D417, D418);
   - Caps Lock and Num Lock from the compositor, shared between threads as
     on Windows (D419);
@@ -273,7 +275,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - GetCursorPos, SetCursorPos inside the pointer's surface, ClipCursor
     as confinement, and SDL relative mode with a virtual cursor for a raw
     mouse without legacy messages or a hidden cursor clipped to the
-    client (D432);
+    client (D432); a cursor of which nothing can be seen is a hidden one,
+    as SDL3 programs have it (D1653);
   - the controls and DoDragDrop by mouse as native run r5 shows (D449,
     D451);
   - `restriction` lines for a stale cursor position, a warp outside the
@@ -1789,7 +1792,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stream's media type on one thread while another sets it (D1331), and a
   sample's buffers while another adds and removes them (D1333). The reader's
   callback and D3D manager may be any interface of their objects, not only
-  the first.
+  the first. Large pictures are decoded on up to 6 threads (D1660).
+- The Media Engine, `mfmediaengine.dll` (M11, D1660), in both widths: `IMFMediaEngine` and
+  `IMFMediaEngineEx` play a file or a byte stream, with sound, and copy each picture into a
+  Direct3D 11 texture at its time; events, seeking, loops, rates and volume work. 4K at 60
+  pictures a second plays without a lost one. No window or visual, no effects, no protected
+  content: such a call is `E_NOTIMPL` and logged. Crimson Desert's logos and its menu's
+  background show. Cases `m11_media_engine` and `m11_wow64_media_engine`.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS
@@ -1988,10 +1997,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the host's `OPAQUE_FD`; a D3D12 fence is a timeline semaphore. An NT
   handle is a shared GPU object in the handle table that owns the host
   descriptor (`CloseHandle`, `DuplicateHandle`, names in the session's
-  namespace); a KMT handle is a per-process value. Sharing stays within
-  the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
+  namespace); a KMT handle is a per-process value. vkd3d-proton 3.2
+  called `vkGetMemoryWin32HandleKHR`
   through a NULL pointer for a shared heap before this. Case
   `m11_vulkan_win32_handles` passes on RADV.
+- Textures shared between Direct3D devices (M11, D1661), in both widths: a texture of a
+  Direct3D 12 or 11 device is opened by another one, by NT handle or by the older global one,
+  with its keyed mutex; fences too. A child process can inherit a texture's handle, unless it
+  has a keyed mutex. Cases `m11_shared_texture` and `m11_wow64_shared_texture`.
 - Three rules of `vulkan-1.dll` for every program (M10, D1086):
   `VK_EXT_debug_utils` is always offered, as by the Khronos loader (names and
   labels reach the host's tools; a messenger never fires);
@@ -2454,6 +2467,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
+- Hardware breakpoints (M11, D1656), in both widths: a thread's debug registers, set and read with
+  `SetThreadContext` and `GetThreadContext` or in an exception handler, stop it on execution,
+  writes and accesses, for programs that set them for themselves and for debuggers. They need
+  `kernel.perf_event_paranoid` 2 or lower on the host; above it, setting one is refused and the
+  log says so.
 - ntdll's security functions (M11, D1273), in both widths: SIDs, access control lists,
   security descriptors in both forms, the descriptors of a program's own objects
   (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
@@ -2680,8 +2698,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
   - most of the Visual C++ 2005 C++ library, and that runtime's MFC and ATL, without their
     redistributable (D1637);
-  - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
-    the threads of other processes (D78, D83, D278).
+  - in thread contexts, as 64-bit ones: AVX state, and the threads of other processes
+    (D78, D83, D278).
 - Performance counters of memory, disks, networks and other processes (D1639); credentials for
   HTTP servers and proxies, and Windows Runtime classes (D1640); 45 names that an API set
   sends to a DLL of minwine's that lacks them, while another has them (D1641, D1644).
@@ -2849,8 +2867,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its threads and changes their contexts, and passes exceptions back or not. A 64-bit
   debugger takes 32-bit programs. `OutputDebugString` and `DbgPrint` reach the
   debugger. `PssCaptureSnapshot` keeps a process's handles, threads and address space.
-  Hardware breakpoints, another prefix's processes and a debugger for a 64-bit program
-  in a 32-bit one are missing. A program without a debugger pays one check per
+  Another prefix's processes and a debugger for a 64-bit program in a 32-bit one are
+  missing. A program without a debugger pays one check per
   exception.
 - Serial ports (P07, D1305, D1412), in both widths: a port the user names in the prefix's
   `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` = `/dev/ttyUSB0`), or a pseudoterminal by its path, is one with the
@@ -2928,6 +2946,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   also through another handle of it; a cancelled send resets the connection; `CancelIoEx` for all calls also ends a
   blocked `recv` or `accept` (D1453, D1454; native runs B46 and B47). Cases `m11_socket_edges`, `m11_socket_unload`,
   `m11_cancel_sockets`, `m11_cancel_sockets_own` and their 32-bit twins.
+- Sockets on completion ports (D1657), in both widths: every overlapped call of a socket posts its packet, and so
+  does its cancel or its close; the skip on success, the low bit of `hEvent` and a thread pool's I/O work on a socket.
+  `WSAIoctl` gives `AcceptEx`, `GetAcceptExSockaddrs`, `ConnectEx`, `DisconnectEx`, `TransmitFile`, `WSARecvMsg` and
+  `WSASendMsg`. The calls run in the process's io_uring reactor, as those of files and pipes, and no thread of
+  ws2_32 waits for them. There is no `mswsock.dll`. Crimson Desert, which exits without these functions, comes past
+  its network start. Cases `m11_socket_ports` and `m11_wow64_socket_ports`.
 - kernel32's own functions (D1443), in both widths, hold with several threads: two programs can write one INI
   file at the same time and no key is lost; resource updates, LZ files, backups and searches of mounted folders
   have handles that name nothing once they are closed; a list of heaps is whole; a bad pointer leaves nothing open. A

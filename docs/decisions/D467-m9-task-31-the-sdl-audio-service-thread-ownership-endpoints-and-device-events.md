@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** D472, D1600
+- **Amended by:** D472, D1600, D1655
 - **Superseded by:** —
 
 **Decision.** SDL's audio subsystem is started on demand on the original

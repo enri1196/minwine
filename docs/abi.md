@@ -295,6 +295,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 266 | MinwineDebugReport | Local | 3 |
 | 280 | NtSetVolumeInformationFile | Broker | 5 |
 | 281 | MinwineDosDevices | Broker | 6 |
+| 290 | MinwineGpuShare | Broker | 2 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -975,7 +976,8 @@ entries, addresses in and attributes out); the other classes below 16 are
   ```text
   0x000  CONTEXT (0x4D0): ContextFlags 0x10001F, the general registers,
          SegCs 0x33, SegSs/Ds/Es/Gs 0x2B, SegFs 0x53, EFlags, the FXSAVE
-         image in FltSave (its last 96 bytes zero), no debug registers
+         image in FltSave (its last 96 bytes zero), the thread's debug
+         registers (D1656)
   0x4D0  zero (room for a CONTEXT_EX)
   0x4F0  EXCEPTION_RECORD (0x98)
   0x590  MACHINE_FRAME: RIP, CS 0x33, EFLAGS, RSP (the faulting one), SS 0x2B
@@ -997,7 +999,11 @@ entries, addresses in and attributes out); the other classes below 16 are
   `STATUS_FLOAT_*` codes, 8 array bounds.
   `int3`: `STATUS_BREAKPOINT` at the `int3` itself (the context's RIP too),
   one parameter, 0. The trap flag: `STATUS_SINGLE_STEP`, TF cleared in the
-  context.
+  context. A hardware breakpoint (`si_code` 6, `TRAP_PERF`; D1656):
+  `STATUS_SINGLE_STEP` at the context's RIP, no parameters, the slot's bit in
+  `Dr6`, and RF in the flags for one on execution, which ntdll keeps when it
+  goes on. One that hits in host code, in the gate, during a delivery or
+  under a lock of ntdll's is ignored.
 - **Fatal, no dispatch** (exit with the code; the optional status channel
   and best-effort stderr report it): a fault on a thread that is not armed, in host code, sent
   with `kill`, in the guard page or with no room above it
@@ -1195,6 +1201,7 @@ each DLL's `build.rs`. `FileAlignment` is 0x1000, equal to
 | msvcr80.dll (M11, D1637), 32-bit only | `0x3FF8_6400_0000` |
 | msvcp80.dll (M11, D1637), 32-bit only | `0x3FF8_6500_0000` |
 | pdh.dll (M11, D1639) | `0x3FF8_6600_0000` |
+| mfmediaengine.dll (M11, D1660) | `0x3FF8_6700_0000` |
 
 `0x3FF8_3B00_0000` was minwine's own `nvapi64.dll`'s until D1080 and is not
 used again.
@@ -1580,7 +1587,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, and that `errno` at 0x1088 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272); 0x1950 a word of 8 bytes that is 1 while one of the thread's debug registers is not 0, which the host writes and ntdll reads (D1656). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, that `errno` at 0x1088, and the debug registers' word at 0x1090 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at ntdll's `minwine_ldr_data` (D55, D1643); `ProcessHeap` set by ntdll (M3); `FastPebLock`, `LoaderLock` and the TLS bitmaps are ntdll's variables (D1643) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | ntdll's data export `minwine_ldr_data` (D1643), a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
@@ -2247,9 +2254,9 @@ guests.
   last two since D277); an inheritable process or thread handle, a file
   associated with a port and a file with delete-on-close pending end the
   export with `STATUS_NOT_SUPPORTED` (D276).
-  `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 22 are a
+  `NtCreateFile` records `OBJ_INHERIT` (D274). Since D1301 kinds 16 to 23 are a
   token, directory, link, `\KnownDlls` object, session, activity reference (kind 21, not made since
-  D1401) and mailslot: an id shared by the handles of one object, descriptors, and the
+  D1401), mailslot and shared GPU object (kind 23, D1661): an id shared by the handles of one object, descriptors, and the
   object's own bytes (`inherit/objects.rs`). An anonymous pipe end transfers
   as record kind 12 (D282): descriptor index `u32`; opened access, share
   access, mode `u32`; flags `u32` (bit 1 asynchronous); end `u32` (1 server,
@@ -2832,7 +2839,8 @@ Guest-visible details:
   prefix user and `C:\Users\Default`, Public, ProgramData's Start menu,
   `Program Files (x86)`, `Windows\SysWOW64`, `Fonts` and `resources`;
   they are made where missing once per prefix and user, remembered by
-  `<prefix>/.known-folders-1-<user>` (D326).
+  `<prefix>/.known-folders-2-<user>` (D326). A profile
+  linked from elsewhere gets them too (D1658).
 - **Registry seed level 3**: HKCU and HKLM `User Shell Folders` and
   `Shell Folders`, `ProfileList`'s `Default`, `ProgramData` and `Public`,
   and `CurrentVersion`'s Program Files values (`crates/registry/src/seed.rs`).
@@ -4299,19 +4307,30 @@ No NT call is added.
   encoded field by field (`Plain`) in `nt_types::socket`, with
   minwine's own family, type, option and ioctl numbers; ws2_32 translates
   Windows' values with `crates/winsock` and `sys::ip` maps them to the
-  host's. SEND's and RECV's `flags` may carry minwine's own
-  `msg::DONTWAIT` (`0x8000_0000`, D914): that attempt answers
-  `WSAEWOULDBLOCK` instead of waiting, whatever the socket's mode; it is
-  never passed to the host. ws2_32's overlapped `WSARecv`/`WSASend` use it.
+  host's. The options are `nt_types::socket::opt`; `CONNECT_TIME` (30) is the
+  seconds that a connection stands, 0xFFFFFFFF for none, and
+  `UPDATE_ACCEPT_CONTEXT` (31) takes the listening socket's handle (D1657).
   SHUTDOWN's input is a direction, or `SHUT_ABORT` (3, D1454): the connection
   is reset, and SEND and RECV fail with `WSAECONNABORTED` from then on.
-- **The cancel hook.** `void minwine_cancel_on_socket(NTSTATUS (*cancel)(SOCKET,
-  OVERLAPPED *, DWORD thread))`, a kernelbase export of minwine's own
-  (D1453): ws2_32 gives the function that `CancelIo` and `CancelIoEx` ask
-  about a socket's overlapped calls. `thread` 0 is any thread; the answer is
-  `STATUS_NOT_FOUND` when there is no such call. `NtCancelIoFileEx` itself,
-  without a request to cancel, ends the `accept`s and receives blocked on a
-  socket with `WSAEINTR` (D1454).
+- **Overlapped calls** (D1657) are `NtDeviceIoControlFile` on the socket with
+  the code `TRANSFER` (0xE057_2003, minwine's own). The input is a `Transfer`
+  (112 bytes) and its `Part`s (16 each: an address and a length of the
+  program's memory); there is no output buffer. The `IO_STATUS_BLOCK`, event,
+  APC and APC context (the packet's `OVERLAPPED`, 0 for no packet) are as for
+  any request. `Transfer` is `kind` at 0, `flags` 4, `address` (an `Addr`) 8,
+  `parts` (how many) 40, `head` 44, `other` (a handle) 48, `offset` 56, `from`
+  64, `from_length` 72, `received` 80, `length` 88, `own` 92, `from_room` 96,
+  0 at 100, and `moved` 104, where a call that ends in itself writes its byte
+  count. The kinds (`nt_types::socket::transfer`) are 0 NOTHING (it ends at
+  once), 1 RECEIVE, 2 SEND, 3 ACCEPT, 4 CONNECT, 5 DISCONNECT and 6 FILE;
+  the flags of the last two are 1 REUSE and 2 THEN_DISCONNECT. The record is the
+  same in both widths: ws2_32 widens its addresses. Another code on a socket is
+  `STATUS_INVALID_DEVICE_REQUEST`.
+- **Ports and cancels.** `FileCompletionInformation` and
+  `FileIoCompletionNotificationInformation` work on a socket.
+  `NtCancelIoFile` and `NtCancelIoFileEx` find its overlapped calls;
+  `NtCancelIoFileEx` without an `IO_STATUS_BLOCK` also ends the `accept`s
+  and receives blocked on it with `WSAEINTR` (D1454).
 - **Statuses.** A Winsock error `e` is the status `0xE057_0000 | e`. A
   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
   output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to
@@ -6319,21 +6338,57 @@ call: the gate's `MinwineVulkan` (syscall 159) serves them.
   when none; generic rights map to `READ_CONTROL | SYNCHRONIZE` (read),
   `READ_CONTROL | 1` (write), `READ_CONTROL` (execute), all of
   `STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 1`. Inheritable when
-  `SECURITY_ATTRIBUTES.bInheritHandle` is set, but it does not cross into
-  a child: a child created with it inheritable fails with
-  `STATUS_NOT_SUPPORTED`, as one with a job's handle does (D282), and a
-  duplicate of it for a child is NULL. A name goes to
+  `SECURITY_ATTRIBUTES.bInheritHandle` is set: a child process gets the
+  descriptor, the description and the name (bootstrap record 23, D1661),
+  also as a duplicate made at its creation. One that is shared with a keyed
+  mutex, and a keyed mutex itself, stay in the process: a child created with
+  one inheritable fails with `STATUS_NOT_SUPPORTED`, and a duplicate for it
+  is NULL. A name goes to
   `\BaseNamedObjects\` with `Global\`, else the session's directory. The
   object lives while a handle refers to it or the exporting Vulkan object
   lives; not waitable.
 - **A KMT handle** is `0x4000_0000 + 4n` (bit 30 set, which vkd3d-proton
-  takes for a KMT handle), one per exported object, valid in the process
-  until the object is freed. Not an NT handle.
+  takes for a KMT handle), one per object, valid in the process while the
+  object lives, and never used again. Not an NT handle. The NT layer gives
+  them out, so gdi32's are the same (D1661).
 - **Imports** of a handle that names no object of the class, of another
   object type, or a name of nothing, are
   `VK_ERROR_INVALID_EXTERNAL_HANDLE`; a `vkGet*Win32HandleKHR` of a type
   not exported is `VK_ERROR_UNKNOWN`; a name already in use is
   `VK_ERROR_OUT_OF_HOST_MEMORY`.
+
+## M11 D3DKMT's shared objects: MinwineGpuShare (D1661)
+
+`MinwineGpuShare(ULONG Operation, PVOID Block)` (syscall 290) is gdi32's way to
+the shared GPU objects of D938. `Block` is eight 64-bit values in both widths
+(`nt_types::gpushare`), arguments in and results out from the first one on. An
+object is named by two of them: 0 and a handle of the process, or 1 and a global
+number (a KMT handle). A kind is 0 for a resource, 1 for a synchronization
+object, 2 for a keyed mutex.
+
+| operation | arguments | results |
+|---|---|---|
+| 0 open | by, value, kind | a new handle; for a resource also its keyed mutex's and its synchronization object's, 0 for none |
+| 1 description | by, value, buffer, length | its size; `STATUS_BUFFER_TOO_SMALL` with the size |
+| 2 set the description | handle, data, length (at most 4096) | |
+| 3 share | address of the handles, count (1, or 3: resource, keyed mutex, synchronization object), root, name, its bytes, attributes, access | an NT handle |
+| 4 close | handle, kind | |
+| 5 create a keyed mutex | key | handle, global number |
+| 6 acquire | handle, key, event or 0 | the fence value of the last release; `STATUS_PENDING` when it is not free, and the event is set at its next release |
+| 7 release | handle, key, fence value | |
+
+- A handle to another object is `STATUS_OBJECT_TYPE_MISMATCH`, a global number
+  of nothing `STATUS_INVALID_PARAMETER`, a name in use
+  `STATUS_OBJECT_NAME_COLLISION`.
+- **A keyed mutex** is a handle-table object of type
+  `DxgkSharedKeyedMutexObject` (recalled, not observed).
+- **gdi32's D3DKMT handles** of resources, synchronization objects and keyed
+  mutexes are `0x8000_0000 |` the process's handle. Those of adapters and devices
+  stay in gdi32's own table.
+- **`D3DKMTEscape`** with type `0x8000_0000` and a resource in `hContext` sets the
+  resource's description to the private driver data. It is an agreement of the
+  pinned DXVK and vkd3d-proton with what stands in for the kernel, and not
+  Windows'.
 
 ## M10 direct Vulkan calls (D827, D830)
 
@@ -6849,6 +6904,23 @@ Two diagnostics, off unless minwine's host environment sets them.
   EDID monitor name. A headless compositor's outputs then stand for the
   host's monitors: their EDID, device ids and refresh rates. It changes
   what the guest sees, as the host's own layout would.
+
+## Who makes the windows (D1647, D1648, D1650)
+
+`MINWINE_WINDOWS=own` in minwine's host environment asks for minwine's own
+Wayland windows instead of SDL's (`sdl`, the default). They are being built:
+minwine connects, logs what the compositor offers and lacks, and shows windows
+that GDI, Vulkan and OpenGL draw and that hear the mouse, fingers and pens, and
+the keyboard, whose keymap libxkbcommon reads (D1650). What the compositor lacks is
+missing, and the log names it. Gamepads and sound work as always. There is
+no fallback, and any other value is an error at the start.
+
+A cursor of the desktop's is asked for by name (`wp_cursor_shape_manager_v1`).
+Where the compositor has no names it comes from the cursor theme that
+`XCURSOR_THEME` and `XCURSOR_SIZE` say, and without one it is minwine's own
+image. `MINWINE_WAYLAND_WITHOUT=<protocol>,...` makes minwine's own windows do
+without the named Wayland protocols, as if the compositor lacked them; it is
+for tests and for a compositor whose protocol does not work.
 
 ## M11 reopened files and symbolic links (D833)
 
@@ -7481,7 +7553,7 @@ mpr, riched20, msftedit, ws2_32, wsock32, iphlpapi, psapi, powrprof, userenv,
 wtsapi32, secur32, ncrypt, imagehlp, cfgmgr32, cryptsp, winmm,
 mmdevapi, usp10, setupapi, winhttp, gdiplus, rpcrt4, msvcrt, ucrtbase,
 vcruntime140, avrt, tbs, ntdsapi, hid, xinput1_1 to xinput1_4, xinput9_1_0,
-dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, wmadmod, mscoree, oleacc, cabinet, urlmon, advpack, sfc, fusion, msvcr80, msvcp80, pdh, uiautomationcore, steamclient64 (as `steamclient.dll`, installed by `--steam`),
+dinput, dinput8, dsound, msi, vulkan-1, d3dcompiler_47, msvcp140, msvcp140_2, xaudio2_9, msacm32, mfplat, mfreadwrite, mfmediaengine, wmadmod, mscoree, oleacc, cabinet, urlmon, advpack, sfc, fusion, msvcr80, msvcp80, pdh, uiautomationcore, steamclient64 (as `steamclient.dll`, installed by `--steam`),
 and the programs `regsvr32.exe` and
 `msiexec.exe`) is built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1126, D1129) and
@@ -7498,7 +7570,7 @@ preferred bases follow D1129's rule (16 MiB x64 slot k becomes `0x7000_0000 +
 k × 4 MiB`): ntdll `0x7000_0000`, kernelbase `0x7040_0000`, kernel32
 `0x7080_0000`, d3dcompiler_47 `0x7D40_0000`, vulkan-1 `0x7AC0_0000`, msvcp140 `0x71C0_0000`,
 msvcp140_2 `0x6E40_0000`, xaudio2_9 `0x76C0_0000`, msacm32 `0x6980_0000`, faultrep `0x6900_0000`, gameux `0x68C0_0000`, mfplat `0x6D40_0000`,
-mfreadwrite `0x6D00_0000`, wmadmod `0x6880_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
+mfreadwrite `0x6D00_0000`, mfmediaengine `0x65C0_0000`, wmadmod `0x6880_0000`. Synthesized modules (`d3d12.dll`) exist in 32-bit
 processes too, and a vendor DLL such as `nvapi.dll` is hidden in SysWOW64 as
 `nvapi64.dll` is in System32 (D1172). A missing export binds to a fail-closed thunk; a missing DLL
 fails the load (D1135). The 32-bit ntdll adds `RtlWow64EnableFsRedirection`

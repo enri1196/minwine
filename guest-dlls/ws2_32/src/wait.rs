@@ -16,7 +16,7 @@ use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap};
 use crate::kernel::{self, EventKind};
 use crate::ptr::{GuestPtr, GuestSlice};
-use crate::request::{ask, ask_host, polled, tell};
+use crate::request::{ask, ask_host, tell};
 use crate::started;
 use crate::text::bytes;
 
@@ -98,7 +98,7 @@ fn select_sets(sets: [GuestPtr<FdSet>; 3], timeout: GuestPtr<TimeVal>) -> R<i32>
     let (header, entries) = input.split_at_mut(ns::PollHeader::SIZE);
     header.copy_from_slice(&ns::PollHeader { timeout_us, count: count as u32 }.encode());
     for (to, (s, interest)) in entries.as_chunks_mut::<{ ns::PollEntry::SIZE }>().0.iter_mut().zip(unique) {
-        *to = ns::PollEntry { handle: polled(*s), events: *interest }.encode();
+        *to = ns::PollEntry { handle: s.wide(), events: *interest }.encode();
     }
     let len = ns::PollHeader::SIZE + count * ns::PollEntry::SIZE;
     let mut out = [0u8; 4 * MAX_SELECT];
@@ -210,7 +210,7 @@ fn poll_array(fds: GuestPtr<WsaPollFd>, n: u32, timeout_ms: i32) -> R<i32> {
         input.clear();
         input.extend_from_slice(&ns::PollHeader { timeout_us, count: entries.len() as u32 }.encode());
         for e in &entries {
-            let entry = ns::PollEntry { handle: polled(e.socket), events: poll::interest(e.events)? };
+            let entry = ns::PollEntry { handle: e.socket.wide(), events: poll::interest(e.events)? };
             input.extend_from_slice(&entry.encode());
         }
         out.clear();

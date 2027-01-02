@@ -275,6 +275,11 @@ impl Pace {
         }
     }
 
+    /// When a present that waits goes anyway; `None` while none waits.
+    pub(crate) fn end(&self) -> Option<std::time::Instant> {
+        self.pending.map(|(_, at)| at + FRAME_TIMEOUT)
+    }
+
     /// A commit at `now` asked for callback `key`.
     pub(crate) fn requested(&mut self, key: u64, now: std::time::Instant) {
         self.pending = Some((key, now));

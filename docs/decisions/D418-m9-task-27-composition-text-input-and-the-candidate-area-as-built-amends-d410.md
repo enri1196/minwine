@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1654
 - **Superseded by:** —
 
 **Decision.** D410's composition from SDL, its text input and candidate

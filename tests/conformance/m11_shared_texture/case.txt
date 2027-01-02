@@ -1,0 +1,16 @@
+# M11, D1661, self-checking (tests/guest-progs/m11_shared_texture.c): textures
+# shared between devices, through DXVK 3.2.1 and vkd3d-proton 3.2 from System32.
+# A Direct3D 12 texture shared by NT handle is opened by Direct3D 11, painted
+# and filled by IMFMediaEngine::TransferVideoFrame there, and read back in
+# Direct3D 12; the other way round; a fence of both; Direct3D 11 to 11 with a
+# keyed mutex, with a name and by global handle; a child process that inherits
+# the handle; bad handles; and the D3DKMT functions behind it. Needs `cargo xtask
+# dxvk-stage`, `cargo xtask vkd3d-stage` and a Vulkan driver with
+# VK_KHR_external_memory_fd and VK_KHR_external_semaphore_fd. The statuses of the
+# D3DKMT functions are inferred; no native run is filed (a Windows driver's are
+# its own), so no golden (D49). Passed on RADV (RX 9070 XT) on 2027-01-02.
+exe = m11_shared_texture.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

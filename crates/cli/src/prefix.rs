@@ -288,19 +288,13 @@ fn fixed_dir(f: Fixed, user: &str) -> Option<String> {
 /// missing. Done once per prefix and user, then remembered by a marker
 /// beside `drive_c`, so an existing prefix gains them on its next start.
 fn known_folders(path: &Path, drive_c: &Path, user: &str) -> io::Result<()> {
-    let marker = path.join(format!(".known-folders-1-{user}"));
+    let marker = path.join(format!(".known-folders-2-{user}"));
     if marker.exists() {
         return Ok(());
     }
-    // A profile the prefix links to (Proton's, D816) was made by its own
-    // installation: it keeps the folders it has, and only the default
-    // user's are made here.
-    let linked = ensure_dir(drive_c, "Users")?
-        .read_dir()?
-        .filter_map(Result::ok)
-        .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(user)))
-        .is_some_and(|e| e.file_type().is_ok_and(|t| t.is_symlink()));
-    let profiles: &[&str] = if linked { &["Default"] } else { &[user, "Default"] };
+    // A profile that the prefix links to (D816) too: Steam may have made it,
+    // with nothing but the game's saves (D1658).
+    let profiles: &[&str] = &[user, "Default"];
     // The User Shell Folders paths first, in their spelling (`Startup`,
     // where the folder table's default says `StartUp`); the table's
     // folders then reuse them, whatever their case.
@@ -674,17 +668,19 @@ mod tests {
         Prefix::new(&base, Some("tester")).unwrap();
         assert!(!c.join("Users/tester/Downloads").exists());
         fs::remove_dir_all(&base).unwrap();
-        // A profile the prefix links to (D816) gains only its Temp folder;
-        // the default user's folders and the common ones are made.
+        // A profile the prefix links to (D816) gains the folders that it has
+        // not (D1658), and keeps its own.
         let other = base.with_extension("linked-profile");
         let _ = fs::remove_dir_all(&other);
-        fs::create_dir_all(other.join("steamuser")).unwrap();
+        fs::create_dir_all(other.join("steamuser/documents")).unwrap();
         fs::create_dir_all(base.join("drive_c/Users")).unwrap();
         std::os::unix::fs::symlink(other.join("steamuser"), base.join("drive_c/Users/steamuser")).unwrap();
         Prefix::new(&base, Some("steamuser")).unwrap();
-        let mut made: Vec<_> = walk(&other.join("steamuser"));
-        made.sort();
-        assert_eq!(made, ["AppData", "AppData/Local", "AppData/Local/Temp"]);
+        let made = walk(&other.join("steamuser"));
+        for d in ["AppData/Local/Temp", "AppData/Roaming", "Desktop", "Saved Games"] {
+            assert!(made.iter().any(|m| m == d), "{d}");
+        }
+        assert!(made.iter().any(|m| m == "documents") && !made.iter().any(|m| m == "Documents"));
         assert!(c.join("Users/Default/Saved Games").is_dir() && c.join("Users/Public/Documents").is_dir());
         assert!(c.join("ProgramData/Microsoft/Windows/Start Menu/Programs/Startup").is_dir());
         let _ = [&base, &other].map(fs::remove_dir_all);

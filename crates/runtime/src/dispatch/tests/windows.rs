@@ -1739,7 +1739,7 @@ fn task_27_unknown_layout_characters() {
         let (_, p) = input.set_focus(windows, tid, hwnd).unwrap();
         while input.next(p).is_some() {}
         // German's ß key (set-1 0x0C) gave "ß".
-        let press = nt_layer::keys::Press { raw: 12, mods: 0, down: true, repeat: false };
+        let press = nt_layer::keys::Press { raw: 12, mods: Default::default(), down: true, repeat: false };
         assert_eq!(keys.key(input, windows, press, 3).unwrap().len(), 1);
         keys.key_text("ß");
     }

@@ -1,8 +1,9 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{
-    ClipboardProvider, DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow, set_clipboard_provider,
+pub use sys::window::{
+    ClipboardProvider, CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_PEN, SOURCE_TOUCH, WindowEvent,
+    WsiSize, WsiWindow, set_clipboard_provider,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,10 +89,10 @@ pub enum Command {
         id: u64,
     },
     /// Make cursor object `key` the cursor (D369): a system cursor
-    /// (`system`, an SDL_SystemCursor value) or an ARGB image.
+    /// (`system`) or an ARGB image.
     Cursor {
         key: u64,
-        system: Option<i32>,
+        system: Option<CursorShape>,
         width: i32,
         height: i32,
         hot: (i32, i32),
@@ -237,6 +238,76 @@ impl Command {
             | Self::ScreenSaver { .. }
             | Self::WaylandDisplay => None,
         }
+    }
+
+    /// The command for minwine's own windows, as far as they are built.
+    pub(crate) fn run_own(self, own: &mut sys::wayland::Owner) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Displays => return Ok(encode_displays(&own.displays()?)),
+            Self::Display => {
+                let (w, h, hz) = own.display()?;
+                return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
+            }
+            Self::Create { id, title, width, height, high_density, transparent } => {
+                own.create_window(id, &title, width, height, high_density, transparent)?;
+                return Ok(own.initialize_video()?.into_bytes());
+            }
+            Self::Popup { id, parent, x, y, width, height, tooltip, high_density } => {
+                own.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?;
+                return Ok(own.initialize_video()?.into_bytes());
+            }
+            Self::Show { id, visible, activate } => {
+                return own.show_window(id, visible, activate).map(|()| Vec::new());
+            }
+            Self::Raise { id } => return own.raise_window(id).map(|()| Vec::new()),
+            Self::Attention { id } => return own.flash_window(id).map(|()| Vec::new()),
+            Self::Resize { id, width, height } => return own.set_size(id, width, height).map(|()| Vec::new()),
+            Self::Fullscreen { id, on, display, mode } => {
+                return own.set_fullscreen(id, on, display, mode).map(|()| Vec::new());
+            }
+            Self::Decorated { id, on } => return own.set_bordered(id, on).map(|()| Vec::new()),
+            Self::State { id, state } => return own.set_state(id, state).map(|()| Vec::new()),
+            Self::Title { id, title } => return own.set_title(id, &title).map(|()| Vec::new()),
+            Self::Identity { app_id, name: _, version: _ } => return own.set_identity(&app_id).map(|()| Vec::new()),
+            Self::Place { id } => {
+                return Ok(own.window_place(id)?.iter().flat_map(|v| v.to_le_bytes()).collect());
+            }
+            Self::Destroy { id } => {
+                own.destroy_window(id);
+                return Ok(Vec::new());
+            }
+            Self::WsiAcquire { id } => return own.wsi_acquire(id).map(|w| encode_wsi(&w)),
+            Self::WsiSize { id } => return own.wsi_size_of(id).map(|s| encode_wsi_size(&s)),
+            Self::WsiRelease { id, destroy } => {
+                own.wsi_release(id, destroy);
+                return Ok(Vec::new());
+            }
+            Self::Cursor { key, system, width, height, hot, argb } => {
+                return own.set_cursor(key, system, width, height, hot, &argb).map(|()| Vec::new());
+            }
+            Self::ShowCursor { show } => return own.show_cursor(show).map(|()| Vec::new()),
+            Self::FreeCursor { key } => {
+                own.free_cursor(key);
+                return Ok(Vec::new());
+            }
+            Self::Opacity { id, alpha } => return own.set_opacity(id, alpha).map(|()| Vec::new()),
+            Self::Icon { id, images } => return own.set_window_icon(id, &images).map(|()| Vec::new()),
+            Self::ScreenSaver { allow } => return own.set_screen_saver(allow).map(|()| Vec::new()),
+            Self::Warp { id, x, y } => return own.warp_mouse(id, x, y).map(|()| Vec::new()),
+            Self::MouseRect { id, rect } => return own.mouse_rect(id, rect).map(|()| Vec::new()),
+            Self::RelativeMouse { id, on } => return own.relative_mouse(id, on).map(|()| Vec::new()),
+            Self::ClipboardOffer { mimes } => return own.offer_clipboard(&mimes).map(|()| Vec::new()),
+            Self::TextInput { id, on } => return own.text_input(id, on).map(|()| Vec::new()),
+            // The place is a rectangle, and D418's cursor in it is always 0.
+            Self::TextArea { id, x, y, width, height, cursor: _ } => {
+                return own.text_area(id, (x, y, width, height)).map(|()| Vec::new());
+            }
+            Self::ClearComposition { id } => return own.clear_composition(id).map(|()| Vec::new()),
+            Self::WaylandDisplay => return own.wayland_display().map(|d| d.to_le_bytes().to_vec()),
+            _ => {}
+        }
+        let name = format!("{self:?}");
+        Err(own.refuse(name.split([' ', '{']).next().unwrap_or_default()))
     }
 
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
@@ -412,6 +483,8 @@ pub struct Frame {
     /// What of the frame is transparent at the compositor (a layered or
     /// shaped window with an alpha channel, M9 Task 46, D443).
     pub shape: Option<Shape>,
+    /// Told that the frame is dirty now: the owner may be asleep.
+    pub(crate) ring: Option<sys::window::Ring>,
 }
 
 /// A layered or shaped window's buffer transparency (D443).
@@ -513,15 +586,11 @@ pub fn marks() -> u64 {
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
-        Frame {
-            width,
-            height,
-            pixels: vec![0; width as usize * height as usize * 4],
-            dirty: None,
-            dirty_since: None,
-            fit: false,
-            shape: None,
-        }
+        Frame::sized(width, height, vec![0; width as usize * height as usize * 4])
+    }
+
+    fn sized(width: u32, height: u32, pixels: Vec<u8>) -> Frame {
+        Frame { width, height, pixels, dirty: None, dirty_since: None, fit: false, shape: None, ring: None }
     }
 
     /// A new size: the old pixels stay at the top left, the rest is black.
@@ -537,7 +606,7 @@ impl Frame {
             p[dst..dst + cw].copy_from_slice(&self.pixels[src..src + cw]);
         }
         *self =
-            Frame { width, height, pixels: p, dirty: None, dirty_since: None, fit: self.fit, shape: self.shape.take() };
+            Frame { shape: self.shape.take(), ring: self.ring.take(), fit: self.fit, ..Frame::sized(width, height, p) };
         self.mark_all();
     }
 
@@ -546,6 +615,7 @@ impl Frame {
         if r[0] >= r[2] || r[1] >= r[3] {
             return;
         }
+        let clean = self.dirty.is_none();
         self.dirty = Some(match self.dirty {
             None => {
                 self.dirty_since = Some(std::time::Instant::now());
@@ -556,6 +626,9 @@ impl Frame {
         // After the mark: a reader that sees the count and then locks the
         // frame sees the mark too.
         MARKS.fetch_add(1, std::sync::atomic::Ordering::Release);
+        if let Some(ring) = self.ring.as_ref().filter(|_| clean) {
+            (ring.0)();
+        }
     }
 
     pub fn mark_all(&mut self) {

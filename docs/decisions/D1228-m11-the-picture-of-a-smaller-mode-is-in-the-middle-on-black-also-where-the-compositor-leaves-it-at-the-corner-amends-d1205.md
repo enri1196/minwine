@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1651, D1652
 - **Superseded by:** —
 
 On KWin and on sway, minwine puts a black surface of the output's size below a

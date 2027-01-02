@@ -1,6 +1,7 @@
 //! The inherited objects that cross as bytes of their own module's
 //! ([`Inherited::Packed`], D1301): tokens, object directories, links and
-//! private namespaces, the session, activity references and mailslots.
+//! private namespaces, the session, activity references, mailslots and shared
+//! GPU objects.
 //!
 //! What a directory, a link or a mailslot is lives in the family's catalog or
 //! the mailslot's file, which both processes use. A token is copied as it is at
@@ -17,6 +18,7 @@ use nt_types::NtStatus;
 
 use super::{Fds, HandleRecord, Inherited, kind};
 use crate::base::{BaseObject, mailslot, names};
+use crate::gpushare::SharedGpuObject;
 use crate::handles::FileObject;
 use crate::objdir::{Dir, NsObject};
 use crate::tokens::TokenObject;
@@ -158,6 +160,22 @@ pub(super) fn export_mailslot(b: &NtLayer, f: &Arc<FileObject>, fds: &mut Fds) -
     Ok(Inherited::Packed { object, kind: kind::MAILSLOT, id, fds, data: p.0 })
 }
 
+/// A shared GPU object (D1661): both processes' objects are over one payload of the host
+/// driver's. What its description says from then on, and its name, each has for itself. A
+/// keyed mutex's state is the process's, so neither it nor a resource shared with one
+/// crosses.
+pub(super) fn export_gpu(o: &Arc<SharedGpuObject>, fds: &mut Fds) -> Result<Inherited, NtStatus> {
+    let key = Arc::as_ptr(o) as usize;
+    let (fd, kind, info) = o.parts().ok_or_else(super::unsupported)?;
+    let mut p = Pack::default();
+    p.u32(kind);
+    p.units(&units(o.name().unwrap_or_default()));
+    p.bytes(&info);
+    let object = fds.object(key);
+    let fds = vec![fds.index(key, fd)?];
+    Ok(Inherited::Packed { object, kind: kind::GPU_SHARED, id: None, fds, data: p.0 })
+}
+
 fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
@@ -208,6 +226,14 @@ pub(super) fn import(
                 (f.opened_access, f.share_access, f.signal) = (opened, share, marker);
                 f.mailslot = Some(mailslot::import(file, name, server).ok_or(bad)?);
                 Object::File(Arc::new(f))
+            }
+            kind::GPU_SHARED => {
+                let &[fd] = own.as_slice() else { return Err(bad) };
+                let (kind, name) = (p.u32().ok_or(bad)?, p.text().ok_or(bad)?);
+                let info = p.bytes().ok_or(bad)?;
+                let fd = fds.get_mut(fd as usize).and_then(Option::take).ok_or(bad)?;
+                let o = SharedGpuObject::from_parts(fd, kind, name, info).ok_or(bad)?;
+                Object::GpuShared(Arc::new(o))
             }
             _ => return Err(bad),
         };

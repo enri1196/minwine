@@ -1002,6 +1002,195 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 72, x86 = 44, no_padding, plain)]
+    /// `D3DKMT_OPENRESOURCE` (`d3dkmthk.h`): a resource by its global share
+    /// handle (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtOpenResource {
+        pub h_device: u32 = 0 | 0,
+        pub h_global_share: u32 = 4 | 4,
+        pub num_allocations: u32 = 8 | 8,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 12,
+        pub open_allocation_info: crate::Ptr = 16 | 12,
+        pub private_runtime_data: crate::Ptr = 24 | 16,
+        pub private_runtime_data_size: u32 = 32 | 20,
+        pub _pad1: [u8; crate::pick(4, 0)] = 36 | 24,
+        pub resource_private_driver_data: crate::Ptr = 40 | 24,
+        pub resource_private_driver_data_size: u32 = 48 | 28,
+        pub _pad2: [u8; crate::pick(4, 0)] = 52 | 32,
+        pub total_private_driver_data_buffer: crate::Ptr = 56 | 32,
+        pub total_private_driver_data_buffer_size: u32 = 64 | 36,
+        pub h_resource: u32 = 68 | 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, x86 = 60, no_padding, plain)]
+    /// `D3DKMT_OPENRESOURCEFROMNTHANDLE` (`d3dkmthk.h`): a resource, and the
+    /// keyed mutex and synchronization object shared with it (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtOpenResourceFromNtHandle {
+        pub h_device: u32 = 0 | 0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub h_nt_handle: crate::SPtr = 8 | 4,
+        pub num_allocations: u32 = 16 | 8,
+        pub _pad1: [u8; crate::pick(4, 0)] = 20 | 12,
+        pub open_allocation_info2: crate::Ptr = 24 | 12,
+        pub private_runtime_data_size: u32 = 32 | 16,
+        pub _pad2: [u8; crate::pick(4, 0)] = 36 | 20,
+        pub private_runtime_data: crate::Ptr = 40 | 20,
+        pub resource_private_driver_data_size: u32 = 48 | 24,
+        pub _pad3: [u8; crate::pick(4, 0)] = 52 | 28,
+        pub resource_private_driver_data: crate::Ptr = 56 | 28,
+        pub total_private_driver_data_buffer_size: u32 = 64 | 32,
+        pub _pad4: [u8; crate::pick(4, 0)] = 68 | 36,
+        pub total_private_driver_data_buffer: crate::Ptr = 72 | 36,
+        pub h_resource: u32 = 80 | 40,
+        pub h_keyed_mutex: u32 = 84 | 44,
+        pub keyed_mutex_private_runtime_data: crate::Ptr = 88 | 48,
+        pub keyed_mutex_private_runtime_data_size: u32 = 96 | 52,
+        pub h_sync_object: u32 = 100 | 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 28, no_padding, plain)]
+    /// `D3DKMT_QUERYRESOURCEINFO` (`d3dkmthk.h`, D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtQueryResourceInfo {
+        pub h_device: u32 = 0 | 0,
+        pub h_global_share: u32 = 4 | 4,
+        pub private_runtime_data: crate::Ptr = 8 | 8,
+        pub private_runtime_data_size: u32 = 16 | 12,
+        pub total_private_driver_data_size: u32 = 20 | 16,
+        pub resource_private_driver_data_size: u32 = 24 | 20,
+        pub num_allocations: u32 = 28 | 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, x86 = 28, no_padding, plain)]
+    /// `D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE` (`d3dkmthk.h`, D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtQueryResourceInfoFromNtHandle {
+        pub h_device: u32 = 0 | 0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub h_nt_handle: crate::SPtr = 8 | 4,
+        pub private_runtime_data: crate::Ptr = 16 | 8,
+        pub private_runtime_data_size: u32 = 24 | 12,
+        pub total_private_driver_data_size: u32 = 28 | 16,
+        pub resource_private_driver_data_size: u32 = 32 | 20,
+        pub num_allocations: u32 = 36 | 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, x86 = 16, no_padding, plain)]
+    /// `D3DKMT_DESTROYALLOCATION` (`d3dkmthk.h`): a resource, or the
+    /// allocations of a list (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtDestroyAllocation {
+        pub h_device: u32 = 0 | 0,
+        pub h_resource: u32 = 4 | 4,
+        pub allocation_list: crate::Ptr = 8 | 8,
+        pub allocation_count: u32 = 16 | 12,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 28, no_padding, plain)]
+    /// `D3DKMT_ESCAPE` (`d3dkmthk.h`, D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtEscape {
+        pub h_adapter: u32 = 0 | 0,
+        pub h_device: u32 = 4 | 4,
+        pub ty: u32 = 8 | 8,
+        pub flags: u32 = 12 | 12,
+        pub private_driver_data: crate::Ptr = 16 | 16,
+        pub private_driver_data_size: u32 = 24 | 20,
+        pub h_context: u32 = 28 | 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 32, no_padding, plain)]
+    /// `D3DKMT_CREATEKEYEDMUTEX2` (`d3dkmthk.h`): `flags` bit 0 is
+    /// `NtSecuritySharing` (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtCreateKeyedMutex2 {
+        pub initial_value: u64 = 0 | 0,
+        pub h_shared_handle: u32 = 8 | 8,
+        pub h_keyed_mutex: u32 = 12 | 12,
+        pub private_runtime_data: crate::Ptr = 16 | 16,
+        pub private_runtime_data_size: u32 = 24 | 20,
+        pub flags: u32 = 28 | 24,
+        pub _pad0: [u8; crate::pick(0, 4)] = 32 | 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, x86 = 32, no_padding, plain)]
+    /// `D3DKMT_ACQUIREKEYEDMUTEX` (`d3dkmthk.h`): `timeout` is the address of
+    /// a `LARGE_INTEGER` (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtAcquireKeyedMutex {
+        pub h_keyed_mutex: u32 = 0 | 0,
+        pub _pad0: [u8; 4] = 4 | 4,
+        pub key: u64 = 8 | 8,
+        pub timeout: crate::Ptr = 16 | 16,
+        pub _pad1: [u8; crate::pick(0, 4)] = 24 | 20,
+        pub fence_value: u64 = 24 | 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `D3DKMT_RELEASEKEYEDMUTEX` (`d3dkmthk.h`, D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtReleaseKeyedMutex {
+        pub h_keyed_mutex: u32 = 0,
+        pub _pad0: [u8; 4] = 4,
+        pub key: u64 = 8,
+        pub fence_value: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
+    /// `D3DKMT_OPENSYNCOBJECTFROMNTHANDLE` (`d3dkmthk.h`, D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtOpenSyncObjectFromNtHandle {
+        pub h_nt_handle: crate::SPtr = 0 | 0,
+        pub h_sync_object: u32 = 8 | 4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `D3DKMT_OPENKEYEDMUTEX`, and the members of
+    /// `D3DKMT_OPENSYNCHRONIZATIONOBJECT` before its reserved ones
+    /// (`d3dkmthk.h`): the global share handle in, the object's out (D1661).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtOpenByGlobal {
+        pub h_shared_handle: u32 = 0,
+        pub h_object: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 20, no_padding, plain)]
     /// `D3DKMT_ADAPTERINFO` (`d3dkmthk.h`): one adapter of
     /// `D3DKMTEnumAdapters` and `D3DKMTEnumAdapters2` (D849).

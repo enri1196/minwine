@@ -1,0 +1,11 @@
+# M11, D824, D1019, self-checking (tests/guest-progs/m11_vulkan_fullscreen.c):
+# a window that a Vulkan swapchain draws from another thread goes fullscreen,
+# borderless and as a topmost window with a frame, on each monitor in turn, and
+# comes back, 100 times, and straight from one monitor to the next (D1020). The surface has the monitor's size there and its own
+# after, no present fails, and the program still draws at the end. No native
+# run: how Windows' drivers follow such a window is theirs, so no goldens.
+exe = m11_vulkan_fullscreen.exe
+since = M11
+oracle = no
+timeout-seconds = 180
+profiles = nested-wayland physical-desktop

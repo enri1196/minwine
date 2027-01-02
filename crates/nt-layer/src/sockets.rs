@@ -18,7 +18,9 @@
 //! thread or process exit (D72). `WSAEventSelect` arms its own polls and
 //! sets the event from the reactor's thread (item 7). The resolver runs as
 //! a [`Wait`] too, so the lock is never held while glibc asks the network
-//! (item 10).
+//! (item 10). The overlapped calls are I/O requests: [`overlapped`].
+
+pub mod overlapped;
 
 use crate::handles::{Access, Entry, Object};
 use crate::pending::Executor;
@@ -30,9 +32,10 @@ use nt_types::Handle;
 use nt_types::abi::Plain;
 use nt_types::socket::{self as ns, Addr, HOST_NAME, family, kind, op, opt, ready};
 use nt_types::status::NtStatus;
+use overlapped::{Lane, Turn};
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use winsock::error as we;
 use winsock::events::{Peek, Phase, Record};
@@ -64,6 +67,11 @@ pub struct Socket {
     pub protocol: u32,
     engine: Engine,
     st: Mutex<State>,
+    /// An overlapped call ended.
+    idle: Condvar,
+    /// Its completion port and notification modes, as a file object's (D267).
+    pub(crate) completion: Mutex<Option<crate::ports::Association>>,
+    pub(crate) completion_modes: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Debug)]
@@ -94,6 +102,43 @@ struct State {
     closed: bool,
     waiters: Vec<Waiter>,
     select: Option<Selection>,
+    /// Who waits for whom (D1657).
+    lanes: overlapped::Lanes,
+    /// Overlapped calls that use it and have not ended.
+    live: u32,
+    /// `ConnectEx` is at it: nobody else takes the connect's outcome.
+    connecting: bool,
+    /// `AcceptEx` is to give it a connection.
+    taken: bool,
+    /// `TF_REUSE_SOCKET` made it as new.
+    reused: bool,
+    /// When it was connected, for `SO_CONNECT_TIME`.
+    since: Option<Instant>,
+    /// The integer options set, which another host socket in its place gets.
+    set: Vec<(u32, i32)>,
+}
+
+impl State {
+    fn connected(&mut self) {
+        self.phase = Phase::Connected;
+        self.since = Some(Instant::now());
+    }
+
+    /// Another host socket is behind `fd`: it gets the options set, and polls
+    /// of its own.
+    fn renew(&mut self, fd: &OwnedFd) {
+        for &(o, v) in &self.set {
+            let _ = sys::ip::set_option_int(fd.as_fd(), o, v);
+        }
+        if self.linger_on {
+            let linger = ns::Linger { on: true, seconds: self.linger_seconds };
+            let _ = sys::ip::set_linger(fd.as_fd(), linger);
+        }
+        if let Some(sel) = self.select.as_mut() {
+            sel.armed = 0;
+            sel.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 }
 
 /// A call that waits on a socket.
@@ -158,7 +203,17 @@ impl Socket {
                 closed: false,
                 waiters: Vec::new(),
                 select: None,
+                lanes: Default::default(),
+                live: 0,
+                connecting: false,
+                taken: false,
+                reused: false,
+                since: None,
+                set: Vec::new(),
             }),
+            idle: Condvar::new(),
+            completion: Mutex::new(None),
+            completion_modes: Default::default(),
         }
     }
 
@@ -335,7 +390,12 @@ pub(crate) fn request(
     match operation {
         op::CLOSE => {
             b.close(h)?;
-            ok()
+            let st = lock(&s.st);
+            if !st.closed || st.live == 0 {
+                return ok();
+            }
+            drop(st);
+            Ok(Done::Block(Wait { ctx: waits(b), kind: WaitKind::Close(s), output, output_length, return_length }))
         }
         op::BIND => {
             let a = addr_in(&input, 0, &s)?;
@@ -398,9 +458,17 @@ pub(crate) fn request(
                 sys::ip::abort(s.fd.as_fd()).map_err(host)?;
                 return ok();
             }
-            sys::ip::shutdown(s.fd.as_fd(), how).map_err(host)?;
-            if how != ns::SHUT_RECV {
-                lock(&s.st).shut_send = true;
+            let mut st = lock(&s.st);
+            if how == ns::SHUT_RECV {
+                sys::ip::shutdown(s.fd.as_fd(), how).map_err(host)?;
+            } else if overlapped::shut_behind(&mut st, ns::SHUT_SEND) {
+                st.shut_send = true;
+                if how != ns::SHUT_SEND {
+                    sys::ip::shutdown(s.fd.as_fd(), ns::SHUT_RECV).map_err(host)?;
+                }
+            } else {
+                sys::ip::shutdown(s.fd.as_fd(), how).map_err(host)?;
+                st.shut_send = true;
             }
             ok()
         }
@@ -411,16 +479,26 @@ pub(crate) fn request(
             {
                 return Err(wsa(we::WSAEAFNOSUPPORT));
             }
-            // `DONTWAIT` (D914): an overlapped send's attempt never waits.
-            let dontwait = hdr.flags & ns::msg::DONTWAIT != 0;
             let (nonblocking, timeout) = {
-                let st = lock(&s.st);
-                (st.nonblocking || dontwait, st.sndtimeo)
+                let mut st = lock(&s.st);
+                if st.shut_send && !st.aborted {
+                    return Err(wsa(we::WSAESHUTDOWN));
+                }
+                if st.nonblocking && overlapped::busy(&st, Lane::Send) {
+                    if let Some(sel) = st.select.as_mut() {
+                        sel.record.send_blocked();
+                    }
+                    drop(st);
+                    arm(&s);
+                    return Err(wsa(we::WSAEWOULDBLOCK));
+                }
+                (st.nonblocking, st.sndtimeo)
             };
             // The bytes after the header, moved rather than copied.
             let w = SendOp {
+                turn: Turn::behind(b, &s, Lane::Send),
                 sock: s,
-                flags: hdr.flags & !ns::msg::DONTWAIT,
+                flags: hdr.flags,
                 to: hdr.to,
                 data: input,
                 at: ns::SendHeader::SIZE,
@@ -433,17 +511,21 @@ pub(crate) fn request(
         op::RECV => {
             let hdr = ns::RecvHeader::decode(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let len = hdr.len.min(output_length);
+            let lane = if hdr.flags & ns::msg::OOB != 0 { Lane::Urgent } else { Lane::Receive };
             let (nonblocking, timeout, selected) = {
                 let st = lock(&s.st);
                 if s.kind == kind::STREAM && st.phase != Phase::Connected {
                     return Err(wsa(we::WSAENOTCONN));
                 }
-                // `DONTWAIT` (D914): an overlapped receive's attempt.
-                (st.nonblocking || hdr.flags & ns::msg::DONTWAIT != 0, st.rcvtimeo, st.select.is_some())
+                if st.nonblocking && overlapped::busy(&st, lane) {
+                    return Err(wsa(we::WSAEWOULDBLOCK));
+                }
+                (st.nonblocking, st.rcvtimeo, st.select.is_some())
             };
             let w = RecvOp {
+                turn: Turn::behind(b, &s, lane),
                 sock: s,
-                flags: hdr.flags & !ns::msg::DONTWAIT,
+                flags: hdr.flags,
                 len,
                 addr_out: hdr.addr_out,
                 have: Vec::new(),
@@ -467,6 +549,18 @@ pub(crate) fn request(
         }
         op::SET_OPTION => {
             let h: ns::OptionHeader = record(&input)?;
+            if h.option == opt::UPDATE_ACCEPT_CONTEXT {
+                let l = socket_of(b, Handle(record(&input[<ns::OptionHeader as Plain>::SIZE..])?))?;
+                if lock(&s.st).phase != Phase::Connected {
+                    return Err(wsa(we::WSAENOTCONN));
+                }
+                if Arc::ptr_eq(&l, &s) {
+                    return Err(wsa(we::WSAEINVAL));
+                }
+                inherit_from(&s, &l);
+                arm(&s);
+                return ok();
+            }
             set_option(&s, h.option, &input[<ns::OptionHeader as Plain>::SIZE..])?;
             ok()
         }
@@ -580,6 +674,27 @@ fn insert_accepted(
     output_length: u32,
 ) -> Result<NtReply, NtStatus> {
     let s = Arc::new(Socket::new(&b.engine, fd, l.family, l.kind, l.protocol));
+    {
+        let mut st = lock(&s.st);
+        st.connected();
+        st.bound = true;
+    }
+    inherit_from(&s, l);
+    let inherit = true;
+    let handle = b.handles.insert_entry(Entry {
+        object: Object::Socket(s.clone()),
+        access: Access(SOCKET_ACCESS),
+        inherit,
+        protect: false,
+    })?;
+    arm(&s);
+    let mut v = handle.0.to_le_bytes().to_vec();
+    v.extend_from_slice(&peer.encode());
+    out(output, output_length, v, None)
+}
+
+/// Give the connection `s` the properties of `l`, the socket it came to.
+fn inherit_from(s: &Arc<Socket>, l: &Arc<Socket>) {
     let (nonblocking, rcvtimeo, sndtimeo, sel) = {
         let st = lock(&l.st);
         (
@@ -594,8 +709,6 @@ fn insert_accepted(
         st.nonblocking = nonblocking;
         st.rcvtimeo = rcvtimeo;
         st.sndtimeo = sndtimeo;
-        st.phase = Phase::Connected;
-        st.bound = true;
         if let Some((event, mask, executor)) = sel {
             let mut record = Record::default();
             record.select(mask);
@@ -608,17 +721,6 @@ fn insert_accepted(
             });
         }
     }
-    let inherit = true;
-    let handle = b.handles.insert_entry(Entry {
-        object: Object::Socket(s.clone()),
-        access: Access(SOCKET_ACCESS),
-        inherit,
-        protect: false,
-    })?;
-    arm(&s);
-    let mut v = handle.0.to_le_bytes().to_vec();
-    v.extend_from_slice(&peer.encode());
-    out(output, output_length, v, None)
 }
 
 fn set_option(s: &Arc<Socket>, o: u32, v: &[u8]) -> Result<(), NtStatus> {
@@ -644,8 +746,14 @@ fn set_option(s: &Arc<Socket>, o: u32, v: &[u8]) -> Result<(), NtStatus> {
         | opt::IPV6_DROP_MEMBERSHIP => {
             sys::ip::set_option_bytes(fd, o, v).map_err(host)?;
         }
-        opt::ERROR | opt::TYPE | opt::ACCEPTCONN => return Err(wsa(we::WSAENOPROTOOPT)),
-        _ => sys::ip::set_option_int(fd, o, word()? as i32).map_err(host)?,
+        opt::ERROR | opt::TYPE | opt::ACCEPTCONN | opt::CONNECT_TIME => return Err(wsa(we::WSAENOPROTOOPT)),
+        _ => {
+            let v = word()? as i32;
+            sys::ip::set_option_int(fd, o, v).map_err(host)?;
+            let mut st = lock(&s.st);
+            st.set.retain(|x| x.0 != o);
+            st.set.push((o, v));
+        }
     }
     Ok(())
 }
@@ -658,6 +766,9 @@ fn get_option(s: &Arc<Socket>, o: u32) -> Result<Vec<u8>, NtStatus> {
         opt::EXCLUSIVEADDRUSE => u32::from(lock(&s.st).exclusive),
         opt::ACCEPTCONN => u32::from(lock(&s.st).phase == Phase::Listening),
         opt::TYPE => s.kind,
+        opt::CONNECT_TIME => {
+            lock(&s.st).since.map_or(u32::MAX, |t| u32::try_from(t.elapsed().as_secs()).unwrap_or(u32::MAX - 1))
+        }
         opt::LINGER => {
             let st = lock(&s.st);
             let mut b = vec![0; <ns::LingerValue as Plain>::SIZE];
@@ -689,7 +800,7 @@ fn get_option(s: &Arc<Socket>, o: u32) -> Result<Vec<u8>, NtStatus> {
 /// failed with its error kept for `SO_ERROR`, and an event selection posts
 /// `FD_CONNECT`. Returns the failure's error.
 fn settle(s: &Socket, st: &mut State, raw: Option<u32>) -> Option<u32> {
-    if st.phase != Phase::Connecting {
+    if st.phase != Phase::Connecting || st.connecting {
         return None;
     }
     let raw = match raw {
@@ -710,7 +821,7 @@ fn settle(s: &Socket, st: &mut State, raw: Option<u32>) -> Option<u32> {
         return Some(e);
     }
     if raw & (ready::WRITE | ready::HUP) != 0 {
-        st.phase = Phase::Connected;
+        st.connected();
         post_connected(s, st, 0);
     }
     None
@@ -731,6 +842,9 @@ fn post_connected(s: &Socket, st: &mut State, err: u32) {
 fn arm(s: &Arc<Socket>) {
     let mut st = lock(&s.st);
     let phase = st.phase;
+    if st.connecting {
+        return;
+    }
     let Some(sel) = st.select.as_mut() else { return };
     let Some(exec) = sel.executor.clone() else { return };
     let want = sel.record.interest(phase) & !sel.armed;
@@ -864,18 +978,28 @@ impl WaitCtx {
     /// Wait until any of `targets` (`(socket, interest)`) may be ready,
     /// the deadline passes (`Err(WSAETIMEDOUT)`), one of them is closed
     /// (`Ok` for a [`Waits::Look`]), the call is cancelled, or the owner is.
-    fn wait(&self, targets: &[(&Arc<Socket>, u32)], deadline: Option<Instant>, of: Waits) -> Result<(), Ended> {
+    /// With a `turn` it waits for that instead of readiness.
+    fn wait(
+        &self,
+        targets: &[(&Arc<Socket>, u32)],
+        deadline: Option<Instant>,
+        of: Waits,
+        turn: Option<&Turn>,
+    ) -> Result<(), Ended> {
         let src = self.engine.ready_source();
         for (s, _) in targets {
             let mut st = lock(&s.st);
             if st.closed {
                 return if of == Waits::Look { Ok(()) } else { Err(Ended::Error(we::WSAEINTR)) };
             }
+            if turn.is_some_and(|t| t.has_come(&st)) {
+                return Ok(());
+            }
             st.waiters.push(Waiter { source: src.clone(), of, cancelled: false });
         }
         let mut keys = Vec::new();
         let mut fallback = self.executor.is_none();
-        if let Some(exec) = &self.executor {
+        if let Some(exec) = self.executor.as_ref().filter(|_| turn.is_none()) {
             for (s, interest) in targets {
                 let notify = src.clone();
                 let sink: Box<dyn FnOnce(i32) + Send> = Box::new(move |_| {
@@ -930,6 +1054,15 @@ impl WaitCtx {
             _ => Ok(()),
         }
     }
+
+    /// Wait for the overlapped calls before this one.
+    fn take_turn(&self, turn: Option<&Turn>, deadline: Option<Instant>, of: Waits) -> Result<(), Ended> {
+        let Some(t) = turn else { return Ok(()) };
+        while !t.has_come(&lock(&t.sock().st)) {
+            self.wait(&[(t.sock(), 0)], deadline, of, turn)?;
+        }
+        Ok(())
+    }
 }
 
 /// A blocking call's wait, run by the gateway without the NT-layer lock.
@@ -949,6 +1082,8 @@ enum WaitKind {
     Send(SendOp),
     Recv(RecvOp),
     Poll(PollWait),
+    /// `closesocket`, for the overlapped calls it ends.
+    Close(Arc<Socket>),
     /// The resolver or the interface list: host calls that may block.
     Host {
         operation: u32,
@@ -1036,7 +1171,7 @@ impl ConnectOp {
             Ok(()) => {
                 st.bound = true;
                 if st.phase == Phase::Idle {
-                    st.phase = Phase::Connected;
+                    st.connected();
                     post_connected(s, &mut st, 0);
                 }
                 drop(st);
@@ -1089,6 +1224,8 @@ impl ConnectOp {
 
 #[derive(Debug)]
 struct SendOp {
+    /// Its place behind overlapped sends.
+    turn: Option<Turn>,
     sock: Arc<Socket>,
     flags: u32,
     to: Option<Addr>,
@@ -1145,6 +1282,8 @@ impl SendOp {
 
 #[derive(Debug)]
 struct RecvOp {
+    /// Its place behind overlapped receives.
+    turn: Option<Turn>,
     sock: Arc<Socket>,
     flags: u32,
     len: u32,
@@ -1276,7 +1415,7 @@ impl Wait {
                         Step::Done(Err(e)) => return Unblocked::Reply(NtReply::Status(e)),
                         Step::Wait => {}
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::READ)], w.deadline, Waits::Taking) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::READ)], w.deadline, Waits::Taking, None) {
                         return fail(e);
                     }
                 }
@@ -1290,7 +1429,7 @@ impl Wait {
                     if let Step::Done(r) = step {
                         return reply(r.map(|()| NtReply::Status(NtStatus::SUCCESS)));
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving, None) {
                         return fail(e);
                     }
                     step = w.settled();
@@ -1300,13 +1439,16 @@ impl Wait {
                 if gone(&w.sock) {
                     return interrupted();
                 }
+                if let Err(e) = ctx.take_turn(w.turn.as_ref(), w.deadline, Waits::Giving) {
+                    return fail(e);
+                }
                 loop {
                     if let Step::Done(r) = w.attempt() {
                         return reply(
                             r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n)))),
                         );
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, Waits::Giving, None) {
                         return fail(e);
                     }
                 }
@@ -1314,6 +1456,9 @@ impl Wait {
             WaitKind::Recv(mut w) => {
                 if gone(&w.sock) {
                     return interrupted();
+                }
+                if let Err(e) = ctx.take_turn(w.turn.as_ref(), w.deadline, Waits::Taking) {
+                    return fail(e);
                 }
                 let interest = if w.flags & ns::msg::OOB != 0 { ready::OOB } else { ready::READ };
                 loop {
@@ -1323,7 +1468,7 @@ impl Wait {
                         }
                         return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
                     }
-                    if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, Waits::Taking) {
+                    if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, Waits::Taking, None) {
                         return fail(e);
                     }
                 }
@@ -1337,12 +1482,16 @@ impl Wait {
                     return zeros();
                 }
                 let targets: Vec<_> = w.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s, *i))).collect();
-                match ctx.wait(&targets, w.deadline, Waits::Look) {
+                match ctx.wait(&targets, w.deadline, Waits::Look, None) {
                     Err(Ended::Cancelled) => return Unblocked::Cancelled,
                     Err(Ended::Error(_)) => return zeros(),
                     Ok(()) => {}
                 }
             },
+            WaitKind::Close(s) => {
+                overlapped::wait_closed(&s);
+                Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS))
+            }
             WaitKind::Host { operation, input } => {
                 reply(host_call(operation, &input, output, output_length, return_length))
             }

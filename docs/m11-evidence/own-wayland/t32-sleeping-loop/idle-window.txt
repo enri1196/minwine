@@ -1,0 +1,18 @@
+# 3 reading(s) of 10 s each: the median, and the smallest to the largest in parentheses
+program	thread	wakeups/s	CPU ms/s
+none	all	68.4 (68.4 to 68.4)	1.078 (1.036 to 1.144)
+none	guest-main	4.0 (4.0 to 4.0)	0.081 (0.069 to 0.087)
+none	minwine	1.0 (1.0 to 1.0)	0.027 (0.027 to 0.029)
+none	minwine-clock	63.4 (63.4 to 63.4)	0.970 (0.938 to 1.030)
+window	all	72.4 (72.4 to 72.4)	1.118 (1.059 to 1.160)
+window	guest-main	4.0 (4.0 to 4.0)	0.070 (0.066 to 0.076)
+window	minwine	1.0 (1.0 to 1.0)	0.023 (0.023 to 0.023)
+window	minwine-clock	63.4 (63.4 to 63.4)	0.915 (0.852 to 0.938)
+window	minwine-inbox	4.0 (4.0 to 4.0)	0.114 (0.114 to 0.123)
+window	minwine-wayland	0.0 (0.0 to 0.0)	0.000 (0.000 to 0.000)
+pad	all	314.2 (313.3 to 314.9)	7.342 (6.796 to 7.949)
+pad	guest-main	4.0 (4.0 to 4.0)	0.072 (0.067 to 0.075)
+pad	minwine	242.8 (241.9 to 243.4)	6.325 (5.864 to 6.898)
+pad	minwine-clock	63.4 (63.4 to 63.5)	0.850 (0.772 to 0.867)
+pad	minwine-inbox	4.0 (4.0 to 4.0)	0.095 (0.093 to 0.108)
+pad	minwine-wayland	0.0 (0.0 to 0.0)	0.000 (0.000 to 0.000)

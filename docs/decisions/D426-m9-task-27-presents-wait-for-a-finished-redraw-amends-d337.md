@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** D1009
+- **Amended by:** D1009, D1655
 - **Superseded by:** —
 
 **Context.** The first hands-on keyboard session (`m9_keyboard.exe hands`,

@@ -17,6 +17,9 @@ ffmpeg-next.workspace = true
 wayland-client.workspace = true
 wayland-sys.workspace = true
 wayland-scanner.workspace = true
+wayland-protocols.workspace = true
+xkbcommon-dl.workspace = true
+xcursor.workspace = true
 
 [features]
 default = []
@@ -45,4 +48,10 @@ harness = false
 # subreaper and reaps any child: it runs alone, on the main thread.
 [[test]]
 name = "supervise"
+harness = false
+
+# The monitors of `wayland` against SDL's, on a headless sway; SDL wants the
+# main thread.
+[[test]]
+name = "displays"
 harness = false

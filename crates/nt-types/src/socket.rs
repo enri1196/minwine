@@ -237,10 +237,6 @@ pub mod msg {
     pub const PEEK: u32 = 2;
     pub const DONTROUTE: u32 = 4;
     pub const WAITALL: u32 = 8;
-    /// minwine's own: answer `WSAEWOULDBLOCK` instead of waiting, whatever
-    /// the socket's blocking mode, for ws2_32's overlapped `WSARecv` and
-    /// `WSASend` (D914). Never passed to the host.
-    pub const DONTWAIT: u32 = 0x8000_0000;
 }
 
 /// [`op::SEND`]'s header: [`msg`] flags, and the destination when
@@ -350,6 +346,12 @@ pub mod opt {
     pub const IPV6_MULTICAST_IF: u32 = 28;
     /// The type-of-service byte (D806).
     pub const IP_TOS: u32 = 29;
+    /// Get only: the seconds a stream has been connected, `u32::MAX` for one
+    /// that is not (D1657).
+    pub const CONNECT_TIME: u32 = 30;
+    /// Set only, a `u64`: the listening socket whose properties a connection
+    /// that [`super::transfer::ACCEPT`] took gets.
+    pub const UPDATE_ACCEPT_CONTEXT: u32 = 31;
 }
 
 crate::abi_struct! {
@@ -656,6 +658,103 @@ crate::abi_struct! {
 
 /// One resolved entry's size.
 pub const RESOLVED_SIZE: usize = <Resolved as Plain>::SIZE;
+
+/// The control code of an overlapped call (D1657): `NtDeviceIoControlFile` on a
+/// socket, with a [`Transfer`] and its [`Part`]s as the input. Its
+/// `IO_STATUS_BLOCK`, event, APC and completion packet are those of any request.
+/// The number is minwine's own, of a customer's device type.
+pub const TRANSFER: u32 = 0xE057_2003;
+
+/// [`Transfer::kind`]: what the call does, and its `flags`.
+pub mod transfer {
+    /// Nothing: it ends at once, for a call that is done already.
+    pub const NOTHING: u32 = 0;
+    /// Take data into the parts. Flags [`super::msg`].
+    pub const RECEIVE: u32 = 1;
+    /// Send the parts, to `address` unless it is none. Flags [`super::msg`].
+    pub const SEND: u32 = 2;
+    /// Take a connection for the socket `other`. The one part is the program's
+    /// buffer: room for `length` bytes of the first data, then `own` bytes for
+    /// the connection's own address and the rest for the peer's.
+    pub const ACCEPT: u32 = 3;
+    /// Connect to `address`, then send the parts.
+    pub const CONNECT: u32 = 4;
+    /// End the connection. Flags [`REUSE`].
+    pub const DISCONNECT: u32 = 5;
+    /// Send the parts before `head`, `length` bytes of the file `other` from
+    /// `offset` (0: up to its end), then the other parts. Flags [`REUSE`] and
+    /// [`THEN_DISCONNECT`].
+    pub const FILE: u32 = 6;
+
+    /// The socket is as one that never was connected afterwards.
+    pub const REUSE: u32 = 1;
+    pub const THEN_DISCONNECT: u32 = 2;
+    /// [`super::Transfer::offset`]: where the file's position is.
+    pub const AT_POSITION: u64 = u64::MAX;
+}
+
+crate::abi_struct! {
+    #[layout(size = 112, no_padding, plain)]
+    /// [`TRANSFER`]'s input, before its [`Part`]s. Addresses are the program's,
+    /// 0 for none; they are written when the call has ended, before its status.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Transfer {
+        /// One of [`transfer`].
+        pub kind: u32 = 0,
+        pub flags: u32 = 4,
+        pub address: Addr = 8,
+        /// How many parts follow.
+        pub parts: u32 = 40,
+        pub head: u32 = 44,
+        pub other: u64 = 48,
+        pub offset: u64 = 56,
+        /// Where a datagram's sender goes, as a `sockaddr`, and its length.
+        pub from: u64 = 64,
+        pub from_length: u64 = 72,
+        /// Where a receive's flags go: `MSG_TRUNC` for a datagram cut short.
+        pub received: u64 = 80,
+        pub length: u32 = 88,
+        pub own: u32 = 92,
+        /// The room at `from`.
+        pub from_room: u32 = 96,
+        pub zero: u32 = 100,
+        /// Where the count of bytes goes, a `u32`, if the call ends in itself:
+        /// the program may have its `OVERLAPPED` back before the call returns.
+        pub moved: u64 = 104,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// A piece of the program's memory.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Part {
+        pub at: u64 = 0,
+        pub len: u64 = 8,
+    }
+}
+
+impl Transfer {
+    pub const SIZE: usize = <Self as Plain>::SIZE;
+
+    /// The record at the start of `input`.
+    pub fn decode(input: &[u8]) -> Option<Transfer> {
+        Self::read_from(input).filter(|t| Addr::decode(&t.address.encode()).is_some())
+    }
+
+    /// Its parts; `None` if they are not all there.
+    pub fn parts<'a>(&self, input: &'a [u8]) -> Option<impl Iterator<Item = Part> + Clone + use<'a>> {
+        let all = input.get(Self::SIZE..)?.get(..(self.parts as usize).checked_mul(<Part as Plain>::SIZE)?)?;
+        Some(all.as_chunks::<{ <Part as Plain>::SIZE }>().0.iter().filter_map(|b| Part::read_from(b)))
+    }
+
+    /// Do the parts hold what it sends?
+    pub fn sends(&self) -> bool {
+        matches!(self.kind, transfer::SEND | transfer::CONNECT | transfer::FILE)
+    }
+}
 
 /// A NULL string's length in [`ResolveHeader`].
 pub const NO_STRING: u32 = u32::MAX;

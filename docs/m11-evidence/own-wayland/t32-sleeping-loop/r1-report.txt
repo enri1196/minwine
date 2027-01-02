@@ -1,0 +1,8 @@
+# 200 events of each kind: ms from the event's request to the message
+message	least	median	99th percentile	most
+WM_KEYDOWN	0.46	0.65	1.57	2.97
+WM_INPUT, key	0.43	0.63	1.56	2.81
+WM_LBUTTONDOWN	0.46	0.67	0.94	1.03
+WM_INPUT, button	0.43	0.64	0.87	0.99
+WM_MOUSEMOVE	0.57	0.79	1.08	1.65
+WM_INPUT, motion	0.56	0.75	1.04	1.58

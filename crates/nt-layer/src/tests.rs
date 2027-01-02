@@ -158,7 +158,11 @@ impl T {
 
     /// [`T::call`] from another thread of the process.
     fn call_as(&mut self, ctx: &CallCtx, call: RawCall) -> NtStatus {
-        let req = match nt_abi::decode(&call, &self.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }) {
+        self.call_within(ctx, call, &Limits { max_io_len: 0x1_0000, max_info_len: 64 })
+    }
+
+    fn call_within(&mut self, ctx: &CallCtx, call: RawCall, limits: &Limits) -> NtStatus {
+        let req = match nt_abi::decode(&call, &self.m, limits) {
             Ok(r) => r,
             Err(s) => return s,
         };

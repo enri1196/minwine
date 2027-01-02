@@ -766,6 +766,18 @@ pod!(
     // The D3DKMT and display-configuration packets (D764).
     nt_types::abi::D3dkmtOpenAdapterFromLuid,
     nt_types::abi::D3dkmtCreateDevice,
+    // D1661: gdi32's shared resources.
+    nt_types::abi::D3dkmtAcquireKeyedMutex,
+    nt_types::abi::D3dkmtCreateKeyedMutex2,
+    nt_types::abi::D3dkmtDestroyAllocation,
+    nt_types::abi::D3dkmtEscape,
+    nt_types::abi::D3dkmtOpenByGlobal,
+    nt_types::abi::D3dkmtOpenResource,
+    nt_types::abi::D3dkmtOpenResourceFromNtHandle,
+    nt_types::abi::D3dkmtOpenSyncObjectFromNtHandle,
+    nt_types::abi::D3dkmtQueryResourceInfo,
+    nt_types::abi::D3dkmtQueryResourceInfoFromNtHandle,
+    nt_types::abi::D3dkmtReleaseKeyedMutex,
     // D849: gdi32's adapter enumeration and queries.
     nt_types::abi::D3dkmtAdapterInfo,
     nt_types::abi::D3dkmtEnumAdapters2,
@@ -1104,6 +1116,7 @@ pod!(
     nt_types::abi::AddrInfo,
     nt_types::abi::SockAddrIn,
     nt_types::abi::SockAddrIn6,
+    nt_types::abi::TransmitFileBuffers,
     nt_types::abi::WsaBuf,
     nt_types::abi::WsaPollFd,
     nt_types::abi::TimeVal,
@@ -1135,6 +1148,17 @@ pod!(
     nt_types::abi::D3dkmtEnumAdapters2,
     nt_types::abi::D3dkmtOpenAdapterFromLuid,
     nt_types::abi::D3dkmtQueryAdapterInfo,
+    nt_types::abi::D3dkmtAcquireKeyedMutex,
+    nt_types::abi::D3dkmtCreateKeyedMutex2,
+    nt_types::abi::D3dkmtDestroyAllocation,
+    nt_types::abi::D3dkmtEscape,
+    nt_types::abi::D3dkmtOpenByGlobal,
+    nt_types::abi::D3dkmtOpenResource,
+    nt_types::abi::D3dkmtOpenResourceFromNtHandle,
+    nt_types::abi::D3dkmtOpenSyncObjectFromNtHandle,
+    nt_types::abi::D3dkmtQueryResourceInfo,
+    nt_types::abi::D3dkmtQueryResourceInfoFromNtHandle,
+    nt_types::abi::D3dkmtReleaseKeyedMutex,
 );
 // The structures ported to i686 (D1127); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
@@ -1158,6 +1182,7 @@ pod!(
     nt_types::abi::AddrInfo,
     nt_types::abi::SockAddrIn,
     nt_types::abi::SockAddrIn6,
+    nt_types::abi::TransmitFileBuffers,
     nt_types::abi::WsaBuf,
     nt_types::abi::WsaPollFd,
     nt_types::abi::TimeVal,

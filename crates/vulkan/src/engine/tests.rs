@@ -105,6 +105,7 @@ struct Shares {
     named: Vec<(Vec<u16>, Class, Shared)>,
     opened: Vec<(u32, bool)>,
     closed: Vec<i32>,
+    globals: Vec<std::sync::Weak<FakeShared>>,
 }
 
 struct FakeHost<'m> {
@@ -760,6 +761,22 @@ impl Host for FakeHost<'_> {
 
     fn shared_by_name(&self, name: &[u16], class: Class) -> Option<Shared> {
         self.shares.borrow().named.iter().find(|(n, c, _)| n == name && *c == class).map(|(_, _, o)| o.clone())
+    }
+
+    fn global_of(&self, shared: &Shared) -> Result<u64, i32> {
+        let mut s = self.shares.borrow_mut();
+        let shared = std::sync::Arc::downgrade(&shared.clone().downcast::<FakeShared>().unwrap());
+        let n = s.globals.iter().position(|g| g.ptr_eq(&shared)).unwrap_or(s.globals.len());
+        if n == s.globals.len() {
+            s.globals.push(shared);
+        }
+        Ok(0x4000_0000 + 4 * n as u64)
+    }
+
+    fn shared_of_global(&self, handle: u64, _class: Class) -> Option<Shared> {
+        let s = self.shares.borrow();
+        let n = handle.checked_sub(0x4000_0000)? / 4;
+        Some(s.globals.get(n as usize)?.upgrade()?)
     }
 
     fn dup_shared(&self, shared: &Shared) -> Option<i32> {
@@ -2402,9 +2419,21 @@ fn kmt_handles_live_while_their_memory_does() {
     assert_eq!(kmt & 0xC000_0000, 0x4000_0000, "as vkd3d-proton tells a KMT handle");
     assert_eq!(get_handle(&e, &h, "vkGetMemoryWin32HandleKHR", memory, KMT).1, kmt, "one per object");
     assert!(h.shares.borrow().opened.is_empty(), "no NT handle");
-    assert_eq!(allocate(&e, &h, import_memory(&m, KMT, kmt, 0)).0, 0);
+    let (r, opened) = allocate(&e, &h, import_memory(&m, KMT, kmt, 0));
+    assert_eq!(r, 0);
+    // What was imported gives the same object's handles, as DXVK asks (D1661).
+    assert_eq!(get_handle(&e, &h, "vkGetMemoryWin32HandleKHR", opened, KMT), (0, kmt));
+    let (r, nt) = get_handle(&e, &h, "vkGetMemoryWin32HandleKHR", opened, OPAQUE_WIN32);
+    assert_eq!(r, 0);
+    assert!(std::sync::Arc::ptr_eq(
+        &h.shared_of_handle(nt, Class::Memory).unwrap(),
+        &h.shared_of_global(kmt, Class::Memory).unwrap()
+    ));
+    h.shares.borrow_mut().handles.clear();
     assert_eq!(allocate(&e, &h, import_memory(&m, OPAQUE_WIN32, kmt, 0)).0, -1_000_072_003, "not an NT handle");
     call(&e, &h, "vkFreeMemory", &[DEVICE, memory, 0]).unwrap();
+    assert_eq!(get_handle(&e, &h, "vkGetMemoryWin32HandleKHR", opened, KMT), (0, kmt), "the other still has it");
+    call(&e, &h, "vkFreeMemory", &[DEVICE, opened, 0]).unwrap();
     assert_eq!(allocate(&e, &h, import_memory(&m, KMT, kmt, 0)).0, -1_000_072_003, "gone with its memory");
 }
 

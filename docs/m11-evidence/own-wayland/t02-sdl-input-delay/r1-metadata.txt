@@ -1,0 +1,83 @@
+schema=2
+kind=input-delay
+
+command=["git", "rev-parse", "HEAD"]
+7ef1cf7a3f75ace7fc34e6625eff0376d9ad4c49
+
+command=["git", "status", "--porcelain=v1", "--untracked-files=no"]
+
+command=["uname", "-a"]
+Linux vm 6.18.44-fc-v5796 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+
+command=["rustc", "-Vv"]
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+command=["lscpu"]
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           52 bits physical, 57 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  4
+On-line CPU(s) list:                     0-3
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Xeon(R) Processor @ 2.10GHz
+CPU family:                              6
+Model:                                   207
+Thread(s) per core:                      1
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                2
+BogoMIPS:                                4200.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               192 KiB (4 instances)
+L1i cache:                               128 KiB (4 instances)
+L2 cache:                                8 MiB (4 instances)
+L3 cache:                                260 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-3
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+
+cli-sha256=ea2117c89cdb1348fef5034bb0bcd82d9c1f6d1fb03e44717ae46f72d8085386  /home/user/minwine/target/release/minwine
+
+manifest-sha256=ad16b3ae09e20b9ac8bf263f4a0c1654d207758ac5d09b66ba9f23d376b095d4  /home/user/minwine/tests/bench/manifest.txt
+
+guest-dll-sha256=e903187646c3ad7ff66542157374e4ee1e5cba5e4372874c49a120fbc9217173  /home/user/minwine/target/guest/system32/ntdll.dll
+
+guest-dll-sha256=39fcee9145a832eb620e373b5eb4ce8863ac34929aefbc0f9e61b5a176b41d54  /home/user/minwine/target/guest/system32/kernelbase.dll
+
+guest-dll-sha256=592779445571f122aeb48b1b02cf3884c5bca9a2947bae1ae5e51b933775ca0e  /home/user/minwine/target/guest/system32/kernel32.dll
+
+guest-set-profile=release
+guest-set-commit=7ef1cf7a3f75
+guest-set-set-sha256=8bdcac0a75bf98d311acd5281f207bc6ecf124cb0929c13b09836d5e0baac5d3
+guest-set-matches=yes
+governor=unknown
+epp=unknown
+boost=unknown
+loadavg=3.11 2.39 1.26 1/189 15730

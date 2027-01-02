@@ -33,7 +33,8 @@ use nt_types::abi::{Context32, ExceptionRecord, KuserSharedDataPage, LdrDataTabl
 use nt_types::{NtStatus, Sysno};
 
 use crate::except::{
-    Code, ExceptionPointers, REPORTING, load_failed, outermost, raise_nested, readable, second_chance, unwinding,
+    Code, ExceptionPointers, REPORTING, load_failed, outermost, raise_nested, readable, second_chance,
+    take_debug_registers, unwinding,
 };
 use crate::ptr::{self, FnPtr, GuestPtr};
 use crate::{debug, stubs, vectored};
@@ -96,7 +97,7 @@ const _: () = {
 // First the floating-point state its flags name (D1190): the FXSAVE image of
 // `CONTEXT_EXTENDED_REGISTERS`, from an aligned copy, then the x87 state of
 // `CONTEXT_FLOATING_POINT`, as `Context32::to_wide` takes the two. The `iretd`
-// would fault with the program's NT (D1219).
+// would fault with the program's NT (D1219); RF stays (D1656).
 //
 // `minwine_call_handler32(record, frame, context, dc, handler, guard)`
 // (cdecl): call `handler(record, frame, context, dc)` with a registration of
@@ -207,7 +208,7 @@ _minwine_load_context32:
     mov [edx + 8], eax
     mov dword ptr [edx + 12], 0x23
     mov eax, [ecx + 0xC0]
-    and eax, 0x00240DD5
+    and eax, 0x00250DD5
     or eax, 0x202
     mov [edx + 16], eax
     mov eax, [ecx + 0xB0]
@@ -632,15 +633,24 @@ fn dispatch_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Conte
     false
 }
 
-/// Go on with the thread as `context` is now.
+/// Go on with the thread as `context` is now, but for its debug registers.
 #[inline(always)]
 fn resume(context: GuestPtr<Context32>) -> ! {
     ptr::load_context32(context)
 }
 
+/// Go on with the thread as `context` is now.
+fn go_on(context: GuestPtr<Context32>) -> ! {
+    take_debug_registers(context);
+    resume(context)
+}
+
 extern "system" fn ki_user_exception_dispatcher(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context32>) -> ! {
-    if load_failed(record, context) || debug::fault(record, context) || dispatch_exception(record, context) {
+    if load_failed(record, context) {
         resume(context)
+    }
+    if debug::fault(record, context) || dispatch_exception(record, context) {
+        go_on(context)
     }
     second_chance(record, context)
 }
@@ -866,7 +876,7 @@ pub(crate) fn RtlRaiseException(record: GuestPtr<ExceptionRecord>) {
 extern "system" fn raise_exception(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context32>) -> ! {
     field!(record, ExceptionRecord.exception_address).write(field!(context, Context32.eip).read());
     if debug::raised(record, context, false) || dispatch_exception(record, context) {
-        resume(context)
+        go_on(context)
     }
     second_chance(record, context)
 }
@@ -884,7 +894,7 @@ pub extern "system" fn NtRaiseException(
         return NtStatus::ACCESS_VIOLATION;
     }
     if first_chance != 0 && (debug::raised(record, context, true) || dispatch_exception(record, context)) {
-        resume(context)
+        go_on(context)
     }
     second_chance(record, context)
 }
@@ -895,7 +905,7 @@ pub extern "system" fn NtContinue(context: GuestPtr<Context32>, _test_alert: u8)
     if !ptr::can_read(context) {
         return NtStatus::ACCESS_VIOLATION;
     }
-    resume(context)
+    go_on(context)
 }
 
 /// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:

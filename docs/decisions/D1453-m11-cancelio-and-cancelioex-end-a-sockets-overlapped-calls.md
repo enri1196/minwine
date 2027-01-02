@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-31
 - **Milestone:** M11
-- **Amended by:** D1454
+- **Amended by:** D1454, D1657
 - **Superseded by:** —
 
 **Decision.** `CancelIoEx` and `CancelIo` also end the overlapped `WSARecv`, `WSASend` and their kin that wait on a socket. The user agreed to the change on 2026-12-31. Until now `CancelIoEx` answered 1168 (`ERROR_NOT_FOUND`), `CancelIo` answered TRUE, and the calls waited on. It amends D914, D1441, D1444 and D1451 where they say that the two do not reach these calls.

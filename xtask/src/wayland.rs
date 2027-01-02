@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use crate::util::Result;
 
-const DISPLAY: u32 = 1;
-const REGISTRY: u32 = 2;
+pub const DISPLAY: u32 = 1;
+pub const REGISTRY: u32 = 2;
 const CALLBACK: u32 = 3;
 const LIST: u32 = 4;
 pub const TOPLEVEL_LIST: &str = "ext_foreign_toplevel_list_v1";
@@ -41,7 +41,7 @@ pub struct Toplevel {
 }
 
 /// One message: `obj`, `opcode`, then the arguments.
-fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
+pub fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
     let size = 8 + args.len();
     let mut m = Vec::with_capacity(size);
     m.extend_from_slice(&obj.to_ne_bytes());
@@ -50,11 +50,11 @@ fn message(obj: u32, opcode: u16, args: &[u8]) -> Vec<u8> {
     m
 }
 
-fn put_u32(out: &mut Vec<u8>, v: u32) {
+pub fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_ne_bytes());
 }
 
-fn put_str(out: &mut Vec<u8>, s: &str) {
+pub fn put_str(out: &mut Vec<u8>, s: &str) {
     put_u32(out, s.len() as u32 + 1);
     out.extend_from_slice(s.as_bytes());
     out.push(0);
@@ -64,18 +64,18 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
 }
 
 /// Reads arguments of one event.
-struct Args<'a> {
-    b: &'a [u8],
+pub struct Args<'a> {
+    pub b: &'a [u8],
 }
 
 impl Args<'_> {
-    fn u32(&mut self) -> Result<u32> {
+    pub fn u32(&mut self) -> Result<u32> {
         let (h, t) = self.b.split_at_checked(4).ok_or("wayland: short event")?;
         self.b = t;
         Ok(u32::from_ne_bytes(h.try_into().expect("four bytes")))
     }
 
-    fn string(&mut self) -> Result<String> {
+    pub fn string(&mut self) -> Result<String> {
         let len = self.u32()? as usize;
         let padded = len.div_ceil(4) * 4;
         let (h, t) = self.b.split_at_checked(padded).ok_or("wayland: short string")?;
@@ -86,8 +86,8 @@ impl Args<'_> {
 }
 
 /// A connection with an event buffer.
-struct Conn {
-    s: UnixStream,
+pub struct Conn {
+    pub s: UnixStream,
     buf: Vec<u8>,
 }
 
@@ -147,7 +147,7 @@ impl Conn {
 }
 
 /// `wl_display.error`: the object, the code and the message.
-fn display_error(args: &[u8]) -> String {
+pub fn display_error(args: &[u8]) -> String {
     let mut a = Args { b: args };
     let (obj, code) = (a.u32().unwrap_or(0), a.u32().unwrap_or(0));
     format!("wayland: protocol error on object {obj}, code {code}: {}", a.string().unwrap_or_default())
@@ -156,9 +156,9 @@ fn display_error(args: &[u8]) -> String {
 /// Connect, read the registry, and return the connection and its globals
 /// (`(name, interface, version)`), in the order they were announced.
 /// A global: its name, interface and version.
-type Global = (u32, String, u32);
+pub type Global = (u32, String, u32);
 
-fn registry(socket: &Path, limit: Duration) -> Result<(Conn, Vec<Global>)> {
+pub fn registry(socket: &Path, limit: Duration) -> Result<(Conn, Vec<Global>)> {
     let mut c = Conn::open(socket)?;
     let mut args = Vec::new();
     put_u32(&mut args, REGISTRY);
@@ -193,6 +193,69 @@ pub fn globals(socket: &Path, limit: Duration) -> Result<Vec<(String, u32)>> {
     let mut out: Vec<(String, u32)> = g.into_iter().map(|(_, i, v)| (i, v)).collect();
     out.sort();
     Ok(out)
+}
+
+/// What minwine's own windows use of a compositor
+/// (`docs/plans/wayland-without-sdl.md`, section 4), and whether there is no
+/// window without it.
+const USED: [(&str, bool); 22] = [
+    ("wl_compositor", true),
+    ("wl_shm", true),
+    ("wl_seat", true),
+    ("wl_output", true),
+    ("xdg_wm_base", true),
+    ("wl_subcompositor", false),
+    ("wl_data_device_manager", false),
+    ("zxdg_decoration_manager_v1", false),
+    ("wp_viewporter", false),
+    ("wp_fractional_scale_manager_v1", false),
+    ("zxdg_output_manager_v1", false),
+    ("zwp_relative_pointer_manager_v1", false),
+    ("zwp_pointer_constraints_v1", false),
+    ("wp_pointer_warp_v1", false),
+    ("wp_cursor_shape_manager_v1", false),
+    ("zwp_text_input_manager_v3", false),
+    ("xdg_activation_v1", false),
+    ("zwp_idle_inhibit_manager_v1", false),
+    ("wp_alpha_modifier_v1", false),
+    ("xdg_toplevel_icon_manager_v1", false),
+    ("zwp_tablet_manager_v2", false),
+    ("wp_fifo_manager_v1", false),
+];
+
+/// The list of `globals`: what minwine uses first, then the rest.
+fn offer(globals: &[(String, u32)]) -> String {
+    let mut out = String::from("# used by minwine's own windows\n");
+    for (name, needed) in USED {
+        // A compositor lists one wl_output for each monitor.
+        let version = match globals.iter().filter(|(n, _)| n == name).map(|(_, v)| *v).max() {
+            Some(v) => v.to_string(),
+            None if needed => "MISSING, and needed".into(),
+            None => "missing".into(),
+        };
+        out.push_str(&format!("{name}\t{version}\n"));
+    }
+    out.push_str("# others\n");
+    for (name, version) in globals.iter().filter(|(n, _)| USED.iter().all(|(u, _)| u != n)) {
+        out.push_str(&format!("{name}\t{version}\n"));
+    }
+    out
+}
+
+/// `cargo xtask wayland-globals [--socket PATH]`: what a compositor offers,
+/// the session's own by default. It only reads.
+pub fn globals_command(socket: Option<String>) -> Result<()> {
+    let socket = match socket {
+        Some(s) => PathBuf::from(s),
+        None => {
+            let display =
+                std::env::var_os("WAYLAND_DISPLAY").ok_or("wayland-globals: no WAYLAND_DISPLAY; --socket?")?;
+            // An absolute WAYLAND_DISPLAY replaces the directory.
+            PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join(display)
+        }
+    };
+    print!("{}", offer(&globals(&socket, Duration::from_secs(10))?));
+    Ok(())
 }
 
 /// Wait until a toplevel for which `wanted` is true is listed, and return
@@ -293,6 +356,21 @@ impl PointerHold {
         put_u32(&mut args, (dx * 256.0) as i32 as u32);
         put_u32(&mut args, (dy * 256.0) as i32 as u32);
         self.conn.send(&message(POINTER_ID, 0, &args))?;
+        self.conn.send(&message(POINTER_ID, 4, &[]))?;
+        self.roundtrip(limit)
+    }
+
+    /// The wheel turned by `notches`, up positive, then `frame`.
+    pub fn wheel(&mut self, notches: i32, limit: Duration) -> Result<()> {
+        // axis_source(wheel), then axis_discrete(time, vertical, value,
+        // steps): 15 a notch, as libinput has it; down is positive there.
+        self.conn.send(&message(POINTER_ID, 5, &0u32.to_ne_bytes()))?;
+        let mut args = Vec::new();
+        put_u32(&mut args, self.start.elapsed().as_millis() as u32);
+        put_u32(&mut args, 0);
+        put_u32(&mut args, (-notches * 15 * 256) as u32);
+        put_u32(&mut args, -notches as u32);
+        self.conn.send(&message(POINTER_ID, 7, &args))?;
         self.conn.send(&message(POINTER_ID, 4, &[]))?;
         self.roundtrip(limit)
     }
@@ -542,11 +620,34 @@ pub fn keymap() -> String {
 }
 
 /// One event the virtual keyboard sends: a key (evdev code, pressed) or
-/// the depressed modifiers' mask.
+/// the depressed modifiers' mask, or the locked ones' or the layout, which
+/// stay for the events after them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyEvent {
     Key(u16, bool),
     Mods(u32),
+    Locks(u32),
+    Group(u32),
+}
+
+/// A keymap with the layouts of xkb's `symbols` (`pc+de+inet(evdev)`), whose
+/// files the compositor reads.
+pub fn layouts_keymap(symbols: &str) -> String {
+    format!(
+        "xkb_keymap {{\n\
+         xkb_keycodes {{ include \"evdev\" }};\n\
+         xkb_types {{ include \"complete\" }};\n\
+         xkb_compat {{ include \"complete\" }};\n\
+         xkb_symbols {{ include \"{symbols}\" }};\n\
+         }};\n"
+    )
+}
+
+/// The events of key `code` with the keys `mods` held, by evdev codes: Shift
+/// and AltGr have the masks of [`layouts_keymap`].
+pub fn chord_events(mods: &[u16], code: u16) -> Vec<KeyEvent> {
+    let mods: Vec<(u16, u32)> = mods.iter().map(|&m| (m, if m == 100 { 1 << 7 } else { 1 })).collect();
+    with_modifiers(&mods, &[KeyEvent::Key(code, true), KeyEvent::Key(code, false)])
 }
 
 /// Press and release around `inner`: each modifier key goes down and the
@@ -583,6 +684,13 @@ pub fn combo_events(combo: &str) -> Result<Vec<KeyEvent>> {
     Ok(with_modifiers(&mods, &[KeyEvent::Key(code, true), KeyEvent::Key(code, false)]))
 }
 
+/// The events of key `sym` alone, `down` or up; no other modifier is held.
+pub fn half_events(sym: &str, down: bool) -> Result<Vec<KeyEvent>> {
+    let code = key_code(sym).ok_or_else(|| format!("no key {sym:?} in the keymap"))?;
+    let mask = MODIFIERS.iter().find(|(_, s, _)| *s == sym).map(|(_, _, mask)| KeyEvent::Mods(mask * u32::from(down)));
+    Ok(std::iter::once(KeyEvent::Key(code, down)).chain(mask).collect())
+}
+
 /// The events typing `text` on the US layout, Shift where a character
 /// needs it.
 pub fn text_events(text: &str) -> Result<Vec<KeyEvent>> {
@@ -605,6 +713,8 @@ pub fn describe(events: &[KeyEvent]) -> String {
             KeyEvent::Key(c, true) => format!("+{c}"),
             KeyEvent::Key(c, false) => format!("-{c}"),
             KeyEvent::Mods(m) => format!("m{m}"),
+            KeyEvent::Locks(m) => format!("l{m}"),
+            KeyEvent::Group(g) => format!("g{g}"),
         })
         .collect();
     words.join(" ")
@@ -744,6 +854,9 @@ pub struct Keyboard {
     conn: Conn,
     next_id: u32,
     start: Instant,
+    /// The locked modifiers and the layout.
+    locked: u32,
+    group: u32,
 }
 
 /// The keyboard's object id; new ids follow the registry's (1 to 3).
@@ -754,6 +867,11 @@ impl Keyboard {
     /// `socket`, upload [`keymap`] and wait until the compositor has
     /// processed both.
     pub fn hold(socket: &Path, limit: Duration) -> Result<Keyboard> {
+        Keyboard::with_keymap(socket, keymap(), limit)
+    }
+
+    /// The same with keymap `text`.
+    pub fn with_keymap(socket: &Path, text: String, limit: Duration) -> Result<Keyboard> {
         const SEAT_ID: u32 = 4;
         const MANAGER: u32 = 5;
         let start = Instant::now();
@@ -781,7 +899,7 @@ impl Keyboard {
         c.send(&message(MANAGER, 0, &args))?;
         // keymap(format 1 = xkb_v1, fd, size): the text and its NUL, in a
         // sealed memfd.
-        let mut text = keymap().into_bytes();
+        let mut text = text.into_bytes();
         text.push(0);
         let file = keymap_file(&text)?;
         let mut args = Vec::new();
@@ -789,7 +907,7 @@ impl Keyboard {
         put_u32(&mut args, text.len() as u32);
         c.send_fd(&message(KEYBOARD, 0, &args), std::os::fd::AsFd::as_fd(&file))?;
         drop(file);
-        let mut kb = Keyboard { conn: c, next_id: 7, start };
+        let mut kb = Keyboard { conn: c, next_id: 7, start, locked: 0, group: 0 };
         kb.roundtrip(limit.saturating_sub(start.elapsed()))?;
         Ok(kb)
     }
@@ -806,9 +924,16 @@ impl Keyboard {
                     put_u32(&mut args, u32::from(down));
                     message(KEYBOARD, 1, &args)
                 }
-                KeyEvent::Mods(depressed) => {
+                KeyEvent::Mods(_) | KeyEvent::Locks(_) | KeyEvent::Group(_) => {
+                    let mut depressed = 0;
+                    match *e {
+                        KeyEvent::Locks(m) => self.locked = m,
+                        KeyEvent::Group(g) => self.group = g,
+                        KeyEvent::Mods(m) => depressed = m,
+                        KeyEvent::Key(..) => {}
+                    }
                     // depressed, latched, locked, group.
-                    for v in [depressed, 0, 0, 0] {
+                    for v in [depressed, 0, self.locked, self.group] {
                         put_u32(&mut args, v);
                     }
                     message(KEYBOARD, 2, &args)
@@ -866,6 +991,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn an_offer_names_what_is_missing_and_what_is_not_used() {
+        let g = [("wl_output", 4), ("wl_output", 4), ("wl_shm", 2), ("zzz", 1)].map(|(n, v)| (n.to_string(), v));
+        let text = offer(&g);
+        assert!(text.contains("\nwl_shm\t2\n") && text.contains("\nwl_seat\tMISSING, and needed\n"), "{text}");
+        assert!(text.contains("\nwp_viewporter\tmissing\n") && text.ends_with("# others\nzzz\t1\n"), "{text}");
+        assert_eq!(text.matches("wl_output").count(), 1);
     }
 
     #[test]

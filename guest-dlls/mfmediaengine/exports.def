@@ -1,0 +1,7 @@
+; Exports of our mfmediaengine.dll (M11, D1660): the class object of the
+; Media Engine's class factory. Windows' has the names of its registration
+; too, which setup programs do not call.
+LIBRARY mfmediaengine.dll
+EXPORTS
+DllCanUnloadNow
+DllGetClassObject

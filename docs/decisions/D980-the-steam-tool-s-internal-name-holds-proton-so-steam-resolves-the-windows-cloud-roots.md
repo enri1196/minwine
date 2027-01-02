@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1658
 - **Superseded by:** —
 
 minwine's `compatibilitytool.vdf` gives the tool an internal name that

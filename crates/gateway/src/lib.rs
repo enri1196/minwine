@@ -167,7 +167,10 @@ impl InProcessGateway {
         loop {
             // A read or write the executor takes wakes it after the lock is
             // released: the wake is a system call (D869).
-            let transfer = matches!(req, NtRequest::ReadFile { .. } | NtRequest::WriteFile { .. });
+            let transfer = matches!(
+                req,
+                NtRequest::ReadFile { .. } | NtRequest::WriteFile { .. } | NtRequest::DeviceIoControlFile { .. }
+            );
             let handled = {
                 let mut b = self.lock();
                 if !b.serves(ctx.tid) {

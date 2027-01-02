@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-27
 - **Milestone:** M11
-- **Amended by:** D1453
+- **Amended by:** D1453, D1657
 - **Superseded by:** —
 
 **Decision.** ws2_32 is converted as the small system DLLs were (D1440; `docs/plans/typed-guest-dlls.md`, row B). Its overlapped calls no longer have a thread each: the calls of one socket and direction stand in a line, and one thread waits for all lines. A call belongs to a socket and not to the socket's number, and it ends with the socket, with its thread, or with the last `WSACleanup`. Wherever fourteen native runs (B4 to B17, `docs/m11-evidence/typed/`) showed another answer than minwine's, Windows' answer is taken, except for the list at the end. It amends D749, D907, D914, D979, D1074, D1075, D1203 and D1325, and D806 for wsock32's `recv` and `recvfrom`.

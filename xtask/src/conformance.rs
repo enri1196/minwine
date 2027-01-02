@@ -509,18 +509,23 @@ fn plan<'a>(all: &'a [Case], manifest: &[corpus::Entry], only: &[String], corpus
     picks
 }
 
+/// Run a case once; returns the differences, with minwine's own stderr last.
+pub(crate) fn run_once(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> Result<Vec<String>> {
+    let mut diffs = check(case, &execute(root, minwine, case, exec)?)?;
+    if !diffs.is_empty() {
+        let raw = std::fs::read(exec.outs.join("stderr")).unwrap_or_default();
+        diffs.push(format!("minwine stderr: {}", show(&raw)));
+    }
+    Ok(diffs)
+}
+
 /// Run a case up to `repeat` times, stopping at the first failing run;
 /// returns the differences of that run (empty when all passed).
 fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32, keep_prefix: bool) -> Result<Vec<String>> {
     let mut diffs = Vec::new();
     let mut passed = 0;
     while passed < repeat.max(1) && diffs.is_empty() {
-        let r = execute(root, minwine, case, &Exec::conformance(root, case, keep_prefix))?;
-        diffs = check(case, &r)?;
-        if !diffs.is_empty() {
-            let raw = root.join("target/conformance").join(&case.name).join("stderr");
-            diffs.push(format!("minwine stderr: {}", show(&std::fs::read(raw).unwrap_or_default())));
-        }
+        diffs = run_once(root, minwine, case, &Exec::conformance(root, case, keep_prefix))?;
         if diffs.is_empty() {
             passed += 1;
         } else if repeat > 1 {

@@ -21,9 +21,10 @@
 //! - [`connect`], [`catalog`], [`lookup`] (D1325): conditional accepts and
 //!   connects by name; the installed protocols and providers; name-space
 //!   queries and asynchronous lookups.
-//! - [`overlapped`] (D914, D1441): the overlapped calls. [`transfer`] moves the
-//!   data of one, [`pending`] has those that wait and [`completion`] tells the
-//!   program of the end.
+//! - [`overlapped`] (D914, D1657): the overlapped calls, which the NT layer makes
+//!   as I/O requests, and [`extension`]: `AcceptEx`, `ConnectEx` and the other
+//!   functions that `WSAIoctl` gives. [`completion`]: the program's `OVERLAPPED`;
+//!   [`transfer`]: the data of a call that is not overlapped.
 //! - Below them (D1441): [`request`], one `MinwineSocket` request; [`kernel`],
 //!   what else is asked of the kernel; [`thread`], the buffers of each thread;
 //!   [`address`], [`text`] and [`chain`], the forms of the program's data.
@@ -43,12 +44,12 @@ mod chain;
 mod completion;
 mod connect;
 mod error;
+mod extension;
 mod imports;
 mod kernel;
 mod lookup;
 mod names;
 mod overlapped;
-mod pending;
 mod ptr;
 mod request;
 mod sock;
@@ -211,7 +212,6 @@ extern "system" fn dll_main(_instance: Ptr, reason: u32, reserved: Ptr) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => return u32::from(thread::init()),
         DLL_THREAD_DETACH => {
-            pending::thread_ends();
             thread::end();
         }
         DLL_PROCESS_DETACH if reserved == 0 => thread::unload(),

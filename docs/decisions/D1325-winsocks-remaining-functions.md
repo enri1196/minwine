@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** D1441
+- **Amended by:** D1441, D1657
 - **Superseded by:** —
 
 Package P17 of the broad API work (D1270) adds 58 functions of ws2_32 over the

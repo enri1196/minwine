@@ -70,7 +70,7 @@ fn register(ui: &mut Desktop, flags: u32, hwnd: u64) {
 }
 
 fn fixed(v: f64) -> i32 {
-    (v * f64::from(sys::sdl::FIXED_ONE)).round() as i32
+    (v * f64::from(platform::video::FIXED_ONE)).round() as i32
 }
 
 fn event(ui: &mut Desktop, e: WindowEvent) {

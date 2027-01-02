@@ -633,6 +633,7 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
     }
     let _ = b.engine.set_event(&t.exited);
     b.engine.abandon(t.tid);
+    crate::sockets::overlapped::thread_ends(b, t.tid);
     b.threads.retire(t);
     if b.threads.live.is_empty() {
         // The last thread: the process ends with its code.
@@ -785,7 +786,9 @@ fn context_target(
 /// `NtGetContextThread` on another thread: the parts `ContextFlags` names,
 /// from its registers now (D1106; meaningful only while it is suspended, as
 /// Microsoft documents) or from the context it will start with (D792); the
-/// rest of the caller's `CONTEXT` as it was. Needs `THREAD_GET_CONTEXT`.
+/// rest of the caller's `CONTEXT` as it was. Its debug registers need no stop
+/// (D1656), and the calling thread may ask for its own. Needs
+/// `THREAD_GET_CONTEXT`.
 pub(crate) fn get_context(
     b: &NtLayer,
     ctx: &CallCtx,
@@ -793,38 +796,64 @@ pub(crate) fn get_context(
     out: guest_mem::GuestPtr<nt_types::abi::Context>,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
+    use nt_types::abi::Context;
     let (t, park) = context_target(b, ctx, h, th::GET_CONTEXT, NtStatus::UNSUCCESSFUL)?;
-    if let Some(park) = park {
+    let flags = given.context_flags;
+    let others = Context::selects_others(flags);
+    if let Some(park) = park.filter(|_| others) {
         return Ok(Done::wait(park, Wanted::Context { out, given: Box::new(*given) }));
     }
     let st = t.state();
-    let Some(start) = st.start_context.as_deref() else { return Err(NtStatus::NOT_IMPLEMENTED) };
     let mut c = *given;
-    c.copy_parts(start, given.context_flags);
+    if others {
+        let Some(start) = st.start_context.as_deref() else { return Err(NtStatus::NOT_IMPLEMENTED) };
+        c.copy_parts(start, flags);
+    }
+    if Context::selects_debug_registers(flags) {
+        c.set_debug_registers(st.park.as_ref().map_or([0; 6], |p| p.debug_registers().get()));
+    }
     Ok(Done::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(out, &c)] }))
 }
 
 /// `NtSetContextThread` on another thread: the parts `ContextFlags` names
 /// replace its registers (D1106: at once in guest code, else as its system
-/// call returns), or those of the context it will start with (D792). Needs
-/// `THREAD_SET_CONTEXT`; a nonzero debug register is
-/// `STATUS_NOT_SUPPORTED`, as for the calling thread (D78).
+/// call returns), or those of the context it will start with (D792). Its debug
+/// registers take effect at once, wherever it is, and the calling thread sets
+/// its own so; if the host refuses a breakpoint nothing changes, and the log
+/// says why (D1656). Needs `THREAD_SET_CONTEXT`.
 pub(crate) fn set_context(
-    b: &NtLayer,
+    b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     given: &nt_types::abi::Context,
 ) -> Result<Done, NtStatus> {
+    use nt_types::abi::Context;
     let flags = given.context_flags;
-    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT, control::ended_for_set(flags))?;
-    if given.sets_debug_registers(flags) {
-        return Err(NtStatus::NOT_SUPPORTED);
+    let ended = control::ended_for_set(flags);
+    let (t, park) = context_target(b, ctx, h, th::SET_CONTEXT, ended)?;
+    if park.is_some() && control::bad_context(given, flags) {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    let flags = nt_types::abi::Context::without_debug_registers(flags);
-    if let Some(park) = park {
-        if control::bad_context(given, flags) {
-            return Err(NtStatus::INVALID_PARAMETER);
+    if Context::selects_debug_registers(flags) {
+        let park = t.state().park.clone();
+        let dr = given.debug_registers();
+        match park.map(|p| p.debug_registers().set(dr)) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                let (status, why) = e.report();
+                let Some(why) = why else { return Err(ended) };
+                b.diagnostics.message(why.as_bytes());
+                return Err(status);
+            }
+            None if dr == [0; 6] => {}
+            None => return Err(NtStatus::NOT_IMPLEMENTED),
         }
+        if !Context::selects_others(flags) {
+            return Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)));
+        }
+    }
+    let flags = Context::without_debug_registers(flags);
+    if let Some(park) = park {
         return Ok(Done::wait(park, Wanted::Change { given: Box::new(*given), flags }));
     }
     let mut st = t.state();

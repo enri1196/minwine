@@ -23,6 +23,8 @@
 //!
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
+//! - [`debug_registers`]: a guest thread's hardware breakpoints, on the host's
+//!   perf events (M11, D1656).
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
 //!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
 //!   crates (D227, D724). Each creates its object and drops it.
@@ -34,6 +36,7 @@
 //!   that swaps a server end's connection (M9 Task 15 step 2, D284).
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228), the
 //!   main-thread owner and its gamepad and audio parts (D231, D454, D467).
+//! - [`window`]: what a window backend reports; no unsafe code.
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
 //! - [`power`]: the power supplies' attributes under
@@ -69,6 +72,7 @@ pub mod amdgpu;
 pub mod audio;
 pub mod cpu;
 pub mod cputime;
+pub mod debug_registers;
 pub mod entry;
 pub mod fd;
 pub mod fp;
@@ -109,6 +113,8 @@ pub mod tsc;
 pub mod tty;
 pub mod uring;
 pub mod vulkan;
+pub mod wayland;
+pub mod window;
 pub mod wow64;
 pub mod write_watch;
 

@@ -1,0 +1,16 @@
+# M11, D1660, self-checking (tests/guest-progs/m11_media_engine.c): the Media
+# Engine of mfmediaengine.dll over an H.264 and AAC clip of one second that is
+# compiled into the program (tests/fixtures/media/halves-h264-aac.mp4), given as
+# an IMFByteStream and as a file: the class and its factory, the events and
+# their order, the clock, the pictures a D3D11 texture gets and how they are
+# placed in it, seeking, looping, a bad source, shutdown. Works without a sound
+# device; it makes no sound (the engine is muted). Needs `cargo xtask
+# dxvk-stage` and a Vulkan driver. The checks are Microsoft's documentation's;
+# what it does not say is marked inferred in the program. No native run is
+# filed, and Wine is not the reference here, so no golden (D49). Passed on RADV
+# (RX 9070 XT) on 2027-01-02.
+exe = m11_media_engine.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

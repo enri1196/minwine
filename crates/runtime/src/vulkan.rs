@@ -144,11 +144,23 @@ impl Host for SysHost<'_> {
 
     fn shared_of_handle(&self, handle: u64, class: Class) -> Option<Shared> {
         let obj = self.nt?.with_nt_layer(|b| b.gpu_shared(nt_types::Handle(handle), gpu_kind(class))).ok()?;
-        Some(obj)
+        Some(obj.plain())
     }
 
     fn shared_by_name(&self, name: &[u16], class: Class) -> Option<Shared> {
         let obj = self.nt?.with_nt_layer(|b| b.gpu_shared_by_name(name, gpu_kind(class))).ok()?;
+        Some(obj.plain())
+    }
+
+    fn global_of(&self, shared: &Shared) -> Result<u64, i32> {
+        let obj = shared.clone().downcast::<SharedGpuObject>().map_err(|_| INVALID_EXTERNAL_HANDLE)?;
+        let nt = self.nt.ok_or(result::ERROR_OUT_OF_HOST_MEMORY)?;
+        nt.with_nt_layer(|b| b.gpu_global(&obj)).map(u64::from).map_err(|_| result::ERROR_OUT_OF_HOST_MEMORY)
+    }
+
+    fn shared_of_global(&self, handle: u64, class: Class) -> Option<Shared> {
+        // A `HANDLE` of 64 bits whose high half the program left as it was.
+        let obj = self.nt?.with_nt_layer(|b| b.gpu_shared_of_global(handle as u32, gpu_kind(class)))?;
         Some(obj)
     }
 

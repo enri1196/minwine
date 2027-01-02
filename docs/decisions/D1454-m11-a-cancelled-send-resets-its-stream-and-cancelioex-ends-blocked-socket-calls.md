@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-31
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1657
 - **Superseded by:** —
 
 **Decision.** Native run B47 (`docs/m11-evidence/typed/B47/`), which the user agreed to on 2026-12-31, answered what D1453 had to infer about `CancelIo` and `CancelIoEx` on sockets. Three answers were others than minwine's, and Windows' are taken. It amends D1453 where that says that a partly sent send ends and the stream lacks the rest, that a second handle of the socket finds nothing, and that a blocked `recv` or `accept` waits on.

@@ -7,24 +7,25 @@
 use alloc::vec::Vec;
 
 use guest_common::field;
-use nt_types::abi::{InterfaceInfo, Overlapped, Plain, WsaBuf, WsaProtocolInfoW};
-use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op, ready};
+use nt_types::abi::{Guid, InterfaceInfo, Overlapped, Plain, WsaBuf, WsaProtocolInfoW};
+use nt_types::socket::{self as ns, Addr, family, kind, op};
+use nt_types::{Ptr, SPtr};
 use winsock::catalog;
-use winsock::overlapped::Ended;
 use winsock::proto::{self, *};
 
 use crate::address::{self, AddressOut, Room, SockAddr};
-use crate::completion::{self, Completion};
+use crate::completion;
 use crate::error::*;
+use crate::extension;
 use crate::handle::{Handle, Socket};
 use crate::imports::{self as im, ProcessHeap, RwLock};
 use crate::kernel;
-use crate::pending;
+use crate::overlapped::Told;
 use crate::ptr::{self, FnPtr, GuestPtr, GuestSlice};
-use crate::request::{ask, ask_host, end_private, make_private, receive, tell, tell_private};
+use crate::request::{ask, ask_host, tell};
 use crate::started;
 use crate::state;
-use crate::transfer::{Lane, readiness};
+use crate::transfer::{self, is_urgent};
 
 /// A `WSAPROTOCOL_INFOA`, as `winsock::catalog` lays it out.
 #[derive(Clone, Copy)]
@@ -46,11 +47,9 @@ impl Drop for NewSocket {
 }
 
 impl NewSocket {
-    /// The socket of an `accept`'s answer.
+    /// The socket of the answer to an `op::CREATE` or `op::ACCEPT`.
     fn of(answer: [u8; 8]) -> NewSocket {
-        let s = Socket::from_wide(u64::from_le_bytes(answer));
-        pending::born(s);
-        NewSocket(s)
+        NewSocket(Socket::from_wide(u64::from_le_bytes(answer)))
     }
 
     /// A socket that a call which never ended had made.
@@ -119,44 +118,12 @@ pub fn is_datagram(s: Socket) -> R<bool> {
     Ok(info(s)?.kind == kind::DGRAM)
 }
 
-/// A socket that nothing is sent through, for this DLL's own use: a poll that
-/// waits for it to be readable ends once it is shut down.
-pub struct Waker(NewSocket);
-
-impl Waker {
-    pub fn new() -> R<Waker> {
-        let private = || make_private(|| make((family::V4, kind::DGRAM, ns::proto::UDP), false));
-        pending::birth(private).map(|s| Waker(NewSocket(s)))
-    }
-
-    pub fn socket(&self) -> Socket {
-        self.0.0
-    }
-}
-
-impl Drop for Waker {
-    fn drop(&mut self) {
-        // Before the close, after which the number may be the program's.
-        end_private();
-    }
-}
-
-/// End the poll that waits for `waker`.
-pub fn wake(waker: Socket) {
-    // The host says that it is not connected, and wakes who polls it all the same.
-    let _ = tell_private(waker, op::SHUTDOWN, &ns::SHUT_BOTH.to_le_bytes());
-}
-
-fn create(triple: (u32, u32, u32), inherit: bool) -> R<NewSocket> {
-    pending::birth(|| make(triple, inherit)).map(NewSocket)
-}
-
 /// `op::CREATE`.
-fn make((family, kind, protocol): (u32, u32, u32), inherit: bool) -> R<Socket> {
+fn create((family, kind, protocol): (u32, u32, u32), inherit: bool) -> R<NewSocket> {
     let flags = if inherit { ns::create_flags::INHERIT } else { 0 };
     let mut out = [0u8; 8];
     check(ask_host(op::CREATE, &ns::Create { family, kind, protocol, flags }.encode(), &mut out).0)?;
-    Ok(Socket::from_wide(u64::from_le_bytes(out)))
+    Ok(NewSocket::of(out))
 }
 
 /// `SOCKET socket(int af, int type, int protocol)`: inheritable (Learn).
@@ -246,13 +213,14 @@ pub extern "system" fn closesocket(s: Socket) -> i32 {
 }
 
 /// Close `s`, which gets no more window messages, refuse the connection a
-/// `WSAAccept` deferred on it, and end its overlapped calls: before the close,
-/// after which another socket may have the number.
+/// `WSAAccept` deferred on it: before the close, after which another socket may
+/// have the number. The NT layer ends its overlapped calls and waits for them, so
+/// its port is free when this returns (D1657).
 fn close(s: Socket) -> R<()> {
     crate::asynch::forget(s);
     crate::connect::drop_deferred(s);
     taken_back(s);
-    pending::close(s, || tell(s, op::CLOSE, &[]).map(|_| ()))
+    tell(s, op::CLOSE, &[]).map(|_| ())
 }
 
 /// Close the sockets that the program still has: the last `WSACleanup` does
@@ -337,7 +305,6 @@ pub fn take_connection(s: Socket) -> R<Connection> {
     if let Some(deferred) = crate::connect::take_deferred(s) {
         return Ok(deferred);
     }
-    let _accepting = pending::Accepting::begin();
     let mut out = [0u8; 8 + Addr::SIZE];
     ask(s, op::ACCEPT, &[], &mut out)?;
     let (socket, peer) = out.split_first_chunk::<8>().ok_or(WSAEINVAL)?;
@@ -395,25 +362,17 @@ pub extern "system" fn getpeername(s: Socket, addr: GuestPtr<SockAddr>, len: Gue
     name(s, End::Peer, addr, len)
 }
 
-/// `op::SHUTDOWN` of `s`, `how` in neutral numbers. The end of the sending side
-/// comes behind the overlapped sends that wait: Learn has the FIN sent "after
-/// all data is sent".
-fn shut(s: Socket, how: u32) -> R<()> {
-    if how == ns::SHUT_RECV || !pending::shut_behind(s)? {
-        return shut_now(s, how);
-    }
-    if how == ns::SHUT_SEND { Ok(()) } else { shut_now(s, ns::SHUT_RECV) }
-}
-
 /// Whether `s` is a listening socket.
 pub fn listens(s: Socket) -> R<bool> {
     Ok(u32::read_from(&host_option(s, ns::opt::ACCEPTCONN)?).is_some_and(|on| on != 0))
 }
 
-/// The shutdown itself. A stream without a connection has none to end, and stays
-/// as it is: the host would stop one that listens, and one that connects later
-/// would read nothing.
-pub fn shut_now(s: Socket, how: u32) -> R<()> {
+/// `op::SHUTDOWN` of `s`, `how` in neutral numbers. The end of the sending side
+/// comes behind the overlapped sends that wait: Learn has the FIN sent "after
+/// all data is sent". A stream without a connection has none to end, and stays as
+/// it is: the host would stop one that listens, and one that connects later would
+/// read nothing.
+fn shut(s: Socket, how: u32) -> R<()> {
     let datagram = is_datagram(s)?;
     if !datagram {
         end(s, End::Peer)?;
@@ -424,17 +383,6 @@ pub fn shut_now(s: Socket, how: u32) -> R<()> {
         Err(WSAENOTCONN) if datagram => Ok(()),
         r => r.map(|_| ()),
     }
-}
-
-/// Reset the connection of the stream `s`: its calls end with `WSAECONNABORTED`.
-pub fn abort(s: Socket) {
-    // Without a connection there is nothing to reset.
-    let _ = tell_private(s, op::SHUTDOWN, &ns::SHUT_ABORT.to_le_bytes());
-}
-
-/// Whether `s` and `other` are handles of one socket.
-pub fn is_same(s: Socket, other: Socket) -> bool {
-    s == other || im::NtCompareObjects(s.object(), other.object()).is_success()
 }
 
 pub extern "system" fn shutdown(s: Socket, how: i32) -> i32 {
@@ -502,37 +450,12 @@ pub fn touch(bytes: GuestSlice<u8>) {
     }
 }
 
-/// `send` and `sendto`: the data in pieces of at most `MAX_TRANSFER` with
-/// the header. A blocking socket's request sends all of its piece; a
-/// non-blocking one's may take less, which ends the call (D749 item 3).
+/// `send` and `sendto`.
 fn transmit(s: Socket, bytes: GuestSlice<u8>, flags: i32, to: Option<Addr>) -> R<i32> {
     let is_sent_to = || if to.is_some() { is_datagram(s) } else { Ok(false) };
-    let header = ns::SendHeader { flags: proto::send_flags(flags, is_sent_to)?, to }.encode();
-    let chunk = MAX_TRANSFER as usize - header.len();
-    let total = bytes.len();
+    let flags = proto::send_flags(flags, is_sent_to)?;
     touch(bytes);
-    pending::wait_turn(s, Lane::Send)?;
-    let mut v: Vec<u8, ProcessHeap> = Vec::new_in(ProcessHeap::new());
-    v.try_reserve_exact(header.len() + total.min(chunk)).map_err(|_| WSAENOBUFS)?;
-    let mut sent = 0usize;
-    loop {
-        let n = (total - sent).min(chunk);
-        v.clear();
-        v.extend_from_slice(&header);
-        v.resize(header.len() + n, 0);
-        ptr::read_bytes_into(bytes.ptr().add(sent), &mut v[header.len()..]);
-        match tell(s, op::SEND, &v) {
-            Ok(got) => {
-                sent += got as usize;
-                if got as usize != n || sent >= total {
-                    break;
-                }
-            }
-            Err(e) if sent == 0 => return Err(e),
-            Err(_) => break,
-        }
-    }
-    Ok(sent as i32)
+    transfer::send(s, flags, to, &[bytes]).map(|n| n as i32)
 }
 
 pub extern "system" fn send(s: Socket, buf: GuestPtr<u8>, len: i32, flags: i32) -> i32 {
@@ -573,29 +496,9 @@ pub fn sender_room(s: Socket, from: GuestPtr<SockAddr>, fromlen: GuestPtr<i32>) 
     if stream { Ok(None) } else { room.map(Some) }
 }
 
-/// `recv` and `recvfrom`: at most `MAX_TRANSFER` bytes, straight into the
-/// caller's buffer. A datagram longer than the buffer fills it and fails
-/// with `WSAEMSGSIZE` (Learn); the sender is still written.
+/// `recv` and `recvfrom`.
 fn take(s: Socket, into: GuestSlice<u8>, flags: u32, from: Option<Room>) -> R<i32> {
-    let n = into.len().min(MAX_TRANSFER as usize);
-    pending::wait_turn(s, Lane::of_receive(flags))?;
-    let mut sender = [0u8; Addr::SIZE];
-    let addr_out = if from.is_some() { ptr::start_of_mut(&mut sender).addr() } else { 0 };
-    let header = ns::RecvHeader { flags, len: n as u32, addr_out };
-    let (r, got) = receive(s, &header, GuestSlice::new(into.ptr(), n));
-    if let Err(e) = r
-        && e != WSAEMSGSIZE
-    {
-        // Nobody has the port that a datagram went to: Windows' error for it is
-        // another than for a connection (native run B6).
-        return Err(if e == WSAECONNREFUSED && is_datagram(s)? { WSAECONNRESET } else { e });
-    }
-    // The host leaves the address of a stream socket's peer unspecified.
-    if let Some(room) = from
-        && let Some(a) = Addr::decode(&sender)
-    {
-        room.write(&a);
-    }
+    let (r, got) = transfer::receive(s, flags, &[into], from);
     r.map(|()| got as i32)
 }
 
@@ -671,11 +574,36 @@ fn option(s: Socket, level: i32, name: i32) -> R<Opt> {
 /// The most bytes an option's value has.
 const OPTION_SIZE: usize = 20;
 
+/// `SO_UPDATE_ACCEPT_CONTEXT` with the listening socket at `val`: `s`, which
+/// `AcceptEx` connected, gets its properties, and posts its messages (D1657).
+fn update_accepted(s: Socket, val: GuestPtr<u8>, len: usize) -> R<()> {
+    info(s)?;
+    if len < size_of::<Ptr>() {
+        return Err(WSAEFAULT);
+    }
+    let listener = Socket::from_wide(nt_types::wide_s(val.cast::<SPtr>().read())); // raw-address: a SOCKET of the program's width
+    const AT: usize = <ns::OptionHeader as Plain>::SIZE;
+    let mut input = [0u8; AT + 8];
+    ns::OptionHeader { option: ns::opt::UPDATE_ACCEPT_CONTEXT }.write_to(&mut input);
+    input[AT..].copy_from_slice(&listener.wide().to_le_bytes()); // raw-address: the request has it as a number
+    tell(s, op::SET_OPTION, &input)?;
+    crate::asynch::accepted(listener, s);
+    Ok(())
+}
+
 pub extern "system" fn setsockopt(s: Socket, level: i32, name: i32, val: GuestPtr<u8>, len: i32) -> i32 {
     done(started().and_then(|()| {
+        // It has no value, and nothing is left to do: a socket is connected
+        // for every call once `ConnectEx` has ended.
+        if (level, name) == (SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT) {
+            return end(s, End::Peer).map(|_| ());
+        }
         let len = usize::try_from(len).map_err(|_| WSAEFAULT)?;
         if val.is_null() {
             return Err(WSAEFAULT);
+        }
+        if (level, name) == (SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT) {
+            return update_accepted(s, val, len);
         }
         let o = option(s, level, name)?;
         let mut raw = [0u8; OPTION_SIZE];
@@ -722,18 +650,11 @@ fn ioctl(s: Socket, command: u32, argument: u32) -> R<u32> {
     Ok(u32::from_le_bytes(out))
 }
 
-/// How long a blocking call of `s` waits in `lane`, in milliseconds
-/// (`SO_RCVTIMEO`, `SO_SNDTIMEO`); `None` for as long as it takes.
-pub fn time_limit(s: Socket, lane: Lane) -> R<Option<u32>> {
-    let option = if lane == Lane::Send { ns::opt::SNDTIMEO } else { ns::opt::RCVTIMEO };
-    Ok(u32::read_from(&host_option(s, option)?).filter(|ms| *ms != 0))
-}
-
 /// `SIOCATMARK`: TRUE also when no out-of-band data waits (Learn; native run B15
 /// of sockets without a connection), where the host says no.
 fn at_mark(s: Socket) -> R<u32> {
     let at = ioctl(s, ns::ioctl::ATMARK, 0)? != 0;
-    Ok(u32::from(at || readiness(s, ready::OOB)? & ready::OOB == 0))
+    Ok(u32::from(at || !is_urgent(s)?))
 }
 
 /// Make `s` a non-blocking socket, or a blocking one.
@@ -797,8 +718,9 @@ fn interface_list(out: GuestPtr<InterfaceInfo>, room: u32) -> R<u32> {
     Ok(need as u32)
 }
 
-/// `WSAIoctl`: `FIONBIO`, `FIONREAD`, `SIOCATMARK` and
-/// `SIO_GET_INTERFACE_LIST`; every other code is `WSAEOPNOTSUPP` (D749 item 12).
+/// `WSAIoctl`: `FIONBIO`, `FIONREAD`, `SIOCATMARK`, `SIO_GET_INTERFACE_LIST` and
+/// `SIO_GET_EXTENSION_FUNCTION_POINTER` (D1657), to which a GUID of no function
+/// is `WSAEINVAL` (Learn); every other code is `WSAEOPNOTSUPP` (D749 item 12).
 /// None of them waits: an overlapped call has ended when it returns, with 0 bytes
 /// whatever its answer (native run B10), and a routine without a block is not
 /// looked at.
@@ -821,7 +743,12 @@ pub extern "system" fn WSAIoctl(
         if returned.is_null() {
             return Err(WSAEFAULT);
         }
-        let completion = if overlapped.is_null() { None } else { Some(Completion::new(overlapped, completion)?) };
+        if !overlapped.is_null() {
+            overlapped.probe_write();
+            if completion.is_null() {
+                completion::reset_event(overlapped)?;
+            }
+        }
         let answer = match code {
             FIONBIO => {
                 if input.is_null() || input_len < WORD {
@@ -839,13 +766,21 @@ pub extern "system" fn WSAIoctl(
                 WORD
             }
             SIO_GET_INTERFACE_LIST => interface_list(output.cast(), output_len)?,
+            SIO_GET_EXTENSION_FUNCTION_POINTER => {
+                let (id, size) = (size_of::<Guid>() as u32, size_of::<extension::Answer>() as u32);
+                if input.is_null() || input_len < id || output.is_null() || output_len < size {
+                    return Err(WSAEFAULT);
+                }
+                output.cast::<extension::Answer>().write(extension::function(input.cast().read()).ok_or(WSAEINVAL)?);
+                size
+            }
             _ => return Err(WSAEOPNOTSUPP),
         };
         returned.write(answer);
-        if let Some(completion) = completion {
-            completion.now(0, Ended::WELL);
+        if overlapped.is_null() {
+            return Ok(());
         }
-        Ok(())
+        Told { block: overlapped, routine: completion }.at_once(s)
     }))
 }
 

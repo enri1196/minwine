@@ -249,6 +249,12 @@ pub(crate) fn context_thread(nr: Sysno, thread: Handle, context: GuestPtr<Thread
     call(nr, &[thread.slot(), context.slot()])
 }
 
+/// The same for the calling thread's debug registers (D1656). The call is none of
+/// the program's, whose instrumentation callback does not hear of it.
+pub(crate) fn own_context(nr: Sysno, context: GuestPtr<ThreadContext>) -> NtStatus {
+    gate_call(&RawCall::new(nr, &[Handle::CURRENT_THREAD.slot(), context.slot()]))
+}
+
 /// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
 /// prints as `minwine[guest]: ...` (D66).
 pub(crate) fn minwine_log(msg: &[u8]) {

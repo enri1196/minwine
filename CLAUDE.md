@@ -370,9 +370,14 @@ cargo xtask check-guest-unsafe
 cargo xtask guest-progs                # tests/guest-progs/*.c, *.cpp (and *.def import libs); headers `// level:`, `// output: dll`, `// link:`, `// cflags:`
 cargo xtask oracle <case>              # record golden output under Wine (through the launcher, D41)
 cargo xtask conformance [--repeat N] [case...]   # default runtime; compare cases with goldens
+cargo xtask window-cases [--windows own|sdl] [case...]   # every case that needs a window, under minwine's own windows and SDL's, on a headless sway of its own
 cargo xtask bench [--engines minwine,wine,proton] [--proton PATH] [--samples N] [workload...]   # sampled comparison and report (D99)
 cargo xtask bench --check              # validate the M8a common-workload manifest
 cargo xtask bench --smoke              # common Windows protocol smoke under minwine, not a comparison
+cargo xtask idle-window [--seconds N] [--samples N]   # wakeups and CPU time of an idle program, on a headless sway of its own
+cargo xtask input-delay [--samples N]  # from a key, button or mouse motion to the program's message, on a headless sway of its own
+cargo xtask scripted-desktop [--repeat N]   # types, clicks, opens menus and copies in a guest window, and checks what the program got
+cargo xtask wayland-globals [--socket PATH]   # the protocols a compositor offers, and those minwine misses
 cargo xtask bench-engines              # download and verify the pinned GE-Proton (D101)
 cargo xtask bench-publish [RUN_DIR]    # commit a clean run to the bench-results branch (no push)
 cargo run -p cli -- run <exe>           # sole in-process path; persistent prefix, DLLs from app directory, then the DLL set beside the binary, then prefix System32 (D1084)

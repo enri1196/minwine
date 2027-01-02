@@ -768,8 +768,12 @@ const MAIN_HOST_STACK: usize = 8 << 20;
 /// (D76), and an unhandled one ends the process with its code (D79).
 fn run_prepared(rt: Arc<Runtime<LinuxHost>>, startup: Startup) -> Result<u32, RunError> {
     sys::park::install_handler().map_err(host_err("the park signal"))?;
-    let backend =
-        ::platform::service::SdlBackend::new().map_err(|err| RunError::Host { what: "SDL main-thread owner", err })?;
+    let mut backend = ::platform::service::SdlBackend::from_env()
+        .map_err(|err| RunError::Host { what: "SDL main-thread owner", err })?;
+    let fonts = rt.fonts.clone();
+    backend.set_titler(sys::window::Titler(Arc::new(move |title, em, room| {
+        text::title(&mut dispatch::lock(&fonts), title, em, room)
+    })));
     let (mut owner, client) = ::platform::service::Owner::new(backend);
     if let Some(b) = rt.owner_bell() {
         client.set_bell(b);

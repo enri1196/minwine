@@ -171,6 +171,15 @@ pub fn abort(fd: BorrowedFd<'_>) -> Res<()> {
     if r == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
+/// Make descriptor `at` refer to the socket `new` from now on, in one step: who
+/// uses `at` meanwhile has the one or the other (D1657).
+pub fn replace(at: BorrowedFd<'_>, new: OwnedFd) -> Res<()> {
+    // SAFETY: both are open descriptors for the call, and `at` stays one: its
+    // owner keeps it, and closes what it then refers to.
+    let r = unsafe { libc::dup3(new.as_raw_fd(), at.as_raw_fd(), libc::O_CLOEXEC) };
+    if r >= 0 { Ok(()) } else { Err(last_errno()) }
+}
+
 pub fn local_name(fd: BorrowedFd<'_>) -> Res<Addr> {
     rustix::net::getsockname(fd).map(|a| neutral_addr(&a)).map_err(e)
 }
@@ -405,6 +414,12 @@ mod tests {
         assert_ne!(poll_wait(peer.as_fd(), ready::READ, 5000).unwrap() & ready::ERR, 0);
         assert_eq!(recv(peer.as_fd(), &mut b, 0, false, false).err(), Some(libc::ECONNRESET));
         assert_eq!(peer_name(c.as_fd()).err(), Some(libc::ENOTCONN));
+        // A descriptor takes another socket's place.
+        let other = open(family::V4, kind::STREAM, proto::TCP).unwrap();
+        bind(other.as_fd(), &Addr::v4([127, 0, 0, 1], 0)).unwrap();
+        let name = local_name(other.as_fd());
+        replace(c.as_fd(), other).unwrap();
+        assert_eq!(local_name(c.as_fd()), name);
         set_option_int(s.as_fd(), opt::RCVBUF, 65536).unwrap();
         assert_eq!(get_option_int(s.as_fd(), opt::RCVBUF), Ok(65536));
         assert_eq!(get_option_int(s.as_fd(), opt::TYPE), Ok(kind::STREAM as i32));

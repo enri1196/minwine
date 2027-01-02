@@ -66,7 +66,7 @@ fn register(ui: &mut Desktop, flags: u32, hwnd: u64) {
 }
 
 fn fixed(v: f64) -> i32 {
-    (v * f64::from(sys::sdl::FIXED_ONE)).round() as i32
+    (v * f64::from(platform::video::FIXED_ONE)).round() as i32
 }
 
 fn motion(hwnd: u64, x: f64, dx: f64, relative: bool) -> WindowEvent {

@@ -1,0 +1,9 @@
+# M11, D1661, self-checking (tests/guest-progs/m11_wow64_shared_texture.c):
+# m11_shared_texture built for x86, without its Direct3D 12 parts: there is no
+# 32-bit d3d12.dll (D1155). Needs `cargo xtask dxvk-stage` and a Vulkan driver. No
+# golden: it must exit 0 (D49).
+exe = m11_wow64_shared_texture.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

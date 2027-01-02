@@ -98,6 +98,8 @@ pub mod kind {
     pub const SESSION: u16 = 20;
     /// A mailslot's end (D1301): its socket and its file cross.
     pub const MAILSLOT: u16 = 22;
+    /// A shared GPU object (D1661): its descriptor and its description cross.
+    pub const GPU_SHARED: u16 = 23;
 }
 
 /// One inherited handle (D271).
@@ -451,8 +453,8 @@ impl NtLayer {
                 | Object::Child(_)
                 | Object::ChildThread(_)
                 | Object::Key(_)
-                | Object::Job(_)
-                | Object::GpuShared(_) => false,
+                | Object::Job(_) => false,
+                Object::GpuShared(o) => o.crosses(),
                 Object::Base(o) => objects::crosses(o),
                 _ => true,
             });
@@ -484,6 +486,7 @@ impl NtLayer {
                 Object::Token(t) => objects::export_token(&t, &mut fds),
                 Object::Namespace(o) => objects::export_known(o, &mut fds),
                 Object::Base(o) => objects::export_base(self, &o, &mut fds)?,
+                Object::GpuShared(o) => objects::export_gpu(&o, &mut fds)?,
                 Object::StdStream(s) => Inherited::StdStream(s),
                 Object::Console(c) => Inherited::Console { output: c.output, screen: c.screen() as u8 },
                 Object::Socket(s) => {
@@ -526,8 +529,6 @@ impl NtLayer {
                 | Object::ChildThread(_)
                 | Object::Key(_)
                 | Object::Job(_)
-                // In-process only (D938).
-                | Object::GpuShared(_)
                 // Pairs only within one process (D978); not carried over.
                 | Object::KeyedEvent(_) => {
                     return Err(unsupported());

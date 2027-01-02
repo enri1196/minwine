@@ -14,6 +14,11 @@ use sdl3_sys::init::{SDL_INIT_VIDEO, SDL_InitSubSystem, SDL_QuitSubSystem};
 use sdl3_sys::version::{SDL_GetRevision, SDL_GetVersion};
 use sdl3_sys::video::SDL_GetCurrentVideoDriver;
 
+use crate::window::{
+    CursorShape, DisplayInfo, FIXED_ONE, Mods, Presented, SOURCE_MOUSE, SOURCE_PEN, SOURCE_TOUCH, WindowEvent, WsiSize,
+    WsiWindow,
+};
+
 /// The linked SDL version as `major.minor.micro`, decoded from `SDL_GetVersion`.
 pub fn version() -> String {
     let v = SDL_GetVersion();
@@ -114,19 +119,18 @@ mod tests {
     }
 }
 
-mod bars;
+pub(crate) mod bars;
 mod drawn;
-mod frame_pace;
+pub(crate) mod frame_pace;
 mod gamepad;
-mod output_order;
-mod present_gate;
-mod shm_present;
+pub(crate) mod output_order;
+pub(crate) mod present_gate;
+pub(crate) mod shm_present;
 mod xwayland;
 pub use drawn::FifoFrame;
 pub use frame_pace::{fifo_frame, look, next_frame, undrawn};
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 pub use present_gate::{Presenting, presenting};
-pub use shm_present::Presented;
 
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -525,13 +529,13 @@ impl Owner {
 
     /// Make cursor object `key` current (M9 Task 26, D369), its SDL cursor
     /// made at its first use and kept: a system cursor of the desktop's
-    /// theme (`system`, an `SDL_SystemCursor` value), else a colour cursor
+    /// theme (`system`), else a colour cursor
     /// of `width` x `height` ARGB pixels (top-down, 0xAARRGGBB) with its hot
     /// spot. The cursor shows over the process's own surfaces only.
     pub fn set_cursor(
         &mut self,
         key: u64,
-        system: Option<i32>,
+        system: Option<CursorShape>,
         width: i32,
         height: i32,
         hot: (i32, i32),
@@ -543,7 +547,7 @@ impl Owner {
             None => {
                 let c = match system {
                     // SAFETY: a valid SDL_SystemCursor value; current owner.
-                    Some(s) => unsafe { m::SDL_CreateSystemCursor(m::SDL_SystemCursor(s)) },
+                    Some(s) => unsafe { m::SDL_CreateSystemCursor(system_cursor(s)) },
                     None => {
                         if width <= 0 || height <= 0 || argb.len() < (4 * width * height) as usize {
                             return Err("cursor image size".into());
@@ -1026,19 +1030,7 @@ impl Owner {
         // The primary KWin announces (D947), else XWayland's RandR primary
         // (D950), read on this owner thread.
         let display = self.wayland_display().unwrap_or(0) as *mut std::ffi::c_void;
-        let announced = output_order::query(display);
-        let outputs = announced.as_ref().map_or(&[][..], |a| &a.outputs[..]);
-        let found = {
-            let shown: Vec<(&str, i32, i32)> = out.iter().map(|d| (d.name.as_str(), d.x, d.y)).collect();
-            announced
-                .as_ref()
-                .and_then(|a| a.order.as_ref()?.first())
-                .and_then(|p| output_order::primary_index(&shown, outputs, p))
-                .or_else(|| xwayland::primary_index(&shown, outputs, &xwayland::query()?))
-        };
-        if let Some(i) = found {
-            out[i].compositor_primary = true;
-        }
+        output_order::mark_primary(display, &mut out);
         Ok(out)
     }
 
@@ -1229,9 +1221,7 @@ impl Owner {
                     self.events.push(WindowEvent::Key {
                         id: self.window_of(k.windowID),
                         raw: k.raw,
-                        scancode: k.scancode.0 as u32,
-                        key: k.key.0,
-                        mods: k.r#mod.0,
+                        mods: mods(k.r#mod),
                         down: k.down,
                         repeat: k.repeat,
                         // SDL_ResetKeyboard's key-ups when the focus leaves
@@ -1362,8 +1352,8 @@ impl Owner {
                             // changed while another client had the keyboard
                             // shows only here (D419).
                             // SAFETY: video is initialized and this is its owner thread.
-                            let mods = unsafe { sdl3_sys::keyboard::SDL_GetModState() };
-                            self.events.push(WindowEvent::Locks(mods.0 & LOCKS));
+                            let now = unsafe { sdl3_sys::keyboard::SDL_GetModState() };
+                            self.events.push(WindowEvent::Locks(mods(now)));
                         } else if kind == SDL_EVENT_WINDOW_FOCUS_LOST.0 {
                             self.events.push(WindowEvent::Focus(id, false));
                         } else {
@@ -1506,17 +1496,6 @@ impl Drop for Owner {
     }
 }
 
-/// Answers a peer's read of this process's selection: the bytes for a MIME
-/// type, from the runtime's snapshot (M9 Task 26, D368).
-pub type ClipboardProvider = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
-
-static CLIPBOARD_PROVIDER: std::sync::Mutex<Option<ClipboardProvider>> = std::sync::Mutex::new(None);
-
-/// Install the process's clipboard provider.
-pub fn set_clipboard_provider(p: ClipboardProvider) {
-    *CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p);
-}
-
 /// One offer's state: its MIME strings and the last answer, which SDL
 /// reads until the next callback or the cleanup.
 struct Offer {
@@ -1538,9 +1517,7 @@ unsafe extern "C" fn clipboard_data(
         // SAFETY: SDL passes a valid NUL-terminated C string.
         unsafe { std::ffi::CStr::from_ptr(mime) }.to_string_lossy().into_owned()
     };
-    let provider = CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    let bytes = provider.and_then(|p| p(&mime));
-    match bytes {
+    match crate::window::clipboard_bytes(&mime) {
         Some(v) => {
             offer.last = v;
             // SAFETY: SDL's out pointer.
@@ -1570,9 +1547,11 @@ fn owned_text(p: *const std::ffi::c_char) -> String {
 }
 
 /// SDL's current keymap for the character keys (D407, D413): per USB HID
-/// usage, the keycodes at no modifier, Shift and AltGr. Called on the
-/// owner thread with video initialized.
-fn keymap() -> Vec<(u16, [u32; 3])> {
+/// usage, the characters at no modifier, Shift and AltGr. SDL gives a dead
+/// key the US character of its key (its keysym has no code point, so SDL falls
+/// back to its default keymap), and a level the key lacks a lower level's.
+/// Called on the owner thread with video initialized.
+fn keymap() -> Vec<(u16, [Option<char>; 3])> {
     use sdl3_sys::keycode::{SDL_KMOD_MODE, SDL_KMOD_NONE, SDL_KMOD_SHIFT};
     // The HID usages of the letters, digits, punctuation keys and the ISO
     // key (the keyboard crate's `scan::HID_CHARACTER_KEYS`; `sys` stays
@@ -1583,130 +1562,16 @@ fn keymap() -> Vec<(u16, [u32; 3])> {
             let at = |m| {
                 // SAFETY: video is initialized on this owner thread; SDL
                 // reads its current keymap and returns a value.
-                unsafe {
+                let key = unsafe {
                     sdl3_sys::keyboard::SDL_GetKeyFromScancode(sdl3_sys::scancode::SDL_Scancode(i32::from(u)), m, false)
-                }
-                .0
+                };
+                // A character's keycode is its code point; the others have
+                // bit 29 or 30 set, beyond every code point.
+                char::from_u32(key.0).filter(|c| *c != '\0')
             };
             (u, [at(SDL_KMOD_NONE), at(SDL_KMOD_SHIFT), at(SDL_KMOD_MODE)])
         })
         .collect()
-}
-
-/// Owned platform input; never contains an SDL or Wayland address.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WindowEvent {
-    Close(u64),
-    /// A new size: logical width and height, then pixels.
-    Size(u64, i32, i32, i32, i32),
-    /// Present the window's frame again (handled by the platform owner).
-    Exposed(u64),
-    Error(u64, String),
-    /// The window is on display `.1` (an SDL display id) at scale `.2`
-    /// (thousandths).
-    Display(u64, u32, u32),
-    /// The compositor restored (0), minimized (1) or maximized (2) it.
-    State(u64, u32),
-    /// A display was added, removed, moved or changed: the list now.
-    Displays(Vec<DisplayInfo>),
-    /// The window got (true) or lost the keyboard focus (`wl_keyboard`
-    /// enter and leave, M9 Task 26, D367).
-    Focus(u64, bool),
-    /// The selection changed (M9 Task 26, D368): `own` when this process
-    /// set it, and the MIME types it offers.
-    Clipboard {
-        own: bool,
-        mimes: Vec<String>,
-    },
-    /// A key went down or up (M9 Task 27, D406): the window SDL gave it to
-    /// (0 for none), the evdev code, SDL's scancode and keycode, the
-    /// modifier bits, SDL's repeat flag, and `reset` for SDL's own key-ups
-    /// when the keyboard focus leaves.
-    Key {
-        id: u64,
-        raw: u16,
-        scancode: u32,
-        key: u32,
-        mods: u16,
-        down: bool,
-        repeat: bool,
-        reset: bool,
-    },
-    /// Text input (D407, D410); `from_key` when it directly followed a
-    /// key-down in the same poll.
-    Text {
-        id: u64,
-        text: String,
-        from_key: bool,
-    },
-    /// The input method's composition (D410): its text and the selection
-    /// in code points.
-    Editing {
-        id: u64,
-        text: String,
-        start: i32,
-        length: i32,
-    },
-    /// The keymap now (D407, D413): (USB HID usage, keycodes at no
-    /// modifier, Shift and AltGr).
-    Keymap(Vec<(u16, [u32; 3])>),
-    /// A keyboard is present (false when the last one went, D406).
-    Keyboard(bool),
-    /// SDL's lock bits when a surface gained the keyboard focus (D419):
-    /// SDL_KMOD_NUM, SDL_KMOD_CAPS, SDL_KMOD_SCROLL.
-    Locks(u16),
-    /// The pointer moved (M9 Task 28, D429): the window SDL gave it to (0
-    /// for none), the point in its logical units and SDL's deltas, fixed
-    /// point with [`FIXED_ONE`] per unit; `relative` when the window is in
-    /// SDL relative mode, whose deltas alone are unaccelerated.
-    PointerMotion {
-        id: u64,
-        x: i32,
-        y: i32,
-        dx: i32,
-        dy: i32,
-        relative: bool,
-        source: u8,
-    },
-    /// A button went down or up: Windows' order (0 left, 1 right, 2
-    /// middle, 3 X1, 4 X2) and the point.
-    PointerButton {
-        id: u64,
-        button: u8,
-        down: bool,
-        x: i32,
-        y: i32,
-        source: u8,
-    },
-    /// The wheel: the point, then the turns in thousandths of a notch,
-    /// right and away from the user positive, as SDL reports them.
-    PointerWheel {
-        id: u64,
-        x: i32,
-        y: i32,
-        wheel_x: i32,
-        wheel_y: i32,
-    },
-    /// The pointer entered (true) or left one of the process's surfaces.
-    PointerFocus {
-        id: u64,
-        inside: bool,
-    },
-    /// A mouse is present (false when the last one went).
-    Pointers(bool),
-    /// A pointer event minwine does not translate (a sixth button).
-    PointerIgnored,
-}
-
-/// A window given to a Vulkan surface (D754): its Wayland objects, as
-/// addresses the host's driver takes, and its size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WsiWindow {
-    /// The window's `wl_display`.
-    pub display: u64,
-    /// The window's own `wl_surface`.
-    pub surface: u64,
-    pub size: WsiSize,
 }
 
 /// The logical size of `display` (0: window `p`'s own) in its own mode.
@@ -1780,7 +1645,7 @@ fn apart(a: (i32, i32), b: (i32, i32)) -> f64 {
     (shape(a) / shape(b)).ln().abs()
 }
 
-fn same_shape(a: (i32, i32), b: (i32, i32)) -> bool {
+pub(crate) fn same_shape(a: (i32, i32), b: (i32, i32)) -> bool {
     apart(a, b) <= SHAPE
 }
 
@@ -1810,26 +1675,6 @@ mod mode_tests {
     }
 }
 
-/// A window's drawable size as a Vulkan surface sees it (D754).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WsiSize {
-    /// `SDL_GetWindowSizeInPixels`.
-    pub width: u32,
-    pub height: u32,
-    /// `SDL_GetWindowDisplayScale`, in thousandths.
-    pub scale_milli: u32,
-    pub minimized: bool,
-}
-
-/// One unit of the pointer's fixed-point values (D429).
-pub const FIXED_ONE: i32 = 256;
-
-/// SDL's `source` of a pointer event: 0 a mouse, 1 synthesized from touch,
-/// 2 from a pen (D429's extra information).
-pub const SOURCE_MOUSE: u8 = 0;
-pub const SOURCE_TOUCH: u8 = 1;
-pub const SOURCE_PEN: u8 = 2;
-
 fn fixed(v: f32) -> i32 {
     (f64::from(v) * f64::from(FIXED_ONE)).round() as i32
 }
@@ -1844,28 +1689,26 @@ fn source(which: sdl3_sys::mouse::SDL_MouseID) -> u8 {
     }
 }
 
-/// SDL's modifier bits of the three locks (D419).
-pub const LOCKS: u16 = 0x1000 | 0x2000 | 0x8000;
+fn system_cursor(s: CursorShape) -> sdl3_sys::mouse::SDL_SystemCursor {
+    use sdl3_sys::mouse as m;
+    match s {
+        CursorShape::Arrow => m::SDL_SYSTEM_CURSOR_DEFAULT,
+        CursorShape::Text => m::SDL_SYSTEM_CURSOR_TEXT,
+        CursorShape::Wait => m::SDL_SYSTEM_CURSOR_WAIT,
+        CursorShape::Crosshair => m::SDL_SYSTEM_CURSOR_CROSSHAIR,
+        CursorShape::Progress => m::SDL_SYSTEM_CURSOR_PROGRESS,
+        CursorShape::ResizeNwse => m::SDL_SYSTEM_CURSOR_NWSE_RESIZE,
+        CursorShape::ResizeNesw => m::SDL_SYSTEM_CURSOR_NESW_RESIZE,
+        CursorShape::ResizeWe => m::SDL_SYSTEM_CURSOR_EW_RESIZE,
+        CursorShape::ResizeNs => m::SDL_SYSTEM_CURSOR_NS_RESIZE,
+        CursorShape::Move => m::SDL_SYSTEM_CURSOR_MOVE,
+        CursorShape::NotAllowed => m::SDL_SYSTEM_CURSOR_NOT_ALLOWED,
+        CursorShape::Hand => m::SDL_SYSTEM_CURSOR_POINTER,
+    }
+}
 
-/// One display as SDL describes it (owned, no SDL pointer).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DisplayInfo {
-    pub id: u32,
-    pub name: String,
-    /// Logical position and size (Wayland: xdg-output's).
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-    /// The usable logical rectangle: x, y, w, h.
-    pub usable: [i32; 4],
-    /// The pixel size.
-    pub pixels: (i32, i32),
-    pub scale_milli: u32,
-    pub refresh_mhz: u32,
-    pub primary: bool,
-    /// The compositor announces this output as the user's primary (KDE's
-    /// `kde_output_order_v1`, D947, else XWayland's RandR primary, D950);
-    /// SDL's `primary` is only its guess.
-    pub compositor_primary: bool,
+fn mods(m: sdl3_sys::keycode::SDL_Keymod) -> Mods {
+    use sdl3_sys::keycode::{SDL_KMOD_CAPS, SDL_KMOD_NUM, SDL_KMOD_SCROLL, SDL_KMOD_SHIFT};
+    let on = |bits: sdl3_sys::keycode::SDL_Keymod| m.0 & bits.0 != 0;
+    Mods { shift: on(SDL_KMOD_SHIFT), caps: on(SDL_KMOD_CAPS), num: on(SDL_KMOD_NUM), scroll: on(SDL_KMOD_SCROLL) }
 }

@@ -29,20 +29,7 @@ use copy::{Source, Target};
 use pixels::Pixels;
 use plan::{Gate, Mapping, Pace, Pick, Rect};
 
-/// What a present did (D1031).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presented {
-    /// The frame is committed.
-    Shown,
-    /// Nothing to show: the window is hidden, held by Vulkan, empty, or its
-    /// presents keep failing after the first failure was reported.
-    Skipped,
-    /// Every buffer of the window is still the compositor's, or the
-    /// compositor has not drawn the window's last commit yet (its frame
-    /// callback, D1034): present again after the next pump (the frame's
-    /// dirty rectangle stays dirty).
-    Deferred,
-}
+use crate::window::Presented;
 
 /// How a commit damages the surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +78,11 @@ pub(crate) trait Wire {
     /// done frame callbacks to `done` (their proxies are gone then: `done`
     /// is `wl_callback`'s destructor).
     fn dispatch(&mut self, released: &mut Vec<u64>, done: &mut Vec<u64>) -> Result<(), String>;
+    /// The compositor reads a buffer's memory once, however often it is
+    /// committed (gamescope): each frame needs a new one.
+    fn reads_once(&self) -> bool {
+        false
+    }
     /// Release `wl_shm` before the wire is dropped.
     fn close(&mut self);
 }
@@ -329,17 +321,19 @@ impl<W: Wire> Presenter<W> {
         let plans: Vec<plan::Slot> = w.slots.iter().map(|s| s.plan).collect();
         let i = match plan::pick(&plans, dw, dh) {
             Pick::Defer => return Ok(Presented::Deferred),
-            Pick::Reuse(i) => i,
-            Pick::Rebuffer(i) => {
+            Pick::Reuse(i) if !wire.reads_once() => i,
+            pick @ (Pick::Reuse(i) | Pick::Rebuffer(i)) => {
                 let key = self.next_key;
                 self.next_key += 1;
                 let s = &mut w.slots[i];
                 let b = wire.buffer(&s.pool, dw, dh, w.alpha, key);
                 wire.destroy_buffer(std::mem::replace(&mut s.buffer, b));
                 s.key = key;
-                s.plan.width = dw;
-                s.plan.height = dh;
-                s.plan.stale = Rect::full(dw, dh);
+                if pick == Pick::Rebuffer(i) {
+                    s.plan.width = dw;
+                    s.plan.height = dh;
+                    s.plan.stale = Rect::full(dw, dh);
+                }
                 i
             }
             Pick::Make => {
@@ -393,6 +387,17 @@ impl<W: Wire> Presenter<W> {
         // A broken connection is reported by the window's next present.
         let _ = self.dispatch();
         self.broken.is_none() && self.windows.get(&id).is_some_and(|w| !w.suspended && w.pace.gate(now) == Gate::Wait)
+    }
+
+    /// When a present of window `id` waits no longer for the frame callback
+    /// (D1034).
+    pub(crate) fn wait_ends(&self, id: u64) -> Option<Instant> {
+        self.windows.get(&id)?.pace.end()
+    }
+
+    /// The wire, once a present has opened it.
+    pub(crate) fn wire(&self) -> Option<&W> {
+        self.wire.as_ref()
     }
 
     /// Collect the compositor's releases and frame callbacks (never blocks):

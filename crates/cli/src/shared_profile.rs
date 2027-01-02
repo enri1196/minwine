@@ -19,8 +19,13 @@
 //!   folders to the host's home) stops the launch: minwine's file layer
 //!   follows host links, so it cannot keep the game out of where such a
 //!   link leads (see D816).
-//! - No Proton profile: minwine makes its own, as before. A prefix made
-//!   before D816 for another user keeps that user, unshared.
+//! - No Proton profile: an empty one is made there, for Steam's Cloud paths
+//!   lead there whether Proton ran or not (D1658). A prefix made before D816
+//!   for another user keeps that user, unshared.
+//! - `Application Data`, `Local Settings\Application Data` and `My Documents`
+//!   are links to the folders that they name on Windows. Steam makes them as
+//!   folders in a new profile; what is in those is moved to where the game
+//!   looks (D1658).
 
 use std::fs;
 use std::io;
@@ -34,6 +39,14 @@ const TARGET: &str = "../../../pfx/drive_c/users/steamuser";
 /// Under `minwine/`: the backups and the marker that one was made.
 const BACKUP_DIR: &str = "backup";
 const MARKER: &str = "steamuser-backed-up";
+/// The junctions of a Windows profile that Steam's Cloud paths go through
+/// (D980): the folder that holds each, its name, where it leads and the
+/// link's text, which is Proton's.
+const JUNCTIONS: [(&str, &str, &str, &str); 3] = [
+    ("", "Application Data", "AppData/Roaming", "./AppData/Roaming"),
+    ("Local Settings", "Application Data", "AppData/Local", "../AppData/Local"),
+    ("", "My Documents", "Documents", "./Documents"),
+];
 
 /// Proton's profile in the per-game folder `data`.
 pub fn proton_profile(data: &Path) -> PathBuf {
@@ -152,6 +165,19 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<usize> {
     Ok(skipped)
 }
 
+/// A free name in `dir`: `base`, or `base-2` and on.
+fn free_name(dir: &Path, base: &str) -> String {
+    (1..)
+        .map(|i| if i == 1 { base.to_string() } else { format!("{base}-{i}") })
+        .find(|n| fs::symlink_metadata(dir.join(n)).is_err())
+        .expect("a free name")
+}
+
+fn date(now_secs: u64) -> String {
+    let (y, m, d) = civil((now_secs / 86_400) as i64);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// Back `profile` up into `<prefix>/backup/steamuser-<date>` unless the
 /// marker says it was; the backup's path when one was made.
 fn backup(profile: &Path, prefix: &Path, now_secs: u64) -> io::Result<Option<PathBuf>> {
@@ -160,12 +186,7 @@ fn backup(profile: &Path, prefix: &Path, now_secs: u64) -> io::Result<Option<Pat
         return Ok(None);
     }
     fs::create_dir_all(&dir)?;
-    let (y, m, d) = civil((now_secs / 86_400) as i64);
-    let base = format!("steamuser-{y:04}-{m:02}-{d:02}");
-    let name = (1..)
-        .map(|i| if i == 1 { base.clone() } else { format!("{base}-{i}") })
-        .find(|n| fs::symlink_metadata(dir.join(n)).is_err())
-        .expect("a free name");
+    let name = free_name(&dir, &format!("steamuser-{}", date(now_secs)));
     // Copied under a temporary name, renamed when complete: a backup
     // that stopped half-way is never taken for one.
     let partial = dir.join(format!("{name}.partial"));
@@ -176,6 +197,125 @@ fn backup(profile: &Path, prefix: &Path, now_secs: u64) -> io::Result<Option<Pat
     fs::rename(&partial, dir.join(&name))?;
     fs::write(dir.join(MARKER), format!("{name}\nleft out (not files, folders or links): {skipped}\n"))?;
     Ok(Some(dir.join(name)))
+}
+
+/// Is `path` a folder itself, not a link to one?
+fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+/// Are they two files of the same bytes?
+fn same_file(a: &Path, b: &Path) -> io::Result<bool> {
+    let (x, y) = (fs::symlink_metadata(a)?, fs::symlink_metadata(b)?);
+    Ok(x.is_file() && y.is_file() && x.len() == y.len() && fs::read(a)? == fs::read(b)?)
+}
+
+/// Where the files go that lost their name to another.
+struct Aside {
+    dir: PathBuf,
+    count: usize,
+}
+
+impl Aside {
+    fn new(prefix: &Path, now_secs: u64) -> Aside {
+        let dir = prefix.join(BACKUP_DIR);
+        let name = free_name(&dir, &format!("steamuser-replaced-{}", date(now_secs)));
+        Aside { dir: dir.join(name), count: 0 }
+    }
+
+    /// Take `path` away, to `rel` or a free name like it.
+    fn take(&mut self, path: &Path, rel: &Path) -> io::Result<()> {
+        let to = self.dir.join(rel);
+        let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        fs::create_dir_all(dir)?;
+        fs::rename(path, dir.join(free_name(dir, &name.to_string_lossy())))?;
+        self.count += 1;
+        Ok(())
+    }
+}
+
+/// Which of two files of one name keeps it: the one in Steam's folder. The
+/// game never saw that one, so its own is of a start from nothing, however new.
+#[derive(Clone, Copy, PartialEq)]
+enum Steams {
+    Moved,
+    There,
+}
+
+/// Move what is in the folder `from` to the folder `to`, whose place in the
+/// profile is `rel`, and remove `from`. Of two files of one name `steams`
+/// keeps it, and the other goes `aside`. Each step is a rename, so one that
+/// stops half-way goes on at the next launch.
+fn merge(from: &Path, to: &Path, rel: &Path, steams: Steams, aside: &mut Aside) -> io::Result<()> {
+    for e in fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()? {
+        let (old, name) = (e.path(), e.file_name());
+        let rel = rel.join(&name);
+        let place = match name.to_str() {
+            Some(n) => entry(to, n),
+            None => Some(to.join(&name)).filter(|p| fs::symlink_metadata(p).is_ok()),
+        };
+        let Some(place) = place else {
+            fs::rename(&old, to.join(&name))?;
+            continue;
+        };
+        if is_folder(&old) && place.is_dir() {
+            // A link to the folder itself has nothing of its own.
+            if old.canonicalize()? != place.canonicalize()? {
+                merge(&old, &place, &rel, steams, aside)?;
+            }
+        } else if same_file(&old, &place)? {
+            fs::remove_file(&old)?;
+        } else if steams == Steams::There {
+            aside.take(&old, &rel)?;
+        } else {
+            aside.take(&place, &rel)?;
+            fs::rename(&old, &place)?;
+        }
+    }
+    fs::remove_dir(from)
+}
+
+/// The folder `rel` of `profile`, in the case that it has there; made if
+/// missing.
+fn folder(profile: &Path, rel: &str) -> io::Result<PathBuf> {
+    let mut at = profile.to_path_buf();
+    for name in rel.split('/').filter(|n| !n.is_empty()) {
+        at = entry(&at, name).unwrap_or_else(|| at.join(name));
+        fs::create_dir_all(&at)?;
+    }
+    Ok(at)
+}
+
+/// Make the [`JUNCTIONS`] of `profile` that are missing, or folders.
+fn junctions(profile: &Path, aside: &mut Aside) -> io::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for (holder, name, leads, text) in JUNCTIONS {
+        let target = folder(profile, leads)?;
+        let holder = folder(profile, holder)?;
+        // Wine had some of these the other way around: a link to the old name.
+        let other_way = |p: &Path| p.canonicalize().ok() == target.canonicalize().ok();
+        let at = match entry(&holder, name) {
+            None => holder.join(name),
+            Some(old) if !is_folder(&old) || other_way(&old) => continue,
+            Some(old) => {
+                merge(&old, &target, Path::new(leads), Steams::Moved, aside)?;
+                lines.push(format!("profile: what was in {} is now in {}", old.display(), target.display()));
+                old
+            }
+        };
+        // The text is for these names; a profile that has them in another case gets its own.
+        let text = match target.strip_prefix(profile) {
+            Ok(t) if t != Path::new(leads) => match text.strip_suffix(leads) {
+                Some(up) => Path::new(up).join(t),
+                None => PathBuf::from(text),
+            },
+            _ => PathBuf::from(text),
+        };
+        symlink(text, &at)?;
+    }
+    Ok(lines)
 }
 
 /// Share Proton's profile with `prefix` (minwine's, in the per-game folder
@@ -190,65 +330,47 @@ pub fn share(data: &Path, prefix: &Path, now_secs: u64) -> Result<Vec<String>, S
             prefix.display()
         )]);
     }
+    let failed = |p: &Path, e: io::Error| format!("profile: {}: {e}; the launch stops", p.display());
     let drive_c = prefix.join("drive_c");
     let users = match entry(&drive_c, "Users") {
         Some(u) => u,
         None => {
             let u = drive_c.join("Users");
-            fs::create_dir_all(&u).map_err(|e| format!("profile: {}: {e}", u.display()))?;
+            fs::create_dir_all(&u).map_err(|e| failed(&u, e))?;
             u
         }
     };
-    let link = entry(&users, USER);
-    let link_meta = link.as_deref().and_then(|l| fs::symlink_metadata(l).ok());
-    let proton_dir = fs::symlink_metadata(&proton).is_ok_and(|m| m.is_dir());
-    if !proton_dir {
-        // A link of minwine's own to a profile that is gone: removed,
-        // and minwine makes its own profile.
-        if let (Some(l), Some(m)) = (&link, &link_meta)
-            && m.file_type().is_symlink()
-            && fs::read_link(l).is_ok_and(|t| t == Path::new(TARGET))
-        {
-            fs::remove_file(l).map_err(|e| format!("profile: {}: {e}", l.display()))?;
-            return Ok(vec![
-                "profile: Proton's steamuser profile is gone; minwine's link to it was removed, and the prefix gets \
-                 a profile of its own"
-                    .into(),
-            ]);
-        }
-        return Ok(vec!["profile: no Proton steamuser profile to share; the prefix has its own".into()]);
+    let mut lines = Vec::new();
+    let made = fs::symlink_metadata(&proton).is_err();
+    if made {
+        fs::create_dir_all(&proton).map_err(|e| failed(&proton, e))?;
+        lines.push(format!("profile: {} was missing and is new", proton.display()));
+    } else if !is_folder(&proton) {
+        return Ok(vec![format!("profile: not shared: {} is not a folder", proton.display())]);
     }
-    let shared = match (&link, &link_meta) {
-        (Some(_), Some(m)) if !m.file_type().is_symlink() => {
-            return Ok(vec![
-                "profile: not shared: the prefix already has a steamuser profile of its own (made before Proton's); \
-                 it is kept"
-                    .into(),
-            ]);
-        }
-        (Some(l), Some(_)) => {
-            let ok = l.canonicalize().ok() == proton.canonicalize().ok();
-            if !ok {
-                return Err(format!(
-                    "profile: {} is a link but not to Proton's steamuser profile; the launch stops",
-                    l.display()
-                ));
-            }
-            true
-        }
-        _ => false,
-    };
-    let outward = outward_links(&proton).map_err(|e| format!("profile: {}: {e}", proton.display()))?;
-    if !outward.is_empty() {
-        let names: Vec<String> = outward.iter().map(|p| p.display().to_string()).collect();
+    let at = entry(&users, USER);
+    let own = at.as_deref().filter(|p| is_folder(p));
+    if let Some(l) = at.as_deref().filter(|_| own.is_none())
+        && l.canonicalize().ok() != proton.canonicalize().ok()
+    {
         return Err(format!(
-            "profile: Proton's steamuser profile has links that lead out of it ({}); minwine cannot keep the game \
-             from following them, so the launch stops (D816). Replace them with folders to launch",
-            names.join(", ")
+            "profile: {} is a link but not to Proton's steamuser profile; the launch stops",
+            l.display()
         ));
     }
-    let mut lines = Vec::new();
-    match backup(&proton, prefix, now_secs) {
+    for p in [Some(proton.as_path()), own].into_iter().flatten() {
+        let outward = outward_links(p).map_err(|e| failed(p, e))?;
+        if !outward.is_empty() {
+            let names: Vec<String> = outward.iter().map(|p| p.display().to_string()).collect();
+            return Err(format!(
+                "profile: {} has links that lead out of it ({}); minwine cannot keep the game from following them, so \
+                 the launch stops (D816). Replace them with folders to launch",
+                p.display(),
+                names.join(", ")
+            ));
+        }
+    }
+    match if made { Ok(None) } else { backup(&proton, prefix, now_secs) } {
         Ok(Some(b)) => lines.push(format!(
             "profile: Proton's steamuser profile backed up once to {}; remove {} to back it up again",
             b.display(),
@@ -259,9 +381,23 @@ pub fn share(data: &Path, prefix: &Path, now_secs: u64) -> Result<Vec<String>, S
             return Err(format!("profile: the backup of Proton's steamuser profile failed: {e}; the launch stops"));
         }
     }
-    if !shared {
+    let mut aside = Aside::new(prefix, now_secs);
+    lines.extend(junctions(&proton, &mut aside).map_err(|e| failed(&proton, e))?);
+    if let Some(own) = own {
+        merge(own, &proton, Path::new(""), Steams::There, &mut aside).map_err(|e| failed(own, e))?;
+        lines.push(format!("profile: what was in {} is now in {}", own.display(), proton.display()));
+    }
+    if aside.count != 0 {
+        let files = if aside.count == 1 { "file" } else { "files" };
+        lines.push(format!(
+            "profile: {} {files} had to make room for another of the same name; now in {}",
+            aside.count,
+            aside.dir.display()
+        ));
+    }
+    if at.is_none() || own.is_some() {
         let at = users.join(USER);
-        symlink(TARGET, &at).map_err(|e| format!("profile: {}: {e}", at.display()))?;
+        symlink(TARGET, &at).map_err(|e| failed(&at, e))?;
         lines.push(format!("profile: C:\\Users\\steamuser is Proton's {}", proton.display()));
     }
     Ok(lines)
@@ -341,35 +477,116 @@ mod tests {
         let _ = fs::remove_dir_all(&data);
     }
 
-    #[test]
-    fn no_proton_profile_an_own_profile_and_an_older_prefix_are_not_shared() {
-        let data = tmp("none");
-        let prefix = data.join("minwine");
-        assert_eq!(share(&data, &prefix, 0).unwrap().len(), 1);
-        assert!(mine(&prefix).is_none());
-        // An own profile made before Proton's: kept.
-        let (data, prefix) = game("own");
-        fs::create_dir_all(prefix.join("drive_c/Users/steamuser")).unwrap();
-        assert!(share(&data, &prefix, 0).unwrap()[0].contains("own"));
-        assert!(!fs::symlink_metadata(prefix.join("drive_c/Users/steamuser")).unwrap().file_type().is_symlink());
-        // A prefix with a registry and another user: predates D816.
-        let (data2, prefix2) = game("older");
-        fs::create_dir_all(prefix2.join("registry")).unwrap();
-        fs::create_dir_all(prefix2.join("drive_c/Users/someone")).unwrap();
-        fs::write(prefix2.join("registry/machine.hive"), b"").unwrap();
-        assert!(predates(&prefix2));
-        assert!(share(&data2, &prefix2, 0).unwrap()[0].contains("before D816"));
-        assert!(mine(&prefix2).is_none());
-        let _ = [&data, &data2].map(fs::remove_dir_all);
+    /// A file of `text`, changed at `secs`.
+    fn put(path: &Path, text: &str, secs: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+    }
+
+    fn text(path: PathBuf) -> String {
+        fs::read_to_string(path).unwrap()
     }
 
     #[test]
-    fn a_link_to_a_profile_that_is_gone_is_removed() {
-        let (data, prefix) = game("gone");
-        share(&data, &prefix, 0).unwrap();
-        fs::remove_dir_all(data.join("pfx")).unwrap();
-        assert!(share(&data, &prefix, 0).unwrap()[0].contains("removed"));
+    fn an_older_prefix_is_not_shared() {
+        // A prefix with a registry and another user: predates D816.
+        let (data, prefix) = game("older");
+        fs::create_dir_all(prefix.join("registry")).unwrap();
+        fs::create_dir_all(prefix.join("drive_c/Users/someone")).unwrap();
+        fs::write(prefix.join("registry/machine.hive"), b"").unwrap();
+        assert!(predates(&prefix));
+        assert!(share(&data, &prefix, 0).unwrap()[0].contains("before D816"));
         assert!(mine(&prefix).is_none());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_missing_profile_is_made_with_its_junctions() {
+        let data = tmp("none");
+        let (prefix, p) = (data.join("minwine"), proton_profile(&data));
+        assert_eq!(share(&data, &prefix, 0).unwrap().len(), 2);
+        // What Steam puts there is the game's, and the other way around.
+        let c = prefix.join("drive_c/Users/steamuser");
+        put(&p.join("Local Settings/Application Data/Game/1.save"), "cloud", 1);
+        assert_eq!(text(c.join("AppData/Local/Game/1.save")), "cloud");
+        put(&c.join("Documents/Game/2.save"), "game", 1);
+        assert_eq!(text(p.join("My Documents/Game/2.save")), "game");
+        put(&c.join("AppData/Roaming/3.save"), "game", 1);
+        assert_eq!(text(p.join("Application Data/3.save")), "game");
+        // Gone with its `pfx`: made again, and the link still leads there.
+        fs::remove_dir_all(data.join("pfx")).unwrap();
+        assert_eq!(share(&data, &prefix, 0).unwrap().len(), 1);
+        assert!(c.join("Documents").is_dir());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn folders_that_steam_made_are_merged_and_no_file_is_lost() {
+        let data = tmp("cloud");
+        let (prefix, p) = (data.join("minwine"), proton_profile(&data));
+        let (old, new) = (p.join("Local Settings/Application Data/Game"), p.join("AppData/Local/game"));
+        put(&old.join("slot0/a.save"), "cloud", 10);
+        put(&new.join("SLOT0/a.save"), "game, newer", 20);
+        put(&old.join("slot1/a.save"), "cloud", 20);
+        put(&new.join("slot1/a.save"), "game, older", 10);
+        put(&old.join("slot2/a.save"), "only in the cloud", 5);
+        put(&new.join("slot3/a.save"), "only the game's", 5);
+        put(&old.join("same"), "same", 5);
+        put(&new.join("same"), "same", 6);
+        put(&old.join("kind"), "a file", 9);
+        put(&new.join("kind/x"), "a folder", 5);
+        put(&p.join("My Documents/My Games/s"), "documents", 5);
+        let lines = share(&data, &prefix, 0).unwrap();
+        assert!(lines.iter().any(|l| l.contains("3 files had")), "{lines:?}");
+        assert_eq!(text(new.join("SLOT0/a.save")), "cloud");
+        assert_eq!(text(new.join("slot1/a.save")), "cloud");
+        assert_eq!(text(new.join("slot2/a.save")), "only in the cloud");
+        assert_eq!(text(new.join("slot3/a.save")), "only the game's");
+        assert_eq!(text(new.join("kind")), "a file");
+        assert_eq!(text(p.join("Documents/My Games/s")), "documents");
+        // The time stays: Steam compares it.
+        assert_eq!(fs::metadata(new.join("slot2/a.save")).unwrap().mtime(), 5);
+        let aside = prefix.join("backup/steamuser-replaced-1970-01-01/AppData/Local/Game");
+        assert_eq!(text(aside.join("slot0/a.save")), "game, newer");
+        assert_eq!(text(aside.join("slot1/a.save")), "game, older");
+        assert_eq!(text(aside.join("kind/x")), "a folder");
+        assert_eq!(fs::read_link(p.join("Local Settings/Application Data")).unwrap(), Path::new("../AppData/Local"));
+        assert_eq!(fs::read_link(p.join("My Documents")).unwrap(), Path::new("./Documents"));
+        // The next launch has nothing to do.
+        assert!(share(&data, &prefix, 0).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn an_own_profile_of_before_is_merged_into_the_shared_one() {
+        let (data, prefix) = game("own");
+        let own = prefix.join("drive_c/Users/steamuser");
+        put(&own.join("Saved Games/Game/2/game.sav"), "minwine's", 5);
+        put(&own.join("Saved Games/Game/1/game.sav"), "minwine's, newer", 9_999_999_999);
+        let lines = share(&data, &prefix, 0).unwrap();
+        assert!(lines.iter().any(|l| l.contains("1 file had")), "{lines:?}");
+        assert_eq!(fs::read_link(&own).unwrap(), Path::new(TARGET));
+        let p = proton_profile(&data);
+        assert_eq!(text(p.join("Saved Games/Game/2/game.sav")), "minwine's");
+        assert_eq!(text(p.join("Saved Games/Game/1/game.sav")), "slot");
+        assert_eq!(
+            text(prefix.join("backup/steamuser-replaced-1970-01-01/Saved Games/Game/1/game.sav")),
+            "minwine's, newer"
+        );
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_profile_with_the_links_the_other_way_around_stays() {
+        let data = tmp("around");
+        let (prefix, p) = (data.join("minwine"), proton_profile(&data));
+        put(&p.join("My Documents/s"), "save", 5);
+        symlink("My Documents", p.join("Documents")).unwrap();
+        share(&data, &prefix, 0).unwrap();
+        assert_eq!(text(p.join("Documents/s")), "save");
+        assert!(is_folder(&p.join("My Documents")));
         let _ = fs::remove_dir_all(&data);
     }
 }

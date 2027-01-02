@@ -165,6 +165,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0135, 126),   // DLL_NOT_FOUND -> ERROR_MOD_NOT_FOUND
     (0xC000_0138, 182),   // ORDINAL_NOT_FOUND -> ERROR_INVALID_ORDINAL
     (0xC000_0139, 127),   // ENTRYPOINT_NOT_FOUND -> ERROR_PROC_NOT_FOUND
+    (0xC000_013B, 64),    // LOCAL_DISCONNECT -> ERROR_NETNAME_DELETED (D1657, with the other ends of a
+    (0xC000_013C, 64),    // REMOTE_DISCONNECT; connection, inferred from the names)
     (0xC000_0141, 59),    // INVALID_ADDRESS -> ERROR_UNEXP_NET_ERR
     (0xC000_0142, 1114),  // DLL_INIT_FAILED
     (0xC000_014B, 109),   // PIPE_BROKEN -> ERROR_BROKEN_PIPE
@@ -180,9 +182,16 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_01A1, 307),   // INVALID_LOCK_RANGE
     (0xC000_0204, 1815),  // RESOURCE_LANG_NOT_FOUND
     (0xC000_0206, 1784),  // INVALID_BUFFER_SIZE -> ERROR_INVALID_USER_BUFFER (D942)
+    (0xC000_020C, 64),    // CONNECTION_DISCONNECTED
+    (0xC000_020D, 64),    // CONNECTION_RESET
     (0xC000_0220, 1132),  // MAPPED_ALIGNMENT
     (0xC000_0225, 1168),  // NOT_FOUND
     (0xC000_0235, 6),     // HANDLE_NOT_CLOSABLE -> ERROR_INVALID_HANDLE
+    (0xC000_0236, 1225),  // CONNECTION_REFUSED
+    (0xC000_023C, 1231),  // NETWORK_UNREACHABLE
+    (0xC000_023D, 1232),  // HOST_UNREACHABLE
+    (0xC000_023F, 1234),  // PORT_UNREACHABLE
+    (0xC000_0241, 1236),  // CONNECTION_ABORTED
     (0xC000_0243, 1224),  // USER_MAPPED_FILE
     (0xC000_0264, 288),   // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0275, 4390),  // NOT_A_REPARSE_POINT (D302)
@@ -252,6 +261,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0353), 642, "no debugger (D1326)");
         assert_eq!(dos_error(0xC000_02B3), 629, "a deny-only group enabled (D1301)");
         assert_eq!(dos_error(0xC000_0128), 38, "a mailslot whose server went (D1401)");
+        assert_eq!(dos_error(0xC000_020D), 64, "a connection that was reset (D1657)");
         assert_eq!(dos_error(0x8000_0014), 255, "a wrong list of extended attributes (D1413)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");

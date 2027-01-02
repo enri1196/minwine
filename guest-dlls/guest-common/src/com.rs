@@ -167,6 +167,17 @@ impl Arg for f32 {
     }
 }
 
+/// A `double` (D1660): on x86 it takes two slots, as the convention has it.
+impl Arg for f64 {
+    type Passed = f64;
+    fn pass(self) -> f64 {
+        self
+    }
+    fn take(passed: f64) -> f64 {
+        passed
+    }
+}
+
 /// By value: 20 bytes on the stack on x86, the address of a copy on x64, as
 /// the calling conventions have it.
 impl Arg for PropertyKey {

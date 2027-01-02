@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** D995
+- **Amended by:** D995, D1647, D1653
 - **Superseded by:** —
 
 **Decision.** GetCursorPos, SetCursorPos, ClipCursor and their physical

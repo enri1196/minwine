@@ -36,8 +36,8 @@ fn main() {
         }
     }
     println!("probe: {}", sys::audio::probe().expect("the doctor's probe"));
-    let audio = Audio::start("minwine pipewire_audio test").expect("audio through PipeWire");
-    assert!(Audio::start("again").is_err(), "one part at a time");
+    let audio = Audio::start("minwine pipewire_audio test", None).expect("audio through PipeWire");
+    assert!(Audio::start("again", None).is_err(), "one part at a time");
     let devices = audio.devices();
     for d in &devices {
         println!("device: {d:?}");
@@ -82,7 +82,7 @@ fn main() {
     assert!(left.queued_bytes().is_err());
     drop(left);
     assert!(AudioStream::open(Direction::Playback, Target::Default, spec, &STEREO).is_err(), "no open after the stop");
-    let again = Audio::start("minwine pipewire_audio test").expect("a new part");
+    let again = Audio::start("minwine pipewire_audio test", None).expect("a new part");
     assert_eq!(again.devices().len(), devices.len(), "it lists the same devices");
     drop(again);
     println!("pipewire_audio: ok");

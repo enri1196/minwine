@@ -206,6 +206,9 @@ fn other_signals_map_by_code() {
     assert_eq!((e.code, e.address, e.nparams, e.params, e.clear_tf), (0x8000_0003, RIP - 1, 1, [0, 0, 0], false));
     let e = classify(SIGTRAP, TRAP_TRACE, 0, &g, None, no_code).unwrap();
     assert_eq!((e.code, e.address, e.nparams, e.clear_tf), (0x8000_0004, RIP, 0, true));
+    // A hardware breakpoint (D1656): at RIP, never a BREAKPOINT at RIP - 1.
+    let e = classify(SIGTRAP, TRAP_PERF, RIP, &g, None, no_code).unwrap();
+    assert_eq!((e.code, e.address, e.nparams, e.clear_tf), (0x8000_0004, RIP, 0, true));
 }
 
 /// Guest memory for divisors: below 4 GiB (for 0x67) and within 2 GiB of
@@ -410,7 +413,7 @@ fn the_frame_has_windows_layout() {
     for (i, b) in fx.iter_mut().enumerate() {
         *b = i as u8;
     }
-    let f = frame_bytes(&build_frame(&e, &g, Some(&fx)));
+    let f = frame_bytes(&build_frame(&e, &g, Some(&fx), [1, 2, 3, 4, 6, 7]));
 
     // The CONTEXT at 0, at winnt.h's offsets.
     assert_eq!(get32(&f, 0x30), 0x10_001F);
@@ -429,7 +432,7 @@ fn the_frame_has_windows_layout() {
     // (0x1A0); its software area stays out of the guest's view.
     assert_eq!(&f[0x100..0x100 + 0x1A0], &fx[..0x1A0]);
     assert!(f[0x100 + 0x1A0..0x300].iter().all(|&b| b == 0));
-    assert!(f[0x48..0x78].iter().all(|&b| b == 0), "no debug registers");
+    assert_eq!([0x48, 0x50, 0x58, 0x60, 0x68, 0x70].map(|at| get64(&f, at)), [1, 2, 3, 4, 6, 7], "the debug registers");
     assert!(f[0x4D0..0x4F0].iter().all(|&b| b == 0), "room for a CONTEXT_EX");
 
     // The EXCEPTION_RECORD at 0x4F0.
@@ -451,7 +454,7 @@ fn the_frame_has_windows_layout() {
     assert_eq!(get64(&f, 0x5B8), 0);
 
     // Without an FXSAVE image, the defaults.
-    let f = frame_bytes(&build_frame(&e, &g, None));
+    let f = frame_bytes(&build_frame(&e, &g, None, [0; 6]));
     assert_eq!(get32(&f, 0x34), 0x1F80);
     assert_eq!(get16(&f, 0x100), 0x27F);
     assert_eq!(get32(&f, 0x100 + 0x18), 0x1F80);
@@ -743,7 +746,7 @@ fn the_x86_frame_has_windows_layout() {
     assert!(at + FRAME32_SIZE as u64 <= 0x0012_FF00);
     assert_eq!(frame_address32(0x1_0000_1000), None, "above 4 GiB");
     let mut f = [0u8; FRAME32_SIZE];
-    build_frame32(&e, &g, Some(&fx), at as u32, &mut f);
+    build_frame32(&e, &g, Some(&fx), [1, 2, 3, 4, 6, 7], at as u32, &mut f);
     assert_eq!(get32(&f, 0), at as u32 + 8);
     assert_eq!(get32(&f, 4), at as u32 + 8 + 0x50);
     let r = &f[8..8 + 0x50];
@@ -755,6 +758,7 @@ fn the_x86_frame_has_windows_layout() {
     let c = &f[8 + 0x50..];
     assert_eq!(c.len(), 0x2CC);
     assert_eq!(get32(c, 0), 0x1_003F);
+    assert_eq!([4, 8, 12, 16, 20, 24].map(|at| get32(c, at)), [1, 2, 3, 4, 6, 7], "the debug registers");
     assert_eq!(get32(c, 0x9C), 0x1000 + reg::RDI as u32);
     assert_eq!(get32(c, 0xB0), 0x1000 + reg::RAX as u32);
     assert_eq!(get32(c, 0xB4), 0x1000 + reg::RBP as u32);

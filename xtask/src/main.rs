@@ -13,12 +13,17 @@ mod ctype;
 mod cxxnames;
 mod decisions;
 mod defs;
+mod delay;
 mod deps;
+mod desktop;
 mod dxvk;
 mod faudio;
 mod ffmpeg;
 mod gamepad_db;
 mod guest;
+mod hands;
+mod idle;
+mod ime;
 mod keyboard;
 mod loopback;
 mod m9;
@@ -29,8 +34,10 @@ mod mono;
 mod nvapi;
 mod oracle;
 mod package;
+mod peer;
 mod physical;
 mod privatesink;
+mod probe;
 mod rawaddr;
 mod serialport;
 mod steamcheck;
@@ -47,6 +54,7 @@ mod vkd3d;
 mod vkgen;
 mod wayland;
 mod widereturn;
+mod windowcases;
 mod xfrm;
 
 use std::path::PathBuf;
@@ -118,6 +126,15 @@ Builds
                                               Wine is the installed build and Proton the pinned one, D101, D102)
   bench --check                              validate the common workload manifest (D91)
   bench --smoke                            validate ready common workloads under minwine, not a comparison
+  idle-window [--seconds N] [--samples N]     wakeups and CPU time of an idle program without a window, with one
+                                              and with a gamepad (10 s and 3 readings), on a headless sway
+  input-delay [--samples N]                   from a key, button or motion to the program's message, on a headless
+                                              sway (200 events of each kind)
+  scripted-desktop [--repeat N]               type, click, open menus and copy in a guest window on a headless sway,
+                                              and check what the program got
+  window-cases [--windows own|sdl] [case...]  the conformance cases that need a window, with minwine's windows and
+                                              with SDL's, on a headless sway; tests/conformance/window-cases.txt
+                                              names those left out, and why
   bench-engines                              download and verify the pinned engines (tests/bench/engines.txt)
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
@@ -180,6 +197,8 @@ Checks
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;
                                               refuses the caller's own WAYLAND_DISPLAY socket
+  wayland-globals [--socket PATH]             the protocols a compositor offers, and which of those minwine
+                                              uses are missing (the session's own compositor by default)
   private-sink --dir DIR [--seconds N]        D470's owned PipeWire instance for a game run (D815): DIR/env joins it,
                                               its default sink is recorded to DIR/sink.wav with DIR/stats.txt;
                                               stops when DIR/stop exists or after N s (600)
@@ -433,6 +452,35 @@ fn main() -> ExitCode {
                 })
             }
         }
+        "idle-window" => {
+            let number = |args: &mut Vec<String>, flag: &str, default: u32| match take_value(args, flag) {
+                Some(v) => v.parse().map_err(|_| format!("{flag} needs a number, not {v:?}")),
+                None => Ok(default),
+            };
+            number(&mut args, "--seconds", 10).and_then(|seconds| {
+                let samples = number(&mut args, "--samples", 3)?;
+                no_more(&args)?;
+                idle::run(&root, &idle::Options { seconds, samples })
+            })
+        }
+        "input-delay" => {
+            let samples = match take_value(&mut args, "--samples") {
+                Some(v) => v.parse().map_err(|_| format!("--samples needs a number, not {v:?}")),
+                None => Ok(200),
+            };
+            no_more(&args).and(samples).and_then(|samples| delay::run(&root, samples))
+        }
+        "scripted-desktop" => {
+            let repeat = match take_value(&mut args, "--repeat") {
+                Some(v) => v.parse().map_err(|_| format!("--repeat needs a number, not {v:?}")),
+                None => Ok(1),
+            };
+            no_more(&args).and(repeat).and_then(|repeat| desktop::run(&root, repeat))
+        }
+        "window-cases" => {
+            let windows = take_value(&mut args, "--windows");
+            windowcases::run(&root, windows.as_deref(), &args)
+        }
         "bench-engines" => no_more(&args).and_then(|()| bench::fetch_engines(&root)),
         "bench-publish" => match args.as_slice() {
             [] => bench::publish(&root, None),
@@ -494,6 +542,10 @@ fn main() -> ExitCode {
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),
         "keys" => wayland::keys_command(&args),
+        "wayland-globals" => {
+            let socket = take_value(&mut args, "--socket");
+            no_more(&args).and_then(|()| wayland::globals_command(socket))
+        }
         "compat-tool" => compattool::run(&root, &args),
         "package" => package::run(&root, &args),
         "package-check" => package::check(&root, &args),

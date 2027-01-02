@@ -28,6 +28,9 @@ const NAME: u64 = 0x1_0480;
 const IOSBS: u64 = 0x10_0000; // 16 bytes per request
 const BUFS: u64 = 0x80_0000; // 64 bytes per request
 const N: u64 = 10_000;
+/// A ring that holds no more than its entries, so that requests come to the
+/// backlog.
+const ENTRIES: u32 = 128;
 const RW: u32 = acc::FILE_GENERIC_READ | acc::FILE_GENERIC_WRITE;
 
 fn iosb(i: u64) -> u64 {
@@ -101,12 +104,8 @@ impl P {
         mem.map(OUT, 0x1000).map(IOSBS, (16 * N) as usize).map(BUFS, (64 * N) as usize);
         let gw = Arc::new(InProcessGateway::new(nt, mem.clone(), Limits::default()));
         let faults = Arc::new(Faults::default());
-        let config = Config {
-            disabled: disabled.map(str::to_string),
-            entries: RING_ENTRIES,
-            faults: Some(faults.clone()),
-            hold,
-        };
+        let config =
+            Config { disabled: disabled.map(str::to_string), entries: ENTRIES, faults: Some(faults.clone()), hold };
         let reactor = Reactor::new(sink(&gw), config).unwrap();
         let executor = reactor.executor();
         gw.with_nt_layer(|nt| nt.set_executor(executor));
@@ -630,7 +629,7 @@ fn ten_thousand_requests_stay_within_the_bounds_and_move_every_byte() {
     let stats = p.reactor().stats();
     let (in_flight, backlog) =
         (stats.most_in_flight.load(Ordering::Relaxed), stats.most_backlog.load(Ordering::Relaxed));
-    assert!(in_flight < RING_ENTRIES as usize, "the ring never held more than its entries: {in_flight}");
+    assert!(in_flight < ENTRIES as usize, "the ring never held more than its entries: {in_flight}");
     assert!(backlog <= QUEUE_CAPACITY, "{backlog}");
     assert!(most_live <= 4096 && most_staged <= 256 << 20, "{most_live} {most_staged}");
     assert_eq!(stats.completed.load(Ordering::Relaxed), 2 * N);
@@ -1722,7 +1721,7 @@ fn a_timer_arms_and_fires_while_pending_pipe_reads_fill_the_ring() {
     }
     let p = P::new("timer-full");
     let mut writers = Vec::new();
-    let reads = RING_ENTRIES as u64 + 64;
+    let reads = ENTRIES as u64 + 64;
     for i in 0..reads {
         let (h, w) = p.pipe_reader();
         assert_eq!(p.io(Sysno::NtReadFile, h, Handle::NULL, i, 16, 0), NtStatus::PENDING, "read {i}");
@@ -1937,3 +1936,4 @@ fn a_posted_job_runs_on_the_reactor_thread() {
 mod http;
 mod rounds;
 mod serial;
+mod sockets;

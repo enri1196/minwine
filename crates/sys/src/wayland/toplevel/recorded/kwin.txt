@@ -1,0 +1,59 @@
+# What a compositor sent, and what SDL 3.4.20 made of it, while a program showed, hid and sized a window.
+# KWin 6.8.4, 1280x800.
+program size 960 600
+program show
+bounds 1280 764
+configure 0 0
+serial 1
+sdl ack 1 at 960 600
+enter 63
+configure 960 600 4
+serial 8
+sdl ack 8 at 960 600
+program hide
+program size 624 441
+program show
+bounds 1280 764
+configure 0 0
+serial 12
+sdl ack 12 at 624 441
+configure 624 441 4
+serial 18
+sdl ack 18 at 624 441
+program size 700 500
+program maximize
+configure 1280 764 1 4
+serial 20
+sdl ack 20 at 1280 764
+program unmaximize
+configure 700 500 4
+serial 21
+sdl ack 21 at 700 500
+program hide
+program show
+bounds 1280 764
+configure 0 0
+serial 25
+sdl ack 25 at 700 500
+configure 700 500 4
+serial 31
+sdl ack 31 at 700 500
+program hide
+program show
+bounds 1280 764
+configure 0 0
+serial 36
+sdl ack 36 at 700 500
+configure 700 500 4
+serial 42
+sdl ack 42 at 700 500
+program hide
+program show
+bounds 1280 764
+configure 0 0
+serial 47
+sdl ack 47 at 700 500
+configure 700 500 4
+serial 53
+sdl ack 53 at 700 500
+program hide

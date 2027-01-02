@@ -1036,6 +1036,8 @@ pub fn environment(
                 ("xdg_session_type", var("XDG_SESSION_TYPE")),
                 ("xdg_current_desktop", var("XDG_CURRENT_DESKTOP")),
                 ("wayland_display_set", Json::Bool(std::env::var_os("WAYLAND_DISPLAY").is_some())),
+                // Whose windows the cases get (D1648); null is SDL's.
+                ("minwine_windows", var("MINWINE_WINDOWS")),
             ]),
         ),
         (

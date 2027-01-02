@@ -74,10 +74,10 @@ impl World {
     }
 
     fn key(&mut self, raw: u16, down: bool) -> Vec<(u32, u32, u32)> {
-        self.press(raw, 0, down, false)
+        self.press(raw, Mods::default(), down, false)
     }
 
-    fn press(&mut self, raw: u16, mods: u16, down: bool, repeat: bool) -> Vec<(u32, u32, u32)> {
+    fn press(&mut self, raw: u16, mods: Mods, down: bool, repeat: bool) -> Vec<(u32, u32, u32)> {
         let out = self.kb.key(&mut self.input, &self.w, Press { raw, mods, down, repeat }, 5).unwrap();
         out.into_iter()
             .map(|(tid, m)| {
@@ -94,7 +94,7 @@ fn plain_keys_and_their_lparams() {
     let mut x = World::new("us", false);
     assert_eq!(x.key(A, true), [(WM_KEYDOWN, 0x41, 0x001E_0001)]);
     // r1 si-repeat-b: a repeat has the previous-state bit.
-    assert_eq!(x.press(A, 0, true, true), [(WM_KEYDOWN, 0x41, 0x401E_0001)]);
+    assert_eq!(x.press(A, Mods::default(), true, true), [(WM_KEYDOWN, 0x41, 0x401E_0001)]);
     assert_eq!(x.key(A, false), [(WM_KEYUP, 0x41, 0xC01E_0001)]);
     // r1 si-f10: F10 is a SYS key without Alt.
     assert_eq!(x.key(KEY_F10, true), [(WM_SYSKEYDOWN, 0x79, 0x0044_0001)]);
@@ -140,7 +140,8 @@ fn no_focus_window_gets_sys_messages_to_the_active_window() {
     // r1 si-nofocus-d.
     let mut x = World::new("us", true);
     assert_eq!(x.input.foreground_focus(), 0);
-    let out = x.kb.key(&mut x.input, &x.w, Press { raw: 32, mods: 0, down: true, repeat: false }, 5).unwrap();
+    let out =
+        x.kb.key(&mut x.input, &x.w, Press { raw: 32, mods: Mods::default(), down: true, repeat: false }, 5).unwrap();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].1.hwnd, x.a);
     assert_eq!((out[0].1.message, out[0].1.lparam), (WM_SYSKEYDOWN, 0x0020_0001));
@@ -166,7 +167,7 @@ fn async_state_enter_modifiers_and_focus_loss() {
     assert_eq!(x.input.state(7).keys.0[0x42], 0x81);
     // An unmapped key.
     assert_eq!(
-        x.kb.key(&mut x.input, &x.w, Press { raw: 240, mods: 0, down: true, repeat: false }, 5),
+        x.kb.key(&mut x.input, &x.w, Press { raw: 240, mods: Mods::default(), down: true, repeat: false }, 5),
         Err(Unmapped(240))
     );
 }
@@ -344,8 +345,7 @@ fn an_unknown_layouts_altgr_and_key_text() {
 /// The lock toggles (D419, run r4's `toggles` family).
 #[test]
 fn lock_toggles_follow_the_compositor_and_reach_every_thread() {
-    const CAPS: u16 = 0x2000;
-    const NUM: u16 = 0x1000;
+    let caps_on = Mods { caps: true, ..Mods::default() };
     let mut x = World::new("us", false);
     let locks = |x: &World, tid: u32| {
         let k = x.input.state(tid).keys.0;
@@ -354,10 +354,10 @@ fn lock_toggles_follow_the_compositor_and_reach_every_thread() {
     // Thread 8 exists before the locks change (r4 tg-b-initial).
     x.input.set_keys(8, KeyState::initial());
     assert_eq!(locks(&x, 8), (0, 0, 0));
-    // Caps Lock goes down: SDL's event already carries the lock. Queued,
+    // Caps Lock goes down: the event already carries the lock. Queued,
     // nothing changes (tg-a-before-get 0 0 0).
-    x.input.report_locks(CAPS, false);
-    let out = x.press(58, CAPS, true, false);
+    x.input.report_locks(caps_on, false);
+    let out = x.press(58, caps_on, true, false);
     assert_eq!(out, [(WM_KEYDOWN, 0x14, 0x003A_0001)]);
     assert_eq!(locks(&x, 7), (0, 0, 0));
     // Removed by thread 7: thread 7 and the older thread 8 read it
@@ -371,11 +371,11 @@ fn lock_toggles_follow_the_compositor_and_reach_every_thread() {
     assert_eq!(locks(&x, 9), (1, 0, 0));
     // The other way: thread 8 removes the key that turns it off; thread
     // 7 reads it too (tg-a-end).
-    x.input.report_locks(0, false);
+    x.input.report_locks(Mods::default(), false);
     x.input.key_removed(8, &caps(WM_KEYDOWN));
     assert_eq!(locks(&x, 7), (0, 0, 0));
     // A focus gain reports what changed elsewhere: every state follows.
-    x.input.report_locks(NUM | 0x8000, true);
+    x.input.report_locks(Mods { num: true, scroll: true, ..Mods::default() }, true);
     assert_eq!(locks(&x, 7), (0, 1, 1));
     assert_eq!(locks(&x, 8), (0, 1, 1));
     // Other bits stay as they were.
@@ -434,7 +434,7 @@ fn mouse_buttons_follow_removal_and_toggle_on_each_press() {
 fn low_level_events_before_the_key_path() {
     let mut x = World::new("us", false);
     let ll = |x: &World, raw: u16, down: bool| {
-        x.kb.low_level(&x.input, &x.w, Press { raw, mods: 0, down, repeat: false })
+        x.kb.low_level(&x.input, &x.w, Press { raw, mods: Mods::default(), down, repeat: false })
             .into_iter()
             .map(|k| (k.message, k.vk, k.scan, k.flags))
             .collect::<Vec<_>>()

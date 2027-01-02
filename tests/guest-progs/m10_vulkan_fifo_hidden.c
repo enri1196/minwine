@@ -257,6 +257,7 @@ static VkHandle surface, swapchain, images[16], fence, done;
 static uint32_t family;
 static VkSwapchainCreateInfoKHR info;
 static int made, lost;
+static int most_made = 14; // seven changes, two each
 static GetProc gipa, gdpa;
 
 // The device's functions.
@@ -463,10 +464,10 @@ int main(void) {
 
     phases("m10_vulkan_fifo_hidden");
 
-    // Not drawn from the start, shown, hidden, shown, covered, uncovered,
-    // hidden: seven changes.
+    // The changes: not drawn from the start, shown, hidden, shown, covered,
+    // uncovered, hidden.
     printf("observe %d swapchains made after the first\n", made);
-    check("V-remade", made <= 14);
+    check("V-remade", made <= most_made);
     check("V-results the surface is lost at the end", lost);
     idle(device);
     if (swapchain)

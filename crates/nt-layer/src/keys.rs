@@ -16,15 +16,12 @@ use keyboard::layout::{DeadState, Layout, VK_PACKET, by_hkl, by_klid};
 use keyboard::lparam::{PREVIOUS, make};
 use keyboard::scan::{E0, from_evdev, lparam_scan};
 use std::collections::HashMap;
+use sys::window::Mods;
 
 const VK_F10: u8 = 0x79;
 const VK_LWIN: u8 = 0x5B;
 const VK_RWIN: u8 = 0x5C;
 const VK_SHIFT: u8 = 0x10;
-
-/// SDL's modifier bits the key path reads: either Shift, Num Lock.
-pub const MOD_SHIFT: u16 = 0x0003;
-pub const MOD_NUM: u16 = 0x1000;
 
 /// The process's keyboard.
 #[derive(Debug)]
@@ -124,12 +121,12 @@ pub struct Activated {
     pub left_altgr: bool,
 }
 
-/// A key event as the platform reports it: evdev code `raw`, SDL's
-/// modifier bits, down or up, and `repeat` for the compositor's repeats.
+/// A key event as the platform reports it: evdev code `raw`, the
+/// modifiers, down or up, and `repeat` for the compositor's repeats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Press {
     pub raw: u16,
-    pub mods: u16,
+    pub mods: Mods,
     pub down: bool,
     pub repeat: bool,
 }
@@ -452,7 +449,7 @@ impl Keyboard {
         let held = self.held.iter().position(|(s, _)| *s == sc);
         let vk = match held {
             Some(i) => self.held[i].1,
-            None => generic(keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0)),
+            None => generic(keymap.vk_of_scan(sc, mods.num, mods.shift)),
         };
         if vk == 0 {
             return Ok(Vec::new());
@@ -583,7 +580,7 @@ impl Keyboard {
             }
             InjectedCode::Scan { scan, ext } => {
                 let sc = u16::from(scan) | if ext { E0 } else { 0 };
-                let vk = keymap.vk_of_scan(sc, input.locks & MOD_NUM != 0, input.async_keys.down(VK_SHIFT));
+                let vk = keymap.vk_of_scan(sc, input.locks.num, input.async_keys.down(VK_SHIFT));
                 (vk, scan, ext, 0)
             }
             InjectedCode::Unicode(u) => (VK_PACKET, 0, false, u),
@@ -665,11 +662,11 @@ impl Keyboard {
         let vk = match self.held.iter().find(|(s, _)| *s == sc) {
             // A held key goes up with its key; its left or right form
             // from the layout.
-            Some(&(_, held)) => match keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0) {
+            Some(&(_, held)) => match keymap.vk_of_scan(sc, mods.num, mods.shift) {
                 v if generic(v) == held => v,
                 _ => held,
             },
-            None => keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0),
+            None => keymap.vk_of_scan(sc, mods.num, mods.shift),
         };
         if vk == 0 {
             return Vec::new();

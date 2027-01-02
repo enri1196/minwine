@@ -1,0 +1,88 @@
+## sdl 0 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.17 ms a frame, 100 of 100 near it
+observe I-fast: 0.23 ms a frame
+observe I-again: 16.19 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.24 ms a frame
+observe I-again at 1: 16.20 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.21 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+## own 0 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.18 ms a frame, 100 of 100 near it
+observe I-fast: 0.23 ms a frame
+observe I-again: 16.16 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.22 ms a frame
+observe I-again at 1: 16.16 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.19 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+## own 1 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.19 ms a frame, 100 of 100 near it
+observe I-fast: 0.23 ms a frame
+observe I-again: 16.16 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.22 ms a frame
+observe I-again at 1: 16.16 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.15 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+## sdl 1 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.15 ms a frame, 100 of 100 near it
+observe I-fast: 0.23 ms a frame
+observe I-again: 16.16 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.24 ms a frame
+observe I-again at 1: 16.16 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.17 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+## sdl 2 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.16 ms a frame, 100 of 100 near it
+observe I-fast: 0.24 ms a frame
+observe I-again: 16.17 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.23 ms a frame
+observe I-again at 1: 16.17 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.17 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+## own 2 0
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 20.1.2, 256 bits) (MESA_LLVMPIPE))
+observe refresh 60 Hz
+observe I-even: 16.16 ms a frame, 100 of 100 near it
+observe I-fast: 0.23 ms a frame
+observe I-again: 16.15 ms a frame, 100 of 100 near it
+observe I-again at 0: 0.24 ms a frame
+observe I-again at 1: 16.16 ms a frame, 100 of 100 near it
+observe hidden: 61 swaps in a second, the longest 17 ms
+observe shown again: 63 swaps in a second, the longest 17 ms
+observe I-shown: 16.16 ms a frame, 100 of 100 near it
+ok: 0 failure(s)
+
+sdl MWBENCH 1 gl-draws operations=480000 ticks=25621640 frequency=10000000 checksum=480000
+own MWBENCH 1 gl-draws operations=480000 ticks=24344681 frequency=10000000 checksum=480000
+own MWBENCH 1 gl-draws operations=480000 ticks=24171391 frequency=10000000 checksum=480000
+sdl MWBENCH 1 gl-draws operations=480000 ticks=25010034 frequency=10000000 checksum=480000
+sdl MWBENCH 1 gl-draws operations=480000 ticks=24644033 frequency=10000000 checksum=480000
+own MWBENCH 1 gl-draws operations=480000 ticks=24173261 frequency=10000000 checksum=480000
+own MWBENCH 1 gl-draws operations=480000 ticks=24826671 frequency=10000000 checksum=480000
+sdl MWBENCH 1 gl-draws operations=480000 ticks=25179709 frequency=10000000 checksum=480000
+sdl MWBENCH 1 gl-draws operations=480000 ticks=25988857 frequency=10000000 checksum=480000
+own MWBENCH 1 gl-draws operations=480000 ticks=25835821 frequency=10000000 checksum=480000

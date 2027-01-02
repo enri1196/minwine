@@ -201,9 +201,12 @@ impl Context {
     /// User-mode selectors: Linux's and Windows' are the same values.
     pub const USER_CS: u16 = 0x33;
     pub const USER_SS: u16 = 0x2B;
-    /// `EFlags`: the trap flag, the direction flag, and bit 1 (always set).
+    /// `EFlags`: the trap flag, the direction flag, the resume flag (the next
+    /// instruction runs whatever execute breakpoint it is at), and bit 1
+    /// (always set).
     pub const EFLAGS_TF: u32 = 0x100;
     pub const EFLAGS_DF: u32 = 0x400;
+    pub const EFLAGS_RF: u32 = 0x1_0000;
     pub const EFLAGS_RESERVED: u32 = 0x2;
     /// The default `MxCsr` (every exception masked) and x87 control word.
     pub const DEFAULT_MXCSR: u32 = 0x1F80;
@@ -246,11 +249,26 @@ impl Context {
         flags & !(Self::DEBUG_REGISTERS & !Self::AMD64)
     }
 
-    /// Does `self` set a debug register the parts `flags` select (what
-    /// `NtSetContextThread` refuses with `STATUS_NOT_SUPPORTED`, D78)?
-    pub fn sets_debug_registers(&self, flags: u32) -> bool {
-        (flags & Self::DEBUG_REGISTERS == Self::DEBUG_REGISTERS || Self::is_x86(flags) && flags & 0x10 != 0)
-            && [self.dr0, self.dr1, self.dr2, self.dr3, self.dr6, self.dr7].iter().any(|&d| d != 0)
+    /// Do the parts `flags` include the debug registers?
+    pub const fn selects_debug_registers(flags: u32) -> bool {
+        flags & Self::DEBUG_REGISTERS == Self::DEBUG_REGISTERS || Self::is_x86(flags) && flags & 0x10 != 0
+    }
+
+    /// Do the parts `flags` include anything but the debug registers? What
+    /// asks for no part (`CONTEXT_EXCEPTION_REQUEST`) counts.
+    pub const fn selects_others(flags: u32) -> bool {
+        let machine = Self::AMD64 | super::Context32::I386 | Self::X86;
+        Self::without_debug_registers(flags) & !machine != 0
+    }
+
+    /// `Dr0` to `Dr3`, `Dr6` and `Dr7`.
+    pub const fn debug_registers(&self) -> [u64; 6] {
+        [self.dr0, self.dr1, self.dr2, self.dr3, self.dr6, self.dr7]
+    }
+
+    /// Set them, in the same order.
+    pub const fn set_debug_registers(&mut self, dr: [u64; 6]) {
+        [self.dr0, self.dr1, self.dr2, self.dr3, self.dr6, self.dr7] = dr;
     }
 
     /// General register `n` (mod 16) in the Win64 register-number order
@@ -662,8 +680,17 @@ mod tests {
         let mut d2 = Context::default();
         d2.copy_parts(&src, Context::without_debug_registers(flags));
         assert_eq!((d2.rsp, d2.rdi, d2.dr0), (0x10, 0x30, 0));
-        assert!(src.sets_debug_registers(Context::ALL));
-        assert!(!src.sets_debug_registers(Context::FULL));
+        assert!(Context::selects_debug_registers(Context::ALL));
+        assert!(!Context::selects_debug_registers(Context::FULL));
+        for only in [Context::DEBUG_REGISTERS, Context::AMD64, 0] {
+            assert!(!Context::selects_others(only), "{only:#x}");
+        }
+        for others in [Context::ALL, Context::CONTROL, Context::DEBUG_REGISTERS | Context::EXCEPTION_REQUEST] {
+            assert!(Context::selects_others(others), "{others:#x}");
+        }
+        d2.set_debug_registers([1, 2, 3, 4, 6, 7]);
+        assert_eq!((d2.dr0, d2.dr3, d2.dr6, d2.dr7), (1, 4, 6, 7));
+        assert_eq!(d2.debug_registers(), [1, 2, 3, 4, 6, 7]);
     }
 
     #[test]

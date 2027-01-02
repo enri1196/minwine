@@ -27,14 +27,15 @@
 //! classes of both views, level 20 (D1147) the 32-bit view's device
 //! enumerator, level 21 (D1151) DirectInput's classes there, level 22 (D1188)
 //! DirectSound's classes in both views, level 23 (D1209) the Games Explorer's,
-//! level 24 (D1626) the .NET Framework's ([`dotnet_entries`]).
+//! level 24 (D1626) the .NET Framework's ([`dotnet_entries`]), level 25 (D1660)
+//! the Media Engine's class in both views.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 24;
+pub const LEVEL: u32 = 25;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -990,9 +991,37 @@ pub const GAME_EXPLORER_CLASSES: [(&str, &str, &str, &str); 2] = [
 
 /// Level 23 (M11, D1209): [`GAME_EXPLORER_CLASSES`], `ThreadingModel` `Both`.
 fn game_explorer_entries() -> Vec<Entry> {
-    let key = |path| Entry { level: 23, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    both_threads(23, &GAME_EXPLORER_CLASSES)
+}
+
+/// The Media Engine's class factory in both views: the class's key, its
+/// `InprocServer32`, its name and its DLL. The name and the threading model are
+/// inferred (D1660).
+pub const MEDIA_ENGINE_CLASSES: [(&str, &str, &str, &str); 2] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{B44392DA-499B-446B-A4CB-005FEAD0E6D5}",
+        r"SOFTWARE\Classes\CLSID\{B44392DA-499B-446B-A4CB-005FEAD0E6D5}\InprocServer32",
+        "MFMediaEngineClassFactory",
+        r"%SystemRoot%\System32\mfmediaengine.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{B44392DA-499B-446B-A4CB-005FEAD0E6D5}",
+        r"SOFTWARE\Classes\Wow6432Node\CLSID\{B44392DA-499B-446B-A4CB-005FEAD0E6D5}\InprocServer32",
+        "MFMediaEngineClassFactory",
+        r"%SystemRoot%\SysWOW64\mfmediaengine.dll",
+    ),
+];
+
+/// Level 25 (M11, D1660): [`MEDIA_ENGINE_CLASSES`].
+fn media_engine_entries() -> Vec<Entry> {
+    both_threads(25, &MEDIA_ENGINE_CLASSES)
+}
+
+/// Classes of `ThreadingModel` `Both`.
+fn both_threads(level: u32, classes: &[(&'static str, &'static str, &'static str, &'static str)]) -> Vec<Entry> {
+    let key = |path| Entry { level, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
     let mut out = Vec::new();
-    for (class, server, name, dll) in GAME_EXPLORER_CLASSES {
+    for &(class, server, name, dll) in classes {
         out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
         out.push(Entry {
             values: vec![("", REG_EXPAND_SZ, sz(dll)), ("ThreadingModel", REG_SZ, sz("Both"))],
@@ -1176,7 +1205,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(directsound_entries())
         .chain(game_explorer_entries())
         .chain(dotnet_entries())
-        .chain(directx_entries());
+        .chain(directx_entries())
+        .chain(media_engine_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

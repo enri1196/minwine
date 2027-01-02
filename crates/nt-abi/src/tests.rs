@@ -1730,6 +1730,70 @@ fn hid_device_decodes() {
 }
 
 #[test]
+fn gpu_share_decodes() {
+    use crate::gpushare::{Kind, Request, Source};
+    use nt_types::gpushare::{MAX_INFO, by, kind, op};
+    let m = mem();
+    let bad = Err(NtStatus::INVALID_PARAMETER);
+    let of = |operation: u32, args: &[u64]| {
+        for i in 0..8 {
+            m.write_pod(GuestPtr::new(OUT).add(i), &args.get(i).copied().unwrap_or_default()).unwrap();
+        }
+        match d(RawCall::new(Sysno::MinwineGpuShare, &[0xAB00_0000_0000_0000 | u64::from(operation), OUT]), &m) {
+            Ok(NtRequest::GpuShare { request, block }) => {
+                assert_eq!(block, GuestPtr::new(OUT));
+                Ok(request)
+            }
+            Ok(r) => panic!("{r:?}"),
+            Err(e) => Err(e),
+        }
+    };
+    // An object, by handle or by number, of a kind.
+    let open = Request::Open { source: Source::Handle(Handle(8)), kind: Kind::Sync };
+    assert_eq!(of(op::OPEN, &[by::HANDLE, 8, kind::SYNC]), Ok(open));
+    let open = Request::Open { source: Source::Global(0x4000_0004), kind: Kind::KeyedMutex };
+    assert_eq!(of(op::OPEN, &[by::GLOBAL, 0x4000_0004, kind::KEYED_MUTEX]), Ok(open));
+    assert_eq!(of(op::OPEN, &[2, 8, kind::SYNC]), bad);
+    assert_eq!(of(op::OPEN, &[by::HANDLE, 8, 3]), bad);
+    assert_eq!(of(op::CLOSE, &[8, 3]), bad);
+    assert_eq!(of(99, &[]), bad);
+    // A description, copied in and bounded.
+    let hello = Request::SetInfo { resource: Handle(8), data: b"hello".to_vec() };
+    assert_eq!(of(op::SET_INFO, &[8, BUF, 5]), Ok(hello));
+    assert_eq!(of(op::SET_INFO, &[8, 0, 0]), Ok(Request::SetInfo { resource: Handle(8), data: vec![] }));
+    assert_eq!(of(op::SET_INFO, &[8, BUF, MAX_INFO as u64 + 1]), bad);
+    assert_eq!(of(op::SET_INFO, &[8, BUF, u64::MAX]), bad);
+    for (at, len) in [(0, 5), (BUF + 8, 8), (u64::MAX - 1, 8), (0x7000_0000, 1)] {
+        assert_eq!(of(op::SET_INFO, &[8, at, len]), Err(NtStatus::ACCESS_VIOLATION));
+    }
+    // The objects, and OBJECT_ATTRIBUTES' members.
+    for (i, h) in [8u64, 12].iter().enumerate() {
+        m.write_pod(GuestPtr::new(IOSB).add(i), h).unwrap();
+    }
+    let text: Vec<u8> = wide("gpu").iter().flat_map(|u| u.to_le_bytes()).collect();
+    m.write(NAME, &text).unwrap();
+    let object = ObjectAttributes { root: Handle(4), name: Some(wide("gpu")), attributes: 2 };
+    let share = Request::Share { objects: vec![Handle(8), Handle(12)], object, access: 1 };
+    assert_eq!(of(op::SHARE, &[IOSB, 2, 4, NAME, 6, 2, 1]), Ok(share));
+    let object = ObjectAttributes { root: Handle::NULL, name: None, attributes: 0 };
+    let share = Request::Share { objects: vec![Handle(8)], object, access: 1 };
+    assert_eq!(of(op::SHARE, &[IOSB, 1, 0, 0, 0, 0, 1]), Ok(share));
+    assert_eq!(of(op::SHARE, &[IOSB, 0, 0, 0, 0, 0, 1]), bad);
+    assert_eq!(of(op::SHARE, &[IOSB, 4, 0, 0, 0, 0, 1]), bad);
+    assert_eq!(of(op::SHARE, &[IOSB, 3, 0, 0, 0, 0, 1]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(of(op::SHARE, &[IOSB, 1, 0, NAME, 5, 0, 1]), Err(NtStatus::OBJECT_NAME_INVALID));
+    assert_eq!(of(op::SHARE, &[IOSB, 1, 0, NAME, 0x1_0000, 0, 1]), bad);
+    assert_eq!(of(op::SHARE, &[IOSB, 1, 0, 0, 6, 0, 1]), Err(NtStatus::ACCESS_VIOLATION));
+    // A wait without an event.
+    let take = Request::Acquire { mutex: Handle(8), key: u64::MAX, event: None };
+    assert_eq!(of(op::ACQUIRE, &[8, u64::MAX, 0]), Ok(take));
+    // The block itself.
+    for at in [0, 0x7000_0000, OUT + 0xF0, u64::MAX - 7] {
+        assert_eq!(d(RawCall::new(Sysno::MinwineGpuShare, &[1, at]), &m), Err(NtStatus::ACCESS_VIOLATION));
+    }
+}
+
+#[test]
 fn console_decodes() {
     // D651: (Handle, Operation, Input, InputLength, Output, OutputLength,
     // ReturnLength); the input copied in, the output a range, both bounded.

@@ -8,7 +8,7 @@
 // calls them). A division fault with a nonzero divisor (INT_MIN / -1, a
 // quotient too large) is STATUS_INTEGER_OVERFLOW, a zero divisor
 // STATUS_INTEGER_DIVIDE_BY_ZERO (Wine reports the latter for both, D85).
-// Also debug registers, which fail closed (D78), and another running
+// Also debug registers (D1656, m11_debug_registers), and another running
 // thread's context (D1106). Also RtlVirtualUnwind's context pointers (the step
 // 7 audit's §D unit 7: the winnt.h layout, not a native observation). Also
 // the dynamic function tables a program sees through
@@ -356,7 +356,8 @@ int entry(void) {
     CloseHandle(t);
     CloseHandle(go);
 
-    // Debug registers read as zero; setting one is not supported.
+    // Debug registers read as zero, and as they were set. A host that refuses
+    // hardware breakpoints changes none and says so (D1656).
     ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
     ctx.Dr0 = 1;
     expect("debug registers read", GetThreadContext(GetCurrentThread(), &ctx));
@@ -364,7 +365,13 @@ int entry(void) {
     ctx.Dr0 = 0x1000;
     ctx.Dr7 = 1;
     SetLastError(0);
-    expect("setting a debug register fails", !SetThreadContext(GetCurrentThread(), &ctx) && GetLastError() == ERROR_NOT_SUPPORTED);
+    int set = SetThreadContext(GetCurrentThread(), &ctx);
+    expect("setting a debug register", set || GetLastError() == ERROR_NOT_SUPPORTED);
+    ctx.Dr0 = ctx.Dr7 = 2;
+    expect("debug registers read again", GetThreadContext(GetCurrentThread(), &ctx));
+    expect("debug registers read as set", set ? ctx.Dr0 == 0x1000 && ctx.Dr7 == 1 : ctx.Dr0 == 0 && ctx.Dr7 == 0);
+    ctx.Dr0 = ctx.Dr7 = 0;
+    expect("clearing the debug registers", SetThreadContext(GetCurrentThread(), &ctx));
 
     out(failures ? "m7 selfcheck: failures\n" : "m7 selfcheck: ok\n");
     return failures;

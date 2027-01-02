@@ -54,7 +54,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         self.end.store(true, Ordering::Relaxed);
         let r = self.host.take().map(std::thread::JoinHandle::join);
-        assert!(std::thread::panicking() || matches!(r, Some(Ok(()))));
+        assert!(std::thread::panicking() || matches!(r, None | Some(Ok(()))));
     }
 }
 
@@ -155,8 +155,6 @@ fn the_context_of_a_running_thread_is_read_and_changed() {
     let (s, c) = t.context(Get, r.h, &ask(Context::FULL));
     assert_eq!((s, c.rip, c.rcx, c.context_flags), (OK, 0x1000_0000, 9, Context::FULL));
     // Registers no thread can have.
-    let debug = Context { context_flags: Context::DEBUG_REGISTERS, dr0: 1, dr7: 1, ..Context::default() };
-    assert_eq!(t.context(Set, r.h, &debug).0, NtStatus::NOT_SUPPORTED);
     let out = Context { context_flags: Context::CONTROL, rip: 0xFFFF_8000_0000_0000, ..Context::default() };
     assert_eq!(t.context(Set, r.h, &out).0, NtStatus::INVALID_PARAMETER);
     // Once it has gone there is none.
@@ -187,13 +185,124 @@ fn the_context_of_a_32_bit_thread_has_x86_parts() {
     let (s, c) = t.context(Get, r.h, &ask(Context32::CONTROL | Context32::INTEGER));
     assert_eq!((s, c.rip, c.rcx, c.rbx, c.rdi), (OK, 0x40_1000, 9, 0x55, 0));
     assert_eq!(c.r8, 0x66, "x86 has none");
-    let debug = Context { dr0: 1, dr7: 1, ..ask(Context32::DEBUG_REGISTERS) };
-    assert_eq!(t.context(Set, r.h, &debug).0, NtStatus::NOT_SUPPORTED);
+    // A kernel address, which a program may set (D1250): never watched, so any
+    // host will do.
+    let debug = Context { dr0: 0xC000_0000, dr6: 0xF, dr7: 0, ..ask(Context32::DEBUG_REGISTERS) };
+    assert_eq!(t.context(Set, r.h, &debug).0, OK);
+    let (s, c) = t.context(Get, r.h, &ask(Context32::DEBUG_REGISTERS | Context32::CONTROL));
+    assert_eq!((s, c.dr0, c.dr6, c.dr7, c.rip), (OK, 0xC000_0000, 0xF, 0, 0x40_1000));
     // One that has exited (D1250).
     assert_eq!(t.exit_thread(r.tid, 1), NtReply::ExitThread { exit_status: 1 });
     assert_eq!(t.context(Get, r.h, &ask(Context32::CONTROL)).0, NtStatus::UNSUCCESSFUL);
     assert_eq!(t.context(Set, r.h, &ask(Context32::CONTROL)).0, NtStatus::THREAD_IS_TERMINATING);
     assert_eq!(t.context(Set, r.h, &Context { context_flags: Context::CONTROL, ..new }).0, NtStatus::UNSUCCESSFUL);
+}
+
+fn debug(dr0: u64, dr6: u64, dr7: u64) -> Context {
+    Context { context_flags: Context::DEBUG_REGISTERS, dr0, dr6, dr7, ..Context::default() }
+}
+
+/// A kernel address in `Dr0`, enabled: the host is asked for nothing (D1656).
+fn kernel() -> Context {
+    debug(0xFFFF_F800_0000_0000, 0, 0x10001)
+}
+
+#[test]
+fn the_debug_registers_of_a_thread_are_read_and_set() {
+    let mut t = T::new("debugregisters");
+    let r = Running::new(&mut t);
+    let ask = Context { context_flags: Context::DEBUG_REGISTERS, rip: 0x55, ..Context::default() };
+    let (s, c) = t.context(Get, r.h, &Context { dr0: 1, dr6: 1, dr7: 1, ..ask });
+    assert_eq!((s, c.debug_registers(), c.rip), (OK, [0; 6], 0x55), "a thread starts with none");
+    // Whether it runs or is suspended, the values are there at once.
+    assert_eq!(t.context(Set, r.h, &kernel()).0, OK);
+    assert_eq!(r.park.debug_registers().get(), kernel().debug_registers());
+    assert_eq!(t.suspend_count(Suspend, r.h.0), (OK, 0));
+    assert_eq!(t.context(Get, r.h, &ask).1.debug_registers(), kernel().debug_registers());
+    let (s, c) = t.context(Get, r.h, &Context { context_flags: Context::ALL, ..ask });
+    assert_eq!((s, c.rip, c.debug_registers()), (OK, 0x1000_0000, kernel().debug_registers()));
+    // With other parts, and without: a part that is not named stays.
+    let both = Context { context_flags: Context::DEBUG_REGISTERS | Context::INTEGER, rcx: 4, ..debug(7, 0, 0) };
+    assert_eq!(t.context(Set, r.h, &both).0, OK);
+    let control = Context { context_flags: Context::INTEGER, rcx: 5, ..kernel() };
+    assert_eq!(t.context(Set, r.h, &control).0, OK);
+    let (_, c) = t.context(Get, r.h, &Context { context_flags: Context::ALL, ..ask });
+    assert_eq!((c.rcx, c.dr0, c.dr7), (5, 7, 0));
+    assert_eq!(t.suspend_count(Resume, r.h.0), (OK, 1));
+    // The calling thread's own.
+    let own = |nr| RawCall::new(nr, &[Handle::CURRENT_THREAD.0, CONTEXT]);
+    t.m.write_pod(GuestPtr::new(CONTEXT), &kernel()).unwrap();
+    assert_eq!(t.call_as(&ctx(r.tid), own(Set)), OK);
+    t.m.write_pod(GuestPtr::new(CONTEXT), &ask).unwrap();
+    assert_eq!(t.call_as(&ctx(r.tid), own(Get)), OK);
+    let c: Context = t.m.read_pod(GuestPtr::new(CONTEXT)).unwrap();
+    assert_eq!(c.debug_registers(), kernel().debug_registers());
+    // Nothing changes with registers it cannot go on with.
+    let bad = Context { context_flags: Context::ALL, rip: u64::MAX, ..debug(1, 0, 0) };
+    assert_eq!(t.context(Set, r.h, &bad).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(r.park.debug_registers().get(), kernel().debug_registers());
+}
+
+#[test]
+fn a_breakpoint_is_set_or_refused_as_a_whole() {
+    let mut t = T::new("debugbreakpoint");
+    let r = Running::new(&mut t);
+    let execute = debug(0x1000_0000, 0, 1);
+    match t.context(Set, r.h, &execute).0 {
+        OK => assert_eq!(r.park.debug_registers().get(), execute.debug_registers()),
+        refused => {
+            assert_eq!(refused, NtStatus::NOT_SUPPORTED);
+            assert_eq!(r.park.debug_registers().get(), [0; 6]);
+        }
+    }
+    assert_eq!(t.context(Set, r.h, &debug(0, 0, 0)).0, OK);
+}
+
+#[test]
+fn a_thread_that_has_not_started_gets_debug_registers() {
+    let mut t = T::new("debugstart");
+    let (_, h, tid) = t.create_thread(1);
+    let ask = Context { context_flags: Context::DEBUG_REGISTERS, ..Context::default() };
+    // Without a context to start with the thread has no registers yet.
+    assert_eq!(t.context(Set, h, &kernel()).0, NtStatus::NOT_IMPLEMENTED);
+    let start = Context { context_flags: Context::FULL, rip: 0x1000_0000, ..Context::default() };
+    t.b.set_start_context(tid, &start);
+    assert_eq!(t.context(Set, h, &debug(0, 0, 0)).0, OK);
+    assert_eq!(t.context(Get, h, &ask).1.debug_registers(), [0; 6]);
+    let park = Arc::new(ParkState::default());
+    t.b.set_thread_park(tid, 0x7000, park.clone());
+    assert_eq!(t.context(Set, h, &kernel()).0, OK);
+    assert_eq!(park.debug_registers().get(), kernel().debug_registers());
+    let (s, c) = t.context(Get, h, &Context { context_flags: Context::ALL, ..ask });
+    assert_eq!((s, c.rip, c.debug_registers()), (OK, 0x1000_0000, kernel().debug_registers()));
+    assert_eq!(t.b.take_start_context(tid), None, "it starts where it was to");
+}
+
+#[test]
+fn bad_arguments_for_debug_registers() {
+    let mut t = T::new("debugbad");
+    let mut r = Running::new(&mut t);
+    for (nr, access) in [(Get, th::SET_CONTEXT), (Set, th::GET_CONTEXT)] {
+        let weak = ok(t.open_thread(access, CTX.pid as u64, r.tid as u64));
+        assert_eq!(t.context(nr, weak, &kernel()).0, NtStatus::ACCESS_DENIED, "{nr:?}");
+        assert_eq!(t.context(nr, Handle::CURRENT_PROCESS, &kernel()).0, NtStatus::OBJECT_TYPE_MISMATCH);
+        assert_eq!(t.context(nr, Handle(0x9998), &kernel()).0, NtStatus::INVALID_HANDLE);
+        for (p, s) in [
+            (0, NtStatus::ACCESS_VIOLATION),
+            (CONTEXT + 8, NtStatus::DATATYPE_MISALIGNMENT),
+            (BUF + 0x1_0000 - 0x400, NtStatus::ACCESS_VIOLATION),
+        ] {
+            assert_eq!(t.call(RawCall::new(nr, &[r.h.0, p])), s, "{nr:?} {p:#x}");
+        }
+    }
+    assert_eq!(r.park.debug_registers().get(), [0; 6], "none of them set any");
+    // Its host thread has gone, and the NT layer has yet to hear of it.
+    r.end.store(true, Ordering::Relaxed);
+    r.host.take().unwrap().join().unwrap();
+    assert_eq!(t.context(Set, r.h, &kernel()).0, NtStatus::UNSUCCESSFUL);
+    assert_eq!(t.exit_thread(r.tid, 1), NtReply::ExitThread { exit_status: 1 });
+    assert_eq!(t.context(Set, r.h, &kernel()).0, NtStatus::UNSUCCESSFUL);
+    assert_eq!(t.context(Get, r.h, &kernel()).0, NtStatus::UNSUCCESSFUL);
 }
 
 #[test]

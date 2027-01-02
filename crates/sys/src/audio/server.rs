@@ -748,6 +748,10 @@ pub(super) fn run(
             }
             seen.into_iter().for_each(|s| server.see(s));
         }
+        let events = !lock(&link.table).events.is_empty();
+        if let Some(ring) = link.ring.as_ref().filter(|_| events) {
+            (ring.0)();
+        }
     }
 }
 
