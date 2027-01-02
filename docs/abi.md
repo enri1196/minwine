@@ -2837,7 +2837,8 @@ Guest-visible details:
   prefix user and `C:\Users\Default`, Public, ProgramData's Start menu,
   `Program Files (x86)`, `Windows\SysWOW64`, `Fonts` and `resources`;
   they are made where missing once per prefix and user, remembered by
-  `<prefix>/.known-folders-1-<user>` (D326).
+  `<prefix>/.known-folders-2-<user>` (D326). A profile
+  linked from elsewhere gets them too (D1658).
 - **Registry seed level 3**: HKCU and HKLM `User Shell Folders` and
   `Shell Folders`, `ProfileList`'s `Default`, `ProgramData` and `Public`,
   and `CurrentVersion`'s Program Files values (`crates/registry/src/seed.rs`).

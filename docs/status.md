@@ -115,7 +115,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `steamuser`, and its profile is Proton's `pfx/drive_c/users/steamuser`,
   linked rather than copied and backed up once first. So saves are
   shared with Proton and Steam Cloud, and a target program's main menu offers
-  the Proton save. Nothing else of `pfx/` is used (D816). a target program
+  the Proton save. Nothing else of `pfx/` is used (D816). A game that never
+  ran under Proton finds its Steam Cloud saves too, and its new ones reach
+  the cloud (D1658). a target program
   plays its sound through minwine's WASAPI. `cargo xtask private-sink`
   records a test run's sound in D470's owned PipeWire instance, where
   nobody hears it (D815). With a gamepad, a target program reads XInput
