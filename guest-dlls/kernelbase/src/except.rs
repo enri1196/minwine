@@ -193,7 +193,8 @@ pub extern "system" fn GetThreadContext(thread: Handle, context: GuestPtr<Contex
 }
 
 /// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`: of any
-/// thread of this process, except debug registers.
+/// thread of this process (D78, D792, D1106, D1190), its debug registers too
+/// (D1656).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadContext(thread: Handle, context: GuestPtr<Context>) -> u32 {
     boolean(there(context).and_then(|context| check(ntdll::NtSetContextThread(thread, context))))

@@ -636,6 +636,11 @@ impl<H: Host> Runtime<H> {
         if how & report::AFTER_BREAKPOINT != 0 {
             given.rip += 1;
         }
+        // The context of an exception the program raises has no debug registers,
+        // and the debugger may ask for them (D1656).
+        if let (false, Some(t)) = (Context::selects_debug_registers(given.context_flags), self.threads.get(tid)) {
+            given.set_debug_registers(t.park.debug_registers().get());
+        }
         lock(&a.contexts).insert(tid, given);
         let first = u64::from(how & report::FIRST_CHANCE != 0);
         let answer = self.report(&a, Message::event(state::EXCEPTION, tid, &[first]).with(record));
@@ -818,6 +823,14 @@ impl<H: Host> Runtime<H> {
                 let mut contexts = lock(&a.contexts);
                 let Some(c) = contexts.get_mut(&m.tid) else { return Err(NtStatus::UNSUCCESSFUL) };
                 if m.op == op::SET_CONTEXT {
+                    // They take effect whatever becomes of the context (D1656).
+                    if let (true, Some(t)) = (Context::selects_debug_registers(flags), self.threads.get(m.tid)) {
+                        t.park.debug_registers().set(given.debug_registers()).map_err(|e| {
+                            let (status, why) = e.report();
+                            why.inspect(|why| self.log(why));
+                            status
+                        })?;
+                    }
                     c.copy_parts(&given, flags);
                     return ok(&[], Vec::new());
                 }

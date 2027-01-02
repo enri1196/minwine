@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-25
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1656
 - **Superseded by:** —
 
 `NtGetContextThread` and `NtSetContextThread` from 32-bit code take the flags

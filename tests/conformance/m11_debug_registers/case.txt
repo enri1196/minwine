@@ -1,0 +1,9 @@
+# M11, D1656, self-checking (tests/guest-progs/m11_debug_registers.c): the
+# debug registers of a thread and the hardware breakpoints they hold. No
+# golden: lines marked "(rule)" are minwine's rules, not Windows' observed
+# ones. On a host that refuses hardware breakpoints (perf_event_paranoid 3 or
+# more) it checks that they are refused as a whole and says SKIPPED.
+exe = m11_debug_registers.exe
+since = M11
+oracle = no
+timeout-seconds = 120

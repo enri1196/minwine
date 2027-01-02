@@ -19,7 +19,8 @@
 //!   ([`crate::functable`]).
 //! - `__C_specific_handler` over `rtl::except::c_specific_handler`.
 //! - The calling thread's context (`NtGetContextThread`,
-//!   `NtSetContextThread`); any other thread's comes from the broker.
+//!   `NtSetContextThread`); any other thread's comes from the broker, and so do
+//!   its own debug registers, which the host keeps (D1656).
 //!
 //! What the dispatcher reads may be gone or never have been there: an image
 //! that another thread unloads, a table or a stack that the program broke. It
@@ -43,7 +44,6 @@ use guest_common::field;
 use guest_common::handle::HModule;
 use guest_common::handle::Handle;
 use nt_types::NtStatus;
-#[cfg(not(target_arch = "x86"))]
 use nt_types::Sysno;
 #[cfg(target_arch = "x86")]
 use nt_types::abi::Context32;
@@ -52,7 +52,7 @@ use nt_types::abi::{
     ClientId, ExceptionFrame, InvertedFunctionTableEntry, JumpBuffer, KnonvolatileContextPointers, KuserSharedDataPage,
     MachineFrame, MemoryBasicInformation, Peb, ThreadBasicInformation, XmmSaveArea32,
 };
-use nt_types::abi::{ExceptionRecord, ProcessBasicInformation, Teb, TebActiveFrame, disposition as disp};
+use nt_types::abi::{ExceptionRecord, ProcessBasicInformation, Teb, TebActiveFrame, TebBlock, disposition as disp};
 #[cfg(not(target_arch = "x86"))]
 use nt_types::layout::{GUEST_END, GUEST_START, KUSER_SHARED_DATA};
 #[cfg(not(target_arch = "x86"))]
@@ -1016,7 +1016,11 @@ fn resume(context: GuestPtr<Context>) -> ! {
 #[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn ki_user_exception_dispatcher(record: GuestPtr<ExceptionRecord>, context: GuestPtr<Context>) -> ! {
-    if load_failed(record, context) || debug::fault(record, context) || dispatch_exception(record, context) {
+    if load_failed(record, context) {
+        resume(context)
+    }
+    if debug::fault(record, context) || dispatch_exception(record, context) {
+        take_debug_registers(context);
         resume(context)
     }
     second_chance(record, context)
@@ -1306,6 +1310,7 @@ pub extern "system" fn RtlRaiseException(record: GuestPtr<ExceptionRecord>) {
         // which the compiler must not take for a call that never does: ntdll's
         // own callers would have no code after it.
         if core::hint::black_box(true) {
+            take_debug_registers(context);
             resume(context)
         }
         return;
@@ -1349,10 +1354,11 @@ pub extern "system" fn KiRaiseUserExceptionDispatcher() -> u32 {
 
 // ------------------------------------------------------------ continuing
 
-/// EFLAGS bits a context may set: the arithmetic flags, TF, DF, AC, ID;
-/// IF and bit 1 are always set.
+/// EFLAGS bits a context may set: the arithmetic flags, TF, DF, AC, ID, and RF,
+/// with which the thread runs the instruction it goes on at even if it has a
+/// breakpoint there (D1656); IF and bit 1 are always set.
 #[cfg(not(target_arch = "x86"))]
-const EFLAGS_USER: u32 = 0x0024_0DD5 | 0x100;
+const EFLAGS_USER: u32 = 0x0024_0DD5 | Context::EFLAGS_TF | Context::EFLAGS_RF;
 #[cfg(not(target_arch = "x86"))]
 const EFLAGS_FIXED: u32 = 0x202;
 
@@ -1399,7 +1405,7 @@ fn apply_jump_buffer(c: &mut Context, j: &JumpBuffer) {
 pub(crate) type ConsolidateCallback = extern "system" fn(GuestPtr<ExceptionRecord>) -> GuestPtr<Code>;
 
 /// `VOID RtlRestoreContext(PCONTEXT ContextRecord, PEXCEPTION_RECORD ExceptionRecord)`:
-/// continue at the context. A `STATUS_LONGJUMP` record takes the
+/// continue at the context, whose debug registers it leaves alone [inferred]. A `STATUS_LONGJUMP` record takes the
 /// registers from its jump buffer; a `STATUS_UNWIND_CONSOLIDATE` record's
 /// callback returns where to continue. The callback runs in
 /// `minwine_consolidate`'s frame, whose unwind information leads to the
@@ -1445,11 +1451,13 @@ pub(crate) extern "system" fn raw_NtContinue(context: GuestPtr<Context>, _test_a
     go_on(context)
 }
 
-/// What `NtContinue`, `NtContinueEx` and their raw entries do.
+/// What `NtContinue`, `NtContinueEx` and their raw entries do. The debug
+/// registers are the context's too, if it says so [inferred] (D1656).
 #[cfg(not(target_arch = "x86"))]
 #[inline(always)]
 fn go_on(context: GuestPtr<Context>) -> NtStatus {
     let Some(mut c) = ptr::try_read(context) else { return NtStatus::ACCESS_VIOLATION };
+    take_debug_registers(GuestPtr::of(&mut c));
     restore(GuestPtr::of(&mut c))
 }
 
@@ -1900,6 +1908,55 @@ pub(crate) extern "system" fn thread_start_handler(
 
 // ------------------------------------------------------------ thread contexts
 
+/// Does the calling thread have a debug register that is not 0? The host says
+/// so in the TEB block (D1656), so that a thread without any asks for nothing.
+fn has_debug_registers() -> bool {
+    field!(ptr::this_teb().cast::<TebBlock>(), TebBlock.debug_registers).read() != 0
+}
+
+/// Ask the host for the calling thread's debug registers, or give it new ones:
+/// a call with that part alone.
+#[cold]
+#[inline(never)]
+fn own_debug_registers(nr: Sysno, dr: [u64; 6]) -> Result<[u64; 6], NtStatus> {
+    let mut c = ThreadContext { context_flags: ThreadContext::DEBUG_REGISTERS, ..ThreadContext::default() };
+    let [dr0, dr1, dr2, dr3, dr6, dr7] = dr.map(nt_types::narrow);
+    (c.dr0, c.dr1, c.dr2, c.dr3, c.dr6, c.dr7) = (dr0, dr1, dr2, dr3, dr6, dr7);
+    match stubs::own_context(nr, GuestPtr::of(&mut c)) {
+        NtStatus::SUCCESS => Ok([c.dr0, c.dr1, c.dr2, c.dr3, c.dr6, c.dr7].map(nt_types::wide)),
+        refused => Err(refused),
+    }
+}
+
+/// Set them to `dr`, if that can change anything: `Dr6` alone does nothing for a
+/// thread without breakpoints.
+fn set_own_debug_registers(dr: [u64; 6]) -> Result<(), NtStatus> {
+    let [dr0, dr1, dr2, dr3, _, dr7] = dr;
+    if dr0 | dr1 | dr2 | dr3 | dr7 == 0 && !has_debug_registers() {
+        return Ok(());
+    }
+    own_debug_registers(Sysno::NtSetContextThread, dr).map(|_| ())
+}
+
+/// The thread is about to go on with `context`: first with its debug registers,
+/// if its flags name them. A program changes them so in a handler (D1656). If the
+/// host refuses one the thread goes on without, and the log says so.
+pub(crate) fn take_debug_registers(context: GuestPtr<ThreadContext>) {
+    let flags = field!(context, ThreadContext.context_flags).read();
+    if flags & ThreadContext::DEBUG_REGISTERS != ThreadContext::DEBUG_REGISTERS {
+        return;
+    }
+    let dr = [
+        field!(context, ThreadContext.dr0).read(),
+        field!(context, ThreadContext.dr1).read(),
+        field!(context, ThreadContext.dr2).read(),
+        field!(context, ThreadContext.dr3).read(),
+        field!(context, ThreadContext.dr6).read(),
+        field!(context, ThreadContext.dr7).read(),
+    ];
+    let _ = set_own_debug_registers(dr.map(nt_types::wide));
+}
+
 /// Is `thread` the calling thread (D78)? `Err` is the status of a bad
 /// handle.
 #[cfg(not(target_arch = "x86"))]
@@ -1925,8 +1982,8 @@ fn is_current_thread(thread: Handle) -> Result<bool, NtStatus> {
 
 /// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// the calling thread's registers as of the return, the parts
-/// `ContextFlags` asks for; debug registers read as zero. Another thread's
-/// come from the broker (D792, D1106).
+/// `ContextFlags` asks for; its debug registers as the host has them (D1656).
+/// Another thread's come from the broker (D792, D1106).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
@@ -1962,14 +2019,22 @@ fn body_NtGetContextThread(thread: Handle, context: GuestPtr<Context>) -> NtStat
     }
     now.set_reg(unwind::RAX, 0);
     let Some(mut out) = ptr::try_read(context) else { return NtStatus::ACCESS_VIOLATION };
+    if Context::selects_debug_registers(out.context_flags) && has_debug_registers() {
+        match own_debug_registers(Sysno::NtGetContextThread, [0; 6]) {
+            Ok(dr) => now.set_debug_registers(dr),
+            Err(s) => return s,
+        }
+    }
     out.copy_parts(&now, out.context_flags);
     if ptr::try_write(context, &mut out) { NtStatus::SUCCESS } else { NtStatus::ACCESS_VIOLATION }
 }
 
 /// `NTSTATUS NtSetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// for the calling thread, continue with the parts `ContextFlags` gives
-/// and the rest as of the return; a nonzero debug register is
-/// `STATUS_NOT_SUPPORTED`. Another thread's go to the broker (D792, D1106).
+/// and the rest as of the return. Its debug registers go to the host first: if
+/// that refuses a breakpoint, nothing changes, and the call is
+/// `STATUS_NOT_SUPPORTED` (D1656). Another thread's go to the broker (D792,
+/// D1106).
 #[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
@@ -2001,12 +2066,14 @@ fn body_NtSetContextThread(thread: Handle, context: GuestPtr<Context>) -> NtStat
     }
     let Some(given) = ptr::try_read(context) else { return NtStatus::ACCESS_VIOLATION };
     let flags = given.context_flags;
-    if given.sets_debug_registers(flags) {
-        return NtStatus::NOT_SUPPORTED;
-    }
     let mut now = ptr::here();
     if !unwind_to_caller(&mut now) {
         return NtStatus::INTERNAL_ERROR;
+    }
+    if Context::selects_debug_registers(flags)
+        && let Err(s) = set_own_debug_registers(given.debug_registers())
+    {
+        return s;
     }
     now.set_reg(unwind::RAX, 0);
     now.copy_parts(&given, Context::without_debug_registers(flags));

@@ -24,6 +24,11 @@
 //!
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
+//! A hit of one of the thread's hardware breakpoints (D1656) is a SIGTRAP too,
+//! and the guest's in guest code only: what minwine's own code does with a
+//! watched address is the kernel's doing to the program, which Windows does not
+//! report. [`breakpoint_hit`] tells the two apart; the second is never fatal.
+//!
 //! SIGSYS is a guest's raw `syscall` (D953): a thread that ran
 //! [`dispatch_raw_syscalls`] has Syscall User Dispatch on for every address
 //! below the host range, and [`on_sigsys`] resumes it in ntdll's
@@ -54,6 +59,7 @@ use nt_types::abi::{
 };
 use nt_types::layout::{GUEST_END, GUEST_START};
 
+use crate::debug_registers::{DR6, DebugRegisters, SINGLE_STEP, TRAP_PERF, TRAP_PERF_FLAG_ASYNC};
 use crate::mm::HostStack;
 
 pub(crate) mod frame;
@@ -181,6 +187,25 @@ nt_types::abi_struct! {
     struct XStateHead {
         fpstate: libc::_libc_fpstate = 0,
         xfeatures: u64 = 512,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 128)]
+    /// The kernel's `siginfo_t` of a perf event's SIGTRAP
+    /// (`asm-generic/siginfo.h`), whose fields the `libc` crate lacks.
+    #[allow(dead_code)]
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct PerfInfo {
+        head: [u64; 2] = 0,
+        /// What the event watches.
+        addr: u64 = 16,
+        /// Its `sig_data`: the slot.
+        data: u64 = 24,
+        kind: u32 = 32,
+        flags: u32 = 36,
+        rest: [u64; 11] = 40,
     }
 }
 
@@ -647,7 +672,9 @@ fn classify(
             }
             .to_raw();
         }
-        SIGTRAP if si_code == TRAP_TRACE || si_code == TRAP_HWBKPT => {
+        // The trap flag goes whichever of the two raised it: they are one
+        // vector, `#DB` [inferred: that Windows clears it for both].
+        SIGTRAP if matches!(si_code, TRAP_TRACE | TRAP_HWBKPT | TRAP_PERF) => {
             e.code = NtStatus::SINGLE_STEP.to_raw();
             e.clear_tf = true;
         }
@@ -663,10 +690,11 @@ fn classify(
 }
 
 /// The exception frame (D76, D698, `docs/abi.md`) for `e`, given the
-/// faulting registers and the FXSAVE image, if any. Every byte no field
-/// below sets is zero: the frame is written whole.
-fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>) -> ExceptionFrame {
+/// faulting registers, the FXSAVE image, if any, and the debug registers.
+/// Every byte no field below sets is zero: the frame is written whole.
+fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>, dr: [u64; 6]) -> ExceptionFrame {
     let mut c = context_of(g, fx);
+    c.set_debug_registers(dr);
     if e.clear_tf {
         c.eflags &= !Context::EFLAGS_TF;
     }
@@ -759,10 +787,19 @@ fn frame_address32(esp: u64) -> Option<u64> {
 }
 
 /// The x86 exception frame for `e` at `at` (D1131), from the faulting
-/// registers' low halves and the FXSAVE image, if any.
-fn build_frame32(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>, at: u32, out: &mut [u8]) {
+/// registers' low halves, the FXSAVE image, if any, and the debug registers.
+fn build_frame32(
+    e: &Exception,
+    g: &[u64; reg::COUNT],
+    fx: Option<&[u8; FXSAVE_SIZE]>,
+    dr: [u64; 6],
+    at: u32,
+    out: &mut [u8],
+) {
     // The same registers another thread is given of this one (D1190).
-    let mut c = Context32::from_wide(&context_of(g, fx).as_x86());
+    let mut wide = context_of(g, fx).as_x86();
+    wide.set_debug_registers(dr);
+    let mut c = Context32::from_wide(&wide);
     c.eip = e.address as u32;
     if e.clear_tf {
         c.eflags &= !Context::EFLAGS_TF;
@@ -803,6 +840,21 @@ fn simd_exception(mxcsr: u32) -> Option<NtStatus> {
     .find_map(|(bit, status)| (pending & (1 << bit) != 0).then_some(status))
 }
 
+/// `Dr6` of the exception that a hardware breakpoint's signal at `rip` is to
+/// the program (D1656). `None`: there is none to report. The thread ran the
+/// host's code, the gate's assembly or ntdll's locks, or was writing an
+/// exception's frame, and goes on.
+fn breakpoint_hit(info: &PerfInfo, rip: u64, on_gate_page: bool) -> Option<u64> {
+    let busy = info.flags & TRAP_PERF_FLAG_ASYNC != 0
+        || DELIVERING.with(Cell::get).is_some()
+        || DISPATCHER.with(Cell::get) == 0
+        || crate::park::in_host();
+    if busy || on_gate_page || !(GUEST_START..GUEST_END).contains(&rip) || crate::park::in_guest_lock() {
+        return None;
+    }
+    crate::park::debug_registers()?.hit(info.data, info.addr)
+}
+
 /// The fault handler. The kernel hands it its signal frame's `siginfo_t`
 /// and `ucontext_t`, and the FXSAVE image `uc_mcontext.fpregs` points to,
 /// all written before the handler runs. It relies on that frame being this
@@ -832,13 +884,25 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         unsafe { gregs.cast::<u64>().wrapping_add(r).write_unaligned(v) }
     };
     let rip = g[reg::RIP];
-
-    if let Some(first) = DELIVERING.with(Cell::get) {
-        fatal(first.sig, first.code, first.rip, first.addr, b"nested fault", None);
-    }
     // The transition page's 64-bit half is the gate's, in the guest range
     // as it is (D1190).
     let on_gate_page = g[reg::CSGSFS] & 0xFFFF == u64::from(Context::USER_CS) && crate::wow64::on_page(rip);
+
+    let mut dr6 = None;
+    if sig == SIGTRAP && si_code == TRAP_PERF {
+        // SAFETY: the same 128 bytes of the local copy, as the kernel laid
+        // them out for this code; any bits are numbers.
+        let info = unsafe { (&raw const info).cast::<PerfInfo>().read() };
+        dr6 = breakpoint_hit(&info, rip, on_gate_page);
+        // The kernel set RF where the thread is before the instruction, so
+        // that it runs now.
+        if dr6.is_none() {
+            return;
+        }
+    }
+    if let Some(first) = DELIVERING.with(Cell::get) {
+        fatal(first.sig, first.code, first.rip, first.addr, b"nested fault", None);
+    }
     if sig == SIGTRAP && si_code == TRAP_TRACE && (!(GUEST_START..GUEST_END).contains(&rip) || on_gate_page) {
         // The guest's trap flag in host code (D982): host code never sets
         // it, so the guest's single stepping reached host code. That is
@@ -941,6 +1005,14 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         }
     }
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
+    let debug = crate::park::debug_registers();
+    if sig == SIGTRAP && si_code == TRAP_TRACE {
+        dr6 = Some(debug.map_or(SINGLE_STEP, DebugRegisters::stepped));
+    }
+    let mut dr = debug.map_or([0; 6], DebugRegisters::get);
+    if let Some(dr6) = dr6 {
+        dr[DR6] = dr6;
+    }
     let rsp = g[reg::RSP];
     // 32-bit code (CS 0x23, D1125) gets the x86 frame (D1131).
     let code32 = g[reg::CSGSFS] & 0xFFFF == u64::from(Context32::USER_CS);
@@ -953,13 +1025,13 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     }
     if code32 {
         let mut frame = [0u8; FRAME32_SIZE];
-        build_frame32(&e, &g, fx.as_ref(), at as u32, &mut frame);
+        build_frame32(&e, &g, fx.as_ref(), dr, at as u32, &mut frame);
         // SAFETY: as for the x64 frame below: `at..at + FRAME32_SIZE` lies
         // in the guest range below the guest ESP.
         unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
     } else {
         let mut frame = [0u8; size_of::<ExceptionFrame>()];
-        build_frame(&e, &g, fx.as_ref()).write_to(&mut frame);
+        build_frame(&e, &g, fx.as_ref(), dr).write_to(&mut frame);
         // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
         // and above the guard page; if it is not writable, the fault is a nested
         // one and fatal. No host data lives there.
@@ -969,7 +1041,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     // Resume in the dispatcher, with a clean floating-point environment.
     set(reg::RIP, dispatcher);
     set(reg::RSP, at);
-    set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF | Context::EFLAGS_DF));
+    set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF | Context::EFLAGS_DF | Context::EFLAGS_RF));
     if !fpstate.is_null() {
         let cw = fpstate.wrapping_add(offset_of!(libc::_libc_fpstate, cwd)).cast::<u16>();
         // SAFETY: the FXSAVE image is writable kernel signal-frame memory

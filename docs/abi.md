@@ -975,7 +975,8 @@ entries, addresses in and attributes out); the other classes below 16 are
   ```text
   0x000  CONTEXT (0x4D0): ContextFlags 0x10001F, the general registers,
          SegCs 0x33, SegSs/Ds/Es/Gs 0x2B, SegFs 0x53, EFlags, the FXSAVE
-         image in FltSave (its last 96 bytes zero), no debug registers
+         image in FltSave (its last 96 bytes zero), the thread's debug
+         registers (D1656)
   0x4D0  zero (room for a CONTEXT_EX)
   0x4F0  EXCEPTION_RECORD (0x98)
   0x590  MACHINE_FRAME: RIP, CS 0x33, EFLAGS, RSP (the faulting one), SS 0x2B
@@ -997,7 +998,11 @@ entries, addresses in and attributes out); the other classes below 16 are
   `STATUS_FLOAT_*` codes, 8 array bounds.
   `int3`: `STATUS_BREAKPOINT` at the `int3` itself (the context's RIP too),
   one parameter, 0. The trap flag: `STATUS_SINGLE_STEP`, TF cleared in the
-  context.
+  context. A hardware breakpoint (`si_code` 6, `TRAP_PERF`; D1656):
+  `STATUS_SINGLE_STEP` at the context's RIP, no parameters, the slot's bit in
+  `Dr6`, and RF in the flags for one on execution, which ntdll keeps when it
+  goes on. One that hits in host code, in the gate, during a delivery or
+  under a lock of ntdll's is ignored.
 - **Fatal, no dispatch** (exit with the code; the optional status channel
   and best-effort stderr report it): a fault on a thread that is not armed, in host code, sent
   with `kill`, in the guard page or with no room above it
@@ -1580,7 +1585,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, and that `errno` at 0x1088 |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977); 0x1928 how deep the thread is in code where another may not stop it, 0x192C 1 while its end is put off (D1218), and 0x1930 a stop put off meanwhile (D1106); 0x1940 the address of its wait-table node, or 0 (D1218); 0x1938 the host's FS base of a 32-bit program's thread, else 0 (D1154); 0x1948 the thread's `errno` in ntdll (D1272); 0x1950 a word of 8 bytes that is 1 while one of the thread's debug registers is not 0, which the host writes and ntdll reads (D1656). A TEB32 has the stop words at 0x1068, 0x106C and 0x1070, the node at 0x1080, that `errno` at 0x1088, and the debug registers' word at 0x1090 |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at ntdll's `minwine_ldr_data` (D55, D1643); `ProcessHeap` set by ntdll (M3); `FastPebLock`, `LoaderLock` and the TLS bitmaps are ntdll's variables (D1643) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | ntdll's data export `minwine_ldr_data` (D1643), a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |

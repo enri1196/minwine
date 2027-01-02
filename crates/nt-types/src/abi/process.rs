@@ -274,7 +274,12 @@ crate::abi_struct! {
         /// The thread's `errno` in ntdll's C runtime, an `int` that
         /// `ntdll!_errno` returns the address of (D1272).
         pub crt_errno: u32 = 0x1948 | 0x1088,
-        pub _r1: [u8; crate::pick(0x6B4, 0xF74)] = 0x194C | 0x108C,
+        pub _pad: u32 = 0x194C | 0x108C,
+        /// 1 while a debug register of the thread is not 0 (D1656): ntdll
+        /// asks the host for them, and gives it a context's, only then. The
+        /// host writes it. In a 32-bit process it is the TEB32's.
+        pub debug_registers: u64 = 0x1950 | 0x1090,
+        pub _r1: [u8; crate::pick(0x6A8, 0xF68)] = 0x1958 | 0x1098,
     }
 }
 
@@ -288,6 +293,8 @@ impl TebBlock {
     /// block (D1154).
     pub const NO_STOP_32: usize = 0x1068;
     pub const STOP_PENDING_32: usize = 0x1070;
+    /// Where the 32-bit guest DLLs read `debug_registers` (D1656).
+    pub const DEBUG_REGISTERS_32: usize = 0x1090;
 }
 
 crate::abi_struct! {
@@ -326,6 +333,7 @@ const _: () = {
     assert!(core::mem::offset_of!(TebBlock, no_stop) == TebBlock::NO_STOP_32);
     assert!(core::mem::offset_of!(TebBlock, no_kill) == TebBlock::NO_STOP_32 + 4);
     assert!(core::mem::offset_of!(TebBlock, stop_pending) == TebBlock::STOP_PENDING_32);
+    assert!(core::mem::offset_of!(TebBlock, debug_registers) == TebBlock::DEBUG_REGISTERS_32);
 };
 
 crate::abi_struct! {

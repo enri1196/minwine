@@ -44,6 +44,7 @@ use core::mem::{offset_of, size_of};
 use nt_types::abi::{Context, Context32, Plain, TebBlock, XmmSaveArea32};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
+use crate::debug_registers::DebugRegisters;
 use crate::futex;
 use crate::signals::frame::SignalFrame;
 
@@ -158,6 +159,8 @@ pub struct ParkState {
     starting: AtomicBool,
     /// One reader or writer of a `CONTEXT` at a time.
     control: Mutex<()>,
+    /// Its debug registers (D1656), which need no stop to be read or set.
+    debug: DebugRegisters,
     /// Ends the thread's sleeps the request word does not ([`ParkState::on_kill`]).
     waker: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
@@ -194,6 +197,11 @@ impl ParkState {
 
     pub fn requested(&self) -> bool {
         self.request.load(Ordering::Acquire) & EXIT != 0
+    }
+
+    /// The thread's debug registers (D1656).
+    pub fn debug_registers(&self) -> &DebugRegisters {
+        &self.debug
     }
 
     /// The registers the thread starts guest code with, which another
@@ -288,11 +296,14 @@ impl ParkState {
     pub fn capture(&self) -> Result<Context, StopError> {
         let _turn = self.control.lock().unwrap_or_else(|p| p.into_inner());
         self.ask(CAPTURE)?;
-        Ok(self.snap.load())
+        let mut c = self.snap.load();
+        c.set_debug_registers(self.debug.get());
+        Ok(c)
     }
 
     /// Change the parts `flags` of the thread's guest registers to `c`'s:
-    /// at once in guest code, else as the thread leaves host code.
+    /// at once in guest code, else as the thread leaves host code. Not its
+    /// debug registers, which [`ParkState::debug_registers`] sets.
     pub fn change(&self, c: &Context, flags: u32) -> Result<(), StopError> {
         let _turn = self.control.lock().unwrap_or_else(|p| p.into_inner());
         self.edit.store(c);
@@ -499,6 +510,18 @@ pub(crate) fn in_host() -> bool {
     IN_HOST.with(Cell::get)
 }
 
+/// The current thread's debug registers, for its signal handler. `None` for no
+/// guest thread.
+pub(crate) fn debug_registers() -> Option<&'static DebugRegisters> {
+    current().map(|p| &p.debug)
+}
+
+/// Does the current thread hold one of ntdll's own spin locks? A program's
+/// handler must not run inside one.
+pub(crate) fn in_guest_lock() -> bool {
+    guest_counts().0 != 0
+}
+
 /// Was the current thread asked to park (a fault then parks instead of
 /// dispatching, D76)?
 pub(crate) fn park_requested() -> bool {
@@ -556,14 +579,23 @@ pub struct ParkGuard {
 }
 
 /// Register the current thread's park state.
+/// A thread with a TEB has it by now.
 pub fn register(state: Arc<ParkState>) -> ParkGuard {
-    state.tid.store(crate::thread::gettid(), Ordering::Release);
+    let tid = crate::thread::gettid();
+    state.tid.store(tid, Ordering::Release);
     PARK.with(|p| p.set(Arc::as_ptr(&state)));
+    let flag = block_word(offset_of!(TebBlock, debug_registers), TebBlock::DEBUG_REGISTERS_32);
+    if let Err(e) = state.debug.attach(tid, flag)
+        && let (_, Some(why)) = e.report()
+    {
+        crate::signals::fatal_line(why.as_bytes());
+    }
     ParkGuard { state, _not_send: PhantomData }
 }
 
 impl Drop for ParkGuard {
     fn drop(&mut self) {
+        self.state.debug.detach();
         PARK.with(|p| p.set(core::ptr::null()));
         self.state.left(GONE);
     }

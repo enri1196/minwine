@@ -23,6 +23,8 @@
 //!
 //! - [`futex`]: process-private futexes for thread parking (M6, D73).
 //! - [`park`]: parking guest threads at process exit (M6, D72).
+//! - [`debug_registers`]: a guest thread's hardware breakpoints, on the host's
+//!   perf events (M11, D1656).
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
 //!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
 //!   crates (D227, D724). Each creates its object and drops it.
@@ -70,6 +72,7 @@ pub mod amdgpu;
 pub mod audio;
 pub mod cpu;
 pub mod cputime;
+pub mod debug_registers;
 pub mod entry;
 pub mod fd;
 pub mod fp;

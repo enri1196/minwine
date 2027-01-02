@@ -2455,6 +2455,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stops before its next guest instruction, never inside a host lock. The Vulkan commands
   that wait for the GPU take the gate again. An exit no longer hangs on a lock whose owner
   was ended or is suspended; it then skips the DLLs' detach.
+- Hardware breakpoints (M11, D1656), in both widths: a thread's debug registers, set and read with
+  `SetThreadContext` and `GetThreadContext` or in an exception handler, stop it on execution,
+  writes and accesses, for programs that set them for themselves and for debuggers. They need
+  `kernel.perf_event_paranoid` 2 or lower on the host; above it, setting one is refused and the
+  log says so.
 - ntdll's security functions (M11, D1273), in both widths: SIDs, access control lists,
   security descriptors in both forms, the descriptors of a program's own objects
   (`RtlNewSecurityObject` and its kin), boundary descriptors, `RtlAdjustPrivilege` and
@@ -2681,8 +2686,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - MSXML, in both widths, which `VC_redist.x86.exe` 14.52's bootstrapper needs;
   - most of the Visual C++ 2005 C++ library, and that runtime's MFC and ATL, without their
     redistributable (D1637);
-  - in thread contexts, as 64-bit ones: debug registers other than 0, AVX state, and
-    the threads of other processes (D78, D83, D278).
+  - in thread contexts, as 64-bit ones: AVX state, and the threads of other processes
+    (D78, D83, D278).
 - Performance counters of memory, disks, networks and other processes (D1639); credentials for
   HTTP servers and proxies, and Windows Runtime classes (D1640); 45 names that an API set
   sends to a DLL of minwine's that lacks them, while another has them (D1641, D1644).
@@ -2850,8 +2855,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its threads and changes their contexts, and passes exceptions back or not. A 64-bit
   debugger takes 32-bit programs. `OutputDebugString` and `DbgPrint` reach the
   debugger. `PssCaptureSnapshot` keeps a process's handles, threads and address space.
-  Hardware breakpoints, another prefix's processes and a debugger for a 64-bit program
-  in a 32-bit one are missing. A program without a debugger pays one check per
+  Another prefix's processes and a debugger for a 64-bit program in a 32-bit one are
+  missing. A program without a debugger pays one check per
   exception.
 - Serial ports (P07, D1305, D1412), in both widths: a port the user names in the prefix's
   `HKLM\SOFTWARE\minwine\SerialPorts` (`COM1` = `/dev/ttyUSB0`), or a pseudoterminal by its path, is one with the
