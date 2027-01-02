@@ -1134,6 +1134,17 @@ name = "mfcore"
 version = "0.0.1"
 
 [[package]]
+name = "mfmediaengine"
+version = "0.0.1"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "mfcore",
+ "nt-types",
+ "wasapi",
+]
+
+[[package]]
 name = "mfplat"
 version = "0.0.1"
 dependencies = [

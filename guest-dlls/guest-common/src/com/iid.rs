@@ -229,3 +229,47 @@ pub const IID_IASSEMBLYENUM: Guid = Fields {
     data4: [0xa4, 0x73, 0x00, 0xc0, 0x4f, 0x8e, 0xf4, 0x48],
 }
 .to_bytes();
+/// {98a1b0bb-03eb-4935-ae7c-93c1fa0e1c93}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINE: Guid =
+    Fields { data1: 0x98a1b0bb, data2: 0x03eb, data3: 0x4935, data4: [0xae, 0x7c, 0x93, 0xc1, 0xfa, 0x0e, 0x1c, 0x93] }
+        .to_bytes();
+/// {83015ead-b1e6-40d0-a98a-37145ffe1ad1}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINEEX: Guid =
+    Fields { data1: 0x83015ead, data2: 0xb1e6, data3: 0x40d0, data4: [0xa9, 0x8a, 0x37, 0x14, 0x5f, 0xfe, 0x1a, 0xd1] }
+        .to_bytes();
+/// {fee7c112-e776-42b5-9bbf-0048524e2bd5}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINENOTIFY: Guid =
+    Fields { data1: 0xfee7c112, data2: 0xe776, data3: 0x42b5, data4: [0x9b, 0xbf, 0x00, 0x48, 0x52, 0x4e, 0x2b, 0xd5] }
+        .to_bytes();
+/// {4d645ace-26aa-4688-9be1-df3516990b93}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINECLASSFACTORY: Guid =
+    Fields { data1: 0x4d645ace, data2: 0x26aa, data3: 0x4688, data4: [0x9b, 0xe1, 0xdf, 0x35, 0x16, 0x99, 0x0b, 0x93] }
+        .to_bytes();
+/// {c56156c6-ea5b-48a5-9df8-fbe035d0929e}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINECLASSFACTORYEX: Guid =
+    Fields { data1: 0xc56156c6, data2: 0xea5b, data3: 0x48a5, data4: [0x9d, 0xf8, 0xfb, 0xe0, 0x35, 0xd0, 0x92, 0x9e] }
+        .to_bytes();
+/// {09083cef-867f-4bf6-8776-dee3a7b42fca}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAENGINECLASSFACTORY2: Guid =
+    Fields { data1: 0x09083cef, data2: 0x867f, data3: 0x4bf6, data4: [0x87, 0x76, 0xde, 0xe3, 0xa7, 0xb4, 0x2f, 0xca] }
+        .to_bytes();
+/// {db71a2fc-078a-414e-9df9-8c2531b0aa6c}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIATIMERANGE: Guid =
+    Fields { data1: 0xdb71a2fc, data2: 0x078a, data3: 0x414e, data4: [0x9d, 0xf9, 0x8c, 0x25, 0x31, 0xb0, 0xaa, 0x6c] }
+        .to_bytes();
+/// {fc0e10d2-ab2a-4501-a951-06bb1075184c}, `mfmediaengine.h` (D1660).
+pub const IID_IMFMEDIAERROR: Guid =
+    Fields { data1: 0xfc0e10d2, data2: 0xab2a, data3: 0x4501, data4: [0xa9, 0x51, 0x06, 0xbb, 0x10, 0x75, 0x18, 0x4c] }
+        .to_bytes();
+/// {1841e5c8-16b0-489b-bcc8-44cfb0d5deae}, `d3d11.h` (D1660).
+pub const IID_ID3D11DEVICECHILD: Guid =
+    Fields { data1: 0x1841e5c8, data2: 0x16b0, data3: 0x489b, data4: [0xbc, 0xc8, 0x44, 0xcf, 0xb0, 0xd5, 0xde, 0xae] }
+        .to_bytes();
+/// {dc8e63f3-d12b-4952-b47b-5e45026a862d}, `d3d11.h` (D1660).
+pub const IID_ID3D11RESOURCE: Guid =
+    Fields { data1: 0xdc8e63f3, data2: 0xd12b, data3: 0x4952, data4: [0xb4, 0x7b, 0x5e, 0x45, 0x02, 0x6a, 0x86, 0x2d] }
+        .to_bytes();
+/// {6f15aaf2-d208-4e89-9ab4-489535d34f9c}, `d3d11.h` (D1660).
+pub const IID_ID3D11TEXTURE2D: Guid =
+    Fields { data1: 0x6f15aaf2, data2: 0xd208, data3: 0x4e89, data4: [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c] }
+        .to_bytes();

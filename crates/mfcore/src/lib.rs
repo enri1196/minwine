@@ -5,6 +5,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod engine;
+
 /// A GUID in its in-memory byte order.
 pub type Guid = [u8; 16];
 
@@ -47,6 +49,8 @@ pub mod hr {
     pub const MF_E_INVALIDSTREAMNUMBER: u32 = 0xC00D_36B3;
     pub const MF_E_NOTACCEPTING: u32 = 0xC00D_36B5;
     pub const MF_E_UNSUPPORTED_TIME_FORMAT: u32 = 0xC00D_36C5;
+    pub const MF_E_UNSUPPORTED_RATE: u32 = 0xC00D_36D0;
+    pub const MF_E_SHUTDOWN: u32 = 0xC00D_3E85;
     pub const MF_E_TRANSFORM_TYPE_NOT_SET: u32 = 0xC00D_6D60;
     pub const MF_E_TRANSFORM_NEED_MORE_INPUT: u32 = 0xC00D_6D72;
 }

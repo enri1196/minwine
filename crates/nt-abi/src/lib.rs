@@ -25,6 +25,7 @@ use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 pub mod base;
 pub mod debug;
+pub mod gpushare;
 pub mod local;
 pub mod registry;
 pub mod token;
@@ -233,6 +234,12 @@ pub enum NtRequest {
         index: u32,
         record: GuestPtr<u8>,
         length: u32,
+    },
+    /// `MinwineGpuShare(Operation, Block)` (D1661); `block` is where the
+    /// results go.
+    GpuShare {
+        request: gpushare::Request,
+        block: GuestPtr<u64>,
     },
     /// `NtQueryAttributesFile` (`full` false, `FILE_BASIC_INFORMATION`)
     /// and `NtQueryFullAttributesFile` (`full`,
@@ -1269,6 +1276,10 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::MinwineHidDevice => {
             Ok(NtRequest::HidDevice { index: a[0] as u32, record: GuestPtr::new(a[1]), length: a[2] as u32 })
+        }
+        Sysno::MinwineGpuShare => {
+            let block = out_ptr(a[1], 8)?;
+            Ok(NtRequest::GpuShare { request: gpushare::decode(a[0] as u32, block, mem)?, block })
         }
         Sysno::NtQueryAttributesFile | Sysno::NtQueryFullAttributesFile => {
             let object = read_object_attributes(mem, a[0])?;

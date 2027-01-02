@@ -413,6 +413,8 @@ pub struct NtLayer {
     entropy_reported: Arc<std::sync::atomic::AtomicBool>,
     /// The host's HID collections and the XInput twin rule (D942, D943).
     hid: Arc<hid::Hid>,
+    /// The global numbers of shared GPU objects (D1661).
+    gpu_globals: gpushare::Globals,
     /// The host's TPM behind `\Device\TPM` (D955): none until the runtime
     /// installs the host's.
     tpm: Arc<tpm::Tpm>,
@@ -575,6 +577,7 @@ impl NtLayer {
             entropy: Arc::new(cng::HostEntropy),
             entropy_reported: Arc::default(),
             hid: Arc::default(),
+            gpu_globals: gpushare::Globals::default(),
             tpm: Arc::default(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
@@ -1809,6 +1812,7 @@ impl NtLayer {
                 classes::system_ex(self, class, &input, Place { buffer: buffer.addr(), length, return_length })
             }
             NtRequest::PowerInformation { level, output, length } => info::power(self, level, output.addr(), length),
+            NtRequest::GpuShare { request, block } => gpushare::call(self, request, block),
             NtRequest::HidDevice { index, record, length } => hid::device_record(self, index, record.addr(), length),
             NtRequest::Log { message } => {
                 if let Some(op) = self.diagnostics.prepare(&message) {

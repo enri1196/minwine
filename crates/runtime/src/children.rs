@@ -787,7 +787,7 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             }
         }
         kind::NULL_DEVICE => Inherited::NullDevice { file: p.u64()? },
-        kind::TOKEN..=kind::MAILSLOT => {
+        kind::TOKEN..=kind::GPU_SHARED => {
             let object = p.u32()?;
             let id = ObjId { slot: p.u32()?, generation: p.u32()? };
             let id = (id != ObjId { slot: u32::MAX, generation: u32::MAX }).then_some(id);

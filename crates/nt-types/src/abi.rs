@@ -238,14 +238,16 @@ pub(crate) use firmware::{
 pub use firmware::SystemFirmwareTableInformation;
 #[cfg(target_pointer_width = "64")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
-    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
-    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
-    D3dkmtSegmentSizeInfo, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA,
-    EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GcpResults, GlyphMetrics, GradientRect, GradientTriangle,
-    LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
-    NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
-    TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAcquireKeyedMutex,
+    D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtCreateKeyedMutex2,
+    D3dkmtDestroyAllocation, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtEscape, D3dkmtOpenAdapterFromLuid,
+    D3dkmtOpenByGlobal, D3dkmtOpenResource, D3dkmtOpenResourceFromNtHandle, D3dkmtOpenSyncObjectFromNtHandle,
+    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtQueryResourceInfo, D3dkmtQueryResourceInfoFromNtHandle,
+    D3dkmtReleaseKeyedMutex, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA, DevModeW, DibSection,
+    DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GcpResults,
+    GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2,
+    NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricA, OutlineTextMetricW,
+    PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use gdi_ext::{AbcFloat, ColorAdjustment, GlyphSetHead, KerningPair, PolyText, RasterizerStatus, RgnDataHeader};
 // Not yet ported to i686 (D1127): visible inside nt-types only.
@@ -260,12 +262,15 @@ pub use gdi::XForm;
 // Ported to i686 (D1127).
 #[cfg(target_pointer_width = "32")]
 pub use gdi::{
-    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAdapterAddress,
-    D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
-    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo,
-    D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults,
-    GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA,
-    NewTextMetricExW, OutlineTextMetricA, OutlineTextMetricW, PaletteEntry, Panose, TextMetricA, TextMetricW,
+    AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, CharsetInfo, D3dkmtAcquireKeyedMutex,
+    D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtCreateKeyedMutex2,
+    D3dkmtDestroyAllocation, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtEscape, D3dkmtOpenAdapterFromLuid,
+    D3dkmtOpenByGlobal, D3dkmtOpenResource, D3dkmtOpenResourceFromNtHandle, D3dkmtOpenSyncObjectFromNtHandle,
+    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtQueryResourceInfo, D3dkmtQueryResourceInfoFromNtHandle,
+    D3dkmtReleaseKeyedMutex, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeW, DisplayDeviceW,
+    EnumLogFontExA, EnumLogFontExW, FontSignature, GcpResults, GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette,
+    LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, OutlineTextMetricA, OutlineTextMetricW,
+    PaletteEntry, Panose, TextMetricA, TextMetricW,
 };
 pub use gdiplus::{
     BitmapData, ColorPaletteHead, GdiplusStartupInput, GdiplusStartupOutput, GpRect, ImageCodecInfo, PointF, RectF,

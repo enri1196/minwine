@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-24
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1661
 - **Superseded by:** —
 
 gdi32's D3DKMT functions and `d3dcompiler_47.dll` are built for 32-bit programs

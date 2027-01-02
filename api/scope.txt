@@ -137,6 +137,8 @@ tier oleacc.dll                    later
 tier mfplat.dll                    later
 tier mf.dll                        later
 tier mfreadwrite.dll               later
+# D1660: mfmediaengine.dll, minwine's guest DLL for the Media Engine.
+tier mfmediaengine.dll             later
 # D884: imagehlp.dll, minwine's guest DLL for the certificate table
 # functions a target program imports.
 tier imagehlp.dll                  later
@@ -943,6 +945,11 @@ plan faultrep.dll * later
 # D1209 (M11, WoW64): the Games Explorer's class, which BioShock asks at its
 # start. The SDK has no import library for it.
 noref gameux.dll
+# D1660: the Media Engine's DLL exports a class object, and has no import library.
+noref mfmediaengine.dll
+plan mfmediaengine.dll DllCanUnloadNow|DllGetClassObject M11
+# D1661: the keyed mutex calls that DXVK finds at run time.
+plan gdi32.dll D3DKMTAcquireKeyedMutex|D3DKMTReleaseKeyedMutex M11
 plan gameux.dll DllCanUnloadNow|DllGetClassObject M11
 noref wmadmod.dll
 noref mscoree.dll

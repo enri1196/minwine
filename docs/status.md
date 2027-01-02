@@ -1792,7 +1792,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   stream's media type on one thread while another sets it (D1331), and a
   sample's buffers while another adds and removes them (D1333). The reader's
   callback and D3D manager may be any interface of their objects, not only
-  the first.
+  the first. Large pictures are decoded on up to 6 threads (D1660).
+- The Media Engine, `mfmediaengine.dll` (M11, D1660), in both widths: `IMFMediaEngine` and
+  `IMFMediaEngineEx` play a file or a byte stream, with sound, and copy each picture into a
+  Direct3D 11 texture at its time; events, seeking, loops, rates and volume work. 4K at 60
+  pictures a second plays without a lost one. No window or visual, no effects, no protected
+  content: such a call is `E_NOTIMPL` and logged. Crimson Desert's logos and its menu's
+  background show. Cases `m11_media_engine` and `m11_wow64_media_engine`.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS
@@ -1991,10 +1997,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the host's `OPAQUE_FD`; a D3D12 fence is a timeline semaphore. An NT
   handle is a shared GPU object in the handle table that owns the host
   descriptor (`CloseHandle`, `DuplicateHandle`, names in the session's
-  namespace); a KMT handle is a per-process value. Sharing stays within
-  the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
+  namespace); a KMT handle is a per-process value. vkd3d-proton 3.2
+  called `vkGetMemoryWin32HandleKHR`
   through a NULL pointer for a shared heap before this. Case
   `m11_vulkan_win32_handles` passes on RADV.
+- Textures shared between Direct3D devices (M11, D1661), in both widths: a texture of a
+  Direct3D 12 or 11 device is opened by another one, by NT handle or by the older global one,
+  with its keyed mutex; fences too. A child process can inherit a texture's handle, unless it
+  has a keyed mutex. Cases `m11_shared_texture` and `m11_wow64_shared_texture`.
 - Three rules of `vulkan-1.dll` for every program (M10, D1086):
   `VK_EXT_debug_utils` is always offered, as by the Khronos loader (names and
   labels reach the host's tools; a messenger never fires);

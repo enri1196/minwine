@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1660
 - **Superseded by:** —
 
 **Decision.** Containers are read and decoded on the host by

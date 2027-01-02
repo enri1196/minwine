@@ -435,6 +435,8 @@ syscalls! {
     // mounted folders (`nt_types::volume`).
     280 NtSetVolumeInformationFile  Broker  5;
     281 MinwineDosDevices           Broker  6;
+    // D1661: gdi32's D3DKMT calls on shared GPU objects (`nt_types::gpushare`).
+    290 MinwineGpuShare             Broker  2;
 }
 
 impl Sysno {

@@ -7,7 +7,9 @@
 //! driver exports the object as an `OPAQUE_FD`, the host keeps the
 //! descriptor in a shared GPU object of the handle table, and each request
 //! after that opens another handle to the same object. The engine keeps
-//! the object while the Vulkan object lives (its export record).
+//! the object while the Vulkan object lives (its export record). An object that
+//! was imported from a Win32 handle gives handles to the shared object it came
+//! from (D1661): DXVK asks for one of each image it opens.
 
 use core::mem::offset_of;
 
@@ -32,8 +34,14 @@ pub(super) struct Export {
     pub inherit: bool,
     /// The shared GPU object, once a handle was asked for.
     pub shared: Option<Shared>,
-    /// Its KMT handle, once one was asked for.
-    pub kmt: Option<u64>,
+}
+
+impl Export {
+    /// The record of an object of `class` that `device` imported from
+    /// `shared`.
+    fn imported(device: u64, class: Class, shared: Shared) -> Export {
+        Export { device, types: class.over_fd(), name: None, access: GENERIC_ALL, inherit: false, shared: Some(shared) }
+    }
 }
 
 /// `GENERIC_ALL`: a handle's access when the program names none
@@ -41,10 +49,8 @@ pub(super) struct Export {
 const GENERIC_ALL: u32 = 0x1000_0000;
 const SEMAPHORE_TYPE_CREATE_INFO: u32 = 1_000_207_002;
 const SEMAPHORE_TYPE_TIMELINE: u32 = 1;
-/// The KMT handles: `KMT_BASE + 4n`. vkd3d-proton takes a handle with bit
-/// 30 or 31 set for a KMT one (observed in d3d12core.dll 3.2); the step
-/// keeps them aligned as handles are.
-const KMT_BASE: u64 = 0x4000_0000;
+/// `VK_SEMAPHORE_IMPORT_TEMPORARY_BIT` and `VK_FENCE_IMPORT_TEMPORARY_BIT`.
+const IMPORT_TEMPORARY: u32 = 1;
 /// A guest fault inside a chain rule (no `VkResult` has this value).
 const FAULT: i32 = i32::MIN;
 /// The longest chain searched.
@@ -149,8 +155,8 @@ fn export_info(mem: &dyn Memory, b: &[u8]) -> Result<(Option<Vec<u16>>, u32, boo
 
 impl<F: Copy> Engine<F> {
     /// The shared GPU object a Win32 handle of `class` and type `ty` names:
-    /// a KMT handle from this engine's table, an NT handle from the
-    /// process's handle table, else the named object.
+    /// a KMT handle's, an NT handle's of the process's handle table, else the
+    /// named object.
     fn shared_for<H: Host<Fn = F>>(
         &self,
         host: &H,
@@ -164,7 +170,7 @@ impl<F: Copy> Engine<F> {
             return Ok(None);
         }
         Ok(if class.kmt() & ty != 0 {
-            self.read().kmt.get(&handle).filter(|(c, _)| *c == class).map(|(_, s)| s.clone())
+            host.shared_of_global(handle, class)
         } else if handle != 0 {
             host.shared_of_handle(handle, class)
         } else if name != 0 {
@@ -174,8 +180,8 @@ impl<F: Copy> Engine<F> {
         })
     }
 
-    /// A descriptor for a driver's import of a Win32 handle, or the
-    /// `VkResult`: `VK_ERROR_INVALID_EXTERNAL_HANDLE` for a handle that
+    /// The object a Win32 handle names and a descriptor for a driver's import
+    /// of it, or the `VkResult`: `VK_ERROR_INVALID_EXTERNAL_HANDLE` for a handle that
     /// names no shared object of the class ([`FAULT`] for a bad name).
     fn import_fd<H: Host<Fn = F>>(
         &self,
@@ -185,9 +191,11 @@ impl<F: Copy> Engine<F> {
         ty: u32,
         handle: u64,
         name: u64,
-    ) -> Result<i32, i32> {
+    ) -> Result<(Shared, i32), i32> {
         let shared = self.shared_for(host, mem, class, ty, handle, name).map_err(|_| FAULT)?;
-        shared.and_then(|s| host.dup_shared(&s)).ok_or(x::ERROR_INVALID_EXTERNAL_HANDLE)
+        let shared = shared.ok_or(x::ERROR_INVALID_EXTERNAL_HANDLE)?;
+        let fd = host.dup_shared(&shared).ok_or(x::ERROR_INVALID_EXTERNAL_HANDLE)?;
+        Ok((shared, fd))
     }
 
     /// `vkGet{Memory,Semaphore,Fence}Win32HandleKHR(device, pGetInfo,
@@ -242,24 +250,13 @@ impl<F: Copy> Engine<F> {
             }
         };
         let handle = if class.kmt() & ty != 0 {
-            let mut guard = self.write();
-            let s = &mut *guard;
-            let Some(e) = s.exports.get_mut(&key) else { return Ok(vk_result(result::ERROR_UNKNOWN)) };
-            match e.kmt {
-                Some(v) => v,
-                None => {
-                    s.last_kmt += 1;
-                    let v = KMT_BASE + 4 * s.last_kmt;
-                    e.kmt = Some(v);
-                    s.kmt.insert(v, (class, shared));
-                    v
-                }
-            }
+            host.global_of(&shared)
         } else {
-            match host.open_shared(&shared, export.access, export.inherit) {
-                Ok(h) => h,
-                Err(e) => return Ok(vk_result(e)),
-            }
+            host.open_shared(&shared, export.access, export.inherit)
+        };
+        let handle = match handle {
+            Ok(h) => h,
+            Err(e) => return Ok(vk_result(e)),
         };
         mem.write_u64(out, handle)?;
         Ok(vk_result(result::SUCCESS))
@@ -290,8 +287,8 @@ impl<F: Copy> Engine<F> {
         let Some(f) = host.device_proc(instance, device, import) else {
             return Ok(vk_result(x::ERROR_INVALID_EXTERNAL_HANDLE));
         };
-        let fd = match self.import_fd(host, mem, class, ty, handle, name) {
-            Ok(fd) => fd,
+        let (shared, fd) = match self.import_fd(host, mem, class, ty, handle, name) {
+            Ok(found) => found,
             Err(FAULT) => return Err(CallError::Fault),
             Err(e) => return Ok(vk_result(e)),
         };
@@ -306,6 +303,8 @@ impl<F: Copy> Engine<F> {
         if r != result::SUCCESS {
             // A failed import leaves the descriptor with the caller.
             host.close_fd(fd);
+        } else if flags & IMPORT_TEMPORARY == 0 {
+            self.write().exports.insert((class, object), Export::imported(device, class, shared));
         }
         Ok(vk_result(r))
     }
@@ -372,8 +371,9 @@ impl<F: Copy> Engine<F> {
                 None => false,
             };
         let mut export =
-            Export { device: a[0], types: 0, name: None, access: GENERIC_ALL, inherit: false, shared: None, kmt: None };
+            Export { device: a[0], types: 0, name: None, access: GENERIC_ALL, inherit: false, shared: None };
         let mut imported: Vec<i32> = Vec::new();
+        let mut from: Option<Shared> = None;
         let mut typed = false;
         let r = x::rewrite_struct(mem, scratch, a[1], types, |ty, mut b| {
             if ty == export_type {
@@ -397,8 +397,9 @@ impl<F: Copy> Engine<F> {
                 let handle_type = field_u32(&b, offset_of!(x::ImportMemoryWin32, handle_type));
                 let handle = field_u64(&b, offset_of!(x::ImportMemoryWin32, handle));
                 let name = field_u64(&b, offset_of!(x::ImportMemoryWin32, name));
-                let fd = self.import_fd(host, mem, class, handle_type, handle, name)?;
+                let (shared, fd) = self.import_fd(host, mem, class, handle_type, handle, name)?;
                 imported.push(fd);
+                from = Some(shared);
                 let mut i = vec![0u8; size_of::<x::ImportMemoryFd>()];
                 set_field_u32(&mut i, offset_of!(x::ImportMemoryFd, s_type), st::IMPORT_MEMORY_FD_INFO);
                 set_field_u32(&mut i, offset_of!(x::ImportMemoryFd, handle_type), bits::OPAQUE_FD);
@@ -433,6 +434,9 @@ impl<F: Copy> Engine<F> {
         if r as i32 != result::SUCCESS {
             close(&imported);
             return Ok(r);
+        }
+        if let Some(shared) = from {
+            export = Export::imported(a[0], class, shared);
         }
         if export.types != 0 {
             let object = mem.read_u64(a[3])?;

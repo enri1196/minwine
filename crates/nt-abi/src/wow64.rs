@@ -193,6 +193,8 @@ fn plan(nr: Sysno) -> Plan {
         S::MinwineExtension => &[V, V, V, V, V],
         // A record of fixed offsets (nt_types::hid, D940).
         S::MinwineHidDevice => &[V, V, V],
+        // A block of 64-bit slots in both widths (nt_types::gpushare, D1661).
+        S::MinwineGpuShare => &[V, V],
         // A block of 64-bit slots and a 64-bit result, in both widths (D1165).
         S::MinwineVulkan => &[V, V, V],
         S::NtCreateTimer => &[H, V, Oa, V],

@@ -155,6 +155,15 @@ native probe `tests/guest-progs/m11_msi_install_probe.c` installs it on
 Windows (`m11-three-games-windows.yml`). The same test writes and checks
 the copy the conformance case `m11_msi_install` runs (D927).
 
+## `media/halves-h264-aac.mp4`
+
+One second of H.264 and AAC in an MP4 (D1660), 64x48 at 30 pictures a second: the
+left half is red for half a second and then blue, the right half white above and
+black below; the sound is a soft 440 Hz tone. Made with FFmpeg's `color` and `sine`
+sources, `libx264` (`-preset veryslow -bf 2 -g 15 -pix_fmt yuv420p`) and `aac`
+(`-b:a 32k`, `volume=0.1`), with `-fflags +bitexact`. `m11_media_engine` and
+`m11_shared_texture` have it compiled in (`tests/guest-progs/m11_media_clip.h`).
+
 ## `media/tone-wmav2.xwma` and `media/parts-wmav2.xwma`
 
 WMA v2 as xWMA, 44100 Hz stereo, 6000 bytes a second, packets of 744 bytes

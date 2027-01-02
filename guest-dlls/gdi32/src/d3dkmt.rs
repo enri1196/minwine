@@ -5,13 +5,19 @@
 //!
 //! - An adapter opened by that LUID and the devices created on it are
 //!   handles of a table in this DLL, which close and destroy take back.
-//! - Shared resources, keyed mutexes, synchronization objects, allocations
-//!   and GDI DCs over memory are features minwine does not have: a call
-//!   that names an object fails with `STATUS_INVALID_PARAMETER` (no handle
-//!   it could name exists), one that would make one with
-//!   `STATUS_NOT_SUPPORTED`.
+//! - Resources, keyed mutexes and synchronization objects are the shared GPU
+//!   objects of the handle table, which Vulkan's external handles are too
+//!   (D1661, [`shared`]). A program's handle of one is a handle of the process
+//!   with bit 31 set; a global one is the number Vulkan gives as its KMT handle.
+//!   Resources are made by Vulkan only, so there is no
+//!   `D3DKMTCreateAllocation`, and a resource has one allocation, which has no
+//!   handle and no driver data.
+//! - GDI DCs over memory are a feature minwine does not have: making one is
+//!   `STATUS_NOT_SUPPORTED`, naming one `STATUS_INVALID_PARAMETER`.
 //! - `D3DKMTEscape` reaches no driver: `STATUS_NOT_SUPPORTED` for minwine's
-//!   adapter, `STATUS_INVALID_PARAMETER` for any other handle.
+//!   adapter, `STATUS_INVALID_PARAMETER` for any other handle. The one
+//!   exception is the escape DXVK and vkd3d-proton describe a resource with
+//!   (D1661).
 //!
 //! - `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and
 //!   `D3DKMTQueryAdapterInfo` (D849) answer from the display driver
@@ -32,6 +38,8 @@
 //! answers from its display driver); `m10_dxvk_imports` records what Windows
 //! returns for the same calls.
 
+mod shared;
+
 use core::fmt::Write;
 
 use gpu_driver::{Text, kmt};
@@ -39,9 +47,8 @@ use guest_common::field;
 use guest_common::log::{Once, log};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
-    AmdUmdPrivateIds, D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
-    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, KuserSharedData, ObjectAttributes, Plain,
-    SystemBasicInformation,
+    AmdUmdPrivateIds, D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtEscape,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, KuserSharedData, Plain, SystemBasicInformation,
 };
 use nt_types::window::{self as op, ADAPTER_BOOT_VGA, ADAPTER_LUIDS, AdapterRecord, is_adapter_luid};
 
@@ -142,7 +149,11 @@ fn write_bytes(to: GuestPtr<u8>, b: &[u8]) -> Result<(), u32> {
 
 /// What the program has at `from`, NULL included.
 fn read<T: Pod + Default>(from: GuestPtr<T>) -> Result<T, u32> {
-    let mut v = T::default();
+    read_over(from, T::default())
+}
+
+/// [`read`] of a type without a default, over any value of it.
+fn read_over<T: Pod>(from: GuestPtr<T>, mut v: T) -> Result<T, u32> {
     let (to, len) = (GuestPtr::of(&mut v).cast(), size_of::<T>() as u64);
     copied(k::NtReadVirtualMemory(Handle::CURRENT_PROCESS, from.cast(), to, len, GuestPtr::null()))?;
     Ok(v)
@@ -235,11 +246,33 @@ pub extern "system" fn D3DKMTDestroyDevice(desc: GuestPtr<u32>) -> u32 {
     status(destroy())
 }
 
+/// Whether `h` is a device of the table.
+fn device(h: u32) -> Result<(), u32> {
+    let t = TABLE.lock();
+    let found = slot_of(h).is_some_and(|i| matches!(t[i], Slot::Device(_)));
+    if found { Ok(()) } else { Err(INVALID_PARAMETER) }
+}
+
+/// The `Type` of the escape with which DXVK and vkd3d-proton leave a shared
+/// resource's description for who opens it (`D3DKMT_ESCAPE_UPDATE_RESOURCE_WINE`
+/// in their sources): an agreement between them and what stands in for the
+/// kernel, not Windows'. The resource is in `hContext`.
+const ESCAPE_UPDATE_RESOURCE: u32 = 0x8000_0000;
+
 /// `NTSTATUS D3DKMTEscape(const D3DKMT_ESCAPE *)`: `hAdapter` at 0. No
 /// driver takes the escape.
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTEscape(desc: GuestPtr<u32>) -> u32 {
-    let known = read(desc).is_ok_and(|h| adapter(&TABLE.lock(), h).is_some());
+pub extern "system" fn D3DKMTEscape(desc: GuestPtr<D3dkmtEscape>) -> u32 {
+    let Ok(d) = read(desc) else { return INVALID_PARAMETER };
+    if d.ty == ESCAPE_UPDATE_RESOURCE {
+        return status(shared::describe(d.h_context, place(d.private_driver_data), d.private_driver_data_size));
+    }
+    let known = adapter(&TABLE.lock(), d.h_adapter).is_some();
+    if known && NOTED.first(1 << 3) {
+        let mut t = Text::<96>::default();
+        let _ = write!(t, "gdi32: D3DKMTEscape type {:#x} not supported (D764)", d.ty);
+        log(&[t.as_bytes()]);
+    }
     if known { NOT_SUPPORTED } else { INVALID_PARAMETER }
 }
 
@@ -323,7 +356,8 @@ fn open_listed(
 }
 
 /// The lines logged once: bit 0 `D3DKMTEnumAdapters`, bit 1
-/// `D3DKMTEnumAdapters2`, bit 2 an adapter without a class key.
+/// `D3DKMTEnumAdapters2`, bit 2 an adapter without a class key, bit 3
+/// `D3DKMTEscape`.
 static NOTED: Once = Once::new();
 /// `D3DKMTQueryAdapterInfo`'s types logged: bit `Type` (63 for 63 and
 /// above), the first time each is asked for.
@@ -497,71 +531,16 @@ fn umd_private(a: &kmt::Adapter<'_>, data: GuestPtr<u8>, size: usize) -> Result<
     write_bytes(data.add(kmt::AMD_UMD_PRIVATE_IDS), &b)
 }
 
-/// The calls that would make an object minwine does not have; NULL and a bad pointer
-/// are seen first (run C50).
-macro_rules! not_supported {
-    ($($(#[$m:meta])* $name:ident;)*) => {$(
-        $(#[$m])*
-        #[unsafe(no_mangle)]
-        pub extern "system" fn $name(desc: GuestPtr<u32>) -> u32 {
-            if read(desc).is_ok() { NOT_SUPPORTED } else { INVALID_PARAMETER }
-        }
-    )*};
-}
-
-/// The calls that name an object no handle of minwine's can be.
-macro_rules! invalid {
-    ($($(#[$m:meta])* $name:ident;)*) => {$(
-        $(#[$m])*
-        #[unsafe(no_mangle)]
-        pub extern "system" fn $name(_desc: GuestPtr<Unread>) -> u32 {
-            INVALID_PARAMETER
-        }
-    )*};
-}
-
-not_supported! {
-    /// `NTSTATUS D3DKMTCreateKeyedMutex2(D3DKMT_CREATEKEYEDMUTEX2 *)`.
-    D3DKMTCreateKeyedMutex2;
-    /// `NTSTATUS D3DKMTCreateDCFromMemory(D3DKMT_CREATEDCFROMMEMORY *)`.
-    D3DKMTCreateDCFromMemory;
-}
-
-invalid! {
-    /// `NTSTATUS D3DKMTDestroyDCFromMemory(const D3DKMT_DESTROYDCFROMMEMORY *)`.
-    D3DKMTDestroyDCFromMemory;
-    /// `NTSTATUS D3DKMTDestroyAllocation(const D3DKMT_DESTROYALLOCATION *)`.
-    D3DKMTDestroyAllocation;
-    /// `NTSTATUS D3DKMTDestroyKeyedMutex(const D3DKMT_DESTROYKEYEDMUTEX *)`.
-    D3DKMTDestroyKeyedMutex;
-    /// `NTSTATUS D3DKMTDestroySynchronizationObject(const D3DKMT_DESTROYSYNCHRONIZATIONOBJECT *)`.
-    D3DKMTDestroySynchronizationObject;
-    /// `NTSTATUS D3DKMTOpenKeyedMutex(D3DKMT_OPENKEYEDMUTEX *)`.
-    D3DKMTOpenKeyedMutex;
-    /// `NTSTATUS D3DKMTOpenResource2(D3DKMT_OPENRESOURCE *)`.
-    D3DKMTOpenResource2;
-    /// `NTSTATUS D3DKMTOpenResourceFromNtHandle(D3DKMT_OPENRESOURCEFROMNTHANDLE *)`.
-    D3DKMTOpenResourceFromNtHandle;
-    /// `NTSTATUS D3DKMTOpenSynchronizationObject(D3DKMT_OPENSYNCHRONIZATIONOBJECT *)`.
-    D3DKMTOpenSynchronizationObject;
-    /// `NTSTATUS D3DKMTOpenSyncObjectFromNtHandle(D3DKMT_OPENSYNCOBJECTFROMNTHANDLE *)`.
-    D3DKMTOpenSyncObjectFromNtHandle;
-    /// `NTSTATUS D3DKMTQueryResourceInfo(D3DKMT_QUERYRESOURCEINFO *)`.
-    D3DKMTQueryResourceInfo;
-    /// `NTSTATUS D3DKMTQueryResourceInfoFromNtHandle(D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE *)`.
-    D3DKMTQueryResourceInfoFromNtHandle;
-}
-
-/// `NTSTATUS D3DKMTShareObjects(UINT cObjects, const D3DKMT_HANDLE
-/// *hObjects, POBJECT_ATTRIBUTES pObjectAttributes, DWORD dwDesiredAccess,
-/// HANDLE *phSharedNtHandle)`: no object of minwine's can be shared.
+/// `NTSTATUS D3DKMTCreateDCFromMemory(D3DKMT_CREATEDCFROMMEMORY *)`: NULL and a
+/// bad pointer are seen first (run C50).
 #[unsafe(no_mangle)]
-pub extern "system" fn D3DKMTShareObjects(
-    _count: u32,
-    _objects: GuestPtr<u32>,
-    _attributes: GuestPtr<ObjectAttributes>,
-    _access: u32,
-    _out: GuestPtr<Handle>,
-) -> u32 {
+pub extern "system" fn D3DKMTCreateDCFromMemory(desc: GuestPtr<u32>) -> u32 {
+    if read(desc).is_ok() { NOT_SUPPORTED } else { INVALID_PARAMETER }
+}
+
+/// `NTSTATUS D3DKMTDestroyDCFromMemory(const D3DKMT_DESTROYDCFROMMEMORY *)`: no
+/// such DC exists.
+#[unsafe(no_mangle)]
+pub extern "system" fn D3DKMTDestroyDCFromMemory(_desc: GuestPtr<Unread>) -> u32 {
     INVALID_PARAMETER
 }
